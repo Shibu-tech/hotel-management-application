@@ -35,9 +35,11 @@ public class QRCodeService {
     private final int defaultWidth;
     private final int defaultHeight;
 
+    private static final String DEFAULT_PUBLIC_FRONTEND_URL = "https://hotel-management-application-seven.vercel.app";
+
     public QRCodeService(
             HotelRepository hotelRepository,
-            @Value("${app.frontend.base-url:http://localhost:3000}") String frontendBaseUrl,
+            @Value("${app.frontend.base-url:" + DEFAULT_PUBLIC_FRONTEND_URL + "}") String frontendBaseUrl,
             @Value("${app.qr.width:300}") int defaultWidth,
             @Value("${app.qr.height:300}") int defaultHeight) {
         this.hotelRepository = hotelRepository;
@@ -48,7 +50,7 @@ public class QRCodeService {
 
     private static String cleanBaseUrl(String url) {
         if (url == null || url.trim().isEmpty()) {
-            return "http://localhost:3000";
+            return DEFAULT_PUBLIC_FRONTEND_URL;
         }
         String trimmed = url.trim();
         while (trimmed.endsWith("/")) {
@@ -57,12 +59,28 @@ public class QRCodeService {
         return trimmed;
     }
 
+    private String resolveEffectiveBaseUrl(String overrideBaseUrl) {
+        if (overrideBaseUrl != null && !overrideBaseUrl.isBlank() && isLocalhostUrl(frontendBaseUrl)) {
+            return cleanBaseUrl(overrideBaseUrl);
+        }
+        return frontendBaseUrl;
+    }
+
+    private static boolean isLocalhostUrl(String url) {
+        String lower = url.toLowerCase();
+        return lower.contains("://localhost") || lower.contains("://127.0.0.1");
+    }
+
     /**
      * Constructs the dynamic destination URL for a given hotel ID: {FRONTEND_BASE_URL}/{hotelId}
      */
     public String getDestinationUrlForHotel(Long hotelId) {
+        return getDestinationUrlForHotel(hotelId, null);
+    }
+
+    public String getDestinationUrlForHotel(Long hotelId, String overrideBaseUrl) {
         Hotel hotel = findHotelOrThrow(hotelId);
-        return frontendBaseUrl + "/" + hotel.getId();
+        return resolveEffectiveBaseUrl(overrideBaseUrl) + "/" + hotel.getId();
     }
 
     /**
@@ -70,7 +88,12 @@ public class QRCodeService {
      */
     @Transactional(readOnly = true)
     public HotelQrUrlResponse getHotelQrUrl(Long hotelId) {
-        String url = getDestinationUrlForHotel(hotelId);
+        return getHotelQrUrl(hotelId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public HotelQrUrlResponse getHotelQrUrl(Long hotelId, String overrideBaseUrl) {
+        String url = getDestinationUrlForHotel(hotelId, overrideBaseUrl);
         return HotelQrUrlResponse.builder()
                 .hotelId(hotelId)
                 .url(url)
@@ -90,7 +113,12 @@ public class QRCodeService {
      */
     @Transactional(readOnly = true)
     public byte[] generateHotelQrCode(Long hotelId, int width, int height) {
-        String destinationUrl = getDestinationUrlForHotel(hotelId);
+        return generateHotelQrCode(hotelId, width, height, null);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] generateHotelQrCode(Long hotelId, int width, int height, String overrideBaseUrl) {
+        String destinationUrl = getDestinationUrlForHotel(hotelId, overrideBaseUrl);
         int finalWidth = width > 0 ? width : defaultWidth;
         int finalHeight = height > 0 ? height : defaultHeight;
 
@@ -105,9 +133,15 @@ public class QRCodeService {
      */
     @Transactional(readOnly = true)
     public List<HotelQrDto> getAllHotelsQrInfo() {
+        return getAllHotelsQrInfo(null);
+    }
+
+    @Transactional(readOnly = true)
+    public List<HotelQrDto> getAllHotelsQrInfo(String overrideBaseUrl) {
+        String baseUrl = resolveEffectiveBaseUrl(overrideBaseUrl);
         return hotelRepository.findAll().stream()
                 .map(hotel -> {
-                    String destinationUrl = frontendBaseUrl + "/" + hotel.getId();
+                    String destinationUrl = baseUrl + "/" + hotel.getId();
                     String qrImageUrl = "/api/hotels/" + hotel.getId() + "/qr";
                     String qrDownloadUrl = "/api/hotels/" + hotel.getId() + "/qr/download";
 

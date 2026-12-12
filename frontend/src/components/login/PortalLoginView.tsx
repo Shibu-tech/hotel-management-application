@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import './portal-login.css';
@@ -83,6 +83,7 @@ interface QuickFillItem {
   icon: LucideIcon;
   accent: string;
   isSessionCreated?: boolean;
+  hasStoredPass?: boolean;
 }
 
 const DEFAULT_PUBLIC_HOTELS: HotelOption[] = [
@@ -274,8 +275,10 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     login,
     devQuickAccessEnabled,
     devQuickAccessEntries,
+    removeDevQuickAccessEntry,
     clearDevQuickAccessEntries,
   } = useAuth();
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   // Top Hotel Selector State (always shown in header; reflects dynamically added hotels)
   const [availableHotels, setAvailableHotels] = useState<HotelOption[]>(DEFAULT_PUBLIC_HOTELS);
@@ -387,29 +390,33 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
     // 2. Add server-fetched staff presets (GM, Front Desk, Supervisor, Fulfiller) for this hotel
     for (const staff of serverStaffPresets) {
+      if (staff.role === 'GUEST') continue;
       const stored = (devQuickAccessEntries as DevQuickAccessEntry[]).find(
         (e) => e.email.toLowerCase() === staff.email.toLowerCase(),
       );
       const baseline = DEV_BASELINE_ACCOUNTS.find(
         (b) => b.email.toLowerCase() === staff.email.toLowerCase(),
       );
+      const knownPass = stored?.initialPassword || baseline?.pass || '';
 
       byEmail.set(staff.email.toLowerCase(), {
         id: `server-${staff.id}`,
         name: staff.name || ROLE_LABELS[staff.role],
         role: staff.role,
         email: staff.email,
-        pass: stored?.initialPassword || baseline?.pass || 'password123',
+        pass: knownPass,
         hotelSlug: staff.hotelSlug,
         departmentName: staff.departmentName ?? null,
         icon: roleIcon(staff.role),
         accent: roleAccent(staff.role),
         isSessionCreated: !!stored,
+        hasStoredPass: Boolean(knownPass),
       });
     }
 
     // 3. Overlay any localStorage/session-created accounts (ensuring latest passwords take precedence)
     for (const entry of devQuickAccessEntries as DevQuickAccessEntry[]) {
+      if (entry.role === 'GUEST') continue;
       const matchesHotel =
         entry.role === 'ADMIN' ||
         !entry.hotelSlug ||
@@ -427,6 +434,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
         icon: roleIcon(entry.role),
         accent: roleAccent(entry.role),
         isSessionCreated: true,
+        hasStoredPass: Boolean(entry.initialPassword),
       });
     }
 
@@ -482,14 +490,20 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     setSelectedQuickId(item.id);
     setSelectedQuickRole(item.role);
     setEmail(item.email);
-    setPassword(item.pass);
+    const hasPass = item.hasStoredPass !== false && Boolean(item.pass);
+    setPassword(hasPass ? item.pass : '');
     const derived = deptSlugFromName(item.departmentName);
     if (derived && (derived === 'housekeeping' || derived === 'wellness' || derived === 'maintenance' || derived === 'fnb')) {
       setSelectedDeptSlug(derived);
       const matched = QUICK_DEPT_OPTIONS.find((d) => d.slug === derived);
       if (matched) setActiveDispatcherDept(matched.dispatcherDept);
     }
-    setToastMessage(`${ROLE_LABELS[item.role]} email & password filled — click Sign In.`);
+    if (hasPass) {
+      setToastMessage(`${ROLE_LABELS[item.role]} email & password filled — click Sign In.`);
+    } else {
+      setToastMessage(`${ROLE_LABELS[item.role]} email filled — enter your password manually once to save it.`);
+      setTimeout(() => passwordInputRef.current?.focus(), 0);
+    }
   };
 
   const handleSelectQuickDept = (dept: (typeof QUICK_DEPT_OPTIONS)[number]) => {
@@ -549,7 +563,16 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       router.replace(targetUrl);
     } catch (err: unknown) {
       if (err instanceof ApiError) {
-        setAuthError(err.message);
+        if (err.status === 401 && selectedQuickId) {
+          removeDevQuickAccessEntry(cleanEmail);
+          setPassword('');
+          setTimeout(() => passwordInputRef.current?.focus(), 0);
+          setAuthError(
+            `Password for ${cleanEmail} didn't match (it may have been changed or provisioned on another browser). Enter the current password manually to sign in and update Quick Access.`,
+          );
+        } else {
+          setAuthError(err.message);
+        }
       } else if (err instanceof TypeError) {
         setAuthError('Authentication server is unreachable. Please verify network connectivity and that the backend is online.');
       } else {
@@ -835,6 +858,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                       <Lock className="w-4 h-4" />
                     </span>
                     <input
+                      ref={passwordInputRef}
                       type={showPassword ? 'text' : 'password'}
                       id="passwordInput"
                       autoComplete="current-password"
@@ -955,11 +979,15 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                             <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
                               {item.email}
                             </div>
-                            {item.departmentName && (
+                            {item.hasStoredPass === false ? (
+                              <div className="text-[10px] text-amber-400/90 truncate mt-0.5">
+                                Enter password manually once
+                              </div>
+                            ) : item.departmentName ? (
                               <div className="text-[10px] text-sky-400 truncate">
                                 {item.departmentName}
                               </div>
-                            )}
+                            ) : null}
                           </div>
                         </button>
                       );

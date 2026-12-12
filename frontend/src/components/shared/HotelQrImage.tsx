@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { QrCode as SvgQrCode } from '@/components/shared/QrCode';
-import { fetchHotelQrCodeBlobUrl } from '@/lib/hotelQrApi';
+import { fetchHotelQrCodeBlobUrl, LIVE_PUBLIC_PORTAL_URL } from '@/lib/hotelQrApi';
 
 interface HotelQrImageProps {
   hotelId: number;
@@ -25,12 +25,16 @@ export function HotelQrImage({
 }: HotelQrImageProps) {
   const [sourceStatus, setSourceStatus] = useState<'loading' | 'backend' | 'fallback'>('loading');
   const [backendImgUrl, setBackendImgUrl] = useState<string>('');
+  const effectiveDestinationUrl =
+    destinationUrl && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(destinationUrl)
+      ? destinationUrl
+      : `${LIVE_PUBLIC_PORTAL_URL}/${hotelId}`;
 
   useEffect(() => {
     let isMounted = true;
     let objectUrl: string | null = null;
 
-    fetchHotelQrCodeBlobUrl(hotelId)
+    fetchHotelQrCodeBlobUrl(hotelId, effectiveDestinationUrl)
       .then((url) => {
         if (isMounted) {
           objectUrl = url;
@@ -52,7 +56,7 @@ export function HotelQrImage({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [hotelId]);
+  }, [hotelId, effectiveDestinationUrl]);
 
   return (
     <div className={`flex flex-col items-center justify-center ${className}`}>
@@ -69,7 +73,7 @@ export function HotelQrImage({
             className="rounded-lg object-contain"
           />
         ) : (
-          <SvgQrCode value={destinationUrl || `http://localhost:3000/${hotelId}`} size={size} />
+          <SvgQrCode value={effectiveDestinationUrl} size={size} />
         )}
       </div>
 

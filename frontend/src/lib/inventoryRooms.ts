@@ -511,28 +511,44 @@ export function getComputedRoomsAndFloors(
     });
   }
 
-  // Custom added rooms from user / backend DB
+  // Custom added rooms from user / backend DB (update or append matching room specs)
   (state.customRooms ?? []).forEach((cr) => {
     if (!removedRoomNos.has(cr.no) && !removedFloors.has(cr.floor)) {
-      // Prevent duplicates if already in list
-      if (!combinedSpecs.some((s) => s.no === cr.no)) {
-        combinedSpecs.push({
-          no: cr.no,
-          floor: cr.floor,
-          typeTag: cr.typeTag || 'DLX',
-          typeFull: cr.typeFull || 'Deluxe Room',
-          readiness: cr.readiness || 'ready',
-          occupied: cr.occupied || false,
-          dnd: cr.dnd || false,
-          badgeStatus: cr.badgeStatus || (cr.occupied ? 'OCCUPIED' : 'READY'),
-          guestName: cr.guestName,
-          guestPhone: cr.guestPhone,
-          guestEmail: cr.guestEmail,
-          bookingRef: cr.bookingRef,
-          vip: cr.vip,
-          vipTier: cr.vipTier,
-          preferences: cr.preferences,
-        });
+      const idx = combinedSpecs.findIndex((s) => s.no === cr.no);
+      const mapped: RoomInventorySeed = {
+        no: cr.no,
+        floor: cr.floor,
+        typeTag: cr.typeTag || 'DLX',
+        typeFull: cr.typeFull || 'Deluxe Room',
+        readiness: cr.readiness || 'ready',
+        occupied: cr.occupied || false,
+        dnd: cr.dnd || false,
+        badgeStatus: cr.badgeStatus || (cr.occupied ? 'OCCUPIED' : 'READY'),
+        guestName: cr.guestName,
+        guestPhone: cr.guestPhone,
+        guestEmail: cr.guestEmail,
+        bookingRef: cr.bookingRef,
+        checkInDate: cr.checkInDate,
+        checkOutDate: cr.checkOutDate,
+        duration: cr.duration,
+        guestsCount: cr.guestsCount,
+        vip: cr.vip,
+        vipTier: cr.vipTier,
+        preferences: cr.preferences,
+      };
+      if (idx >= 0) {
+        const prevSpec = combinedSpecs[idx];
+        combinedSpecs[idx] = {
+          ...prevSpec,
+          ...mapped,
+          // Clear previous seed contact if backend room is vacant or updated with a new stay
+          guestName: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? (cr.guestName ?? prevSpec.guestName) : undefined,
+          guestPhone: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? cr.guestPhone : undefined,
+          guestEmail: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? cr.guestEmail : undefined,
+          bookingRef: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? cr.bookingRef : undefined,
+        };
+      } else {
+        combinedSpecs.push(mapped);
       }
     }
   });
@@ -547,9 +563,10 @@ export function getComputedRoomsAndFloors(
     const stay = stays.find((s) => s.room === no && s.status === 'in_house');
     const expectedStay = stays.find((s) => s.room === no && s.status === 'expected');
     const checkedOutStay = stays.find((s) => s.room === no && s.status === 'checked_out');
+    const activeStay = stay ?? expectedStay;
 
     let readiness: Readiness = existingStateRoom?.readiness ?? spec.readiness;
-    let occupied = existingStateRoom?.occupied ?? spec.occupied;
+    let occupied = existingStateRoom !== undefined ? existingStateRoom.occupied : spec.occupied;
     let dnd = Boolean(state.guestPreferences?.[no]?.dnd ?? existingStateRoom?.dnd ?? spec.dnd);
     let badgeStatus = spec.badgeStatus;
 
@@ -561,11 +578,11 @@ export function getComputedRoomsAndFloors(
 
     let statusKind: RoomTileData['statusKind'] = 'ready';
     let statusLabel = 'Ready';
-    let previousGuest = checkedOutStay?.guest ?? (spec.cleaningCategory === 'post_departure' ? 'Clara Dupont' : undefined);
-    let checkoutTime = checkedOutStay?.departure ?? (spec.cleaningCategory === 'post_departure' ? 'Today · 09:15 AM' : undefined);
-    let cleanerAssigned = spec.cleanerAssigned;
-    let cleaningCategory: RoomTileData['cleaningCategory'] = spec.cleaningCategory;
-    let cycleInfo: RoomTileData['cycleInfo'] = spec.cleaningCategory === 'cycle' ? {
+    const previousGuest = checkedOutStay?.guest;
+    const checkoutTime = checkedOutStay?.departure;
+    const cleanerAssigned = spec.cleanerAssigned;
+    const cleaningCategory: RoomTileData['cleaningCategory'] = spec.cleaningCategory;
+    const cycleInfo: RoomTileData['cycleInfo'] = spec.cleaningCategory === 'cycle' ? {
       dueDay: 'Due Today',
       cycleDays: 3,
       isOverdue: false,
@@ -587,9 +604,15 @@ export function getComputedRoomsAndFloors(
         statusLabel = stay.guest.split(' ')[0];
       }
     } else if (expectedStay) {
+      occupied = false;
       statusKind = 'checkin';
       statusLabel = `Check-In · ${expectedStay.guest.split(' ')[0]}`;
-    } else if (cleaningCategory === 'post_departure' || checkedOutStay) {
+      badgeStatus = 'READY';
+    } else if (occupied) {
+      statusKind = 'occupied';
+      statusLabel = spec.guestName ? spec.guestName.split(' ')[0] : 'Occupied';
+      badgeStatus = 'OCCUPIED';
+    } else if (cleaningCategory === 'post_departure' || (checkedOutStay && readiness !== 'ready')) {
       statusKind = 'post_departure';
       statusLabel = readiness === 'ready' ? 'Turnover Ready' : 'Post-Departure';
       badgeStatus = readiness === 'ready' ? 'READY' : 'CLEANING';
@@ -601,15 +624,24 @@ export function getComputedRoomsAndFloors(
       statusKind = 'dirty';
       statusLabel = readiness === 'out_of_order' ? 'Out of Order' : 'Dirty';
       badgeStatus = readiness === 'out_of_order' ? 'OUT_OF_ORDER' : 'CLEANING';
-    } else if (occupied) {
-      statusKind = 'occupied';
-      statusLabel = spec.guestName ? spec.guestName.split(' ')[0] : 'Occupied';
-      badgeStatus = 'OCCUPIED';
     } else {
       statusKind = 'ready';
       statusLabel = 'Ready';
       badgeStatus = 'READY';
     }
+
+    const hasRegisteredGuest = Boolean(activeStay || occupied);
+    const folioLines = state.folios?.[no] ?? [];
+    const folioCharges = folioLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+    const liveFolioBalance =
+      hasRegisteredGuest && (folioLines.length > 0 || activeStay)
+        ? (() => {
+            const outstanding = Math.max(0, Math.round((folioCharges - (activeStay?.paid ?? 0)) * 100) / 100);
+            return outstanding === 0 ? '₹0.00 (Settled)' : `₹${outstanding.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          })()
+        : occupied
+          ? spec.folioBalance
+          : undefined;
 
     return {
       no,
@@ -622,24 +654,33 @@ export function getComputedRoomsAndFloors(
       statusLabel,
       statusKind,
       badgeStatus,
-      guestName: stay?.guest ?? expectedStay?.guest ?? spec.guestName,
-      guestPhone: spec.guestPhone,
-      guestEmail: spec.guestEmail,
-      bookingRef: stay?.id ?? spec.bookingRef,
-      checkInDate: stay?.arrival ?? spec.checkInDate,
-      checkOutDate: stay?.departure ?? spec.checkOutDate,
-      duration: spec.duration,
-      guestsCount: spec.guestsCount ?? 2,
-      vipTier: stay?.vipTier ?? spec.vipTier,
-      folioBalance: spec.folioBalance,
-      preferences: stay?.preferencesSummary ?? spec.preferences,
+      guestName: hasRegisteredGuest ? (activeStay?.guest ?? spec.guestName) : undefined,
+      guestPhone: hasRegisteredGuest ? (activeStay ? activeStay.guestPhone : spec.guestPhone) : undefined,
+      guestEmail: hasRegisteredGuest ? (activeStay ? activeStay.guestEmail : spec.guestEmail) : undefined,
+      bookingRef: hasRegisteredGuest ? (activeStay ? (activeStay.bookingRef ?? activeStay.id) : spec.bookingRef) : undefined,
+      checkInDate: hasRegisteredGuest ? (activeStay?.arrival ?? spec.checkInDate) : undefined,
+      checkOutDate: hasRegisteredGuest ? (activeStay?.departure ?? spec.checkOutDate) : undefined,
+      duration: hasRegisteredGuest
+        ? (activeStay
+            ? `${activeStay.nights} Night${activeStay.nights === 1 ? '' : 's'} · ${activeStay.guests ?? 1} Guest${(activeStay.guests ?? 1) === 1 ? '' : 's'}`
+            : spec.duration)
+        : undefined,
+      guestsCount: hasRegisteredGuest ? (activeStay?.guests ?? spec.guestsCount ?? 1) : undefined,
+      vipTier: hasRegisteredGuest ? (activeStay ? activeStay.vipTier : spec.vipTier) : undefined,
+      folioBalance: liveFolioBalance,
+      preferences: hasRegisteredGuest
+        ? (state.guestPreferences?.[no]?.personalInstructions ||
+            activeStay?.preferencesSummary ||
+            activeStay?.dietarySummary ||
+            (!activeStay ? spec.preferences : undefined))
+        : undefined,
       previousGuest,
       checkoutTime,
       cleanerAssigned,
       cleaningCategory,
       cycleInfo,
-      vip: stay?.vip ?? expectedStay?.vip ?? spec.vip,
-      stay: stay ?? expectedStay ?? checkedOutStay,
+      vip: hasRegisteredGuest ? Boolean(activeStay ? activeStay.vip : spec.vip) : false,
+      stay: activeStay,
       pin: generateRoomPin(no),
     };
   });

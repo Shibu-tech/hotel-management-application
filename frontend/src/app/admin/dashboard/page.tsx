@@ -21,6 +21,7 @@ import {
   Database,
   QrCode,
   Download,
+  ExternalLink,
   Copy,
   Check,
   Edit3,
@@ -32,7 +33,7 @@ import { useDemo } from '@/lib/store';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { apiFetch, ApiError, parseApiJson } from '@/lib/authApi';
 import { useAuth } from '@/lib/authContext';
-import { downloadHotelQrCode, copyHotelLoginUrl, fetchHotelQrDestinationUrl } from '@/lib/hotelQrApi';
+import { downloadHotelQrCode, copyHotelLoginUrl, fetchHotelQrDestinationUrl, LIVE_PUBLIC_PORTAL_URL } from '@/lib/hotelQrApi';
 import { HotelQrImage } from '@/components/shared/HotelQrImage';
 
 interface HotelRecord {
@@ -331,7 +332,7 @@ function AdminDashboardContent() {
       const url = await fetchHotelQrDestinationUrl(hotel.id);
       setQrDestinationUrl(url);
     } catch {
-      setQrDestinationUrl(`${typeof window !== 'undefined' ? window.location.origin : ''}/${hotel.id}`);
+      setQrDestinationUrl(`${LIVE_PUBLIC_PORTAL_URL}/${hotel.id}`);
     }
   };
 
@@ -594,9 +595,10 @@ function AdminDashboardContent() {
                             type="button"
                             onClick={() => openQrModal(hotel)}
                             title="View Property QR"
-                            className="p-2 rounded-lg border border-white/10 hover:border-amber-400/50 text-amber-400 hover:bg-amber-500/10 cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-500/30 hover:border-amber-400/60 text-amber-400 hover:bg-amber-500/15 text-[11px] font-semibold cursor-pointer"
                           >
                             <QrCode className="w-3.5 h-3.5" />
+                            <span>QR</span>
                           </button>
 
                           <button
@@ -646,6 +648,108 @@ function AdminDashboardContent() {
             </table>
           </div>
         </div>
+
+        {/* Property QR Scanners Section */}
+        {!isLoading && filteredHotels.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base sm:text-lg font-serif font-bold flex items-center gap-2">
+                  <QrCode className="w-4 h-4 text-amber-400" />
+                  <span>Property Guest QR Scanners</span>
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Mobile-ready guest QR scanners encoding each hotel&apos;s live portal URL.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {filteredHotels.map((hotel) => {
+                const liveUrl = `${LIVE_PUBLIC_PORTAL_URL}/${hotel.id}`;
+                return (
+                  <div
+                    key={`qr-card-${hotel.id}`}
+                    className={`rounded-2xl border p-4 sm:p-5 flex flex-col gap-4 shadow-lg ${
+                      isLight ? 'bg-white border-slate-200' : 'bg-[#0c1426] border-white/10'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm truncate">{hotel.name}</div>
+                        <div className="text-[11px] font-mono text-slate-400">
+                          ID #{hotel.id} · /{hotel.slug}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${
+                          hotel.active
+                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                        }`}
+                      >
+                        {hotel.active ? 'Active' : 'Suspended'}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`p-4 rounded-xl border flex justify-center ${
+                        isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/5 border-white/10'
+                      }`}
+                    >
+                      <HotelQrImage hotelId={hotel.id} destinationUrl={liveUrl} size={156} />
+                    </div>
+
+                    <div
+                      className={`px-3 py-2 rounded-xl border font-mono text-[11px] flex items-center justify-between gap-2 ${
+                        isLight
+                          ? 'bg-slate-50 border-slate-200 text-slate-800'
+                          : 'bg-[#060c18] border-white/10 text-amber-300'
+                      }`}
+                    >
+                      <span className="truncate select-all">{liveUrl}</span>
+                      <a
+                        href={`/${hotel.id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-amber-400 hover:text-amber-300"
+                      >
+                        <span>Test</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 mt-auto">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await copyHotelLoginUrl(liveUrl);
+                          showToast(`Copied QR login URL for ${hotel.name}.`);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                          isLight
+                            ? 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                            : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy URL</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => downloadHotelQrCode(hotel.id, liveUrl)}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download PNG</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <div className="flex items-center gap-2 text-[11px] text-slate-400">
           <Database className="w-3.5 h-3.5 text-emerald-400" />
@@ -967,8 +1071,17 @@ function AdminDashboardContent() {
 
             <HotelQrImage hotelId={qrModalHotel.id} destinationUrl={qrDestinationUrl} size={190} />
 
-            <div className="rounded-xl bg-[#060c18] border border-white/10 p-3 text-xs font-mono text-amber-300 truncate">
-              {qrDestinationUrl}
+            <div className="rounded-xl bg-[#060c18] border border-white/10 p-3 text-xs font-mono text-amber-300 flex items-center justify-between gap-2">
+              <span className="truncate select-all">{qrDestinationUrl}</span>
+              <a
+                href={`/${qrModalHotel.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center gap-1 text-[11px] font-sans font-semibold text-amber-400 hover:text-amber-300"
+              >
+                <span>Test Link</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
 
             <div className="flex gap-2">
@@ -986,7 +1099,7 @@ function AdminDashboardContent() {
               </button>
               <button
                 type="button"
-                onClick={() => downloadHotelQrCode(qrModalHotel.id)}
+                onClick={() => downloadHotelQrCode(qrModalHotel.id, qrDestinationUrl)}
                 className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />

@@ -73,7 +73,7 @@ public class HotelPublicService {
         }
         List<User> staff = userRepository.findByHotelIdWithDepartment(hotel.getId());
         return staff.stream()
-                .filter(User::isActive)
+                .filter(u -> u.isActive() && u.getRole() != Role.GUEST)
                 .map(u -> StaffPresetDto.builder()
                         .id(u.getId())
                         .name(u.getFullName())

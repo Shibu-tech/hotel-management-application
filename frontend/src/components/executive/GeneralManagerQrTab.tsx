@@ -95,7 +95,7 @@ export function GeneralManagerQrTab() {
     if (!assignedHotel) return;
     setDownloading(true);
     try {
-      await downloadHotelQrCode(assignedHotel.hotelId);
+      await downloadHotelQrCode(assignedHotel.hotelId, destinationUrl);
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Download failed');
     } finally {

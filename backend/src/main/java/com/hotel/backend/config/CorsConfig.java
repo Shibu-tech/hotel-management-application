@@ -19,7 +19,7 @@ public class CorsConfig implements WebMvcConfigurer {
     private final List<String> allowedOrigins;
 
     public CorsConfig(
-            @Value("${app.cors.allowed-origins:http://localhost:3000,http://127.0.0.1:3000,https://*.vercel.app,https://*.netlify.app,https://*.onrender.com}") String originsCsv) {
+            @Value("${app.cors.allowed-origins:http://localhost:3000,http://127.0.0.1:3000,https://hotel-management-application-seven.vercel.app,https://*.vercel.app,https://*.netlify.app,https://*.onrender.com}") String originsCsv) {
         this.allowedOrigins = Arrays.stream(originsCsv.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty() && !"*".equals(s))
