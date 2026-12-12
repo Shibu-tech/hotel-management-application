@@ -12,18 +12,13 @@ import {
   Search,
   ChevronDown,
   X,
-  Eye,
-  EyeOff,
   Copy,
   Check,
-  Printer,
-  QrCode,
   Wrench,
   Clock,
   Plus,
   Send,
   Smartphone,
-  ShieldCheck,
   AlertTriangle,
   RotateCcw,
   User,
@@ -34,6 +29,10 @@ import {
   Hash,
   CreditCard,
   SlidersHorizontal,
+  ShieldCheck,
+  ChevronRight,
+  ArrowLeft,
+  Receipt,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -41,6 +40,7 @@ import { Modal } from '@/components/frontdesk/Modal';
 import { useDemo } from '@/lib/store';
 import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
+import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import type { RoomRecord, StayRecord, Readiness, Tone } from '@/types/demo';
 
@@ -110,22 +110,16 @@ export function RoomsPanel() {
   // Selected room highlight state (defaults to '303' per specification)
   const [selectedRoomNo, setSelectedRoomNo] = useState<string>('303');
 
-  // Slide-over Drawer State
+  // Room Details Modal State
   const [drawerRoomNo, setDrawerRoomNo] = useState<string | null>(null);
-  const [drawerTab, setDrawerTab] = useState<'overview' | 'tasks' | 'timeline'>('overview');
-  const [pinVisible, setPinVisible] = useState(false);
-  const [copiedPin, setCopiedPin] = useState(false);
-  const [qrRegenerated, setQrRegenerated] = useState(false);
-  const [passSentToast, setPassSentToast] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'tasks' | 'timeline'>('overview');
+  const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
 
   // Quick Task Modal
   const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
   const [taskType, setTaskType] = useState('Turnover Deep Clean');
   const [taskAssignee, setTaskAssignee] = useState('Vikram Singh (Housekeeping)');
   const [taskPriority, setTaskPriority] = useState('Urgent');
-
-  // Print Pass Modal
-  const [showPrintModal, setShowPrintModal] = useState(false);
 
   // Local state for dynamic room overrides (status switching from drawer)
   const [roomOverrides, setRoomOverrides] = useState<
@@ -223,6 +217,7 @@ export function RoomsPanel() {
 
   const openRoomDrawer = (no: string) => {
     setDrawerRoomNo(no);
+    setDrawerTab('overview');
     if (typeof window !== 'undefined') {
       window.history.pushState(
         { staffRole: 'front-desk', tab: 'rooms', roomDrawer: no },
@@ -238,20 +233,13 @@ export function RoomsPanel() {
     }
   };
 
-  const handleCopyPin = (pin: string) => {
-    navigator.clipboard?.writeText(pin);
-    setCopiedPin(true);
-    setTimeout(() => setCopiedPin(false), 1500);
-  };
-
-  const handleRegenerateQr = () => {
-    setQrRegenerated(true);
-    setTimeout(() => setQrRegenerated(false), 1500);
-  };
-
-  const handleSendPass = () => {
-    setPassSentToast(true);
-    setTimeout(() => setPassSentToast(false), 2500);
+  const handleCopyContact = async (field: 'phone' | 'email', value?: string) => {
+    if (!value) return;
+    const ok = await copyHotelLoginUrl(value);
+    if (ok) {
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((prev) => (prev === field ? null : prev)), 1800);
+    }
   };
 
   const handleDrawerStatusChange = (newStatus: string) => {
@@ -265,6 +253,16 @@ export function RoomsPanel() {
       setRoomOverrides((prev) => ({
         ...prev,
         [drawerRoomNo]: { readiness: 'cleaning', occupied: false, dnd: false },
+      }));
+    } else if (newStatus === 'Awaiting Inspection') {
+      setRoomOverrides((prev) => ({
+        ...prev,
+        [drawerRoomNo]: { readiness: 'inspection_pending', occupied: false, dnd: false },
+      }));
+    } else if (newStatus === 'Out of Order') {
+      setRoomOverrides((prev) => ({
+        ...prev,
+        [drawerRoomNo]: { readiness: 'out_of_order', occupied: false, dnd: false },
       }));
     } else if (newStatus === 'Occupied') {
       setRoomOverrides((prev) => ({
@@ -642,10 +640,11 @@ export function RoomsPanel() {
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
               {filteredRooms.map((room) => {
                 const isSelected = selectedRoomNo === room.no;
-                const isNamedGuest = Boolean(
-                  ['127', '210', '305', '402', '518'].includes(room.no) && room.guestName
-                );
                 const isOccupied = room.badgeStatus === 'OCCUPIED' || room.occupied;
+                const hasAssignedGuest = Boolean(
+                  (isOccupied || room.stay?.status === 'in_house' || room.stay?.status === 'expected') &&
+                    room.guestName,
+                );
 
                 const badgeColors: Record<string, string> = {
                   READY:
@@ -690,9 +689,9 @@ export function RoomsPanel() {
 
                     {/* Middle: Guest Name or Occupied / Vacant */}
                     <div className="my-2.5">
-                      {isNamedGuest ? (
+                      {hasAssignedGuest ? (
                         <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                          {room.guestName}
+                          {room.stay?.status === 'expected' ? `Check-In · ${room.guestName}` : room.guestName}
                         </div>
                       ) : isOccupied ? (
                         <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
@@ -728,24 +727,22 @@ export function RoomsPanel() {
       </div>
 
       {/* ============================================================== */}
-      {/* 3. RIGHT-SIDE SLIDE-OVER ROOM DETAILS DRAWER                   */}
+      {/* 3. CENTERED ROOM DETAILS & FOLIO MODAL                         */}
       {/* ============================================================== */}
       {drawerRoom && (
-        <>
-          {/* Backdrop Blur */}
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-[4px] z-40 transition-opacity animate-fade-in"
-            onClick={closeRoomDrawer}
-          />
-
-          {/* Drawer Slide-Over Panel */}
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-sm animate-fade-in"
+          onClick={closeRoomDrawer}
+        >
+          {/* Centered Rounded Modal Container */}
           <aside
-            className="fixed top-0 right-0 w-full sm:w-[420px] h-full sm:h-screen bg-ink-950 border-l border-white/10 z-50 shadow-2xl flex flex-col justify-between overflow-hidden animate-[fd-slide-from-right_0.25s_cubic-bezier(0.16,1,0.3,1)]"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl max-h-[calc(100vh-3.5rem)] rounded-[28px] bg-ink-950 border border-white/15 shadow-2xl flex flex-col justify-between overflow-hidden"
             role="dialog"
             aria-label={`Room ${drawerRoom.no} details`}
           >
-            {/* Drawer Header */}
-            <div className="p-3.5 sm:p-4 border-b border-white/10 bg-white/[0.02] shrink-0">
+            {/* Modal Header */}
+            <div className="p-4 sm:p-5 border-b border-white/10 bg-white/[0.02] shrink-0">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -762,15 +759,16 @@ export function RoomsPanel() {
                 <button
                   type="button"
                   onClick={closeRoomDrawer}
-                  className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-mist-400 hover:text-white transition"
+                  className="h-8 w-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center text-mist-400 hover:text-white transition cursor-pointer"
+                  aria-label="Close room details"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Status Selector Dropdown */}
-              <div className="mt-3.5 flex items-center justify-between gap-2 p-2 rounded-xl bg-black/40 border border-white/10 text-xs">
-                <span className="text-mist-400 text-[11px] font-semibold shrink-0">
+              <div className="mt-3.5 flex items-center justify-between gap-2 p-2 rounded-2xl bg-black/40 border border-white/10 text-xs">
+                <span className="text-mist-400 text-[11px] font-semibold shrink-0 pl-1">
                   Status:
                 </span>
                 <select
@@ -779,37 +777,53 @@ export function RoomsPanel() {
                       ? 'DND'
                       : drawerRoom.occupied
                         ? 'Occupied'
-                        : drawerRoom.readiness === 'cleaning'
-                          ? 'Dirty / Cleaning'
-                          : 'Ready'
+                        : drawerRoom.readiness === 'out_of_order'
+                          ? 'Out of Order'
+                          : drawerRoom.readiness === 'inspection_pending'
+                            ? 'Awaiting Inspection'
+                            : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty'
+                              ? 'Dirty / Cleaning'
+                              : 'Ready'
                   }
                   onChange={(e) => handleDrawerStatusChange(e.target.value)}
-                  className="field py-1 px-2 text-xs w-full rounded-lg bg-ink-900 border-white/10 text-white font-bold"
+                  className="field py-1 px-2 text-xs w-full rounded-xl bg-ink-900 border-white/10 text-white font-bold"
                 >
                   <option value="Ready">Ready (Vacant &amp; Inspected)</option>
                   <option value="Dirty / Cleaning">Dirty / Cleaning (Turnover)</option>
+                  <option value="Awaiting Inspection">Awaiting Inspection</option>
+                  <option value="Out of Order">Out of Order (Maintenance)</option>
                   <option value="Occupied">Occupied (Guest In-House)</option>
                   <option value="DND">DND (Do Not Disturb)</option>
                 </select>
               </div>
 
-              {/* 3 Sub-Tabs inside Drawer */}
-              <div className="mt-3 flex rounded-xl border border-white/10 bg-black/30 p-0.5 text-xs font-semibold">
+              {/* 4 Sub-Tabs inside Centered Modal */}
+              <div className="mt-3 grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setDrawerTab('overview')}
                   className={cn(
-                    'flex-1 py-1.5 rounded-lg text-center transition',
+                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
                     drawerTab === 'overview' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
                   )}
                 >
-                  Overview &amp; Pass
+                  Overview &amp; Stay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('folio')}
+                  className={cn(
+                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
+                    drawerTab === 'folio' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
+                  )}
+                >
+                  Folio Details
                 </button>
                 <button
                   type="button"
                   onClick={() => setDrawerTab('tasks')}
                   className={cn(
-                    'flex-1 py-1.5 rounded-lg text-center transition',
+                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
                     drawerTab === 'tasks' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
                   )}
                 >
@@ -819,7 +833,7 @@ export function RoomsPanel() {
                   type="button"
                   onClick={() => setDrawerTab('timeline')}
                   className={cn(
-                    'flex-1 py-1.5 rounded-lg text-center transition',
+                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
                     drawerTab === 'timeline' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
                   )}
                 >
@@ -828,33 +842,25 @@ export function RoomsPanel() {
               </div>
             </div>
 
-            {/* Toast feedback if pass sent */}
-            {passSentToast && (
-              <div className="mx-4 mt-2 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2 animate-fade-in shrink-0">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>Digital Pass &amp; Key PIN SMS/Email dispatched to guest!</span>
-              </div>
-            )}
-
             {/* Drawer Body Scroll Area */}
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
-              {/* TAB 1: OVERVIEW & DIGITAL PASS */}
+              {/* TAB 1: OVERVIEW & STAY DETAILS */}
               {drawerTab === 'overview' && (
                 <>
-                  {/* Guest & Stay Summary / Booked Member Information Card */}
-                  {drawerRoom.occupied || drawerRoom.guestName || drawerRoom.stay ? (
+                  {/* Guest & Stay Summary (Shown ONLY when room is occupied or has an active stay) */}
+                  {drawerRoom.occupied || drawerRoom.stay ? (
                     <div className="p-4 rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-cyan-950/40 via-ink-900 to-ink-950 space-y-3.5 shadow-lg">
-                      {/* Header: Member Name & VIP Badge */}
+                      {/* Header: Member Name & VIP / Stay Status Badge */}
                       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
                         <div>
                           <span className="text-[10px] uppercase font-bold tracking-wider text-cyan-400">
-                            Booked Member Profile
+                            Registered Guest Details
                           </span>
                           <h4 className="text-base font-extrabold text-white mt-0.5">
                             {drawerRoom.guestName || drawerRoom.stay?.guest || 'In-House Registered Guest'}
                           </h4>
                           <p className="text-[11px] text-mist-300">
-                            Room {drawerRoom.no} · {drawerRoom.typeFull} (Floor {drawerRoom.floor})
+                            Room {drawerRoom.no} · {drawerRoom.stay?.roomType || drawerRoom.typeFull} (Floor {drawerRoom.floor})
                           </p>
                         </div>
                         <div className="flex flex-col items-end gap-1">
@@ -868,44 +874,106 @@ export function RoomsPanel() {
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-400/20 text-cyan-300 border border-cyan-400/30">
-                              In-House Guest
+                              {drawerRoom.stay?.status === 'expected' ? 'Expected Arrival' : 'In-House Guest'}
                             </span>
                           )}
-                          <span className="text-[10px] font-semibold text-emerald-400">
-                            Checked-In &amp; In-House
+                          <span
+                            className={cn(
+                              'text-[10px] font-semibold',
+                              drawerRoom.stay?.status === 'expected' ? 'text-amber-300' : 'text-emerald-400',
+                            )}
+                          >
+                            {drawerRoom.stay?.status === 'expected'
+                              ? 'Awaiting Check-In'
+                              : drawerRoom.stay?.departsToday
+                                ? 'Checked-In · Departs Today'
+                                : 'Checked-In & In-House'}
                           </span>
                         </div>
                       </div>
 
-                      {/* Key Member Details Grid */}
-                      <div className="grid grid-cols-2 gap-2.5 text-xs">
-                        {/* Phone Number */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
-                          <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                            <Phone className="h-3 w-3 text-cyan-400" />
-                            Contact Phone
-                          </span>
-                          <a
-                            href={`tel:${drawerRoom.guestPhone ?? '+1 (555) 782-1920'}`}
-                            className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block"
-                          >
-                            {drawerRoom.guestPhone ?? '+1 (555) 782-1920'}
-                          </a>
+                      {/* Key Registered Stay Details Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        {/* Phone Number with Copy Button */}
+                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                              <Phone className="h-3 w-3 text-cyan-400" />
+                              Contact Phone
+                            </span>
+                            {drawerRoom.guestPhone && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyContact('phone', drawerRoom.guestPhone)}
+                                title="Copy phone number"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
+                              >
+                                {copiedField === 'phone' ? (
+                                  <>
+                                    <Check className="h-2.5 w-2.5 text-emerald-400" />
+                                    <span className="text-emerald-400">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-2.5 w-2.5" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          {drawerRoom.guestPhone ? (
+                            <a
+                              href={`tel:${drawerRoom.guestPhone}`}
+                              className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
+                              title={drawerRoom.guestPhone}
+                            >
+                              {drawerRoom.guestPhone}
+                            </a>
+                          ) : (
+                            <span className="text-[11px] italic text-mist-500 block">Not provided</span>
+                          )}
                         </div>
 
-                        {/* Email Address */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
-                          <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                            <Mail className="h-3 w-3 text-cyan-400" />
-                            Email Address
-                          </span>
-                          <a
-                            href={`mailto:${drawerRoom.guestEmail ?? 'guest@voyageur.com'}`}
-                            className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block"
-                            title={drawerRoom.guestEmail ?? 'guest@voyageur.com'}
-                          >
-                            {drawerRoom.guestEmail ?? 'guest@voyageur.com'}
-                          </a>
+                        {/* Email Address with Copy Button */}
+                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                              <Mail className="h-3 w-3 text-cyan-400" />
+                              Email Address
+                            </span>
+                            {drawerRoom.guestEmail && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyContact('email', drawerRoom.guestEmail)}
+                                title="Copy email address"
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
+                              >
+                                {copiedField === 'email' ? (
+                                  <>
+                                    <Check className="h-2.5 w-2.5 text-emerald-400" />
+                                    <span className="text-emerald-400">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-2.5 w-2.5" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+                          </div>
+                          {drawerRoom.guestEmail ? (
+                            <a
+                              href={`mailto:${drawerRoom.guestEmail}`}
+                              className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
+                              title={drawerRoom.guestEmail}
+                            >
+                              {drawerRoom.guestEmail}
+                            </a>
+                          ) : (
+                            <span className="text-[11px] italic text-mist-500 block">Not provided</span>
+                          )}
                         </div>
 
                         {/* Booking Reference ID */}
@@ -914,8 +982,8 @@ export function RoomsPanel() {
                             <Hash className="h-3 w-3 text-amber-400" />
                             Booking Reference
                           </span>
-                          <span className="font-mono font-bold text-amber-300 text-[11px] block">
-                            {drawerRoom.bookingRef ?? drawerRoom.stay?.id ?? `BK-${drawerRoom.no}-9821`}
+                          <span className="font-mono font-bold text-amber-300 text-[11px] block truncate">
+                            {drawerRoom.bookingRef ?? drawerRoom.stay?.bookingRef ?? drawerRoom.stay?.id ?? `STAY-${drawerRoom.no}`}
                           </span>
                         </div>
 
@@ -926,7 +994,7 @@ export function RoomsPanel() {
                             Duration &amp; Party
                           </span>
                           <span className="font-semibold text-white text-[11px] block">
-                            {drawerRoom.duration ?? (drawerRoom.stay?.nights ? `${drawerRoom.stay.nights} Nights · 2 Guests` : '4 Nights · 2 Guests')}
+                            {drawerRoom.duration ?? (drawerRoom.stay?.nights ? `${drawerRoom.stay.nights} Nights · ${drawerRoom.stay.guests ?? 1} Guest` : 'Registered Stay')}
                           </span>
                         </div>
 
@@ -934,10 +1002,10 @@ export function RoomsPanel() {
                         <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
                           <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                             <Calendar className="h-3 w-3 text-emerald-400" />
-                            Check-In Date
+                            Check-In
                           </span>
                           <span className="font-semibold text-emerald-300 text-[11px] block">
-                            {drawerRoom.checkInDate ?? drawerRoom.stay?.arrival ?? 'Nov 05, 2026 · 14:00'}
+                            {drawerRoom.checkInDate ?? drawerRoom.stay?.arrival ?? 'Registered'}
                           </span>
                         </div>
 
@@ -945,38 +1013,70 @@ export function RoomsPanel() {
                         <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
                           <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                             <Calendar className="h-3 w-3 text-rose-400" />
-                            Check-Out Date
+                            Check-Out
                           </span>
                           <span className="font-semibold text-rose-300 text-[11px] block">
-                            {drawerRoom.checkOutDate ?? drawerRoom.stay?.departure ?? 'Nov 09, 2026 · 11:00'}
+                            {drawerRoom.checkOutDate ?? drawerRoom.stay?.departure ?? 'Scheduled'}
                           </span>
                         </div>
                       </div>
 
-                      {/* Folio Balance & Card Mask */}
-                      <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-center justify-between text-xs">
+                      {/* ID Verification & Registration Flags (from Add Stay) */}
+                      {drawerRoom.stay && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <Badge tone={drawerRoom.stay.idChecked ? 'success' : 'warning'}>
+                            {drawerRoom.stay.idChecked
+                              ? `ID Verified${drawerRoom.stay.idDocType ? ` · ${drawerRoom.stay.idDocType}` : ''}`
+                              : 'ID Check Pending'}
+                          </Badge>
+                          {(drawerRoom.guestPhone || drawerRoom.guestEmail) && drawerRoom.stay.status === 'in_house' && (
+                            <Badge tone="success">QR Login Active</Badge>
+                          )}
+                          {drawerRoom.stay.earlyCheckIn && drawerRoom.stay.earlyCheckIn.status !== 'declined' && (
+                            <Badge tone={drawerRoom.stay.earlyCheckIn.status === 'approved' ? 'success' : 'warning'}>
+                              Early Check-In {drawerRoom.stay.earlyCheckIn.status === 'approved' ? 'Approved' : 'Requested'}
+                            </Badge>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Clickable Folio Balance Row -> opens Itemized Folio Page */}
+                      <button
+                        type="button"
+                        onClick={() => setDrawerTab('folio')}
+                        className="w-full p-2.5 rounded-xl bg-white/[0.03] hover:bg-emerald-500/[0.08] border border-white/5 hover:border-emerald-400/40 flex items-center justify-between text-xs transition-all cursor-pointer group text-left"
+                        title="Click to inspect full itemized folio breakdown"
+                      >
                         <div className="flex items-center gap-2">
                           <CreditCard className="h-3.5 w-3.5 text-emerald-400" />
-                          <span className="text-mist-400 text-[11px]">Folio Balance:</span>
+                          <span className="text-mist-300 group-hover:text-white text-[11px] font-medium">
+                            Folio Balance
+                          </span>
+                          <span className="text-[10px] text-cyan-400 font-semibold opacity-80 group-hover:opacity-100">
+                            · View items
+                          </span>
                         </div>
-                        <div className="text-right">
+                        <div className="flex items-center gap-1.5 text-right">
                           <span className="font-bold text-emerald-400 text-xs">
                             {drawerRoom.folioBalance ?? '₹0.00 (Settled)'}
                           </span>
-                          <span className="text-[10px] text-mist-400 ml-1.5 font-mono">
-                            · Visa •••• 4242
-                          </span>
+                          {drawerRoom.stay?.cardMask && (
+                            <span className="text-[10px] text-mist-400 font-mono">
+                              · {drawerRoom.stay.cardMask}
+                            </span>
+                          )}
+                          <ChevronRight className="h-3.5 w-3.5 text-mist-400 group-hover:text-emerald-300 group-hover:translate-x-0.5 transition-transform" />
                         </div>
-                      </div>
+                      </button>
 
                       {/* Special Preferences / Guest Notes */}
-                      {(drawerRoom.preferences || drawerRoom.stay?.preferencesSummary) && (
+                      {(drawerRoom.preferences || drawerRoom.stay?.preferencesSummary || drawerRoom.stay?.dietarySummary) && (
                         <div className="p-2.5 rounded-xl bg-amber-500/[0.06] border border-amber-500/20 text-xs space-y-1">
                           <span className="text-[10px] uppercase font-bold tracking-wider text-amber-300">
                             Guest Preferences &amp; Requests
                           </span>
                           <p className="text-mist-200 text-[11px] leading-relaxed">
-                            {drawerRoom.preferences ?? drawerRoom.stay?.preferencesSummary}
+                            {drawerRoom.preferences ?? drawerRoom.stay?.preferencesSummary ?? drawerRoom.stay?.dietarySummary}
                           </p>
                         </div>
                       )}
@@ -987,29 +1087,41 @@ export function RoomsPanel() {
                         <span className="text-[10px] uppercase font-bold tracking-wider text-mist-400">
                           Room Status
                         </span>
-                        <Badge tone={drawerRoom.readiness === 'ready' ? 'success' : drawerRoom.readiness === 'cleaning' ? 'warning' : 'danger'}>
-                          {drawerRoom.readiness === 'ready' ? 'Vacant & Inspected' : drawerRoom.readiness === 'cleaning' ? 'Turnover Cleaning' : 'Out of Order'}
+                        <Badge tone={drawerRoom.readiness === 'ready' ? 'success' : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty' || drawerRoom.readiness === 'inspection_pending' ? 'warning' : 'danger'}>
+                          {drawerRoom.readiness === 'ready'
+                            ? 'Vacant & Ready'
+                            : drawerRoom.readiness === 'cleaning'
+                              ? 'Turnover Cleaning'
+                              : drawerRoom.readiness === 'inspection_pending'
+                                ? 'Awaiting Inspection'
+                                : drawerRoom.readiness === 'dirty'
+                                  ? 'Dirty · Needs Turnover'
+                                  : 'Out of Order'}
                         </Badge>
                       </div>
                       <div className="space-y-1">
                         <p className="text-white font-semibold">
-                          {drawerRoom.readiness === 'ready' ? 'Ready for Immediate Walk-In Assignment' : drawerRoom.readiness === 'cleaning' ? 'Housekeeping Turnover In Progress' : 'Maintenance Required'}
+                          {drawerRoom.readiness === 'ready'
+                            ? 'Vacant · Available for Stay Assignment'
+                            : drawerRoom.readiness === 'out_of_order'
+                              ? 'Maintenance Required'
+                              : 'Housekeeping Turnover Required'}
                         </p>
                         <p className="text-mist-400 text-[11px]">
                           {drawerRoom.readiness === 'ready'
-                            ? 'Housekeeping inspection verified. All amenities replenished and keyless PIN ready.'
-                            : drawerRoom.readiness === 'cleaning'
-                            ? 'Assigned housekeeping team is freshening linens, towels, and minibar restock.'
-                            : 'Room undergoing technical inspection and maintenance.'}
+                            ? 'No active guest assigned. Register a guest in Stays -> Add stay to occupy this room.'
+                            : drawerRoom.readiness === 'out_of_order'
+                              ? 'Room undergoing technical inspection and maintenance.'
+                              : 'Pending housekeeping cleaning and inspection before next check-in.'}
                         </p>
                       </div>
                     </div>
                   )}
 
-                  {/* Post-Departure Room Management Card (Requirement 7.A) */}
-                  {(drawerRoom.cleaningCategory === 'post_departure' ||
-                    drawerRoom.statusKind === 'post_departure' ||
-                    drawerRoom.previousGuest) && (
+                  {/* Post-Departure Room Management Card (Only when vacant & actually post-departure) */}
+                  {!drawerRoom.occupied &&
+                    !drawerRoom.stay &&
+                    (drawerRoom.cleaningCategory === 'post_departure' || drawerRoom.statusKind === 'post_departure') && (
                     <div className="p-3.5 rounded-xl border border-violet-500/30 bg-violet-500/[0.04] space-y-3">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] uppercase font-bold tracking-wider text-violet-300">
@@ -1021,14 +1133,18 @@ export function RoomsPanel() {
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div>
-                          <span className="text-mist-400">Previous Guest</span>
-                          <p className="font-semibold text-white mt-0.5">{drawerRoom.previousGuest || 'Clara Dupont'}</p>
-                        </div>
-                        <div>
-                          <span className="text-mist-400">Checkout Time</span>
-                          <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.checkoutTime || 'Today · 09:15 AM'}</p>
-                        </div>
+                        {drawerRoom.previousGuest && (
+                          <div>
+                            <span className="text-mist-400">Previous Guest</span>
+                            <p className="font-semibold text-white mt-0.5">{drawerRoom.previousGuest}</p>
+                          </div>
+                        )}
+                        {drawerRoom.checkoutTime && (
+                          <div>
+                            <span className="text-mist-400">Checkout Time</span>
+                            <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.checkoutTime}</p>
+                          </div>
+                        )}
                         <div>
                           <span className="text-mist-400">Housekeeping Status</span>
                           <p className="font-semibold text-amber-300 capitalize mt-0.5">
@@ -1037,7 +1153,7 @@ export function RoomsPanel() {
                         </div>
                         <div>
                           <span className="text-mist-400">Cleaner Assigned</span>
-                          <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.cleanerAssigned || 'Vikram Singh (Housekeeping)'}</p>
+                          <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.cleanerAssigned || 'Unassigned'}</p>
                         </div>
                       </div>
 
@@ -1137,266 +1253,246 @@ export function RoomsPanel() {
                     </div>
                   )}
 
-                  {/* Room Digital Access & QR Pass Card (Required) */}
-                  <div className="p-4 rounded-xl border border-cyan-500/30 bg-cyan-500/[0.04] space-y-3.5">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <QrCode className="h-4 w-4 text-cyan-300" />
-                        <span className="font-bold text-white text-xs">
-                          Room Digital Access &amp; Pass
-                        </span>
-                      </div>
-                      <Badge tone="success">Active Key Session</Badge>
-                    </div>
-
-                    {/* QR Code SVG Display */}
-                    <div className="flex flex-col items-center justify-center p-3 rounded-xl bg-white/5 border border-white/10">
-                      <svg
-                        className="w-36 h-36 bg-white p-2.5 rounded-lg shadow-md"
-                        viewBox="0 0 100 100"
-                        xmlns="http://www.w3.org/2000/svg"
-                      >
-                        {/* Top-left position marker */}
-                        <rect x="5" y="5" width="25" height="25" fill="#000" rx="2" />
-                        <rect x="9" y="9" width="17" height="17" fill="#fff" />
-                        <rect x="13" y="13" width="9" height="9" fill="#000" />
-
-                        {/* Top-right position marker */}
-                        <rect x="70" y="5" width="25" height="25" fill="#000" rx="2" />
-                        <rect x="74" y="9" width="17" height="17" fill="#fff" />
-                        <rect x="78" y="13" width="9" height="9" fill="#000" />
-
-                        {/* Bottom-left position marker */}
-                        <rect x="5" y="70" width="25" height="25" fill="#000" rx="2" />
-                        <rect x="9" y="74" width="17" height="17" fill="#fff" />
-                        <rect x="13" y="78" width="9" height="9" fill="#000" />
-
-                        {/* QR Data Grid Dots */}
-                        <rect x="36" y="8" width="5" height="5" fill="#000" />
-                        <rect x="46" y="8" width="5" height="5" fill="#000" />
-                        <rect x="56" y="8" width="5" height="5" fill="#000" />
-                        <rect x="36" y="18" width="5" height="5" fill="#000" />
-                        <rect x="56" y="18" width="5" height="5" fill="#000" />
-
-                        <rect x="8" y="36" width="5" height="5" fill="#000" />
-                        <rect x="18" y="36" width="5" height="5" fill="#000" />
-                        <rect x="28" y="36" width="5" height="5" fill="#000" />
-                        <rect x="38" y="36" width="5" height="5" fill="#000" />
-                        <rect x="48" y="36" width="5" height="5" fill="#000" />
-                        <rect x="58" y="36" width="5" height="5" fill="#000" />
-                        <rect x="68" y="36" width="5" height="5" fill="#000" />
-                        <rect x="78" y="36" width="5" height="5" fill="#000" />
-
-                        {/* Center Key Logo / ADP mark */}
-                        <circle cx="50" cy="50" r="11" fill="#06b6d4" />
-                        <text
-                          x="50"
-                          y="54"
-                          fontSize="10"
-                          fontWeight="bold"
-                          textAnchor="middle"
-                          fill="#fff"
-                        >
-                          ADP
-                        </text>
-
-                        <rect x="8" y="46" width="5" height="5" fill="#000" />
-                        <rect x="28" y="46" width="5" height="5" fill="#000" />
-                        <rect x="68" y="46" width="5" height="5" fill="#000" />
-                        <rect x="88" y="46" width="5" height="5" fill="#000" />
-
-                        <rect x="8" y="56" width="5" height="5" fill="#000" />
-                        <rect x="28" y="56" width="5" height="5" fill="#000" />
-                        <rect x="68" y="56" width="5" height="5" fill="#000" />
-                        <rect x="88" y="56" width="5" height="5" fill="#000" />
-
-                        <rect x="36" y="74" width="5" height="5" fill="#000" />
-                        <rect x="46" y="74" width="5" height="5" fill="#000" />
-                        <rect x="56" y="74" width="5" height="5" fill="#000" />
-                        <rect x="66" y="74" width="5" height="5" fill="#000" />
-                        <rect x="76" y="74" width="5" height="5" fill="#000" />
-                        <rect x="86" y="74" width="5" height="5" fill="#000" />
-
-                        <rect x="36" y="84" width="5" height="5" fill="#000" />
-                        <rect x="56" y="84" width="5" height="5" fill="#000" />
-                        <rect x="76" y="84" width="5" height="5" fill="#000" />
-                      </svg>
-
-                      {/* QR Actions */}
-                      <div className="flex items-center gap-2 mt-2.5">
-                        <button
-                          type="button"
-                          onClick={handleRegenerateQr}
-                          className="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 border border-white/10"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          <span>{qrRegenerated ? 'Regenerated!' : 'Regenerate QR'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setShowPrintModal(true)}
-                          className="text-[11px] font-semibold text-mist-300 hover:text-white flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/5 border border-white/10"
-                        >
-                          <ShieldCheck className="h-3 w-3" />
-                          <span>Verify Pass</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Room Access PIN / Password */}
-                    <div className="p-2.5 rounded-xl bg-black/40 border border-white/10 flex items-center justify-between">
-                      <div>
-                        <p className="text-[10px] text-mist-400 font-medium">Room Access PIN:</p>
-                        <p className="font-mono text-sm font-extrabold text-white tracking-widest mt-0.5">
-                          {pinVisible ? drawerRoom.pin : '••••••'}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setPinVisible(!pinVisible)}
-                          className="h-7 w-7 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-mist-400 hover:text-white"
-                          title={pinVisible ? 'Hide PIN' : 'Show PIN'}
-                        >
-                          {pinVisible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCopyPin(drawerRoom.pin)}
-                          className="h-7 px-2 rounded-lg bg-white/5 border border-white/10 flex items-center gap-1 text-[11px] text-mist-300 hover:text-white font-medium"
-                        >
-                          {copiedPin ? (
-                            <>
-                              <Check className="h-3 w-3 text-emerald-400" />
-                              <span className="text-emerald-400">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" />
-                              <span>Copy</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Send Digital Pass to Guest button */}
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      iconLeft={Send}
-                      onClick={handleSendPass}
-                      className="w-full text-xs"
-                    >
-                      Send Digital Pass to Guest
-                    </Button>
-                  </div>
                 </>
               )}
 
-              {/* TAB 2: TASKS & REQUESTS */}
-              {drawerTab === 'tasks' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[10px] uppercase font-bold tracking-wider text-mist-400">
-                      Room Tasks &amp; Service Orders
-                    </p>
-                    <Badge tone="info">2 Active</Badge>
-                  </div>
+              {/* TAB 2: ITEMIZED FOLIO DETAIL VIEW */}
+              {drawerTab === 'folio' && (() => {
+                const rawStoreLines = state.folios?.[drawerRoom.no] ?? [];
+                const arrivalCharges =
+                  rawStoreLines.length === 0 && drawerRoom.stay?.charges?.length
+                    ? drawerRoom.stay.charges.map((c, idx) => ({
+                        id: `pending-${idx}`,
+                        label: c.label,
+                        amount: c.amount,
+                        date: drawerRoom.stay?.arrival || 'At Check-In',
+                        disputed: false,
+                      }))
+                    : [];
+                const fallbackNumericBalance = parseFloat(
+                  String(drawerRoom.folioBalance || '').replace(/[^0-9.]/g, ''),
+                );
+                const lines =
+                  rawStoreLines.length > 0
+                    ? rawStoreLines
+                    : arrivalCharges.length > 0
+                      ? arrivalCharges
+                      : Number.isFinite(fallbackNumericBalance) && fallbackNumericBalance > 0
+                        ? [
+                            {
+                              id: `summary-${drawerRoom.no}`,
+                              label: `Room Stay & Suite Folio · ${drawerRoom.duration || drawerRoom.typeFull}`,
+                              amount: fallbackNumericBalance,
+                              date: drawerRoom.checkInDate || 'Current Stay',
+                              disputed: false,
+                            },
+                          ]
+                        : [];
 
-                  {/* Task 1 */}
-                  <div className="p-3 rounded-xl border border-white/10 bg-white/[0.02] space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-white text-xs">Extra bath sheets &amp; towels</span>
-                      <Badge tone="warning">Due in 15m</Badge>
+                const formatInr = (n: number) =>
+                  `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+                const totalCharges = lines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+                const paidAmount = drawerRoom.stay?.paid ?? 0;
+                const outstanding = Math.max(0, Math.round((totalCharges - paidAmount) * 100) / 100);
+
+                return (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDrawerTab('overview')}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        <span>Back to Overview</span>
+                      </button>
+                      <Badge tone={outstanding > 0 ? 'warning' : 'success'}>
+                        {outstanding > 0 ? `${formatInr(outstanding)} Due` : 'Settled (₹0.00)'}
+                      </Badge>
                     </div>
-                    <p className="text-mist-300 text-[11px]">Housekeeping · Floor Attendant: Vikram Singh</p>
-                    <p className="text-mist-400 text-[10px]">Requested via Guest Portal at 09:42 AM</p>
-                  </div>
 
-                  {/* Task 2 */}
-                  <div className="p-3 rounded-xl border border-white/10 bg-white/[0.02] space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-white text-xs">Evening turndown &amp; chamomile tea</span>
-                      <Badge tone="info">Scheduled 18:00</Badge>
+                    {/* Folio Guest Header Summary */}
+                    <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-cyan-400">
+                          <Receipt className="h-3.5 w-3.5" />
+                          <span>Itemized Room Folio</span>
+                        </div>
+                        <h4 className="text-sm font-bold text-white truncate mt-0.5">
+                          {drawerRoom.guestName || drawerRoom.stay?.guest || `Room ${drawerRoom.no} Ledger`}
+                        </h4>
+                        <p className="text-[11px] text-mist-400 truncate">
+                          {drawerRoom.checkInDate ?? 'Current Stay'}
+                          {drawerRoom.checkOutDate ? ` → ${drawerRoom.checkOutDate}` : ''}
+                        </p>
+                      </div>
+                      {drawerRoom.bookingRef && (
+                        <span className="font-mono text-[10px] font-bold px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0">
+                          {drawerRoom.bookingRef}
+                        </span>
+                      )}
                     </div>
-                    <p className="text-mist-300 text-[11px]">Housekeeping VIP Protocol</p>
-                    <p className="text-mist-400 text-[10px]">Logged by Front Desk (Sunita Patel)</p>
-                  </div>
 
-                  {/* Assign Cleaning / Task button */}
-                  <Button
-                    size="sm"
-                    variant="subtle"
-                    iconLeft={Plus}
-                    onClick={() => setShowAssignTaskModal(true)}
-                    className="w-full text-xs mt-2"
-                  >
-                    + Assign Cleaning / Task
-                  </Button>
-                </div>
-              )}
+                    {/* Summary Stat Boxes */}
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.02]">
+                        <div className="text-[10px] text-mist-400 uppercase font-semibold">Total Charges</div>
+                        <div className="text-xs sm:text-sm font-bold text-white tabular-nums mt-0.5">
+                          {formatInr(totalCharges)}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.02]">
+                        <div className="text-[10px] text-mist-400 uppercase font-semibold">Paid</div>
+                        <div className="text-xs sm:text-sm font-bold text-emerald-400 tabular-nums mt-0.5">
+                          {formatInr(paidAmount)}
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.02]">
+                        <div className="text-[10px] text-mist-400 uppercase font-semibold">Balance</div>
+                        <div
+                          className={cn(
+                            'text-xs sm:text-sm font-bold tabular-nums mt-0.5',
+                            outstanding > 0 ? 'text-amber-300' : 'text-emerald-400',
+                          )}
+                        >
+                          {formatInr(outstanding)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Itemized Folio Charge Lines */}
+                    <div className="rounded-2xl border border-white/10 bg-white/[0.02] overflow-hidden">
+                      <div className="px-3.5 py-2.5 border-b border-white/10 bg-white/[0.02] flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-mist-400">
+                        <span>Charge Item &amp; Date</span>
+                        <span>Amount</span>
+                      </div>
+
+                      {lines.length === 0 ? (
+                        <div className="p-5 text-center text-mist-400 text-xs">
+                          No itemized folio charges posted for Room {drawerRoom.no} yet.
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-white/[0.07]">
+                          {lines.map((line) => (
+                            <li key={line.id} className="px-3.5 py-3 flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-white text-xs flex flex-wrap items-center gap-1.5">
+                                  <span>{line.label}</span>
+                                  {line.disputed && <Badge tone="warning">Disputed</Badge>}
+                                </div>
+                                <div className="text-[11px] text-mist-400 mt-0.5">{line.date}</div>
+                              </div>
+                              <span className="font-bold tabular-nums text-xs text-mist-100 shrink-0">
+                                {line.amount === 0 ? 'Complimentary (₹0.00)' : formatInr(line.amount)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    {drawerRoom.stay?.cardMask && (
+                      <p className="text-[11px] text-mist-400 text-right font-mono">
+                        Tokenized Card on File: {drawerRoom.stay.cardMask}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* TAB 3: TASKS & REQUESTS */}
+              {drawerTab === 'tasks' && (() => {
+                const roomTasks = Object.values(state.items ?? {})
+                  .flat()
+                  .filter((item) => item.room === drawerRoom.no);
+                return (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[10px] uppercase font-bold tracking-wider text-mist-400">
+                        Room Tasks &amp; Service Orders
+                      </p>
+                      <Badge tone={roomTasks.length > 0 ? 'info' : 'neutral'}>
+                        {roomTasks.length} {roomTasks.length === 1 ? 'Task' : 'Tasks'}
+                      </Badge>
+                    </div>
+
+                    {roomTasks.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-dashed border-white/10 text-center text-mist-400 text-[11px]">
+                        No active tasks or service orders for Room {drawerRoom.no}.
+                      </div>
+                    ) : (
+                      roomTasks.map((task) => (
+                        <div key={task.id} className="p-3 rounded-xl border border-white/10 bg-white/[0.02] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-white text-xs truncate">{task.title}</span>
+                            <Badge tone={task.tone || 'info'}>{task.status}</Badge>
+                          </div>
+                          {task.meta && <p className="text-mist-300 text-[11px]">{task.meta}</p>}
+                          {task.chip && <p className="text-mist-400 text-[10px]">{task.chip}</p>}
+                        </div>
+                      ))
+                    )}
+
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      iconLeft={Plus}
+                      onClick={() => setShowAssignTaskModal(true)}
+                      className="w-full text-xs mt-2"
+                    >
+                      + Assign Cleaning / Task
+                    </Button>
+                  </div>
+                );
+              })()}
 
               {/* TAB 3: TIMELINE */}
-              {drawerTab === 'timeline' && (
-                <div className="space-y-3">
-                  <p className="text-[10px] uppercase font-bold tracking-wider text-mist-400">
-                    Activity &amp; Access Log
-                  </p>
+              {drawerTab === 'timeline' && (() => {
+                const escapedNo = drawerRoom.no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const roomRegex = new RegExp(`\\b${escapedNo}\\b`);
+                const roomFeed = (state.feed ?? []).filter((entry) => roomRegex.test(entry.text));
+                return (
+                  <div className="space-y-3">
+                    <p className="text-[10px] uppercase font-bold tracking-wider text-mist-400">
+                      Room {drawerRoom.no} Activity Log
+                    </p>
 
-                  <div className="relative pl-5 space-y-4 border-l border-white/10 ml-2 text-xs">
-                    <div className="relative">
-                      <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full bg-emerald-400 border-2 border-ink-950" />
-                      <p className="font-semibold text-white">Digital Pass Verified at Reader</p>
-                      <p className="text-mist-400 text-[11px]">10:25 AM · Level 4 Elevator Corridor reader</p>
-                    </div>
-
-                    <div className="relative">
-                      <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full bg-cyan-400 border-2 border-ink-950" />
-                      <p className="font-semibold text-white">Towels Request Dispatched</p>
-                      <p className="text-mist-400 text-[11px]">09:42 AM · Assigned to Vikram Singh</p>
-                    </div>
-
-                    <div className="relative">
-                      <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full bg-amber-400 border-2 border-ink-950" />
-                      <p className="font-semibold text-white">Pre-Arrival Inspection Passed</p>
-                      <p className="text-mist-400 text-[11px]">08:30 AM · Signed off by Meera Nambiar</p>
-                    </div>
-
-                    <div className="relative">
-                      <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full bg-mist-400 border-2 border-ink-950" />
-                      <p className="font-semibold text-white">Digital Pass Issued</p>
-                      <p className="text-mist-400 text-[11px]">Yesterday 15:30 · Link delivered via SMS</p>
-                    </div>
+                    {roomFeed.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-dashed border-white/10 text-center text-mist-400 text-[11px]">
+                        No activity logged yet for Room {drawerRoom.no}.
+                      </div>
+                    ) : (
+                      <div className="relative pl-5 space-y-4 border-l border-white/10 ml-2 text-xs">
+                        {roomFeed.map((entry) => (
+                          <div key={entry.id} className="relative">
+                            <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full bg-cyan-400 border-2 border-ink-950" />
+                            <p className="font-semibold text-white">{entry.text}</p>
+                            <p className="text-mist-400 text-[11px]">
+                              {entry.at} · {entry.role}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
 
-            {/* Sticky Drawer Footer Actions */}
-            <div className="p-3 border-t border-white/10 bg-black/40 grid grid-cols-2 gap-2 shrink-0">
-              <Button
-                size="sm"
-                variant="subtle"
-                iconLeft={Printer}
-                onClick={() => setShowPrintModal(true)}
-                className="text-xs"
-              >
-                View / Print Pass
-              </Button>
+            {/* Modal Footer Actions */}
+            <div className="p-3.5 sm:px-5 border-t border-white/10 bg-black/40 shrink-0">
               <Button
                 size="sm"
                 variant="accent"
                 iconLeft={Sparkles}
                 onClick={() => setShowAssignTaskModal(true)}
-                className="text-xs"
+                className="w-full text-xs"
               >
-                Dispatch Cleaner
+                Dispatch Cleaner / Assign Task
               </Button>
             </div>
           </aside>
-        </>
+        </div>
       )}
 
       {/* Task Assignment Modal */}
@@ -1463,64 +1559,6 @@ export function RoomsPanel() {
                 }}
               >
                 Dispatch Task
-              </Button>
-            </div>
-          </div>
-        </Modal>
-      )}
-
-      {/* View / Print Pass Modal */}
-      {showPrintModal && drawerRoom && (
-        <Modal
-          title={`Digital Room Pass · Room ${drawerRoom.no}`}
-          description="Guest Key Token & Digital Access Summary"
-          onClose={() => setShowPrintModal(false)}
-        >
-          <div className="space-y-4 text-xs">
-            <div className="p-4 rounded-xl bg-white text-ink-950 space-y-3 shadow-lg">
-              <div className="flex items-center justify-between border-b pb-2">
-                <div>
-                  <h4 className="font-bold text-base">THE GRAND ADP</h4>
-                  <p className="text-[11px] text-gray-600">Guest Access Keycard Pass</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-extrabold text-xl text-cyan-600">Room {drawerRoom.no}</p>
-                  <p className="text-[10px] text-gray-500">{drawerRoom.typeFull}</p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-[10px] text-gray-500 uppercase">Registered Guest</p>
-                  <p className="font-bold text-sm text-gray-900">
-                    {drawerRoom.stay?.guest ?? 'Authorized Guest'}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-[10px] text-gray-500 uppercase">Key PIN</p>
-                  <p className="font-mono font-bold text-base text-gray-900">{drawerRoom.pin}</p>
-                </div>
-              </div>
-
-              <div className="p-2.5 rounded-lg bg-gray-100 flex items-center justify-between text-[11px]">
-                <span>Wi-Fi SSID: <strong>GrandADP_Guest</strong></span>
-                <span>Pass: <strong>ADP402Welcome</strong></span>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="subtle" onClick={() => setShowPrintModal(false)}>
-                Close
-              </Button>
-              <Button
-                variant="accent"
-                iconLeft={Printer}
-                onClick={() => {
-                  window.print?.();
-                  setShowPrintModal(false);
-                }}
-              >
-                Print Pass Slip
               </Button>
             </div>
           </div>

@@ -11,6 +11,7 @@ import { nextOperationalReference } from './operational-references.ts';
  */
 import type {
   ComplaintCase,
+  CustomRoomSpec,
   DemoState,
   FolioLine,
   FrontDeskState,
@@ -62,6 +63,15 @@ function feedWith(s: DemoState, role: string, text: string): DemoState['feed'] {
 
 function patchRoom(rooms: RoomRecord[], no: string, patch: Partial<RoomRecord>): RoomRecord[] {
   return rooms.map((r) => (r.no === no ? { ...r, ...patch } : r));
+}
+
+function patchCustomRoom(
+  customRooms: CustomRoomSpec[] | undefined,
+  no: string,
+  patch: Partial<CustomRoomSpec>,
+): CustomRoomSpec[] | undefined {
+  if (!customRooms) return undefined;
+  return customRooms.map((r) => (r.no === no ? { ...r, ...patch } : r));
 }
 
 function patchStay(stays: StayRecord[], id: string, patch: Partial<StayRecord>): StayRecord[] {
@@ -218,6 +228,18 @@ export function checkIn(s: DemoState, stayId: string): FdResult {
         stays: patchStay(s.frontDesk.stays, stayId, { status: 'in_house', ...(stay.prepaid ? { paid: stay.prepaid } : {}) }),
         rooms: patchRoom(s.frontDesk.rooms, stay.room, { occupied: true }),
       },
+      customRooms: patchCustomRoom(s.customRooms, stay.room, {
+        occupied: true,
+        badgeStatus: 'OCCUPIED',
+        guestName: stay.guest,
+        guestPhone: stay.guestPhone,
+        guestEmail: stay.guestEmail,
+        bookingRef: stay.bookingRef,
+        checkInDate: stay.arrival,
+        checkOutDate: stay.departure,
+        vip: Boolean(stay.vip),
+        vipTier: stay.vipTier,
+      }),
       revokedRooms: s.revokedRooms.filter((r) => r !== stay.room),
       feed: feedWith(s, 'Front Desk', `Checked in · ${stay.guest} · Room ${stay.room} · QR session active`),
     },
@@ -296,6 +318,21 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
     next: {
       ...s,
       frontDesk: markCheckedOut(s.frontDesk, stay.room),
+      customRooms: patchCustomRoom(s.customRooms, stay.room, {
+        occupied: false,
+        readiness: 'dirty',
+        dnd: false,
+        badgeStatus: 'CLEANING',
+        guestName: undefined,
+        guestPhone: undefined,
+        guestEmail: undefined,
+        bookingRef: undefined,
+        checkInDate: undefined,
+        checkOutDate: undefined,
+        duration: undefined,
+        vip: false,
+        vipTier: undefined,
+      }),
       revokedRooms: s.revokedRooms.includes(stay.room) ? s.revokedRooms : [...s.revokedRooms, stay.room],
       items: { ...s.items, task_fulfiller: [turnoverItem(stay.room), ...s.items.task_fulfiller] },
       feed: feedWith(s, 'Front Desk', `Checked out · ${stay.guest} · Room ${stay.room} · QR session revoked · turnover dispatched`),
@@ -344,6 +381,36 @@ export function moveRoom(s: DemoState, stayId: string, toRoom: string, reason: s
         }),
         rooms: patchRoom(patchRoom(s.frontDesk.rooms, from, { occupied: false, readiness: 'dirty', dnd: false }), toRoom, { occupied: true }),
       },
+      customRooms: patchCustomRoom(
+        patchCustomRoom(s.customRooms, from, {
+          occupied: false,
+          readiness: 'dirty',
+          dnd: false,
+          badgeStatus: 'CLEANING',
+          guestName: undefined,
+          guestPhone: undefined,
+          guestEmail: undefined,
+          bookingRef: undefined,
+          checkInDate: undefined,
+          checkOutDate: undefined,
+          duration: undefined,
+          vip: false,
+          vipTier: undefined,
+        }),
+        toRoom,
+        {
+          occupied: true,
+          badgeStatus: 'OCCUPIED',
+          guestName: stay.guest,
+          guestPhone: stay.guestPhone,
+          guestEmail: stay.guestEmail,
+          bookingRef: stay.bookingRef,
+          checkInDate: stay.arrival,
+          checkOutDate: stay.departure,
+          vip: Boolean(stay.vip),
+          vipTier: stay.vipTier,
+        },
+      ),
       revokedRooms: [...s.revokedRooms.filter((r) => r !== toRoom), ...(s.revokedRooms.includes(from) ? [] : [from])],
       feed: feedWith(s, 'Front Desk', `Room move · ${stay.guest} · ${from} → ${toRoom} · ${reason.trim()} · old session revoked`),
     },
@@ -538,6 +605,20 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
         stays: [...s.frontDesk.stays, stay],
         rooms: patchRoom(s.frontDesk.rooms, rec.no, arriving ? { readiness: input.roomStatus, occupied: false, note: undefined } : { occupied: true }),
       },
+      customRooms: patchCustomRoom(s.customRooms, rec.no, {
+        occupied: !arriving,
+        readiness: arriving ? input.roomStatus : 'ready',
+        badgeStatus: arriving ? 'READY' : 'OCCUPIED',
+        guestName: guest,
+        guestPhone: contact.phone,
+        guestEmail: contact.email,
+        bookingRef: stay.bookingRef,
+        checkInDate: stay.arrival,
+        checkOutDate: stay.departure,
+        duration: `${nights} Nights · ${stay.guests ?? 1} Guest`,
+        guestsCount: stay.guests ?? 1,
+        vip: Boolean(input.vip),
+      }),
       revokedRooms: arriving ? s.revokedRooms : s.revokedRooms.filter((r) => r !== rec.no),
       feed: feedWith(s, 'Front Desk', `Stay added (demo) · ${guest} · Room ${rec.no} · ${arriving ? 'arriving' : departing ? 'departing today' : 'in house'}`),
     },

@@ -102,6 +102,51 @@ class HotelQrControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/hotels/{hotelId}/qr/url uses trusted Vercel Origin header when present")
+    void testGetHotelQrUrlWithVercelOrigin() throws Exception {
+        HotelQrUrlResponse response = HotelQrUrlResponse.builder()
+                .hotelId(101L)
+                .url("https://hotel-management-application-seven.vercel.app/101")
+                .build();
+
+        when(qrCodeService.getHotelQrUrl(101L, "https://hotel-management-application-seven.vercel.app"))
+                .thenReturn(response);
+
+        mockMvc.perform(get("/api/hotels/101/qr/url")
+                        .header("Origin", "https://hotel-management-application-seven.vercel.app")
+                        .with(authentication(gmAuth(101L, "hotel-a"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.url").value("https://hotel-management-application-seven.vercel.app/101"));
+    }
+
+    @Test
+    @DisplayName("GET /api/hotels/{hotelId}/qr and /qr/url honor explicit Vercel baseUrl parameter")
+    void testGetHotelQrWithExplicitBaseUrlParam() throws Exception {
+        HotelQrUrlResponse response = HotelQrUrlResponse.builder()
+                .hotelId(101L)
+                .url("https://hotel-management-application-seven.vercel.app/101")
+                .build();
+
+        when(qrCodeService.getHotelQrUrl(101L, "https://hotel-management-application-seven.vercel.app"))
+                .thenReturn(response);
+        when(qrCodeService.generateHotelQrCode(eq(101L), anyInt(), anyInt(), eq("https://hotel-management-application-seven.vercel.app")))
+                .thenReturn(FAKE_PNG_BYTES);
+
+        mockMvc.perform(get("/api/hotels/101/qr/url")
+                        .param("baseUrl", "https://hotel-management-application-seven.vercel.app")
+                        .with(authentication(adminAuth())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.url").value("https://hotel-management-application-seven.vercel.app/101"));
+
+        mockMvc.perform(get("/api/hotels/101/qr")
+                        .param("baseUrl", "https://hotel-management-application-seven.vercel.app")
+                        .with(authentication(adminAuth())))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(FAKE_PNG_BYTES));
+    }
+
+    @Test
     @DisplayName("GET /api/hotels/{hotelId}/qr/download returns downloadable PNG attachment for ADMIN")
     void testDownloadHotelQrCodeSuccess() throws Exception {
         when(qrCodeService.generateHotelQrCode(eq(101L), anyInt(), anyInt()))

@@ -39,6 +39,7 @@ interface AuthContextValue {
   devQuickAccessEnabled: boolean;
   devQuickAccessEntries: DevQuickAccessEntry[];
   registerDevQuickAccessEntry: (entry: Omit<DevQuickAccessEntry, 'id' | 'createdAtLabel'>) => void;
+  removeDevQuickAccessEntry: (email: string) => void;
   clearDevQuickAccessEntries: () => void;
 }
 
@@ -196,6 +197,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [devEnabled],
   );
 
+  const removeDevQuickAccessEntry = useCallback((email: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) return;
+    setDevEntries((prev) => {
+      const updated = prev.filter((e) => e.email.toLowerCase() !== normalizedEmail);
+      writeStoredDevEntries(updated);
+      return updated;
+    });
+  }, []);
+
   const clearDevQuickAccessEntries = useCallback(() => {
     setDevEntries([]);
     writeStoredDevEntries([]);
@@ -262,6 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       devQuickAccessEnabled: devEnabled,
       devQuickAccessEntries: devEnabled ? devEntries : [],
       registerDevQuickAccessEntry,
+      removeDevQuickAccessEntry,
       clearDevQuickAccessEntries,
     }),
     [
@@ -275,6 +287,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       devEnabled,
       devEntries,
       registerDevQuickAccessEntry,
+      removeDevQuickAccessEntry,
       clearDevQuickAccessEntries,
     ],
   );

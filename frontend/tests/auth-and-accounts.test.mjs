@@ -74,7 +74,7 @@ describe('2. Login Page Security, Autofill & No Offline Auth Bypass', () => {
     const autofillMatch = loginSrc.match(/const handleQuickFill[\s\S]*?\n  \};/);
     assert.ok(autofillMatch, 'handleQuickFill handler must exist');
     assert.match(autofillMatch[0], /setEmail\(item\.email\)/);
-    assert.match(autofillMatch[0], /setPassword\(item\.pass\)/);
+    assert.match(autofillMatch[0], /setPassword\(hasPass \? item\.pass : ''\)/);
     assert.doesNotMatch(autofillMatch[0], /login\(/);
     assert.doesNotMatch(autofillMatch[0], /router\.push/);
   });
@@ -515,5 +515,96 @@ describe('7. Front Desk Stay Contact, Passwordless Guest QR Login & Auto-Revocat
     assert.match(profileSrc, /guestPhone \?\? stay\?\.guestPhone/);
     assert.match(storeSrc, /checkoutGuestPortalSession\(\)/);
     assert.match(storeSrc, /reconcileFrontDesk\(/);
+  });
+});
+
+
+describe('8. Live QR Base URL, Clean Vacant Rooms, Room Drawer Contact Copy & Quick Access Safety', () => {
+  const origFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = origFetch;
+  });
+
+  it('hotelQrApi.ts normalizes localhost URLs to live Vercel QR login page', async () => {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ hotelId: 1, url: 'http://localhost:3000/1' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+
+    const { fetchHotelQrDestinationUrl, LIVE_PUBLIC_PORTAL_URL } = await import('../src/lib/hotelQrApi.ts');
+    const url = await fetchHotelQrDestinationUrl(1);
+    assert.equal(url, `${LIVE_PUBLIC_PORTAL_URL}/1`);
+
+    const qrImageSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/shared/HotelQrImage.tsx'), 'utf8');
+    assert.doesNotMatch(qrImageSrc, /http:\/\/localhost:3000/);
+  });
+
+  it('inventoryRooms.ts keeps vacant rooms free of guest details and propagates stay contact', () => {
+    const invSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(invSrc, /const activeStay = stay \?\? expectedStay;/);
+    assert.match(invSrc, /const hasRegisteredGuest = Boolean\(activeStay \|\| occupied\);/);
+    assert.match(invSrc, /guestPhone:\s*hasRegisteredGuest \? \(activeStay \? activeStay\.guestPhone : spec\.guestPhone\) : undefined/);
+    assert.match(invSrc, /guestEmail:\s*hasRegisteredGuest \? \(activeStay \? activeStay\.guestEmail : spec\.guestEmail\) : undefined/);
+    assert.match(invSrc, /stay:\s*activeStay/);
+    assert.match(fdSrc, /function patchCustomRoom\(/);
+  });
+
+  it('RoomsPanel.tsx removes scanner/PIN/pass cards and supports copying guest phone & email', () => {
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+
+    assert.doesNotMatch(roomsSrc, /Room Digital Access/);
+    assert.doesNotMatch(roomsSrc, /Regenerate QR/);
+    assert.doesNotMatch(roomsSrc, /View \/ Print Pass/);
+    assert.doesNotMatch(roomsSrc, /\+1 \(555\) 782-1920/);
+    assert.doesNotMatch(roomsSrc, /guest@voyageur\.com/);
+
+    assert.match(roomsSrc, /handleCopyContact\('phone', drawerRoom\.guestPhone\)/);
+    assert.match(roomsSrc, /handleCopyContact\('email', drawerRoom\.guestEmail\)/);
+    assert.match(roomsSrc, /Registered Guest Details/);
+  });
+
+  it('PortalLoginView.tsx filters GUEST presets, removes fake password123 fallback & handles 401 preset cleanup', () => {
+    const loginSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/login/PortalLoginView.tsx'), 'utf8');
+    const authCtxSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/authContext.tsx'), 'utf8');
+
+    assert.doesNotMatch(loginSrc, /password123/);
+    assert.match(loginSrc, /if \(staff\.role === 'GUEST'\) continue;/);
+    assert.match(loginSrc, /hasStoredPass: Boolean\(knownPass\)/);
+    assert.match(loginSrc, /removeDevQuickAccessEntry\(cleanEmail\)/);
+    assert.match(authCtxSrc, /removeDevQuickAccessEntry/);
+  });
+});
+
+
+describe('9. Admin Portal QR Scanners, Centered Modal, Itemized Folio & Unified GM/FD Rooms', () => {
+  it('Admin Dashboard renders inline Property Guest QR Scanners and Test Link inside QR modal', () => {
+    const adminSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'app/admin/dashboard/page.tsx'), 'utf8');
+    const qrApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/hotelQrApi.ts'), 'utf8');
+    const qrImgSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/shared/HotelQrImage.tsx'), 'utf8');
+
+    assert.match(adminSrc, /Property Guest QR Scanners/);
+    assert.match(adminSrc, /downloadHotelQrCode\(hotel\.id,\s*liveUrl\)/);
+    assert.match(adminSrc, /Test Link/);
+    assert.match(qrApiSrc, /buildQrBaseQuery/);
+    assert.match(qrImgSrc, /fetchHotelQrCodeBlobUrl\(hotelId,\s*effectiveDestinationUrl\)/);
+  });
+
+  it('RoomsPanel uses centered rounded modal, clickable itemized Folio Details, and GM reuses RoomsPanel directly', () => {
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
+
+    assert.match(roomsSrc, /items-center justify-center p-4 sm:p-6/);
+    assert.match(roomsSrc, /max-h-\[calc\(100vh-3\.5rem\)\]/);
+    assert.match(roomsSrc, /rounded-\[28px\]/);
+    assert.match(roomsSrc, /setDrawerTab\('folio'\)/);
+    assert.match(roomsSrc, /Itemized Room Folio/);
+    assert.match(roomsSrc, /Back to Overview/);
+
+    assert.match(gmRoomsSrc, /from '@\/components\/frontdesk\/RoomsPanel'/);
+    assert.match(gmRoomsSrc, /return <RoomsPanel \/>;/);
   });
 });

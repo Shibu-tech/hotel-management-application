@@ -3,12 +3,14 @@ package com.hotel.backend.controller;
 import com.hotel.backend.dto.HotelQrDto;
 import com.hotel.backend.dto.HotelQrUrlResponse;
 import com.hotel.backend.service.QRCodeService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.List;
 
 @RestController
@@ -26,8 +28,13 @@ public class HotelQrController {
     public ResponseEntity<byte[]> getHotelQrCode(
             @PathVariable Long hotelId,
             @RequestParam(name = "width", required = false, defaultValue = "0") int width,
-            @RequestParam(name = "height", required = false, defaultValue = "0") int height) {
-        byte[] qrBytes = qrCodeService.generateHotelQrCode(hotelId, width, height);
+            @RequestParam(name = "height", required = false, defaultValue = "0") int height,
+            @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
+        String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
+        byte[] qrBytes = publicOrigin != null
+                ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin)
+                : qrCodeService.generateHotelQrCode(hotelId, width, height);
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
                 .body(qrBytes);
@@ -35,8 +42,14 @@ public class HotelQrController {
 
     @GetMapping("/{hotelId}/qr/url")
     @PreAuthorize("@tenantAuth.canManageHotelQr(authentication, #hotelId)")
-    public ResponseEntity<HotelQrUrlResponse> getHotelQrUrl(@PathVariable Long hotelId) {
-        HotelQrUrlResponse response = qrCodeService.getHotelQrUrl(hotelId);
+    public ResponseEntity<HotelQrUrlResponse> getHotelQrUrl(
+            @PathVariable Long hotelId,
+            @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
+        String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
+        HotelQrUrlResponse response = publicOrigin != null
+                ? qrCodeService.getHotelQrUrl(hotelId, publicOrigin)
+                : qrCodeService.getHotelQrUrl(hotelId);
         return ResponseEntity.ok(response);
     }
 
@@ -45,8 +58,13 @@ public class HotelQrController {
     public ResponseEntity<byte[]> downloadHotelQrCode(
             @PathVariable Long hotelId,
             @RequestParam(name = "width", required = false, defaultValue = "0") int width,
-            @RequestParam(name = "height", required = false, defaultValue = "0") int height) {
-        byte[] qrBytes = qrCodeService.generateHotelQrCode(hotelId, width, height);
+            @RequestParam(name = "height", required = false, defaultValue = "0") int height,
+            @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
+        String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
+        byte[] qrBytes = publicOrigin != null
+                ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin)
+                : qrCodeService.generateHotelQrCode(hotelId, width, height);
         String filename = "hotel-" + hotelId + "-qr.png";
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
@@ -56,8 +74,45 @@ public class HotelQrController {
 
     @GetMapping("/qr")
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<List<HotelQrDto>> getAllHotelsQr() {
-        List<HotelQrDto> list = qrCodeService.getAllHotelsQrInfo();
+    public ResponseEntity<List<HotelQrDto>> getAllHotelsQr(
+            @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            HttpServletRequest request) {
+        String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
+        List<HotelQrDto> list = publicOrigin != null
+                ? qrCodeService.getAllHotelsQrInfo(publicOrigin)
+                : qrCodeService.getAllHotelsQrInfo();
         return ResponseEntity.ok(list);
+    }
+
+    private static String extractPublicHttpsOrigin(HttpServletRequest request, String explicitBaseUrl) {
+        String[] candidates = new String[] {
+                explicitBaseUrl,
+                request != null ? request.getHeader("Origin") : null,
+                request != null ? request.getHeader("Referer") : null
+        };
+        for (String candidate : candidates) {
+            if (candidate == null || candidate.isBlank()) {
+                continue;
+            }
+            try {
+                URI uri = URI.create(candidate.trim());
+                String scheme = uri.getScheme();
+                String host = uri.getHost();
+                if (!"https".equalsIgnoreCase(scheme) || host == null || host.isBlank()) {
+                    continue;
+                }
+                String lowerHost = host.toLowerCase();
+                if ("localhost".equals(lowerHost) || "127.0.0.1".equals(lowerHost)) {
+                    continue;
+                }
+                if (!(lowerHost.equals("hotel-management-application-seven.vercel.app") || lowerHost.endsWith(".vercel.app"))) {
+                    continue;
+                }
+                return uri.getPort() > 0 ? scheme + "://" + host + ":" + uri.getPort() : scheme + "://" + host;
+            } catch (Exception ignored) {
+                // Ignore malformed origin header and continue to next candidate
+            }
+        }
+        return null;
     }
 }

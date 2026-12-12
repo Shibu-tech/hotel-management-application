@@ -136,4 +136,21 @@ class QRCodeServiceTest {
         assertEquals("/api/hotels/101/qr/download", all.get(0).getQrDownloadUrl());
         assertEquals("http://localhost:3000/102", all.get(1).getDestinationUrl());
     }
+
+    @Test
+    @DisplayName("Fallback base URL uses live Vercel portal and overrides localhost when live origin is passed")
+    void testLiveVercelQrBaseFallbackAndOverride() {
+        when(hotelRepository.findById(101L)).thenReturn(Optional.of(hotel101));
+
+        QRCodeService defaultService = new QRCodeService(hotelRepository, "", 300, 300);
+        assertEquals(
+                "https://hotel-management-application-seven.vercel.app/101",
+                defaultService.getHotelQrUrl(101L).getUrl()
+        );
+
+        assertEquals(
+                "https://hotel-management-application-seven.vercel.app/101",
+                qrCodeService.getHotelQrUrl(101L, "https://hotel-management-application-seven.vercel.app").getUrl()
+        );
+    }
 }
