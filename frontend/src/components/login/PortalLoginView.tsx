@@ -25,10 +25,6 @@ import {
   ClipboardCheck,
   FlaskConical,
   Trash2,
-  Sparkles,
-  HeartPulse,
-  Wrench,
-  UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
@@ -127,6 +123,7 @@ const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
         email: 'dispatcher@thegrandadp.com',
         pass: 'dispatch123',
         hotelSlug: 'grand-adp',
+        departmentName: 'Housekeeping',
         icon: Radio,
         accent: 'from-sky-500 to-blue-600',
       },
@@ -147,6 +144,7 @@ const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
         email: 'fulfiller@thegrandadp.com',
         pass: 'task123',
         hotelSlug: 'grand-adp',
+        departmentName: 'Housekeeping',
         icon: ClipboardCheck,
         accent: 'from-emerald-500 to-teal-600',
       },
@@ -243,17 +241,12 @@ const ROLE_LABELS: Record<BackendRole, string> = {
   GUEST: 'Guest',
 };
 
-const QUICK_DEPT_OPTIONS: Array<{
-  slug: 'housekeeping' | 'wellness' | 'maintenance' | 'fnb';
-  label: string;
-  dispatcherDept: DispatcherDepartment;
-  icon: LucideIcon;
-}> = [
-    { slug: 'housekeeping', label: 'Housekeeping', dispatcherDept: 'Housekeeping', icon: Sparkles },
-    { slug: 'wellness', label: 'Spa & Wellness', dispatcherDept: 'Wellness', icon: HeartPulse },
-    { slug: 'maintenance', label: 'Maintenance', dispatcherDept: 'Maintenance & Engineering', icon: Wrench },
-    { slug: 'fnb', label: 'Food & Beverages', dispatcherDept: 'Food & Beverages', icon: UtensilsCrossed },
-  ];
+const DEPT_SLUG_TO_DISPATCHER: Record<string, DispatcherDepartment> = {
+  housekeeping: 'Housekeeping',
+  wellness: 'Wellness',
+  maintenance: 'Maintenance & Engineering',
+  fnb: 'Food & Beverages',
+};
 
 function deptSlugFromName(name?: string | null): string | null {
   if (!name) return null;
@@ -292,8 +285,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [selectedQuickId, setSelectedQuickId] = useState<string | null>(null);
-  const [selectedQuickRole, setSelectedQuickRole] = useState<BackendRole | null>(null);
-  const [selectedDeptSlug, setSelectedDeptSlug] = useState<'housekeeping' | 'wellness' | 'maintenance' | 'fnb'>('housekeeping');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -399,6 +390,11 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       );
       const knownPass = stored?.initialPassword || baseline?.pass || '';
 
+      const resolvedDept =
+        staff.departmentName ??
+        baseline?.departmentName ??
+        (staff.role === 'SUPERVISOR' || staff.role === 'FULFILLER' ? 'Housekeeping' : null);
+
       byEmail.set(staff.email.toLowerCase(), {
         id: `server-${staff.id}`,
         name: staff.name || ROLE_LABELS[staff.role],
@@ -406,7 +402,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
         email: staff.email,
         pass: knownPass,
         hotelSlug: staff.hotelSlug,
-        departmentName: staff.departmentName ?? null,
+        departmentName: resolvedDept,
         icon: roleIcon(staff.role),
         accent: roleAccent(staff.role),
         isSessionCreated: !!stored,
@@ -423,6 +419,18 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
         entry.hotelSlug.toLowerCase() === selectedHotelSlug.toLowerCase();
       if (!matchesHotel) continue;
 
+      const serverMatch = serverStaffPresets.find(
+        (s) => s.email.toLowerCase() === entry.email.toLowerCase(),
+      );
+      const baselineMatch = DEV_BASELINE_ACCOUNTS.find(
+        (b) => b.email.toLowerCase() === entry.email.toLowerCase(),
+      );
+      const resolvedDept =
+        serverMatch?.departmentName ??
+        entry.departmentName ??
+        baselineMatch?.departmentName ??
+        (entry.role === 'SUPERVISOR' || entry.role === 'FULFILLER' ? 'Housekeeping' : null);
+
       byEmail.set(entry.email.toLowerCase(), {
         id: entry.id,
         name: entry.fullName || ROLE_LABELS[entry.role],
@@ -430,7 +438,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
         email: entry.email,
         pass: entry.initialPassword,
         hotelSlug: entry.hotelSlug ?? null,
-        departmentName: entry.departmentName ?? null,
+        departmentName: resolvedDept,
         icon: roleIcon(entry.role),
         accent: roleAccent(entry.role),
         isSessionCreated: true,
@@ -488,15 +496,12 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     setAuthError(null);
     setForgotNotice(null);
     setSelectedQuickId(item.id);
-    setSelectedQuickRole(item.role);
     setEmail(item.email);
     const hasPass = item.hasStoredPass !== false && Boolean(item.pass);
     setPassword(hasPass ? item.pass : '');
     const derived = deptSlugFromName(item.departmentName);
-    if (derived && (derived === 'housekeeping' || derived === 'wellness' || derived === 'maintenance' || derived === 'fnb')) {
-      setSelectedDeptSlug(derived);
-      const matched = QUICK_DEPT_OPTIONS.find((d) => d.slug === derived);
-      if (matched) setActiveDispatcherDept(matched.dispatcherDept);
+    if (derived && DEPT_SLUG_TO_DISPATCHER[derived]) {
+      setActiveDispatcherDept(DEPT_SLUG_TO_DISPATCHER[derived]);
     }
     if (hasPass) {
       setToastMessage(`${ROLE_LABELS[item.role]} email & password filled — click Sign In.`);
@@ -504,12 +509,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       setToastMessage(`${ROLE_LABELS[item.role]} email filled — enter your password manually once to save it.`);
       setTimeout(() => passwordInputRef.current?.focus(), 0);
     }
-  };
-
-  const handleSelectQuickDept = (dept: (typeof QUICK_DEPT_OPTIONS)[number]) => {
-    setSelectedDeptSlug(dept.slug);
-    setActiveDispatcherDept(dept.dispatcherDept);
-    setToastMessage(`Department set to ${dept.label} — click Sign In.`);
   };
 
   /**
@@ -549,10 +548,9 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
       let targetUrl = authUser.redirectUrl || '/login';
       if (authUser.role === 'SUPERVISOR' || authUser.role === 'FULFILLER') {
-        const effectiveDept = deptSlugFromName(authUser.departmentName) || selectedDeptSlug;
-        const matchedOpt = QUICK_DEPT_OPTIONS.find((d) => d.slug === effectiveDept);
-        if (matchedOpt) {
-          setActiveDispatcherDept(matchedOpt.dispatcherDept);
+        const effectiveDept = deptSlugFromName(authUser.departmentName);
+        if (effectiveDept && DEPT_SLUG_TO_DISPATCHER[effectiveDept]) {
+          setActiveDispatcherDept(DEPT_SLUG_TO_DISPATCHER[effectiveDept]);
         }
         if (effectiveDept && !targetUrl.includes('dept=')) {
           targetUrl = `${targetUrl}?dept=${encodeURIComponent(effectiveDept)}`;
@@ -979,53 +977,28 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                             <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
                               {item.email}
                             </div>
-                            {item.hasStoredPass === false ? (
-                              <div className="text-[10px] text-amber-400/90 truncate mt-0.5">
-                                Enter password manually once
-                              </div>
-                            ) : item.departmentName ? (
-                              <div className="text-[10px] text-sky-400 truncate">
-                                {item.departmentName}
-                              </div>
-                            ) : null}
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                              {(item.role === 'SUPERVISOR' || item.role === 'FULFILLER') && item.departmentName && (
+                                <span
+                                  className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
+                                    isLight
+                                      ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                      : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                                  }`}
+                                >
+                                  {item.departmentName}
+                                </span>
+                              )}
+                              {item.hasStoredPass === false && (
+                                <span className="text-[10px] text-amber-400/90 truncate">
+                                  Enter password manually once
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </button>
                       );
                     })}
-                  </div>
-                )}
-
-                {/* Minimal Department Selector when Supervisor or Fulfiller is chosen */}
-                {(selectedQuickRole === 'SUPERVISOR' || selectedQuickRole === 'FULFILLER') && (
-                  <div className="mt-3.5 pt-3.5 border-t border-white/10">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-400">
-                        Select Department ({ROLE_LABELS[selectedQuickRole]})
-                      </span>
-                      <span className="text-[10px] text-slate-400">Applies on Sign In</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {QUICK_DEPT_OPTIONS.map((dept) => {
-                        const DeptIcon = dept.icon;
-                        const active = selectedDeptSlug === dept.slug;
-                        return (
-                          <button
-                            key={dept.slug}
-                            type="button"
-                            onClick={() => handleSelectQuickDept(dept)}
-                            className={`px-2.5 py-2 rounded-xl border text-[11px] font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${active
-                                ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold shadow-xs'
-                                : isLight
-                                  ? 'bg-slate-50 hover:bg-white border-slate-200 text-slate-700'
-                                  : 'bg-[#070d18] hover:bg-white/[0.05] border-white/10 text-slate-300'
-                              }`}
-                          >
-                            <DeptIcon className="w-3.5 h-3.5 shrink-0" />
-                            <span className="truncate">{dept.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
                 )}
               </div>

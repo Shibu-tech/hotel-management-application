@@ -402,6 +402,8 @@ export interface FolioLine {
   date: string;
   disputed?: boolean;
   disputeReason?: string;
+  paid?: boolean;
+  paidAt?: string;
 }
 
 /* ---- Financial Operator & Guest Billing Models (ER_DIAGRAMS Domain 3) ---- */

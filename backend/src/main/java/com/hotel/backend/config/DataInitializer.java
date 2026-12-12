@@ -77,8 +77,9 @@ public class DataInitializer implements CommandLineRunner {
         // Ensure default hotel has baseline departments in dev if it already exists
         hotelRepository.findBySlug("grand-adp").ifPresent(hotel -> {
             seedDepartmentIfMissing(hotel, "Housekeeping");
+            seedDepartmentIfMissing(hotel, "Dining");
             seedDepartmentIfMissing(hotel, "Maintenance");
-            seedDepartmentIfMissing(hotel, "Food and Beverage");
+            seedDepartmentIfMissing(hotel, "Spa");
         });
     }
 

@@ -101,21 +101,22 @@ export function DispatcherSupervisorConsole() {
   const [isEscalateModalOpen, setIsEscalateModalOpen] = useState(false);
   const [isCreateTaskModalOpen, setIsCreateTaskModalOpen] = useState(false);
 
-  // Department state & URL query / DB assignment synchronization
-  const currentDept: DispatcherDepartment = state.activeDispatcherDept || 'Housekeeping';
-  const hasLockedDbDept = Boolean(user?.departmentName);
+  // Department state & URL query / DB assignment synchronization (DB assignment always takes priority)
+  const dbAssignedDept: DispatcherDepartment | null = (() => {
+    const dbDept = (user?.departmentName || '').toLowerCase();
+    if (!dbDept) return null;
+    if (dbDept.includes('well') || dbDept.includes('spa')) return 'Wellness';
+    if (dbDept.includes('maint') || dbDept.includes('eng')) return 'Maintenance & Engineering';
+    if (dbDept.includes('food') || dbDept.includes('bev') || dbDept.includes('f&b') || dbDept.includes('dining')) return 'Food & Beverages';
+    if (dbDept.includes('house')) return 'Housekeeping';
+    return null;
+  })();
+  const currentDept: DispatcherDepartment = dbAssignedDept || state.activeDispatcherDept || 'Housekeeping';
 
   useEffect(() => {
-    const dbDept = (user?.departmentName || '').toLowerCase();
-    if (dbDept) {
-      if (dbDept.includes('well') || dbDept.includes('spa')) {
-        setActiveDispatcherDept('Wellness');
-      } else if (dbDept.includes('maint') || dbDept.includes('eng')) {
-        setActiveDispatcherDept('Maintenance & Engineering');
-      } else if (dbDept.includes('food') || dbDept.includes('bev') || dbDept.includes('f&b')) {
-        setActiveDispatcherDept('Food & Beverages');
-      } else if (dbDept.includes('house')) {
-        setActiveDispatcherDept('Housekeeping');
+    if (dbAssignedDept) {
+      if (state.activeDispatcherDept !== dbAssignedDept) {
+        setActiveDispatcherDept(dbAssignedDept);
       }
       return;
     }
@@ -127,13 +128,13 @@ export function DispatcherSupervisorConsole() {
         setActiveDispatcherDept('Wellness');
       } else if (deptParam === 'maintenance' || deptParam === 'engineering') {
         setActiveDispatcherDept('Maintenance & Engineering');
-      } else if (deptParam === 'fnb' || deptParam === 'food' || deptParam === 'beverage') {
+      } else if (deptParam === 'fnb' || deptParam === 'food' || deptParam === 'beverage' || deptParam === 'dining') {
         setActiveDispatcherDept('Food & Beverages');
       } else if (deptParam === 'housekeeping' || deptParam === 'hk') {
         setActiveDispatcherDept('Housekeeping');
       }
     }
-  }, [setActiveDispatcherDept, user?.departmentName]);
+  }, [dbAssignedDept, setActiveDispatcherDept, state.activeDispatcherDept]);
 
   // Redirect away from department-specific tabs if switched to other departments
   useEffect(() => {
@@ -432,29 +433,15 @@ export function DispatcherSupervisorConsole() {
               </button>
             </div>
 
-            {/* Compact Department Selector (editable when account has no locked DB department) */}
+            {/* Locked Department Badge (assigned per account; cannot switch without re-login) */}
             {!sidebarCollapsed && (
               <div className="px-2 pt-1 pb-2 border-b border-white/[0.06]">
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1">
                   Department
                 </label>
-                {hasLockedDbDept ? (
-                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-400/10 border border-amber-400/30 text-xs font-semibold text-amber-300 truncate">
-                    {user?.departmentName}
-                  </div>
-                ) : (
-                  <select
-                    aria-label="Select department"
-                    value={currentDept}
-                    onChange={(e) => setActiveDispatcherDept(e.target.value as DispatcherDepartment)}
-                    className="w-full px-2.5 py-1.5 rounded-xl bg-ink-950/90 border border-white/15 text-xs font-semibold text-white focus:outline-none focus:border-amber-400 cursor-pointer"
-                  >
-                    <option value="Housekeeping">Housekeeping</option>
-                    <option value="Wellness">Spa &amp; Wellness</option>
-                    <option value="Maintenance & Engineering">Maintenance &amp; Engineering</option>
-                    <option value="Food & Beverages">Food &amp; Beverages</option>
-                  </select>
-                )}
+                <div className="px-2.5 py-1.5 rounded-xl bg-amber-400/10 border border-amber-400/30 text-xs font-semibold text-amber-300 truncate">
+                  {user?.departmentName || currentDept}
+                </div>
               </div>
             )}
 

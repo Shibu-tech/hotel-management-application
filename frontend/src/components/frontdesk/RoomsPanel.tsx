@@ -42,7 +42,8 @@ import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
-import type { RoomRecord, StayRecord, Readiness, Tone } from '@/types/demo';
+import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
+import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
   ready: 'success',
@@ -98,7 +99,7 @@ export interface RoomTileData {
 }
 
 export function RoomsPanel() {
-  const { state, currentHotelSlug } = useDemo();
+  const { state, currentHotelSlug, fdAction, notify } = useDemo();
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
   const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
@@ -114,6 +115,7 @@ export function RoomsPanel() {
   const [drawerRoomNo, setDrawerRoomNo] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'tasks' | 'timeline'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
+  const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
 
   // Quick Task Modal
   const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
@@ -218,6 +220,7 @@ export function RoomsPanel() {
   const openRoomDrawer = (no: string) => {
     setDrawerRoomNo(no);
     setDrawerTab('overview');
+    setSelectedFolioIds({});
     if (typeof window !== 'undefined') {
       window.history.pushState(
         { staffRole: 'front-desk', tab: 'rooms', roomDrawer: no },
@@ -1058,7 +1061,19 @@ export function RoomsPanel() {
                         </div>
                         <div className="flex items-center gap-1.5 text-right">
                           <span className="font-bold text-emerald-400 text-xs">
-                            {drawerRoom.folioBalance ?? '₹0.00 (Settled)'}
+                            {(() => {
+                              const storeLines = state.folios?.[drawerRoom.no];
+                              if (storeLines && storeLines.length > 0) {
+                                const total = storeLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+                                const paidLines = storeLines.filter((l) => l.paid).reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+                                const paid = Math.max(paidLines, drawerRoom.stay?.paid ?? 0);
+                                const due = Math.max(0, Math.round((total - paid) * 100) / 100);
+                                return due > 0
+                                  ? `₹${due.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                  : '₹0.00 (Settled)';
+                              }
+                              return drawerRoom.folioBalance ?? '₹0.00 (Settled)';
+                            })()}
                           </span>
                           {drawerRoom.stay?.cardMask && (
                             <span className="text-[10px] text-mist-400 font-mono">
@@ -1258,8 +1273,8 @@ export function RoomsPanel() {
 
               {/* TAB 2: ITEMIZED FOLIO DETAIL VIEW */}
               {drawerTab === 'folio' && (() => {
-                const rawStoreLines = state.folios?.[drawerRoom.no] ?? [];
-                const arrivalCharges =
+                const rawStoreLines: FolioLine[] = state.folios?.[drawerRoom.no] ?? [];
+                const arrivalCharges: FolioLine[] =
                   rawStoreLines.length === 0 && drawerRoom.stay?.charges?.length
                     ? drawerRoom.stay.charges.map((c, idx) => ({
                         id: `pending-${idx}`,
@@ -1272,7 +1287,7 @@ export function RoomsPanel() {
                 const fallbackNumericBalance = parseFloat(
                   String(drawerRoom.folioBalance || '').replace(/[^0-9.]/g, ''),
                 );
-                const lines =
+                const lines: FolioLine[] =
                   rawStoreLines.length > 0
                     ? rawStoreLines
                     : arrivalCharges.length > 0
@@ -1292,8 +1307,96 @@ export function RoomsPanel() {
                 const formatInr = (n: number) =>
                   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
                 const totalCharges = lines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                const paidAmount = drawerRoom.stay?.paid ?? 0;
+                const paidFromLines = lines
+                  .filter((l) => l.paid)
+                  .reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+                const stayPaid = drawerRoom.stay?.paid ?? 0;
+                const paidAmount = Math.max(paidFromLines, stayPaid);
+                const allSettled = totalCharges > 0 && paidAmount >= totalCharges;
+                const unpaidLines = allSettled ? [] : lines.filter((l) => !l.paid);
+                const paidLines = allSettled ? lines : lines.filter((l) => l.paid);
+                const selectedLines = unpaidLines.filter((l) => selectedFolioIds[l.id]);
+                const selectedAmount = Math.round(selectedLines.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
                 const outstanding = Math.max(0, Math.round((totalCharges - paidAmount) * 100) / 100);
+                const projectedPaid = Math.min(totalCharges, Math.round((paidAmount + selectedAmount) * 100) / 100);
+                const projectedBalance = Math.max(0, Math.round((totalCharges - projectedPaid) * 100) / 100);
+
+                const toggleLine = (id: string) => {
+                  setSelectedFolioIds((prev) => ({ ...prev, [id]: !prev[id] }));
+                };
+
+                const toggleSelectAllUnpaid = () => {
+                  const allSelected = unpaidLines.length > 0 && unpaidLines.every((l) => selectedFolioIds[l.id]);
+                  if (allSelected) {
+                    setSelectedFolioIds({});
+                  } else {
+                    const next: Record<string, boolean> = {};
+                    unpaidLines.forEach((l) => {
+                      next[l.id] = true;
+                    });
+                    setSelectedFolioIds(next);
+                  }
+                };
+
+                const handleConfirmFolioPayment = () => {
+                  if (selectedLines.length === 0) return;
+                  const paidIds = new Set(selectedLines.map((l) => l.id));
+                  const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                  const nextPaidTotal = Math.round((paidAmount + selectedAmount) * 100) / 100;
+                  const nextOutstanding = Math.max(0, Math.round((totalCharges - nextPaidTotal) * 100) / 100);
+                  const nextBalanceLabel = nextOutstanding > 0 ? formatInr(nextOutstanding) : '₹0.00 (Settled)';
+
+                  fdAction((s) => {
+                    const nextFolios = {
+                      ...(s.folios ?? {}),
+                      [drawerRoom.no]: lines.map((l) =>
+                        paidIds.has(l.id) ? { ...l, paid: true, paidAt: nowLabel } : l,
+                      ),
+                    };
+                    const nextStays = (s.frontDesk?.stays ?? []).map((st) => {
+                      if (
+                        st.room === drawerRoom.no &&
+                        (st.status === 'in_house' || st.status === 'expected')
+                      ) {
+                        return { ...st, paid: nextPaidTotal };
+                      }
+                      return st;
+                    });
+                    const hasCustom = (s.customRooms ?? []).some((cr) => cr.no === drawerRoom.no);
+                    const nextCustomRooms = hasCustom
+                      ? (s.customRooms ?? []).map((cr) =>
+                          cr.no === drawerRoom.no ? { ...cr, folioBalance: nextBalanceLabel } : cr,
+                        )
+                      : s.customRooms;
+
+                    return {
+                      next: {
+                        ...s,
+                        folios: nextFolios,
+                        frontDesk: { ...s.frontDesk, stays: nextStays },
+                        customRooms: nextCustomRooms,
+                        feed: [
+                          {
+                            id: `folio-pay-${Date.now()}`,
+                            at: nowLabel,
+                            role: 'Front Desk',
+                            text: `Folio payment confirmed · Room ${drawerRoom.no} · ${formatInr(selectedAmount)} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
+                          },
+                          ...(s.feed ?? []),
+                        ].slice(0, 30),
+                      },
+                      message: `Confirmed ${formatInr(selectedAmount)} payment for Room ${drawerRoom.no}.`,
+                    };
+                  });
+
+                  setSelectedFolioIds({});
+
+                  if (currentHotelSlug) {
+                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, nextBalanceLabel).catch(() => {
+                      // Local state already updated; backend sync is best-effort for demo/seed rooms
+                    });
+                  }
+                };
 
                 return (
                   <div className="space-y-4">
@@ -1345,6 +1448,11 @@ export function RoomsPanel() {
                         <div className="text-[10px] text-mist-400 uppercase font-semibold">Paid</div>
                         <div className="text-xs sm:text-sm font-bold text-emerald-400 tabular-nums mt-0.5">
                           {formatInr(paidAmount)}
+                          {selectedAmount > 0 && (
+                            <span className="block text-[10px] text-amber-300">
+                              + {formatInr(selectedAmount)}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.02]">
@@ -1352,44 +1460,138 @@ export function RoomsPanel() {
                         <div
                           className={cn(
                             'text-xs sm:text-sm font-bold tabular-nums mt-0.5',
-                            outstanding > 0 ? 'text-amber-300' : 'text-emerald-400',
+                            (selectedAmount > 0 ? projectedBalance : outstanding) > 0
+                              ? 'text-amber-300'
+                              : 'text-emerald-400',
                           )}
                         >
-                          {formatInr(outstanding)}
+                          {formatInr(selectedAmount > 0 ? projectedBalance : outstanding)}
                         </div>
                       </div>
                     </div>
 
-                    {/* Itemized Folio Charge Lines */}
+                    {/* Unpaid Itemized Folio Charge Lines (Check separately to add to Paid) */}
                     <div className="rounded-2xl border border-white/10 bg-white/[0.02] overflow-hidden">
                       <div className="px-3.5 py-2.5 border-b border-white/10 bg-white/[0.02] flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-mist-400">
-                        <span>Charge Item &amp; Date</span>
-                        <span>Amount</span>
+                        <span>Unpaid Items (Check to Pay)</span>
+                        {unpaidLines.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={toggleSelectAllUnpaid}
+                            className="text-amber-300 hover:text-amber-200 transition cursor-pointer normal-case font-semibold"
+                          >
+                            {unpaidLines.every((l) => selectedFolioIds[l.id]) ? 'Clear All' : 'Select All'}
+                          </button>
+                        ) : (
+                          <span>Amount</span>
+                        )}
                       </div>
 
                       {lines.length === 0 ? (
                         <div className="p-5 text-center text-mist-400 text-xs">
                           No itemized folio charges posted for Room {drawerRoom.no} yet.
                         </div>
+                      ) : unpaidLines.length === 0 ? (
+                        <div className="p-4 text-center text-emerald-400 text-xs font-semibold">
+                          All folio items are paid and settled.
+                        </div>
                       ) : (
                         <ul className="divide-y divide-white/[0.07]">
-                          {lines.map((line) => (
-                            <li key={line.id} className="px-3.5 py-3 flex items-start justify-between gap-3">
+                          {unpaidLines.map((line) => {
+                            const isChecked = Boolean(selectedFolioIds[line.id]);
+                            return (
+                              <li key={line.id}>
+                                <label
+                                  className={cn(
+                                    'px-3.5 py-3 flex items-start justify-between gap-3 cursor-pointer transition',
+                                    isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
+                                  )}
+                                >
+                                  <div className="flex items-start gap-2.5 min-w-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() => toggleLine(line.id)}
+                                      className="mt-0.5 h-4 w-4 rounded border-white/25 bg-white/5 text-emerald-500 focus:ring-emerald-400 cursor-pointer accent-emerald-500"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="font-semibold text-white text-xs flex flex-wrap items-center gap-1.5">
+                                        <span>{line.label}</span>
+                                        {line.disputed && <Badge tone="warning">Disputed</Badge>}
+                                      </div>
+                                      <div className="text-[11px] text-mist-400 mt-0.5">{line.date}</div>
+                                    </div>
+                                  </div>
+                                  <span className="font-bold tabular-nums text-xs text-mist-100 shrink-0">
+                                    {line.amount === 0 ? 'Complimentary (₹0.00)' : formatInr(line.amount)}
+                                  </span>
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+
+                    {/* Paid Section & Confirm Payment */}
+                    {(paidLines.length > 0 || selectedLines.length > 0) && (
+                      <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] overflow-hidden">
+                        <div className="px-3.5 py-2.5 border-b border-emerald-500/20 flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-emerald-300">
+                          <span>Paid Section</span>
+                          <span>
+                            {formatInr(projectedPaid)} / {formatInr(totalCharges)}
+                          </span>
+                        </div>
+                        <ul className="divide-y divide-emerald-500/15">
+                          {selectedLines.map((line) => (
+                            <li key={`sel-${line.id}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-amber-500/[0.06]">
                               <div className="min-w-0">
-                                <div className="font-semibold text-white text-xs flex flex-wrap items-center gap-1.5">
+                                <div className="font-semibold text-white text-xs flex items-center gap-1.5">
                                   <span>{line.label}</span>
-                                  {line.disputed && <Badge tone="warning">Disputed</Badge>}
+                                  <Badge tone="warning">Selected</Badge>
                                 </div>
-                                <div className="text-[11px] text-mist-400 mt-0.5">{line.date}</div>
+                                <div className="text-[11px] text-mist-400">{line.date}</div>
                               </div>
-                              <span className="font-bold tabular-nums text-xs text-mist-100 shrink-0">
-                                {line.amount === 0 ? 'Complimentary (₹0.00)' : formatInr(line.amount)}
+                              <span className="font-bold tabular-nums text-xs text-amber-300 shrink-0">
+                                +{formatInr(line.amount)}
+                              </span>
+                            </li>
+                          ))}
+                          {paidLines.map((line) => (
+                            <li key={`paid-${line.id}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-mist-200 text-xs flex items-center gap-1.5">
+                                  <span>{line.label}</span>
+                                  <Badge tone="success">Paid</Badge>
+                                </div>
+                                <div className="text-[11px] text-mist-400">
+                                  {line.paidAt ? `Confirmed at ${line.paidAt}` : line.date}
+                                </div>
+                              </div>
+                              <span className="font-bold tabular-nums text-xs text-emerald-300 shrink-0">
+                                {formatInr(line.amount)}
                               </span>
                             </li>
                           ))}
                         </ul>
-                      )}
-                    </div>
+
+                        {selectedLines.length > 0 && (
+                          <div className="p-3 border-t border-emerald-500/20 bg-white/[0.02] flex items-center justify-between gap-3">
+                            <div className="text-xs text-mist-200">
+                              Adding <strong className="text-emerald-300">{formatInr(selectedAmount)}</strong> ({selectedLines.length} item{selectedLines.length === 1 ? '' : 's'}) to Paid
+                            </div>
+                            <Button
+                              variant="accent"
+                              size="sm"
+                              iconLeft={CheckCircle2}
+                              onClick={handleConfirmFolioPayment}
+                            >
+                              Confirm Payment
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {drawerRoom.stay?.cardMask && (
                       <p className="text-[11px] text-mist-400 text-right font-mono">

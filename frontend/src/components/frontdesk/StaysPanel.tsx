@@ -17,13 +17,11 @@ import {
   ShieldCheck,
   User,
   UserCheck,
-  Smartphone,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
-import { LivePassDialog } from '@/components/frontdesk/LivePassDialog';
 import { READINESS_TONE } from '@/components/frontdesk/RoomsPanel';
 import { ApiError } from '@/lib/authApi';
 import {
@@ -57,7 +55,7 @@ import { cn } from '@/lib/utils';
 import type { RoomRecord, StayRecord } from '@/types/demo';
 
 type Filter = 'all' | 'arrivals' | 'inhouse' | 'departures';
-type Dialog = { kind: 'verify' | 'checkout' | 'move' | 'livepass'; stayId: string } | { kind: 'add' } | null;
+type Dialog = { kind: 'verify' | 'checkout' | 'move'; stayId: string } | { kind: 'add' } | null;
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'all', label: 'All (Booked)' },
@@ -226,7 +224,6 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
           }}
         />
       )}
-      {dialog?.kind === 'livepass' && dialogStay && <LivePassDialog stay={dialogStay} onClose={() => setDialog(null)} />}
     </Panel>
   );
 }
@@ -246,7 +243,7 @@ function checkInHint(stay: StayRecord, room: RoomRecord | undefined, blocker: st
   return 'Not ready yet';
 }
 
-function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verify' | 'checkout' | 'move' | 'livepass') => void }) {
+function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verify' | 'checkout' | 'move') => void }) {
   const { state, fdAction, currentHotelSlug, notify } = useDemo();
   const [cleanerAssigned, setCleanerAssigned] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
@@ -388,9 +385,6 @@ function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verif
           )}
           {stay.status === 'in_house' && (
             <>
-              <Button size="sm" variant="subtle" iconLeft={Smartphone} onClick={() => onDialog('livepass')}>
-                Live Pass
-              </Button>
               <Button size="sm" variant="ghost" iconLeft={ArrowRightLeft} onClick={() => onDialog('move')}>
                 Move room
               </Button>
@@ -401,9 +395,6 @@ function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verif
           )}
           {stay.status === 'checked_out' && (
             <>
-              <Button size="sm" variant="subtle" iconLeft={Smartphone} onClick={() => onDialog('livepass')}>
-                Live Pass
-              </Button>
               <Button
                 size="sm"
                 variant={cleanerAssigned ? 'ghost' : 'accent'}

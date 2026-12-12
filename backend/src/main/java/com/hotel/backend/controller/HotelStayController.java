@@ -47,4 +47,13 @@ public class HotelStayController {
             @Valid @RequestBody MoveStayRequest request) {
         return ResponseEntity.ok(hotelStayService.moveStay(slug, request));
     }
+
+    @PatchMapping("/{roomNumber}/folio-balance")
+    public ResponseEntity<RoomDto> updateFolioBalance(
+            @PathVariable String slug,
+            @PathVariable String roomNumber,
+            @RequestBody java.util.Map<String, String> payload) {
+        String folioBalance = payload != null ? payload.get("folioBalance") : null;
+        return ResponseEntity.ok(hotelStayService.updateFolioBalance(slug, roomNumber, folioBalance));
+    }
 }
