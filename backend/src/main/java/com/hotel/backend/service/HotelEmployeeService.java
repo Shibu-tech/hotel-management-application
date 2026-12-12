@@ -191,11 +191,11 @@ public class HotelEmployeeService {
 
     private Department resolveAndValidateDepartment(Hotel hotel, Role role, Long departmentId) {
         boolean requiresDepartment = (role == Role.SUPERVISOR || role == Role.FULFILLER);
-        if (departmentId == null) {
-            if (requiresDepartment) {
-                throw new IllegalArgumentException("A department is required for role " + role + ".");
-            }
+        if (!requiresDepartment) {
             return null;
+        }
+        if (departmentId == null) {
+            throw new IllegalArgumentException("A department is required for role " + role + ".");
         }
 
         Department dept = departmentRepository.findByIdAndHotelId(departmentId, hotel.getId())

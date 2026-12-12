@@ -64,3 +64,18 @@ export async function moveHotelStay(slug: string, payload: MoveStayPayload): Pro
   });
   return parseApiJson(res);
 }
+
+export async function updateHotelFolioBalance(
+  slug: string,
+  roomNumber: string,
+  folioBalance: string,
+): Promise<unknown> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/stays/${encodeURIComponent(roomNumber)}/folio-balance`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ folioBalance }),
+    },
+  );
+  return parseApiJson(res);
+}

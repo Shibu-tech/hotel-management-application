@@ -267,6 +267,16 @@ public class HotelStayService {
         });
     }
 
+    @Transactional
+    public RoomDto updateFolioBalance(String slug, String roomNumber, String folioBalance) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Room " + cleanRoomNo + " not found."));
+        room.setFolioBalance(cleanOptional(folioBalance));
+        return RoomDto.fromEntity(roomRepository.save(room));
+    }
+
     private Hotel findHotelOrThrow(String slug) {
         if (slug == null || slug.isBlank()) {
             throw new ResourceNotFoundException("Hotel slug is required.");

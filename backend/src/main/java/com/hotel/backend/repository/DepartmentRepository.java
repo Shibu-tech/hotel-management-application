@@ -14,6 +14,7 @@ public interface DepartmentRepository extends JpaRepository<Department, Long> {
     List<Department> findByHotelIdOrderByNameAsc(Long hotelId);
     List<Department> findByHotelIdAndActiveTrueOrderByNameAsc(Long hotelId);
     Optional<Department> findByIdAndHotelId(Long id, Long hotelId);
+    Optional<Department> findByHotelIdAndNameIgnoreCase(Long hotelId, String name);
     boolean existsByHotelIdAndNameIgnoreCase(Long hotelId, String name);
     boolean existsByHotelIdAndNameIgnoreCaseAndIdNot(Long hotelId, String name, Long id);
 
