@@ -3,6 +3,8 @@ package com.hotel.backend.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
+
 public class UpsertStayRequest {
 
     @NotBlank(message = "Room number is required.")
@@ -26,6 +28,10 @@ public class UpsertStayRequest {
     private String bookingRef;
     private String folioBalance;
     private boolean vip;
+    private String idDocType;
+    private String idDocNumber;
+    private boolean earlyCheckIn;
+    private BigDecimal earlyCheckInFee;
 
     public UpsertStayRequest() {}
 
@@ -73,4 +79,16 @@ public class UpsertStayRequest {
 
     public boolean isVip() { return vip; }
     public void setVip(boolean vip) { this.vip = vip; }
+
+    public String getIdDocType() { return idDocType; }
+    public void setIdDocType(String idDocType) { this.idDocType = idDocType; }
+
+    public String getIdDocNumber() { return idDocNumber; }
+    public void setIdDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; }
+
+    public boolean isEarlyCheckIn() { return earlyCheckIn; }
+    public void setEarlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; }
+
+    public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
+    public void setEarlyCheckInFee(BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; }
 }

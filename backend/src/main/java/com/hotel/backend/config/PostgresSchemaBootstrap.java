@@ -15,11 +15,9 @@ import java.sql.Statement;
 /**
  * Guarantees idempotent PostgreSQL schema migrations (room_types,
  * guest_id_types,
- * room_service_requests, room_service_events, dishes, and stay/ID columns on
- * rooms)
- * run BEFORE Hibernate validates entities, even when cloud hosts use
- * ddl-auto=validate.
- * Skips H2 test databases.
+ * and stay/ID columns on rooms) run BEFORE Hibernate validates entities, even
+ * when
+ * cloud hosts override spring.sql.init.mode=never. Skips H2 test databases.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -114,10 +112,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                             version BIGINT NOT NULL
                         )
                         """);
-                st.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_room_service_stay ON room_service_requests(hotel_id, room_number, stay_ref)");
-                st.execute(
-                        "CREATE INDEX IF NOT EXISTS idx_room_service_department ON room_service_requests(hotel_id, department_id, created_at)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_stay ON room_service_requests(hotel_id, room_number, stay_ref)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_department ON room_service_requests(hotel_id, department_id, created_at)");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_events (
@@ -162,8 +158,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_category ON dishes (hotel_id, category)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_available ON dishes (hotel_id, is_available)");
             }
-            log.info(
-                    "Verified PostgreSQL schema migrations for room_types, guest_id_types, rooms, room_service_requests, room_service_events, and dishes.");
+            log.info("Verified PostgreSQL schema migrations for room_types, guest_id_types, rooms, room_service_requests, room_service_events, and dishes.");
         } catch (Exception ex) {
             log.warn("Could not apply PostgreSQL schema bootstrap automatically: {}", ex.getMessage());
         }

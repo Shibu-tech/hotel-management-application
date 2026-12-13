@@ -285,7 +285,7 @@ describe('5. Production API URL Normalization & Same-Origin Vercel Rewrite Proxy
     assert.equal(normalizeApiBaseUrl(''), 'http://localhost:8080/api');
   });
 
-  it('uses same-origin /api proxy on HTTPS cross-origin deployments (Vercel -> Render) and normalized direct URL on localhost', async () => {
+  it('uses same-origin /api proxy for cross-origin API URLs (Vercel -> Render and localhost -> Render) and keeps direct same-origin URL', async () => {
     const { getApiBaseUrl } = await import('../src/lib/authApi.ts');
 
     process.env.NEXT_PUBLIC_API_URL = 'https://hotel-management-application-4v49.onrender.com';
@@ -303,13 +303,15 @@ describe('5. Production API URL Normalization & Same-Origin Vercel Rewrite Proxy
         origin: 'http://localhost:3000',
       },
     };
-    assert.equal(getApiBaseUrl(), 'https://hotel-management-application-4v49.onrender.com/api');
+    assert.equal(getApiBaseUrl(), '/api');
+
+    process.env.NEXT_PUBLIC_API_URL = 'http://localhost:3000/api';
+    assert.equal(getApiBaseUrl(), 'http://localhost:3000/api');
   });
 
-  it('next.config.mjs defines /api/:path* rewrite for production cookie & CSRF compatibility', () => {
-    const nextConfigSrc = fs.readFileSync(path.resolve(__dirname, '../next.config.mjs'), 'utf8');
-    assert.match(nextConfigSrc, /async rewrites\(\)/);
-    assert.match(nextConfigSrc, /source:\s*['"]\/api\/:path\*['"]/);
+  it('defines Next.js /api/[...path]/route.ts proxy for production cookie & CSRF compatibility', () => {
+    const routePath = path.join(FRONTEND_SRC, 'app/api/[...path]/route.ts');
+    assert.ok(fs.existsSync(routePath));
   });
 });
 
@@ -605,6 +607,91 @@ describe('9. Admin Portal QR Scanners, Centered Modal, Itemized Folio & Unified 
     assert.match(roomsSrc, /Back to Overview/);
 
     assert.match(gmRoomsSrc, /from '@\/components\/frontdesk\/RoomsPanel'/);
-    assert.match(gmRoomsSrc, /return <RoomsPanel \/>;/);
+    assert.match(gmRoomsSrc, /return <RoomsPanel canManageInventory \/>;/);
+  });
+});
+
+
+describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-Pricing', () => {
+  it('ManageRoomsModal manages backend room types with prices and removes Occupancy selector', () => {
+    const modalSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/ManageRoomsModal.tsx'), 'utf8');
+    const typesApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/hotelRoomTypesApi.ts'), 'utf8');
+
+    assert.match(typesApiSrc, /export async function fetchHotelRoomTypes/);
+    assert.match(typesApiSrc, /export async function addHotelRoomType/);
+    assert.match(typesApiSrc, /export async function updateHotelRoomTypePrice/);
+    assert.match(typesApiSrc, /export async function deleteHotelRoomType/);
+
+    assert.doesNotMatch(modalSrc, /newRoomOccupied/);
+    assert.doesNotMatch(modalSrc, /Occupancy/i);
+    assert.match(modalSrc, /Room Types/);
+    assert.match(modalSrc, /addHotelRoomType/);
+    assert.match(modalSrc, /deleteHotelRoomType/);
+    assert.match(modalSrc, /updateHotelRoomTypePrice/);
+    assert.match(modalSrc, /Price \/ Night/);
+  });
+
+  it('StaysPanel selects room type then vacant room, enforces ID, Early Check-In folio fee, 10-digit Indian phone & removes QR Portal Active badge', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(staysSrc, /fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /fetchHotelIdTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /verifyHotelStayId\(/);
+    assert.match(staysSrc, /Room number \(vacant\)/);
+    assert.match(staysSrc, /label: 'Arrived'/);
+    assert.doesNotMatch(staysSrc, /QR Portal Active/);
+    assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
+    assert.match(staysSrc, /folioBalance:\s*price/);
+    assert.match(fdSrc, /Fixed Room Tariff/);
+    assert.match(fdSrc, /Early Check-In Fee/);
+    assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
+    assert.match(storeSrc, /be-folio-/);
+    assert.match(roomsSrc, /canManageInventory = false/);
+    assert.match(gmRoomsSrc, /canManageInventory/);
+  });
+});
+
+
+describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hotel State', () => {
+  it('CheckoutDialog supports one-by-one & Select All itemized folio settlement and blocks unpaid checkout', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(fdSrc, /export function confirmFolioLinesPayment\(/);
+    assert.match(fdSrc, /export function resolveStayFolioLines\(/);
+    assert.match(staysSrc, /confirmFolioLinesPayment\(/);
+    assert.match(staysSrc, /Unpaid Bills \(Check to Collect\)/);
+    assert.match(staysSrc, /Select All/);
+    assert.match(staysSrc, /Confirm Payment/);
+    assert.match(staysSrc, /disabled=\{hasOutstanding \|\| busy\}/);
+    assert.match(staysSrc, /updateHotelFolioBalance\(currentHotelSlug/);
+    assert.doesNotMatch(roomsSrc, /QR Login Active/);
+    assert.doesNotMatch(staysSrc, /QR Portal Active/);
+  });
+
+  it('StaysPanel shares hotel ID types between AddStayDialog and VerifyIdDialog', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    assert.match(staysSrc, /function IdTypeSelector\(/);
+    assert.match(staysSrc, /<IdTypeSelector[\s\S]*?idPrefix="verify"/);
+    assert.match(staysSrc, /<IdTypeSelector[\s\S]*?idPrefix="add"/);
+  });
+
+  it('store.tsx initializes fresh new hotel tenants cleanly without mockData leaks', () => {
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const lfSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskLostFoundPanel.tsx'), 'utf8');
+    const notifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/NotificationsPanel.tsx'), 'utf8');
+    const remSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/GuestRemindersPanel.tsx'), 'utf8');
+
+    assert.match(storeSrc, /else if \(initialSlug !== 'grand-adp'\) \{\s*setStoredState\(seedFreshTenantState\(initialSlug, initialName\)\);/);
+    assert.match(storeSrc, /staffAccounts:\s*\[\]/);
+    assert.match(storeSrc, /auditTrail:\s*\[\]/);
+    assert.match(lfSrc, /isDemoHotel \? INITIAL_CLAIMS : \[\]/);
+    assert.match(notifSrc, /isDemoHotel \? INITIAL_NOTIFICATIONS : \[\]/);
+    assert.match(remSrc, /isDemoHotel \? \[/);
   });
 });

@@ -147,7 +147,8 @@ const VIP_PROFILES_DATA: Record<string, VipDetailedProfile> = {
 };
 
 export function VipPreviewPanel({ onSwitchTab: _onSwitchTab }: { onSwitchTab?: (tab: string) => void }) {
-  const { state, fdAction } = useDemo();
+  const { state, fdAction, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
 
   // Active top-level subtab: 'profiles' vs 'requests'
   const [activeSubTab, setActiveSubTab] = useState<'profiles' | 'requests'>('profiles');
@@ -226,11 +227,12 @@ export function VipPreviewPanel({ onSwitchTab: _onSwitchTab }: { onSwitchTab?: (
   };
 
   const handleOpenDetailedProfile = (st: StayRecord) => {
-    const existing =
-      VIP_PROFILES_DATA[st.id] ??
-      Object.values(VIP_PROFILES_DATA).find(
-        (p) => p.room === st.room || p.guest.toLowerCase() === st.guest.toLowerCase()
-      );
+    const existing = isDemoHotel
+      ? (VIP_PROFILES_DATA[st.id] ??
+        Object.values(VIP_PROFILES_DATA).find(
+          (p) => p.room === st.room || p.guest.toLowerCase() === st.guest.toLowerCase(),
+        ))
+      : undefined;
 
     if (existing) {
       setSelectedVipProfile({
@@ -238,32 +240,32 @@ export function VipPreviewPanel({ onSwitchTab: _onSwitchTab }: { onSwitchTab?: (
         verifiedBy: st.verifiedBy || existing.verifiedBy || 'Front Desk',
       });
     } else {
-      // Dynamic profile fallback
+      const stayFolioTotal = (state.folios?.[st.room] ?? []).reduce((sum, l) => sum + l.amount, 0);
       setSelectedVipProfile({
         id: st.id,
-        guestId: `VIP-REG-${st.room}`,
+        guestId: st.bookingRef || `VIP-REG-${st.room}`,
         guest: st.guest,
         room: st.room,
         roomType: st.roomType,
         vipTier: st.vipTier ?? 'In-House VIP',
-        memberSince: '2024',
-        phone: '+91 98200 11200',
-        email: `${st.guest.toLowerCase().replace(/[^a-z0-9]/g, '')}@vip.thegrandadp.com`,
+        memberSince: 'Current Stay',
+        phone: st.guestPhone || '—',
+        email: st.guestEmail || '—',
         currentStay: {
           arrival: st.arrival,
           departure: st.departure,
           nights: st.nights,
           status: st.status === 'in_house' ? 'In-House' : 'Expected Arrival',
-          roomRatePerNight: 35000,
+          roomRatePerNight: st.nights > 0 && stayFolioTotal > 0 ? Math.round(stayFolioTotal / st.nights) : 0,
         },
-        roomPreferences: st.preferencesSummary || 'Hypoallergenic pillows and quiet floor',
-        foodPreferences: st.dietarySummary || 'Standard dietary protocol',
-        notes: st.milestone || 'High-value guest. Expedite all requests immediately.',
-        gmProtocol: st.gmStatus ?? '✓ GM Welcome Card Placed',
+        roomPreferences: st.preferencesSummary || 'No special room preferences recorded',
+        foodPreferences: st.dietarySummary || 'No special dietary notes recorded',
+        notes: st.milestone || 'VIP guest stay.',
+        gmProtocol: st.gmStatus ?? 'VIP Protocol Active',
         verifiedBy: st.verifiedBy || 'Front Desk',
-        totalSpend: st.paid && st.paid > 0 ? st.paid : 105000,
+        totalSpend: stayFolioTotal > 0 ? stayFolioTotal : (st.paid ?? 0),
         timeline: [
-          { at: 'Today 09:00 AM', action: 'VIP Registration checked by Front Desk', staff: 'Sunita Patel' },
+          { at: st.arrival || 'Check-In', action: 'VIP Stay Registered', staff: 'Front Desk' },
         ],
       });
     }
@@ -1102,9 +1104,12 @@ export function VipPreviewPanel({ onSwitchTab: _onSwitchTab }: { onSwitchTab?: (
                 <span className="text-mist-400">Total Folio Amount: </span>
                 <span className="font-bold text-white text-sm">
                   {money(
-                    (folioSeed[activeFolioStay.room] ?? []).reduce((acc, curr) => acc + curr.amount, 0) ||
-                    activeFolioStay.paid ||
-                    1890
+                    (state.folios?.[activeFolioStay.room] ?? (isDemoHotel ? folioSeed[activeFolioStay.room] : undefined) ?? []).reduce(
+                      (acc, curr) => acc + curr.amount,
+                      0,
+                    ) ||
+                      activeFolioStay.paid ||
+                      0,
                   )}
                 </span>
               </div>
@@ -1136,19 +1141,21 @@ export function VipPreviewPanel({ onSwitchTab: _onSwitchTab }: { onSwitchTab?: (
                 <span className="text-[11px] text-mist-400">Folio Ref: FOL-{activeFolioStay.room}-2026</span>
               </div>
               <div className="divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.02] overflow-hidden">
-                {(folioSeed[activeFolioStay.room] ?? [
-                  { id: 'item-1', label: `${activeFolioStay.roomType} (${activeFolioStay.nights || 3} nights)`, amount: (activeFolioStay.paid || 1800) * 0.85, date: 'Today' },
-                  { id: 'item-2', label: 'Resort Fee & VIP Lounge Access', amount: 90, date: 'Today' },
-                  { id: 'item-3', label: 'Taxes & Luxury Service Surcharge (Included)', amount: (activeFolioStay.paid || 1800) * 0.15 - 90, date: 'Today' },
-                ]).map((item) => (
-                  <div key={item.id} className="p-3 text-xs flex items-center justify-between hover:bg-white/[0.02] transition">
-                    <div>
-                      <p className="font-medium text-white">{item.label}</p>
-                      <p className="text-[11px] text-mist-400">{item.date}</p>
+                {(() => {
+                  const lines = state.folios?.[activeFolioStay.room] ?? (isDemoHotel ? folioSeed[activeFolioStay.room] : undefined) ?? [];
+                  if (lines.length === 0) {
+                    return <div className="p-3 text-xs text-mist-400">No folio charges posted yet.</div>;
+                  }
+                  return lines.map((item) => (
+                    <div key={item.id} className="p-3 text-xs flex items-center justify-between hover:bg-white/[0.02] transition">
+                      <div>
+                        <p className="font-medium text-white">{item.label}</p>
+                        <p className="text-[11px] text-mist-400">{item.date}</p>
+                      </div>
+                      <span className="font-semibold text-white tabular-nums">{money(item.amount)}</span>
                     </div>
-                    <span className="font-semibold text-white tabular-nums">{money(item.amount)}</span>
-                  </div>
-                ))}
+                  ));
+                })()}
               </div>
             </div>
 

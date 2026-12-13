@@ -68,7 +68,7 @@ export function FrontDeskMobileDashboard({
   const departing = inHouse.filter((st) => st.departsToday);
   const vipCount = stays.filter((s) => s.vip).length;
 
-  const totalRooms = rooms.length || 36;
+  const totalRooms = rooms.length;
   const readyRooms = rooms.filter((r) => !r.occupied && r.readiness === 'ready');
   const occupiedRooms = rooms.filter((r) => r.occupied);
   const dirtyRooms = rooms.filter((r) => r.readiness === 'dirty');

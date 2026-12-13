@@ -32,11 +32,13 @@ type ReminderTab = 'all' | 'upcoming' | 'overdue' | 'completed';
 export function GuestRemindersPanel() {
   const {
     state,
+    currentHotelSlug,
     createGuestReminder,
     updateGuestReminderStatus,
     updateGuestReminder,
     deleteGuestReminder,
   } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [activeTab, setActiveTab] = useState<ReminderTab>('all');
 
   // Side-by-Side Time Picker & Minimal Details Modal state
@@ -44,14 +46,14 @@ export function GuestRemindersPanel() {
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Simulated ringing alarm state (can be triggered by timer or test button)
-  const [ringingReminderId, setRingingReminderId] = useState<string | null>('rem-demo-1');
+  // Simulated ringing alarm state (only pre-triggered on default demo hotel)
+  const [ringingReminderId, setRingingReminderId] = useState<string | null>(() => (isDemoHotel ? 'rem-demo-1' : null));
   const [snoozedMessage, setSnoozedMessage] = useState<string | null>(null);
 
   const reminders = state.guestReminders ?? [];
 
-  // Seed default realistic reminders if none exist
-  const effectiveReminders: GuestReminder[] = reminders.length > 0 ? reminders : [
+  // Seed default demo reminders only on the default demo hotel
+  const effectiveReminders: GuestReminder[] = reminders.length > 0 ? reminders : isDemoHotel ? [
     {
       id: 'rem-demo-1',
       title: 'Evening Turndown & Extra Pillows',
@@ -107,7 +109,7 @@ export function GuestRemindersPanel() {
       createdAt: '08:45',
       createdBy: 'Front Desk Coordinator',
     },
-  ];
+  ] : [];
 
   // Calculate alert time display string
   const calculateAlertTimeString = (timeStr: string, leadMins: number) => {

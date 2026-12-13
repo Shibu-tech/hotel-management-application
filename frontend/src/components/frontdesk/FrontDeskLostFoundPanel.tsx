@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   PackageSearch,
   EyeOff,
@@ -70,16 +70,24 @@ const INITIAL_STATUS_MAP: Record<string, LostItemLifecycleStatus> = {
 };
 
 export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: () => void }) {
-  const { state } = useDemo();
+  const { state, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [activeTab, setActiveTab] = useState<'claims' | 'all_items' | 'publish'>('claims');
   const [search, setSearch] = useState('');
   const [sensitivityFilter, setSensitivityFilter] = useState<'all' | 'non_sensitive' | 'sensitive'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [claims, setClaims] = useState<GuestClaim[]>(INITIAL_CLAIMS);
-  const [itemStatuses, setItemStatuses] = useState<Record<string, LostItemLifecycleStatus>>(INITIAL_STATUS_MAP);
+  const [claims, setClaims] = useState<GuestClaim[]>(() => (isDemoHotel ? INITIAL_CLAIMS : []));
+  const [itemStatuses, setItemStatuses] = useState<Record<string, LostItemLifecycleStatus>>(() =>
+    isDemoHotel ? INITIAL_STATUS_MAP : {},
+  );
   const [releaseClaimId, setReleaseClaimId] = useState<string | null>(null);
 
-  const rawItems = state.lostFound ?? lostFoundSeed;
+  useEffect(() => {
+    setClaims(isDemoHotel ? INITIAL_CLAIMS : []);
+    setItemStatuses(isDemoHotel ? INITIAL_STATUS_MAP : {});
+  }, [isDemoHotel]);
+
+  const rawItems = isDemoHotel ? (state.lostFound ?? lostFoundSeed) : (state.lostFound ?? []);
 
   const categories = ['All', 'Electronics', 'Accessories', 'Valuables', 'Other'];
 

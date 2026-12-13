@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
   CheckCheck,
@@ -152,9 +152,16 @@ const INITIAL_NOTIFICATIONS: FrontDeskNotification[] = [
 ];
 
 export function NotificationsPanel({ onNavigate }: { onNavigate?: (tab: string) => void }) {
-  const { notify } = useDemo();
-  const [notifications, setNotifications] = useState<FrontDeskNotification[]>(INITIAL_NOTIFICATIONS);
+  const { notify, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
+  const [notifications, setNotifications] = useState<FrontDeskNotification[]>(() =>
+    isDemoHotel ? INITIAL_NOTIFICATIONS : [],
+  );
   const [filter, setFilter] = useState<'all' | 'unread' | 'safety'>('all');
+
+  useEffect(() => {
+    setNotifications(isDemoHotel ? INITIAL_NOTIFICATIONS : []);
+  }, [isDemoHotel]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
   const safetyCount = notifications.filter((n) => n.isSafetyAlert || n.dept === 'Security').length;

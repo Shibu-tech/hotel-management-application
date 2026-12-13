@@ -82,7 +82,8 @@ const TABS: Array<{ id: TabId; label: string; icon: LucideIcon; group: 'operatio
 ];
 
 export function FrontDeskConsole() {
-  const { state } = useDemo();
+  const { state, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [tab, setTab] = useState<TabId>('stays');
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');
@@ -118,6 +119,10 @@ export function FrontDeskConsole() {
   const vipCount = stays.filter((s) => s.vip).length;
   const pendingReminders = (state.guestReminders ?? []).filter((r) => r.status === 'pending');
 
+  const unreadSafetyAlerts = (state.safetyAlerts ?? []).filter((a) => a.status === 'draft_pending_validation').length;
+  const unreadStoreNotifs = (state.notifications ?? []).filter((n) => !n.read).length;
+  const notifBadgeCount = isDemoHotel ? Math.max(3, unreadStoreNotifs + unreadSafetyAlerts) : unreadStoreNotifs + unreadSafetyAlerts;
+
   const counts: Record<TabId, { n: number; alert: boolean }> = {
     dashboard: { n: 0, alert: false },
     stays: { n: arrivals.length, alert: arrivals.some((a) => !a.idChecked) },
@@ -126,7 +131,7 @@ export function FrontDeskConsole() {
     requests: { n: actionable.length, alert: actionable.length > 0 },
     lostfound: { n: claims.length, alert: claims.length > 0 },
     reminders: { n: pendingReminders.length, alert: false },
-    notifications: { n: 3, alert: true },
+    notifications: { n: notifBadgeCount, alert: notifBadgeCount > 0 },
     profile: { n: 0, alert: false },
     policies: { n: 0, alert: false },
   };

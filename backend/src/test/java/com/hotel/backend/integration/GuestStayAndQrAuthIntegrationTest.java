@@ -1,16 +1,19 @@
 package com.hotel.backend.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hotel.backend.dto.CreateGuestIdTypeRequest;
 import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.LoginRequest;
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.UpsertStayRequest;
+import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.UserRepository;
@@ -29,6 +32,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -44,6 +48,7 @@ class GuestStayAndQrAuthIntegrationTest {
     @Autowired private DepartmentRepository departmentRepository;
     @Autowired private RoomRepository roomRepository;
     @Autowired private FloorRepository floorRepository;
+    @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private LoginRateLimiter loginRateLimiter;
 
@@ -56,6 +61,7 @@ class GuestStayAndQrAuthIntegrationTest {
     void setUp() {
         loginRateLimiter.clearAll();
         roomRepository.deleteAll();
+        guestIdTypeRepository.deleteAll();
         floorRepository.deleteAll();
         userRepository.deleteAll();
         departmentRepository.deleteAll();
@@ -129,6 +135,8 @@ class GuestStayAndQrAuthIntegrationTest {
         phoneOnly.setGuestName("Ravi Kumar");
         phoneOnly.setGuestPhone("+91 98765 43210");
         phoneOnly.setCategory("in_house");
+        phoneOnly.setIdDocType("Aadhaar Card");
+        phoneOnly.setIdDocNumber("1234-5678-9012");
 
         mockMvc.perform(post("/api/hotels/grand-horizon/stays")
                         .cookie(fd.authCookie(), fd.xsrfCookie())
@@ -153,12 +161,28 @@ class GuestStayAndQrAuthIntegrationTest {
         Cookie phoneGuestCookie = phoneLogin.getResponse().getCookie("hotel_guest_token");
         assertNotNull(phoneGuestCookie);
 
+        // Invalid non-Indian phone rejected (400)
+        UpsertStayRequest badPhone = new UpsertStayRequest();
+        badPhone.setRoomNumber("102");
+        badPhone.setGuestName("Bad Phone Guest");
+        badPhone.setGuestPhone("1234567890");
+        badPhone.setCategory("arriving");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(badPhone)))
+                .andExpect(status().isBadRequest());
+
         // 3. Email ONLY -> 200 OK & guest logs in passwordlessly via case-insensitive email
         UpsertStayRequest emailOnly = new UpsertStayRequest();
         emailOnly.setRoomNumber("102");
         emailOnly.setGuestName("Anya Sharma");
         emailOnly.setGuestEmail("Anya.Sharma@Example.com");
         emailOnly.setCategory("in_house");
+        emailOnly.setIdDocType("Passport");
+        emailOnly.setIdDocNumber("P9876543");
 
         mockMvc.perform(post("/api/hotels/grand-horizon/stays")
                         .cookie(fd.authCookie(), fd.xsrfCookie())
@@ -181,6 +205,8 @@ class GuestStayAndQrAuthIntegrationTest {
         bothReq.setGuestEmail("meera@nair.test");
         bothReq.setGuestPhone("9123456789");
         bothReq.setCategory("in_house");
+        bothReq.setIdDocType("Aadhaar Card");
+        bothReq.setIdDocNumber("9876-5432-1098");
 
         mockMvc.perform(post("/api/hotels/grand-horizon/stays")
                         .cookie(fd.authCookie(), fd.xsrfCookie())
@@ -320,6 +346,8 @@ class GuestStayAndQrAuthIntegrationTest {
         req.setGuestName("Maya Lin");
         req.setGuestEmail("maya@hotelA.test");
         req.setCategory("in_house");
+        req.setIdDocType("Passport");
+        req.setIdDocNumber("Z9911223");
 
         mockMvc.perform(post("/api/hotels/grand-horizon/stays")
                         .cookie(fdA.authCookie(), fdA.xsrfCookie())
@@ -362,5 +390,70 @@ class GuestStayAndQrAuthIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "maya@hotelA.test"))))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("Front Desk manages ID types, arriving stays without ID can be verified later, and Arrived stays require ID")
+    void idTypesAndArrivalVerificationFlow() throws Exception {
+        AuthPair fd = signInStaff("fd.a@horizon.test");
+
+        // 1. Default ID types listed + custom ID type added and deleted
+        MvcResult createIdRes = mockMvc.perform(post("/api/hotels/grand-horizon/id-types")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateGuestIdTypeRequest() {{ setName("PAN Card"); }})))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("PAN Card"))
+                .andReturn();
+        long panId = objectMapper.readTree(createIdRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(delete("/api/hotels/grand-horizon/id-types/" + panId)
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue()))
+                .andExpect(status().isNoContent());
+
+        // 2. Arrived (in_house) without ID is rejected (400)
+        UpsertStayRequest arrivedNoId = new UpsertStayRequest();
+        arrivedNoId.setRoomNumber("301");
+        arrivedNoId.setGuestName("Rohan Das");
+        arrivedNoId.setGuestPhone("9876501234");
+        arrivedNoId.setCategory("in_house");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(arrivedNoId)))
+                .andExpect(status().isBadRequest());
+
+        // 3. Arriving without ID succeeds with idVerified=false -> later verified via /verify-id -> idVerified=true
+        UpsertStayRequest arrivingNoId = new UpsertStayRequest();
+        arrivingNoId.setRoomNumber("301");
+        arrivingNoId.setGuestName("Rohan Das");
+        arrivingNoId.setGuestPhone("9876501234");
+        arrivingNoId.setCategory("arriving");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(arrivingNoId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idVerified").value(false));
+
+        VerifyStayIdRequest verifyReq = new VerifyStayIdRequest();
+        verifyReq.setIdDocType("Aadhaar Card");
+        verifyReq.setIdDocNumber("7788-9900-1122");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays/301/verify-id")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(verifyReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idVerified").value(true))
+                .andExpect(jsonPath("$.idDocType").value("Aadhaar Card"))
+                .andExpect(jsonPath("$.idDocNumber").value("7788-9900-1122"));
     }
 }

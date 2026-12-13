@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "npm --prefix frontend run dev",
     "dev:turbo": "npm --prefix frontend run dev:turbo",
+    "backend": "cmd /c \"cd backend && mvnw.cmd spring-boot:run\"",
+    "backend:test": "cmd /c \"cd backend && mvnw.cmd test\"",
     "build": "npm --prefix frontend run build",
     "lint": "npm --prefix frontend run lint",
     "install:frontend": "npm --prefix frontend install"

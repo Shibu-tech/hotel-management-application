@@ -79,7 +79,8 @@ function getStaffDesignation(staff: StaffAccount): string {
 }
 
 export function ExecutivePerformanceTab() {
-  const { state } = useDemo();
+  const { state, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [timeRange, setTimeRange] = useState<'today' | '7days' | '30days'>('today');
   const [inspectingDept, setInspectingDept] = useState<DepartmentDetail | null>(null);
 
@@ -103,8 +104,39 @@ export function ExecutivePerformanceTab() {
   const allStaff = state.staffAccounts ?? [];
   const incidents = state.incidents ?? [];
 
-  // Compute metrics for the 4 operating departments
+  // Compute metrics for the 4 operating departments (no hardcoded metrics for new hotels)
   const departments: DepartmentDetail[] = useMemo(() => {
+    if (!isDemoHotel) {
+      const buildDept = (id: string, name: string, icon: any, matchFn: (s: StaffAccount) => boolean, taskFn: (t: WorkItem) => boolean, escKey: string): DepartmentDetail => {
+        const staffMembers = allStaff.filter(matchFn);
+        const activeTasks = allTasks.filter(taskFn);
+        const lead = staffMembers.find((s) => s.roleId?.includes('supervisor')) ?? staffMembers[0];
+        return {
+          id,
+          name,
+          leadName: lead?.name ?? 'Unassigned',
+          leadEmpId: lead?.employeeId ?? '—',
+          icon,
+          taskCompletionRate: activeTasks.length > 0 ? 100 : 0,
+          avgResolutionMinutes: 0,
+          overdueTasksCount: 0,
+          escalationsCount: incidents.filter((i) => i.department?.toLowerCase().includes(escKey)).length,
+          staffOnDutyCount: staffMembers.filter((s) => s.availability === 'on_duty').length,
+          totalStaffCount: staffMembers.length,
+          guestSatisfactionScore: 0,
+          activeTasks,
+          staffMembers,
+          weeklyTrend: [0, 0, 0, 0, 0, 0, 0],
+        };
+      };
+      return [
+        buildDept('maintenance', 'Maintenance & Engineering', Wrench, (s) => s.department.toLowerCase().includes('maintenance'), (t) => Boolean(t.department?.toLowerCase().includes('maintenance')) || t.category === 'maintenance', 'maintenance'),
+        buildDept('housekeeping', 'Housekeeping & Rooms', Layers, (s) => s.department.toLowerCase().includes('housekeeping'), (t) => Boolean(t.department?.toLowerCase().includes('housekeeping')) || t.category === 'housekeeping', 'housekeeping'),
+        buildDept('food_beverage', 'Food & Beverage', Sparkles, (s) => s.department.toLowerCase().includes('beverage') || s.department.toLowerCase().includes('dining'), (t) => Boolean(t.department?.toLowerCase().includes('beverage')) || t.category === 'room_service', 'beverage'),
+        buildDept('spa_wellness', 'Wellness', Star, (s) => s.department.toLowerCase().includes('spa') || s.department.toLowerCase().includes('wellness'), (t) => t.category === 'spa' || Boolean(t.department?.toLowerCase().includes('wellness')), 'wellness'),
+      ];
+    }
+
     return [
       {
         id: 'maintenance',
@@ -181,7 +213,7 @@ export function ExecutivePerformanceTab() {
         weeklyTrend: [97, 98, 99, 98, 97, 99, 98.5],
       },
     ];
-  }, [allStaff, allTasks, incidents]);
+  }, [allStaff, allTasks, incidents, isDemoHotel]);
 
   return (
     <div className="space-y-6">

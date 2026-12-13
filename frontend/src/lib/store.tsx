@@ -16,7 +16,7 @@ import {
 import { CircleCheck } from 'lucide-react';
 import {
   fetchHotelInventory,
-  addHotelRoom,
+  addHotelRoomWithResult,
   deleteHotelRoom,
   addHotelFloor,
   deleteHotelFloor,
@@ -75,6 +75,7 @@ import { roleById } from '@/lib/roles';
 import type {
   AuditEvent,
   DemoState,
+  FolioLine,
   Readiness,
   GuestHistoryEntry,
   InAppNotification,
@@ -260,7 +261,6 @@ export function getTenantStorageKey(slug?: string): string {
 
 export function seedFreshTenantState(slug: string, name?: string): DemoState {
   const base = seedState(false);
-  const hotelLabel = name || slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   return {
     ...base,
     persona: null,
@@ -274,19 +274,11 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
       executive_viewer: [],
     },
     feed: [],
+    integrations: {},
+    revokedRooms: [],
     notifications: [],
-    auditTrail: [
-      {
-        id: `tenant-init-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        actor: 'Platform Administrator',
-        actorRole: 'Platform Administrator',
-        action: `Fresh Hotel Tenant '${hotelLabel}' initialized with clean operational state.`,
-        category: 'Access',
-        resource: 'Tenant Initialization',
-        outcome: 'success',
-      },
-    ],
+    staffAccounts: [],
+    auditTrail: [],
     bookings: [],
     folios: {},
     lostFound: [],
@@ -295,10 +287,16 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     transactions: [],
     refundRequests: [],
     inspections: [],
+    hotelServices: [],
+    guestPreferences: {},
     guestMessages: [],
     compensationRequests: [],
+    shiftSchedules: [],
+    departmentPolicies: [],
     guestReminders: [],
     safetyAlerts: [],
+    diningMenu: [],
+    diningCategories: [],
     customDiningRequests: [],
     guestCompensationRefundRequests: [],
     guestIncidents: [],
@@ -306,6 +304,7 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     dutyStatusRequests: [],
     guestComplaints: [],
     taskReassignRequests: [],
+    routingRules: [],
     resourceRequests: [],
     shiftHandovers: [],
     customRooms: [],
@@ -362,8 +361,8 @@ interface DemoApi {
   resetTenantToFreshState: (slug: string) => void;
   addFloor: (floor: number, name?: string, wing?: string) => void;
   removeFloor: (floor: number) => void;
-  addRoom: (room: CustomRoomSpec) => void;
-  removeRoom: (roomNo: string) => void;
+  addRoom: (room: CustomRoomSpec) => Promise<{ ok: boolean; error?: string }>;
+  removeRoom: (roomNo: string) => Promise<void>;
   setPersona: (id: RoleId) => void;
   advance: (roleId: RoleId, itemId: string, t: Transition, reason?: string) => void;
   cycleIntegration: (id: string) => void;
@@ -887,6 +886,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
         const migratedState = migrateOperationalReferences(mergedState);
         setStoredState(migratedState);
+      } else if (initialSlug !== 'grand-adp') {
+        setStoredState(seedFreshTenantState(initialSlug, initialName));
       }
     } catch {
       /* corrupted or unavailable storage: fall back to seed data */
@@ -934,6 +935,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           cleaningCategory: r.cleaningCategory,
           vip: r.vip,
           pin: r.pin,
+          idDocType: r.idDocType,
+          idDocNumber: r.idDocNumber,
+          idVerified: r.idVerified,
+          earlyCheckIn: r.earlyCheckIn,
+          earlyCheckInFee: r.earlyCheckInFee,
         }));
 
         const backendFloors: CustomFloorInfo[] = Object.values(inv.floorInfo || {}).map((f) => ({
@@ -999,9 +1005,14 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   vip: br.vip ?? existing.vip,
                   vipTier: br.vipTier ?? existing.vipTier,
                   accessPin: br.pin ?? existing.accessPin,
+                  idDocType: br.idDocType ?? existing.idDocType,
+                  idDocNumber: br.idDocNumber ?? existing.idDocNumber,
+                  earlyCheckIn: br.earlyCheckIn
+                    ? { fee: br.earlyCheckInFee || 1500, status: 'approved' }
+                    : existing.earlyCheckIn,
                   status: nextStatus,
-                  preCheckIn: br.occupied ? 'verified' : existing.preCheckIn,
-                  idChecked: br.occupied ? true : existing.idChecked,
+                  preCheckIn: br.idVerified || br.occupied ? 'verified' : existing.preCheckIn,
+                  idChecked: Boolean(br.idVerified || br.occupied || existing.idChecked),
                 };
               } else {
                 staysCopy.unshift({
@@ -1019,8 +1030,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   vip: Boolean(br.vip),
                   vipTier: br.vipTier,
                   guests: br.guestsCount ?? 2,
-                  preCheckIn: br.occupied ? 'verified' : 'none',
-                  idChecked: Boolean(br.occupied),
+                  preCheckIn: br.idVerified || br.occupied ? 'verified' : 'none',
+                  idChecked: Boolean(br.idVerified || br.occupied),
+                  idDocType: br.idDocType,
+                  idDocNumber: br.idDocNumber,
+                  earlyCheckIn: br.earlyCheckIn
+                    ? { fee: br.earlyCheckInFee || 1500, status: 'approved' }
+                    : undefined,
                   paid: 0,
                   cardMask: '****',
                   accessPin: br.pin,
@@ -1051,10 +1067,42 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         );
         const nextRevoked = (prev.revokedRooms ?? []).filter((rNo) => !occupiedBackendRooms.has(rNo));
 
+        const nextFolios: Record<string, FolioLine[]> = { ...(prev.folios ?? {}) };
+        for (const br of backendRooms) {
+          const badge = String(br.badgeStatus || '');
+          const hasActiveBackendStay = Boolean(br.occupied) || (badge === 'EXPECTED' && Boolean(br.guestName));
+          if (!hasActiveBackendStay) continue;
+          const existingLines = nextFolios[br.no] ?? [];
+          const numericBalance = parseFloat(String(br.folioBalance || '').replace(/[^0-9.]/g, ''));
+          if (existingLines.length === 0 && Number.isFinite(numericBalance) && numericBalance > 0) {
+            const earlyFee = br.earlyCheckIn ? Number(br.earlyCheckInFee || 1500) : 0;
+            const roomCharge = Math.max(0, Math.round((numericBalance - earlyFee) * 100) / 100);
+            const items: FolioLine[] = [];
+            if (roomCharge > 0) {
+              items.push({
+                id: `be-folio-${br.no}`,
+                label: `${br.typeFull || br.typeTag || 'Room'} · Fixed Room Tariff`,
+                amount: roomCharge,
+                date: br.checkInDate || 'Check-In',
+              });
+            }
+            if (earlyFee > 0) {
+              items.push({
+                id: `be-early-${br.no}`,
+                label: 'Early Check-In Fee',
+                amount: earlyFee,
+                date: br.checkInDate || 'Check-In',
+              });
+            }
+            nextFolios[br.no] = items;
+          }
+        }
+
         if (currentHotelSlug !== 'grand-adp') {
           return {
             ...prev,
             revokedRooms: nextRevoked,
+            folios: nextFolios,
             customRooms: backendRooms,
             customFloors: backendFloors,
             frontDesk: reconcileFrontDesk(prev.frontDesk, false),
@@ -1064,6 +1112,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         return {
           ...prev,
           revokedRooms: nextRevoked,
+          folios: nextFolios,
           customRooms: backendRooms.length > 0 ? backendRooms : prev.customRooms,
           customFloors: backendFloors.length > 0 ? backendFloors : prev.customFloors,
           frontDesk: backendRooms.length > 0 ? reconcileFrontDesk(prev.frontDesk, true) : prev.frontDesk,
@@ -6460,7 +6509,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const key = getTenantStorageKey(slug);
       const raw = window.localStorage.getItem(key);
       if (raw) {
-        setStoredState(JSON.parse(raw));
+        const parsed = JSON.parse(raw) as Partial<DemoState>;
+        if (slug !== 'grand-adp') {
+          const freshBase = seedFreshTenantState(slug, label);
+          setStoredState({ ...freshBase, ...parsed });
+        } else {
+          setStoredState(parsed as DemoState);
+        }
       } else if (slug !== 'grand-adp') {
         const fresh = seedFreshTenantState(slug, label);
         setStoredState(fresh);
@@ -6539,19 +6594,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     notify(`Floor ${floor} removed from inventory`);
   }, [notify, setState, currentHotelSlug]);
 
-  const addRoom = useCallback((room: CustomRoomSpec) => {
-    addHotelRoom(currentHotelSlug, {
-      roomNumber: room.no,
-      floor: room.floor,
-      typeTag: room.typeTag,
-      typeFull: room.typeFull,
-      readiness: room.readiness,
-      occupied: room.occupied,
-      guestName: room.guestName,
-      guestPhone: room.guestPhone,
-      guestEmail: room.guestEmail,
-      pin: room.pin,
-    });
+  const addRoom = useCallback(async (room: CustomRoomSpec): Promise<{ ok: boolean; error?: string }> => {
+    if (currentHotelSlug) {
+      const res = await addHotelRoomWithResult(currentHotelSlug, {
+        roomNumber: room.no,
+        floor: room.floor,
+        typeTag: room.typeTag,
+        typeFull: room.typeFull,
+        readiness: room.readiness,
+        occupied: room.occupied,
+        guestName: room.guestName,
+        guestPhone: room.guestPhone,
+        guestEmail: room.guestEmail,
+        pin: room.pin,
+      });
+      if (!res.ok) {
+        return res;
+      }
+    }
     setState((prev) => {
       const existingCustom = prev.customRooms ?? [];
       const updatedCustom = existingCustom.some((r) => r.no === room.no)
@@ -6594,10 +6654,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       };
     });
     notify(`Room ${room.no} (${room.typeFull}) added on Floor ${room.floor}`);
+    return { ok: true };
   }, [notify, setState, currentHotelSlug]);
 
-  const removeRoom = useCallback((roomNo: string) => {
-    deleteHotelRoom(currentHotelSlug, roomNo);
+  const removeRoom = useCallback(async (roomNo: string): Promise<void> => {
+    if (currentHotelSlug) {
+      await deleteHotelRoom(currentHotelSlug, roomNo);
+    }
     setState((prev) => {
       const updatedRemoved = Array.from(new Set([...(prev.removedRoomNos ?? []), roomNo]));
       const updatedCustom = (prev.customRooms ?? []).filter((r) => r.no !== roomNo);

@@ -25,7 +25,7 @@ public class HotelRoomController {
     }
 
     @PostMapping("/rooms")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<RoomDto> addRoom(
             @PathVariable String slug,
             @RequestBody CreateRoomRequest request) {
@@ -34,7 +34,7 @@ public class HotelRoomController {
     }
 
     @DeleteMapping("/rooms/{roomNo}")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<Void> deleteRoom(
             @PathVariable String slug,
             @PathVariable String roomNo) {
@@ -43,7 +43,7 @@ public class HotelRoomController {
     }
 
     @PostMapping("/floors")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<FloorDto> addFloor(
             @PathVariable String slug,
             @RequestBody CreateFloorRequest request) {
@@ -52,7 +52,7 @@ public class HotelRoomController {
     }
 
     @DeleteMapping("/floors/{floor}")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<Void> deleteFloor(
             @PathVariable String slug,
             @PathVariable Integer floor) {

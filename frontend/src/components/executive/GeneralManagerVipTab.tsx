@@ -156,7 +156,8 @@ interface GeneralManagerVipTabProps {
 }
 
 export function GeneralManagerVipTab({ onNavigateTab: _onNavigateTab }: GeneralManagerVipTabProps) {
-  const { state, fdAction } = useDemo();
+  const { state, fdAction, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
 
   // Active subtab: 'profiles' vs 'requests'
   const [activeSubTab, setActiveSubTab] = useState<'profiles' | 'requests'>('profiles');
@@ -235,11 +236,12 @@ export function GeneralManagerVipTab({ onNavigateTab: _onNavigateTab }: GeneralM
   };
 
   const handleOpenDetailedProfile = (st: StayRecord) => {
-    const existing =
-      GM_VIP_PROFILES_DATA[st.id] ??
-      Object.values(GM_VIP_PROFILES_DATA).find(
-        (p) => p.room === st.room || p.guest.toLowerCase() === st.guest.toLowerCase()
-      );
+    const existing = isDemoHotel
+      ? (GM_VIP_PROFILES_DATA[st.id] ??
+        Object.values(GM_VIP_PROFILES_DATA).find(
+          (p) => p.room === st.room || p.guest.toLowerCase() === st.guest.toLowerCase(),
+        ))
+      : undefined;
 
     if (existing) {
       setSelectedVipProfile({
@@ -247,31 +249,32 @@ export function GeneralManagerVipTab({ onNavigateTab: _onNavigateTab }: GeneralM
         verifiedBy: st.verifiedBy || existing.verifiedBy || 'Front Desk',
       });
     } else {
+      const stayFolioTotal = (state.folios?.[st.room] ?? []).reduce((sum, l) => sum + l.amount, 0);
       setSelectedVipProfile({
         id: st.id,
-        guestId: `VIP-REG-${st.room}`,
+        guestId: st.bookingRef || `VIP-REG-${st.room}`,
         guest: st.guest,
         room: st.room,
         roomType: st.roomType,
         vipTier: st.vipTier ?? 'In-House VIP',
-        memberSince: '2024',
-        phone: '+91 98200 11200',
-        email: `${st.guest.toLowerCase().replace(/[^a-z0-9]/g, '')}@vip.thegrandadp.com`,
+        memberSince: 'Current Stay',
+        phone: st.guestPhone || '—',
+        email: st.guestEmail || '—',
         currentStay: {
           arrival: st.arrival,
           departure: st.departure,
           nights: st.nights,
           status: st.status === 'in_house' ? 'In-House' : 'Expected Arrival',
-          roomRatePerNight: 35000,
+          roomRatePerNight: st.nights > 0 && stayFolioTotal > 0 ? Math.round(stayFolioTotal / st.nights) : 0,
         },
-        roomPreferences: st.preferencesSummary || 'Hypoallergenic pillows and quiet floor',
-        foodPreferences: st.dietarySummary || 'Standard dietary protocol',
-        notes: st.milestone || 'High-value guest. Expedite all requests immediately.',
-        gmProtocol: st.gmStatus ?? '✓ GM Welcome Card Placed',
+        roomPreferences: st.preferencesSummary || 'No special room preferences recorded',
+        foodPreferences: st.dietarySummary || 'No special dietary notes recorded',
+        notes: st.milestone || 'VIP guest stay.',
+        gmProtocol: st.gmStatus ?? 'VIP Protocol Active',
         verifiedBy: st.verifiedBy || 'Front Desk',
-        totalSpend: st.paid && st.paid > 0 ? st.paid : 105000,
+        totalSpend: stayFolioTotal > 0 ? stayFolioTotal : (st.paid ?? 0),
         timeline: [
-          { at: 'Today 09:00 AM', action: 'VIP Registration validated', staff: 'General Manager Desk' },
+          { at: st.arrival || 'Check-In', action: 'VIP Stay Registered', staff: 'General Manager Desk' },
         ],
       });
     }
@@ -1014,28 +1017,32 @@ export function GeneralManagerVipTab({ onNavigateTab: _onNavigateTab }: GeneralM
               <div>
                 <span className="text-[10px] text-mist-400 uppercase font-semibold block">Billing Total</span>
                 <span className="text-base font-bold font-mono text-white">
-                  {money(activeFolioStay.paid && activeFolioStay.paid > 0 ? activeFolioStay.paid : 185000)}
+                  {money(
+                    (state.folios?.[activeFolioStay.room] ?? (isDemoHotel ? folioSeed[activeFolioStay.room] : undefined) ?? []).reduce(
+                      (sum, l) => sum + l.amount,
+                      0,
+                    ) || (activeFolioStay.paid ?? 0),
+                  )}
                 </span>
               </div>
               <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                Settled / Credit Guaranteed
+                {activeFolioStay.paid > 0 ? 'Settled' : 'Open Folio'}
               </span>
             </div>
             <div className="space-y-2 border-t border-white/5 pt-3">
-              <div className="flex justify-between text-mist-300">
-                <span>Room Accommodation ({activeFolioStay.nights} Nights)</span>
-                <span className="font-mono text-white">
-                  {money((activeFolioStay.nights || 3) * 45000)}
-                </span>
-              </div>
-              <div className="flex justify-between text-mist-300">
-                <span>VIP Concierge &amp; Butler Amenity</span>
-                <span className="font-mono text-white">{money(25000)}</span>
-              </div>
-              <div className="flex justify-between text-mist-300">
-                <span>Fine Dining &amp; Executive Bar</span>
-                <span className="font-mono text-white">{money(25000)}</span>
-              </div>
+              {(() => {
+                const lines =
+                  state.folios?.[activeFolioStay.room] ?? (isDemoHotel ? folioSeed[activeFolioStay.room] : undefined) ?? [];
+                if (lines.length === 0) {
+                  return <p className="text-mist-400">No folio charges posted yet.</p>;
+                }
+                return lines.map((item) => (
+                  <div key={item.id} className="flex justify-between text-mist-300">
+                    <span>{item.label}</span>
+                    <span className="font-mono text-white">{money(item.amount)}</span>
+                  </div>
+                ));
+              })()}
             </div>
           </div>
         </Modal>
