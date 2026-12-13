@@ -12,8 +12,10 @@ import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,8 @@ public class AdminHotelService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final RoomRepository roomRepository;
+    private final RoomTypeRepository roomTypeRepository;
+    private final GuestIdTypeRepository guestIdTypeRepository;
     private final FloorRepository floorRepository;
     private final PasswordEncoder passwordEncoder;
 
@@ -42,12 +46,16 @@ public class AdminHotelService {
             UserRepository userRepository,
             DepartmentRepository departmentRepository,
             RoomRepository roomRepository,
+            RoomTypeRepository roomTypeRepository,
+            GuestIdTypeRepository guestIdTypeRepository,
             FloorRepository floorRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.roomRepository = roomRepository;
+        this.roomTypeRepository = roomTypeRepository;
+        this.guestIdTypeRepository = guestIdTypeRepository;
         this.floorRepository = floorRepository;
         this.passwordEncoder = passwordEncoder;
     }
@@ -130,6 +138,8 @@ public class AdminHotelService {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
         roomRepository.deleteByHotelId(hotelId);
+        roomTypeRepository.deleteByHotelId(hotelId);
+        guestIdTypeRepository.deleteByHotelId(hotelId);
         floorRepository.deleteByHotelId(hotelId);
         userRepository.deleteByHotelId(hotelId);
         departmentRepository.deleteByHotelId(hotelId);

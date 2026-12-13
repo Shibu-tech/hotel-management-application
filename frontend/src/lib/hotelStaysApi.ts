@@ -16,6 +16,10 @@ export interface UpsertStayPayload {
   bookingRef?: string;
   folioBalance?: string;
   vip?: boolean;
+  idDocType?: string;
+  idDocNumber?: string;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
 }
 
 export interface MoveStayPayload {
@@ -62,6 +66,21 @@ export async function moveHotelStay(slug: string, payload: MoveStayPayload): Pro
     method: 'POST',
     body: JSON.stringify(payload),
   });
+  return parseApiJson(res);
+}
+
+export async function verifyHotelStayId(
+  slug: string,
+  roomNumber: string,
+  payload: { idDocType: string; idDocNumber: string },
+): Promise<unknown> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/stays/${encodeURIComponent(roomNumber)}/verify-id`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
   return parseApiJson(res);
 }
 

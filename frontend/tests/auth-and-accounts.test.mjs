@@ -605,6 +605,50 @@ describe('9. Admin Portal QR Scanners, Centered Modal, Itemized Folio & Unified 
     assert.match(roomsSrc, /Back to Overview/);
 
     assert.match(gmRoomsSrc, /from '@\/components\/frontdesk\/RoomsPanel'/);
-    assert.match(gmRoomsSrc, /return <RoomsPanel \/>;/);
+    assert.match(gmRoomsSrc, /return <RoomsPanel canManageInventory \/>;/);
+  });
+});
+
+
+describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-Pricing', () => {
+  it('ManageRoomsModal manages backend room types with prices and removes Occupancy selector', () => {
+    const modalSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/ManageRoomsModal.tsx'), 'utf8');
+    const typesApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/hotelRoomTypesApi.ts'), 'utf8');
+
+    assert.match(typesApiSrc, /export async function fetchHotelRoomTypes/);
+    assert.match(typesApiSrc, /export async function addHotelRoomType/);
+    assert.match(typesApiSrc, /export async function updateHotelRoomTypePrice/);
+    assert.match(typesApiSrc, /export async function deleteHotelRoomType/);
+
+    assert.doesNotMatch(modalSrc, /newRoomOccupied/);
+    assert.doesNotMatch(modalSrc, /Occupancy/i);
+    assert.match(modalSrc, /Room Types/);
+    assert.match(modalSrc, /addHotelRoomType/);
+    assert.match(modalSrc, /deleteHotelRoomType/);
+    assert.match(modalSrc, /updateHotelRoomTypePrice/);
+    assert.match(modalSrc, /Price \/ Night/);
+  });
+
+  it('StaysPanel selects room type then vacant room, enforces ID, Early Check-In folio fee, 10-digit Indian phone & removes QR Portal Active badge', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(staysSrc, /fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /fetchHotelIdTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /verifyHotelStayId\(/);
+    assert.match(staysSrc, /Room number \(vacant\)/);
+    assert.match(staysSrc, /label: 'Arrived'/);
+    assert.doesNotMatch(staysSrc, /QR Portal Active/);
+    assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
+    assert.match(staysSrc, /folioBalance:\s*price/);
+    assert.match(fdSrc, /Fixed Room Tariff/);
+    assert.match(fdSrc, /Early Check-In Fee/);
+    assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
+    assert.match(storeSrc, /be-folio-/);
+    assert.match(roomsSrc, /canManageInventory = false/);
+    assert.match(gmRoomsSrc, /canManageInventory/);
   });
 });

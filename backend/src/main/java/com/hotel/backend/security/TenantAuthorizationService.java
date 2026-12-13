@@ -38,6 +38,13 @@ public class TenantAuthorizationService {
     }
 
     /**
+     * Room, floor, and room-type inventory creation/editing/deletion: strictly GENERAL_MANAGER of the hotel (or ADMIN).
+     */
+    public boolean canManageInventory(Authentication authentication, String slug) {
+        return canManageHotelStaff(authentication, slug);
+    }
+
+    /**
      * Any authenticated employee belonging to the target hotel slug (or ADMIN).
      */
     public boolean canAccessHotelBySlug(Authentication authentication, String slug) {

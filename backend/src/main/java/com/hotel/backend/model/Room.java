@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -96,6 +97,21 @@ public class Room {
 
     @Column(length = 20)
     private String pin;
+
+    @Column(name = "id_doc_type", length = 80)
+    private String idDocType;
+
+    @Column(name = "id_doc_number", length = 100)
+    private String idDocNumber;
+
+    @Column(name = "id_verified", nullable = false)
+    private boolean idVerified = false;
+
+    @Column(name = "early_check_in", nullable = false)
+    private boolean earlyCheckIn = false;
+
+    @Column(name = "early_check_in_fee", nullable = false, precision = 12, scale = 2)
+    private BigDecimal earlyCheckInFee = BigDecimal.ZERO;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -280,6 +296,21 @@ public class Room {
 
     public String getPin() { return pin; }
     public void setPin(String pin) { this.pin = pin; }
+
+    public String getIdDocType() { return idDocType; }
+    public void setIdDocType(String idDocType) { this.idDocType = idDocType; }
+
+    public String getIdDocNumber() { return idDocNumber; }
+    public void setIdDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; }
+
+    public boolean isIdVerified() { return idVerified; }
+    public void setIdVerified(boolean idVerified) { this.idVerified = idVerified; }
+
+    public boolean isEarlyCheckIn() { return earlyCheckIn; }
+    public void setEarlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; }
+
+    public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
+    public void setEarlyCheckInFee(BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee != null ? earlyCheckInFee : BigDecimal.ZERO; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

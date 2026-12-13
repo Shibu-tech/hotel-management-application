@@ -19,6 +19,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
 
     long countByHotel(Hotel hotel);
 
+    long countByHotelAndTypeTagIgnoreCase(Hotel hotel, String typeTag);
+
     void deleteByHotelAndRoomNumber(Hotel hotel, String roomNumber);
 
     void deleteByHotelAndFloor(Hotel hotel, Integer floor);

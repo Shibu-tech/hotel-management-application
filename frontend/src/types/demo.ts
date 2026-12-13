@@ -1294,7 +1294,13 @@ export interface CustomRoomSpec {
   guestsCount?: number;
   vip?: boolean;
   vipTier?: string;
+  folioBalance?: string;
   preferences?: string;
+  idDocType?: string;
+  idDocNumber?: string;
+  idVerified?: boolean;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
 }
 
 /* ---- Phase 4: Guest Reminders & Safety Alert Broadcast Engine ---- */

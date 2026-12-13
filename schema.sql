@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS rooms (
     guest_name VARCHAR(120),
     guest_email VARCHAR(160),
     guest_phone VARCHAR(60),
+    id_doc_type VARCHAR(80),
+    id_doc_number VARCHAR(100),
+    id_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    early_check_in BOOLEAN NOT NULL DEFAULT FALSE,
+    early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
     guests_count INTEGER DEFAULT 1,
     check_in_date VARCHAR(60),
     check_out_date VARCHAR(60),
@@ -85,3 +90,30 @@ CREATE TABLE IF NOT EXISTS rooms (
 );
 
 CREATE INDEX IF NOT EXISTS idx_room_hotel_floor ON rooms (hotel_id, floor);
+
+-- 5. ROOM TYPES (Hotel-Scoped Room Types with Fixed Nightly Price)
+CREATE TABLE IF NOT EXISTS room_types (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    tag VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_room_types_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_room_type_hotel_tag UNIQUE (hotel_id, tag)
+);
+
+CREATE INDEX IF NOT EXISTS idx_room_type_hotel ON room_types (hotel_id);
+
+-- 6. GUEST ID TYPES (Configurable ID Document Types for Stays)
+CREATE TABLE IF NOT EXISTS guest_id_types (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_guest_id_types_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_guest_id_type_hotel_name UNIQUE (hotel_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_id_type_hotel ON guest_id_types (hotel_id);

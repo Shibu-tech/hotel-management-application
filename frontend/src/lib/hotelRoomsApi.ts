@@ -1,5 +1,6 @@
 import type { RoomTileData } from '@/lib/inventoryRooms';
 import { apiFetch } from '@/lib/authApi';
+import type { RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 
 export interface BackendFloorDto {
   floor: number;
@@ -13,6 +14,7 @@ export interface BackendInventoryResponse {
   allRooms: RoomTileData[];
   floors: number[];
   floorInfo: Record<number, BackendFloorDto>;
+  roomTypes?: RoomTypeDto[];
 }
 
 export interface CreateRoomPayload {
@@ -51,16 +53,26 @@ export async function fetchHotelInventory(slug: string): Promise<BackendInventor
   }
 }
 
-export async function addHotelRoom(slug: string, payload: CreateRoomPayload): Promise<boolean> {
+export async function addHotelRoomWithResult(
+  slug: string,
+  payload: CreateRoomPayload,
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/rooms`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    return res.ok;
+    if (res.ok) return { ok: true };
+    const body = await res.json().catch(() => ({} as { message?: string }));
+    return { ok: false, error: body.message || `Failed to create room (HTTP ${res.status}).` };
   } catch {
-    return false;
+    return { ok: false, error: 'Network error while saving room.' };
   }
+}
+
+export async function addHotelRoom(slug: string, payload: CreateRoomPayload): Promise<boolean> {
+  const result = await addHotelRoomWithResult(slug, payload);
+  return result.ok;
 }
 
 export async function deleteHotelRoom(slug: string, roomNo: string): Promise<boolean> {
