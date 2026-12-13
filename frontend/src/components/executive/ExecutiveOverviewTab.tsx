@@ -77,7 +77,8 @@ export function ExecutiveOverviewTab({
   permissionMode,
   onNavigateTab,
 }: ExecutiveOverviewTabProps) {
-  const { state } = useDemo();
+  const { state, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'ytd'>('today');
   const [selectedDeptPerformance, setSelectedDeptPerformance] = useState<DepartmentPerformanceMetric | null>(null);
 
@@ -130,13 +131,14 @@ export function ExecutiveOverviewTab({
     (t) => t.priority === 'critical' || t.priority === 'vip' || t.priority === 'urgent',
   );
 
-  // Department health dataset with rich operational details
+  // Department health dataset with rich operational details (demo fallback only on grand-adp)
   const departmentMetrics: DepartmentPerformanceMetric[] = useMemo(() => {
     const allStaff = state.staffAccounts ?? [];
 
     const getStaffForDept = (deptQuery: string, fallback: StaffAccount[]) => {
       const matched = allStaff.filter((s) => s.department?.toLowerCase().includes(deptQuery.toLowerCase()));
-      return matched.length > 0 ? matched : fallback;
+      if (matched.length > 0) return matched;
+      return isDemoHotel ? fallback : [];
     };
 
     const getTasksForDept = (deptQuery: string, fallback: WorkItem[]) => {
@@ -145,8 +147,55 @@ export function ExecutiveOverviewTab({
           t.department?.toLowerCase().includes(deptQuery.toLowerCase()) ||
           t.category?.toLowerCase().includes(deptQuery.toLowerCase())
       );
-      return matched.length > 0 ? matched : fallback;
+      if (matched.length > 0) return matched;
+      return isDemoHotel ? fallback : [];
     };
+
+    if (!isDemoHotel) {
+      const buildBlankMetric = (
+        id: string,
+        name: string,
+        icon: any,
+        deptQuery: string,
+        keyFocusAreas: string[],
+      ): DepartmentPerformanceMetric => {
+        const staffMembers = getStaffForDept(deptQuery, []);
+        const tasks = getTasksForDept(deptQuery, []);
+        const deptEsc = incidents.filter((i) => i.department?.toLowerCase().includes(deptQuery.toLowerCase())).length;
+        const onDuty = staffMembers.filter((s) => s.availability === 'on_duty').length;
+        const lead = staffMembers.find((s) => s.roleId?.includes('supervisor')) ?? staffMembers[0];
+        return {
+          id,
+          name,
+          icon,
+          head: lead?.name ?? 'Unassigned',
+          leadEmpId: lead?.employeeId ?? '—',
+          slaPercent: tasks.length > 0 ? 100 : 0,
+          avgResolutionMinutes: 0,
+          guestSatisfactionScore: 0,
+          staffOnDutyCount: onDuty,
+          totalStaffCount: staffMembers.length,
+          activeTasks: tasks.length,
+          overdueTasksCount: 0,
+          openEscalations: deptEsc,
+          status: 'optimal',
+          trend: '0%',
+          spending: '₹0',
+          weeklyTrend: [0, 0, 0, 0, 0, 0, 0],
+          keyFocusAreas,
+          staffMembers,
+          tasks,
+        };
+      };
+
+      return [
+        buildBlankMetric('maintenance', 'Maintenance & Engineering', Wrench, 'maintenance', ['HVAC & Chillers', 'Service Elevators', 'Plumbing & Pressure Lines']),
+        buildBlankMetric('housekeeping', 'Housekeeping & Rooms', Layers, 'housekeeping', ['VIP Room Turn-Down', 'Linen Inventory Audit', 'Sanitization Protocol']),
+        buildBlankMetric('front_office', 'Front Office & Stays', Building2, 'front', ['Express Check-Ins', 'Guest Stays', 'Billing Accuracy']),
+        buildBlankMetric('food_beverage', 'Food & Beverage', Sparkles, 'beverage', ['In-Room Dining Speed', 'Kitchen HACCP Standards']),
+        buildBlankMetric('spa_wellness', 'Wellness', Star, 'wellness', ['Treatment Suites', 'Sanitation']),
+      ];
+    }
 
     return [
       {
@@ -672,7 +721,7 @@ export function ExecutiveOverviewTab({
         ]),
       },
     ];
-  }, [allTasks, incidents, state.frontDesk?.stays, unresolvedComplaints.length, state.staffAccounts]);
+  }, [allTasks, incidents, state.frontDesk?.stays, unresolvedComplaints.length, state.staffAccounts, isDemoHotel]);
 
   return (
     <div className="space-y-6">

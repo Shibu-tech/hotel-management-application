@@ -295,6 +295,97 @@ export function settleBalance(s: DemoState, stayId: string): FdResult {
   };
 }
 
+export function resolveStayFolioLines(
+  s: DemoState,
+  roomNo: string,
+  stay?: StayRecord,
+  fallbackNumericBalance?: number,
+): FolioLine[] {
+  const storeLines = s.folios?.[roomNo] ?? [];
+  if (storeLines.length > 0) return storeLines;
+  const arrivalCharges: FolioLine[] = (stay?.charges ?? []).map((c, idx) => ({
+    id: `stay-charge-${stay?.id ?? roomNo}-${idx}`,
+    label: c.label,
+    amount: c.amount,
+    date: stay?.arrival || 'Current Stay',
+  }));
+  if (arrivalCharges.length > 0) return arrivalCharges;
+  if (fallbackNumericBalance !== undefined && Number.isFinite(fallbackNumericBalance) && fallbackNumericBalance > 0) {
+    return [
+      {
+        id: `summary-${roomNo}`,
+        label: `Room Stay & Suite Folio · ${stay?.roomType || 'Room'}`,
+        amount: round(fallbackNumericBalance),
+        date: stay?.arrival || 'Current Stay',
+        disputed: false,
+      },
+    ];
+  }
+  return [];
+}
+
+export function confirmFolioLinesPayment(
+  s: DemoState,
+  roomNo: string,
+  baseLines: FolioLine[],
+  selectedIds: string[],
+  paidAtLabel = nowLabel(),
+): { result: FdResult; selectedAmount: number; nextBalanceLabel: string } {
+  const paidSet = new Set(selectedIds);
+  const selectedLines = baseLines.filter((l) => paidSet.has(l.id) && !l.paid);
+  if (selectedLines.length === 0) {
+    return {
+      result: { error: 'Select at least one unpaid bill item to confirm payment.' },
+      selectedAmount: 0,
+      nextBalanceLabel: '',
+    };
+  }
+
+  const nextLines = baseLines.map((l) =>
+    paidSet.has(l.id) && !l.paid ? { ...l, paid: true, paidAt: paidAtLabel } : l,
+  );
+  const totalCharges = round(nextLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0));
+  const selectedAmount = round(selectedLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0));
+  const paidFromLines = round(
+    nextLines.filter((l) => l.paid).reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0),
+  );
+  const existingStay = s.frontDesk.stays.find(
+    (st) => st.room === roomNo && (st.status === 'in_house' || st.status === 'expected'),
+  );
+  const priorPaid = existingStay?.paid ?? 0;
+  const nextPaidTotal = Math.min(totalCharges, round(Math.max(paidFromLines, priorPaid + selectedAmount)));
+  const nextOutstanding = Math.max(0, round(totalCharges - nextPaidTotal));
+  const formattedInr = (n: number) =>
+    `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const nextBalanceLabel = nextOutstanding > 0 ? formattedInr(nextOutstanding) : '₹0.00 (Settled)';
+
+  return {
+    selectedAmount,
+    nextBalanceLabel,
+    result: {
+      next: {
+        ...s,
+        folios: { ...(s.folios ?? {}), [roomNo]: nextLines },
+        frontDesk: {
+          ...s.frontDesk,
+          stays: s.frontDesk.stays.map((st) =>
+            st.room === roomNo && (st.status === 'in_house' || st.status === 'expected')
+              ? { ...st, paid: nextPaidTotal }
+              : st,
+          ),
+        },
+        customRooms: patchCustomRoom(s.customRooms, roomNo, { folioBalance: nextBalanceLabel }),
+        feed: feedWith(
+          s,
+          'Front Desk',
+          `Folio payment confirmed · Room ${roomNo} · ${formattedInr(selectedAmount)} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
+        ),
+      },
+      message: `Confirmed ${formattedInr(selectedAmount)} payment for Room ${roomNo}.`,
+    },
+  };
+}
+
 /** Marks the stay checked out and the room dirty. Shared with the Guest Portal express checkout. */
 export function markCheckedOut(fd: FrontDeskState, room: string): FrontDeskState {
   return {

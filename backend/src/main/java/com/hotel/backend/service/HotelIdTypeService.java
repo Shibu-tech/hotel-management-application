@@ -7,6 +7,7 @@ import com.hotel.backend.model.GuestIdType;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,9 +65,20 @@ public class HotelIdTypeService {
     }
 
     private void ensureDefaultsIfEmpty(Hotel hotel) {
-        if (guestIdTypeRepository.countByHotel(hotel) == 0) {
-            for (String defaultName : DEFAULT_ID_TYPES) {
-                guestIdTypeRepository.save(new GuestIdType(hotel, defaultName));
+        if (guestIdTypeRepository.countByHotel(hotel) > 0) {
+            return;
+        }
+        synchronized (("id-types-seed-" + hotel.getId()).intern()) {
+            if (guestIdTypeRepository.countByHotel(hotel) == 0) {
+                for (String defaultName : DEFAULT_ID_TYPES) {
+                    if (!guestIdTypeRepository.existsByHotelAndNameIgnoreCase(hotel, defaultName)) {
+                        try {
+                            guestIdTypeRepository.saveAndFlush(new GuestIdType(hotel, defaultName));
+                        } catch (DataIntegrityViolationException ignored) {
+                            // Concurrent insert already seeded this default ID type
+                        }
+                    }
+                }
             }
         }
     }
