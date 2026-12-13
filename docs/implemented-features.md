@@ -2,11 +2,11 @@
 
 Hotel Management Application
 
-Source snapshot `1d6a09c`, reviewed 13 December 2026
+Baseline reviewed at `1d6a09c` on 13 December 2026. Includes the implemented room service workflow.
 
 ## Platform administration and staff accounts
 
-This inventory covers the source snapshot shown above. **API-backed** capabilities use Spring Boot and PostgreSQL where they persist records. **Browser-local** capabilities use React state and localStorage, with simulated integrations where indicated. **Hybrid** capabilities combine both.
+This inventory describes implemented application behavior. **API-backed** capabilities use Spring Boot and PostgreSQL where they persist records. **Browser-local** capabilities use React state and localStorage, with simulated integrations where indicated. **Hybrid** capabilities combine both.
 
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
@@ -32,6 +32,7 @@ Code references. frontend/src/app/admin/dashboard/page.tsx, components/login/Por
 | Floor and room inventory | API-backed | Show rooms and floors, add and remove room inventory, add and remove floors, and share the room management view between Front Desk and GM. Floor removal also removes rooms on that floor. |
 | Stay operations | Hybrid | View arrivals, in-house stays and departures. Register guest contact, capture expected or occupied stay, check guests in or out, and move guests between rooms. Room-based guest access is backed by the API. Operational lists, display overlays and added context use local state. |
 | Room and folio view | Hybrid | See occupancy and readiness, VIP and DND indicators, and guest details. Front Desk can copy guest contact and view itemized folio details. A room's balance label can be updated through the API. |
+| Room service oversight | API-backed | Front Desk can see the shared request status and history in Requests. Fulfillers and supervisors own the workflow actions. |
 | Front-desk service desk | Browser-local | Work operational and need-action queues, manage requests and guest messages, see VIP previews, review complaints, manage lost and found and track guest reminders. Policy and notification views are available in the console. |
 
 The booking flow writes a browser-local booking and expected-stay view. A guest needs a checked-in server room record with matching contact to access the portal.
@@ -44,7 +45,8 @@ Code references. frontend/src/components/hotel/{HotelWebsite,RoomExplorer,Bookin
 | --- | --- | --- |
 | QR access and session | API-backed | Scan a property QR and sign in with the email or phone recorded at Front Desk. See the assigned room and stay context. Log out or express check out. Checkout, room moves and hotel suspension end access tied to the prior room session. |
 | Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options, a guided tour and responsive navigation support discovery. |
-| In-room and hotel services | Browser-local | Browse housekeeping amenities and make requests, submit maintenance issues, order room service, and use concierge or front-desk request forms. Select scheduling details where available. |
+| In-room and hotel services | Browser-local | Submit maintenance issues and use concierge or front-desk request forms. Select scheduling details where available. |
+| Room service catalogue and tracking | API-backed | Request amenities and cleaning, choose a service schedule, see the reference and live status, and cancel while the request is queued. The guest’s home pending timeline and My Activity reflect subsequent actions. |
 | Dining, spa and events | Browser-local | Browse menus and allergen information, create dining orders, submit custom dish requests and respond to quote or clarification messages. Browse or request spa/concierge services and events or celebrations. |
 | Stay controls and communication | Browser-local | Manage DND and room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. Use the help assistant's predefined guidance and in-app navigation. |
 | Folio, complaints and claims | Browser-local | View itemized folio, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
@@ -57,6 +59,7 @@ Code references. frontend/src/components/shared/GuestPortalPreview.tsx, componen
 
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
+| Housekeeping room service | API-backed | Fulfillers claim queued room service, start work, complete it or escalate with a reason. Supervisors acknowledge escalations and record a resolution or return the request to the fulfiller queue. The guest, fulfillers, supervisors and Front Desk see the shared status and applicable history. |
 | Department dispatch | Browser-local | View department queues and workload, create and triage tasks, assign or reassign, run auto-assignment, redistribute pending work, link duplicates and escalate. View SLA and routing policy screens. |
 | Supervisor operations | Browser-local | Review assigned work and blockers, handle escalations, review staffing and reassignment, act on resource or handover items and inspect room results. Approve an inspection or reopen it with corrective instructions. |
 | Department-specific views | Browser-local | Room oversight for housekeeping, menu orders for food and beverage, and medical/therapy work views when available to the department. View reports and policy information. |
@@ -64,7 +67,7 @@ Code references. frontend/src/components/shared/GuestPortalPreview.tsx, componen
 | Fulfiller availability | Browser-local | Set availability, submit break or emergency shift-change requests, view work and performance, and use the role-specific notifications, policy and profile views. |
 | Operational visibility | Browser-local | Local work history, shared task references, notifications/chimes, performance and SLA summaries, queue filters and audit views. |
 
-Categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. These cross-role workflows share the state of the current browser profile.
+Room service goes to the Housekeeping fulfiller queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. These cross-role workflows share the state of the current browser profile.
 
 Code references. frontend/src/components/dispatcher-supervisor, components/dispatcher, components/supervisor, components/staff/fulfiller and lib/{store,department-insights,policies}.
 
@@ -82,6 +85,6 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 
 ### Integration boundaries
 
-Payment authorization, settlement, refunds and PMS confirmation are simulated. Guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
+Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Room service workflow records and history use the backend. Room service catalogue price summaries are quotes. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
 
 Code references. frontend/src/components/executive, components/shared/{LanguageSelector,GoogleTranslate,GestureGuideModal}.tsx and lib/{store,financialClaims,emergencyBroadcast,i18n}. Code review establishes these behaviors. The frontend auth/account suite passed 30 checks using source assertions and mocked requests.

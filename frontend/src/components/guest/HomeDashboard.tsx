@@ -1,5 +1,8 @@
 'use client';
 
+import { isActiveRoomService, roomServiceStatusLabels, useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
+import type { RoomServiceRequest } from '@/lib/roomServiceApi';
+
 import { useState, useMemo } from 'react';
 import {
   BedDouble,
@@ -40,7 +43,7 @@ interface PendingTimelineItem {
   category?: string;
   serviceName: string;
   description?: string;
-  status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress';
+  status: string;
   rawDate: string;
   timestamp: string;
 }
@@ -74,7 +77,7 @@ function getItemIcon(type: string, category?: string) {
   return Sparkles;
 }
 
-function getStatusStyle(status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress') {
+function getStatusStyle(status: string) {
   switch (status) {
     case 'In Progress':
       return {
@@ -100,12 +103,14 @@ function getStatusStyle(status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progre
   }
 }
 
-export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
+export function HomeDashboard({
+  room, guestName, onNavigate, roomServiceRequests,
+}: GuestTabProps & { roomServiceRequests?: RoomServiceRequest[] | null }) {
+  const roomServiceSubmission = useRoomServiceSubmission();
   const { t, formatMoney } = useI18n();
   const {
     state,
     updateDndStatus,
-    submitGuestRequest,
     submitGuestMessageToFrontDesk,
     createGuestReminder,
   } = useDemo();
@@ -157,18 +162,17 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
     showToast('Message sent to Front Desk');
   }
 
-  function handleSendHkRequest(e: React.FormEvent) {
+  async function handleSendHkRequest(e: React.SyntheticEvent) {
     e.preventDefault();
-    submitGuestRequest({
-      room,
+    const request = await roomServiceSubmission.send({
       title: hkService,
-      category: 'housekeeping',
-      description: hkInstructions || 'Requested via Quick Services',
-      meta: 'Room Service · Room ' + room,
+      description: hkInstructions.trim() || 'Requested via Quick Services',
+      requestedFor: 'As soon as possible',
     });
+    if (!request) return;
     setHkSheetOpen(false);
     setHkInstructions('');
-    showToast(`Room Service request submitted (${hkService})`);
+    showToast(`Room Service request submitted (${request.reference})`);
   }
 
   function handleSendReminder(e: React.FormEvent) {
@@ -213,7 +217,16 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
 
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
-    const list: PendingTimelineItem[] = [];
+    const list: PendingTimelineItem[] = (roomServiceRequests ?? []).filter(isActiveRoomService).map((request) => ({
+      id: request.id,
+      type: 'service',
+      category: 'housekeeping',
+      serviceName: request.title,
+      description: request.description,
+      status: roomServiceStatusLabels[request.status],
+      rawDate: request.createdAt,
+      timestamp: formatTimestamp(request.createdAt),
+    }));
 
     // 1. Service requests & Dining orders
     for (const item of uniqueItems) {
@@ -312,6 +325,7 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
     return list.sort((a, b) => b.rawDate.localeCompare(a.rawDate));
   }, [
     uniqueItems,
+    roomServiceRequests,
     state.guestReminders,
     state.frontDeskMessages,
     state.guestComplaints,
@@ -941,15 +955,17 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
               <button
                 type="button"
                 onClick={handleSendHkRequest}
+                disabled={roomServiceSubmission.submitting}
                 className="flex-2 py-2.5 px-3 rounded-xl bg-cyan-400 text-ink-950 text-xs font-bold hover:bg-cyan-300 shadow-md flex items-center justify-center gap-1.5"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Submit Request</span>
+                <span>{roomServiceSubmission.submitting ? 'Sending…' : 'Submit Request'}</span>
               </button>
             </div>
           }
         >
           <form onSubmit={handleSendHkRequest} className="space-y-3.5 text-xs">
+            {roomServiceSubmission.error && <p role="alert" className="text-red-400">{roomServiceSubmission.error}</p>}
             <div className="space-y-1">
               <label htmlFor="qhk-srv" className="text-mist-300 font-semibold block">
                 Service / Supplies
@@ -985,6 +1001,7 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
               <textarea
                 id="qhk-note"
                 rows={2}
+                maxLength={500}
                 value={hkInstructions}
                 onChange={(e) => setHkInstructions(e.target.value)}
                 placeholder="e.g. Leave package by vanity table, please knock softly..."

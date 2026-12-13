@@ -1,5 +1,7 @@
 'use client';
 
+import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
 import { useState, useMemo, useEffect } from 'react';
 import {
   LayoutDashboard,
@@ -504,6 +506,8 @@ export function DispatcherSupervisorConsole() {
             />
           )}
 
+          {currentDept === 'Housekeeping' && activeTab === 'queue' && <StaffRoomServiceRequests />}
+          {currentDept === 'Housekeeping' && activeTab === 'blockers' && <StaffRoomServiceRequests escalationsOnly />}
           {activeTab === 'queue' && <DispatcherQueueTab tasks={allTasks} activeDept={currentDept} />}
 
           {activeTab === 'rooms' && (

@@ -2,11 +2,11 @@
 
 Hotel Management Application
 
-Source snapshot `1d6a09c`, reviewed 13 December 2026
+Baseline reviewed at `1d6a09c` on 13 December 2026. Includes the implemented room service workflow.
 
 ## Architecture and entry points
 
-The application is a multi-hotel platform with a Next.js frontend and a Spring Boot REST API. PostgreSQL holds hotels, employee accounts, departments, inventory and current room stays. A tenant-keyed browser store handles booking simulation and most operational workflows.
+The application is a multi-hotel platform with a Next.js frontend and a Spring Boot REST API. PostgreSQL holds hotels, employee accounts, departments, inventory, current room stays, and room service requests. A tenant-keyed browser store handles booking simulation and most operational workflows.
 
 | Component | Responsibilities |
 | --- | --- |
@@ -36,6 +36,7 @@ The model uses numeric primary keys. The hotel slug scopes most staff-facing URL
 | Department / departments | name, active, timestamps | Required hotel FK. Unique hotel and name pair. Employees reference the department ID. Create/update also apply service-level name checks. |
 | Floor / floors | floorNumber, name, wing, timestamps | Required hotel FK. Unique hotel and floor number pair. |
 | Room / rooms | roomNumber, floor, type fields, readiness, occupied, DND, badge, guest identity and contact, bookingRef, stay dates, folio balance, VIP, cleaning fields, PIN | Required hotel FK. Unique hotel and room number pair. Floor is a stored number. The active or expected stay is represented on this room row. |
+| RoomServiceRequest / room_service_requests and room_service_events | Request UUID, hotel and department IDs, room and stay reference, status, assignee, timestamps, version and ordered actor events | Guest reads are scoped to the verified stay. Staff reads are scoped to hotel and role. Staff notes are visible only on staff views. |
 
 ### Lifecycle and integrity
 
@@ -59,6 +60,7 @@ Code references. backend/src/main/java/com/hotel/backend/model, repository, serv
 | Room and floor inventory read | Platform ADMIN or that property's GENERAL_MANAGER, FRONT_DESK, SUPERVISOR or FULFILLER. |
 | Inventory and stay changes | Platform ADMIN or that property's GENERAL_MANAGER, FRONT_DESK or SUPERVISOR. |
 | Guest portal | Separate guest cookie validated against the currently occupied room and stay reference. Public hotel metadata is available before guest sign-in. |
+| Room service requests | Verified guest for their room and stay. Housekeeping fulfillers can claim or work their own requests. Same-department supervisors handle escalations. The hotel’s Front Desk and GM have read access. |
 
 ### Account lifecycle
 
@@ -80,6 +82,8 @@ All paths below are relative to **/api**. Method names are listed with their rou
 | /hotels/{slug}/employees | GET and POST base list/create employees. GET and PUT /{employeeId} read/update. PATCH /{employeeId}/status toggles the account. POST /{employeeId}/reset-password issues temporary credentials. |
 | /hotels/{slug}/departments | GET and POST base list/create. PUT /{departmentId} updates. PATCH /{departmentId}/status toggles active status. |
 | /hotels/{slug} | GET /rooms returns HotelInventoryResponse with floors and rooms. POST /rooms and /floors create records. DELETE /rooms/{roomNo} and /floors/{floor} remove them. |
+| /guest-auth/room-service | GET lists the verified stay’s requests. POST creates a queued request with a client request UUID. POST /{id}/actions lets the guest cancel a queued request. |
+| /hotels/{slug}/room-service | GET lists requests visible to the staff role. POST /{id}/actions takes action, version and an optional or required note depending on the action. |
 | /hotels/{slug}/stays | POST base upserts a stay. POST /{roomNumber}/check-in, /{roomNumber}/check-out and /move change occupancy. PATCH /{roomNumber}/folio-balance updates the balance. These return RoomDto. |
 
 Create endpoints typically return HTTP 201 and deletes return 204. GlobalExceptionHandler maps validation to 400, bad credentials to 401, forbidden access to 403, missing records to 404, state conflicts to 409, account lockout to 423 and throttling to 429. Request validation can include field errors. Unexpected exceptions return a generic 500 response.
@@ -125,11 +129,26 @@ Property QR endpoints use ZXing and encode a frontend URL ending in the numeric 
 
 Code references. backend service/{HotelStayService,GuestAuthService,GuestContactHelper,QRCodeService}.java and controller/GuestAuthController.java. frontend components/frontdesk/{StaysPanel,RoomsPanel}.tsx, lib/{hotelStaysApi,inventoryRooms}.ts and components/shared/GuestPortalPreview.tsx.
 
+## Room service workflow
+
+The Room Service catalogue submits cleaning and amenity requests to the backend. The API verifies the guest session and uses its hotel, occupied room and stay reference. It routes the request to the hotel's active Housekeeping department. Reusing the same submission UUID from the same stay returns the original request. A booking reference belongs to one room session and a subsequent occupant only sees their own requests.
+
+| Actor | Transition | Result |
+| --- | --- | --- |
+| Guest | Submit → queued. Queued → cancelled. | Housekeeping can see and claim queued work. A guest can cancel before a claim. |
+| Fulfiller | Queued → assigned → in progress → completed. Assigned or in progress → escalated. | The assignee is the only fulfiller who can start, complete or escalate their work. An escalation requires a reason. |
+| Supervisor | Escalated → under review → queued or completed. | The supervisor acknowledges the escalation, then records a reason to requeue or resolve it. Requeue clears the prior assignee. |
+| Stay lifecycle | Checkout or move → cancel outstanding room requests. | Open requests for the old room session end. The staff timeline records the closure. |
+
+Writes lock the request row and check the client version before changing status and appending an event. A stale action returns 409. The action response updates its originating screen and other open views poll approximately every three seconds. Guest My Activity and the home pending timeline read the same records as the fulfiller Tasks, supervisor Task and Escalations, and front desk Requests views. Guest event history exposes the statuses and times, with staff authors and notes restricted to staff views. Room Service catalogue prices remain quotes.
+
+Code references. [RoomServiceWorkflow](../backend/src/main/java/com/hotel/backend/service/RoomServiceWorkflow.java), [RoomServiceController](../backend/src/main/java/com/hotel/backend/controller/RoomServiceController.java), [request views](../frontend/src/components/shared/RoomServiceRequests.tsx) and [V2 migration](../backend/src/main/resources/db/migration/V2__room_service_workflow.sql).
+
 ## Browser state and operational workflows
 
 **State and persistence.** DemoProvider exposes state and mutation actions through useDemo. DemoState contains role-indexed WorkItems, notifications, in-app feed, inventory overlays, bookings, folios, policy and workflow settings, guest requests, staff demo records and audit data. The current slug selects a localStorage key of the form hotel_tenant_{slug}_v1. The default/demo hotel has a legacy key. The provider hydrates saved state or seed data and saves snapshots as state changes.
 
-**Service request flow.** submitGuestRequest creates a task ID and guest-facing reference, adds history, routes concierge or uncategorized intake to Front Desk as Received, and sends categorized work to the dispatcher/supervisor open pool as Unassigned. It can append a folio charge and notify eligible fulfillers. Safety maintenance requests also produce an escalated GM item. Role queues, activity and reports consume these local records.
+**Other service requests.** submitGuestRequest creates a task ID and guest-facing reference, adds history, routes concierge or uncategorized intake to Front Desk as Received, and sends categorized work to the dispatcher/supervisor open pool as Unassigned. It can append a folio charge and notify eligible fulfillers. Safety maintenance requests also produce an escalated GM item. Role queues, activity and reports consume these local records.
 
 **Assignment and completion.** Dispatch can assign, reassign, link duplicates or escalate. The auto-assign path checks active on-duty fulfillers in the relevant department, excludes staff at capacity, and considers floor-zone fit and workload. A fulfiller can also claim eligible open-pool work, update progress, add evidence, report a blocker or request reassignment. Supervisor actions cover inspection, corrective reopen and escalation. Legacy and unified queue arrays coexist in the store.
 
@@ -151,8 +170,8 @@ Code references. frontend/src/lib/{store,frontDesk,frontDeskRooms,financialClaim
 | --- | --- |
 | Frontend | Root npm scripts delegate to frontend. NEXT_PUBLIC_API_URL and optionally BACKEND_INTERNAL_URL drive the API client and rewrite. NEXT_PUBLIC_DEV_QUICK_ACCESS controls dev-only credential autofill. |
 | Backend | Spring runs on PORT (default 8080). DATABASE_URL, DATABASE_USERNAME and DATABASE_PASSWORD select PostgreSQL. JWT, cookie, CORS, login throttling and QR settings are environment driven. |
-| Schema | Hibernate defaults to validate. Backend resources contain a schema and an auth/department migration script. The Maven configuration declares no Flyway dependency. The repository also has separate schema snapshots and backup files. |
-| Tests present | Spring tests use H2 and cover authentication, employee lifecycle, isolation, guest stays and QR behavior. The frontend auth/account suite covers API wiring, cookie handling, route protection and guest integration with source assertions and mocked fetches. |
+| Schema | Hibernate defaults to validate. Backend resources contain a schema and an auth/department migration script. The Maven configuration declares no Flyway dependency. Apply V2__room_service_workflow.sql to an existing PostgreSQL database before deploying the room service code with Hibernate validation. The repository also has separate schema snapshots and backup files. |
+| Tests present | Spring tests use H2 and cover authentication, employee lifecycle, isolation, guest stays QR behavior, and room service routing, role isolation, version conflicts and stay closure. The frontend auth/account suite covers API wiring, cookie handling, route protection and guest integration with source assertions and mocked fetches. |
 
 ### Implementation constraints
 
