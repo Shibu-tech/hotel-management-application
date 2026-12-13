@@ -1,0 +1,138 @@
+package com.hotel.backend.model;
+
+import jakarta.persistence.*;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+@Entity
+@Table(name = "room_service_requests")
+public class RoomServiceRequest {
+    public enum Status {
+        QUEUED, ASSIGNED, IN_PROGRESS, ESCALATED, UNDER_REVIEW, COMPLETED, CANCELLED
+    }
+
+    @Id
+    private UUID id;
+
+    @Column(nullable = false)
+    private Long hotelId;
+
+    @Column(nullable = false)
+    private Long departmentId;
+
+    @Column(nullable = false, length = 20)
+    private String roomNumber;
+
+    @Column(nullable = false, length = 60)
+    private String stayRef;
+
+    @Column(nullable = false, length = 240)
+    private String title;
+
+    @Column(nullable = false, length = 4000)
+    private String description;
+
+    @Column(nullable = false, length = 100)
+    private String requestedFor;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 24)
+    private Status status;
+
+    private Long assigneeId;
+
+    @Column(length = 120)
+    private String assigneeName;
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    @Version
+    private long version;
+
+    @ElementCollection
+    @CollectionTable(name = "room_service_events", joinColumns = @JoinColumn(name = "request_id"))
+    @OrderColumn(name = "event_order")
+    private List<Event> events = new ArrayList<>();
+
+    protected RoomServiceRequest() {}
+
+    public RoomServiceRequest(UUID id, Long hotelId, Long departmentId, String roomNumber, String stayRef,
+                              String title, String description, String requestedFor) {
+        this.id = id;
+        this.hotelId = hotelId;
+        this.departmentId = departmentId;
+        this.roomNumber = roomNumber;
+        this.stayRef = stayRef;
+        this.title = title;
+        this.description = description;
+        this.requestedFor = requestedFor;
+        this.createdAt = Instant.now();
+        transition(Status.QUEUED, "Guest", null);
+    }
+
+    public void assign(Long userId, String name) {
+        assigneeId = userId;
+        assigneeName = name;
+        transition(Status.ASSIGNED, name, null);
+    }
+
+    public void requeue(String supervisor, String note) {
+        assigneeId = null;
+        assigneeName = null;
+        transition(Status.QUEUED, supervisor, note);
+    }
+
+    public void transition(Status next, String actor, String note) {
+        status = next;
+        events.add(new Event(next, Instant.now(), actor, note));
+    }
+
+    public UUID getId() { return id; }
+    public Long getHotelId() { return hotelId; }
+    public Long getDepartmentId() { return departmentId; }
+    public String getRoomNumber() { return roomNumber; }
+    public String getStayRef() { return stayRef; }
+    public String getTitle() { return title; }
+    public String getDescription() { return description; }
+    public String getRequestedFor() { return requestedFor; }
+    public Status getStatus() { return status; }
+    public Long getAssigneeId() { return assigneeId; }
+    public String getAssigneeName() { return assigneeName; }
+    public Instant getCreatedAt() { return createdAt; }
+    public long getVersion() { return version; }
+    public List<Event> getEvents() { return List.copyOf(events); }
+
+    @Embeddable
+    public static class Event {
+        @Enumerated(EnumType.STRING)
+        @Column(name = "event_status", nullable = false, length = 24)
+        private Status status;
+
+        @Column(name = "event_time", nullable = false)
+        private Instant at;
+
+        @Column(nullable = false, length = 120)
+        private String actor;
+
+        @Column(length = 500)
+        private String note;
+
+        protected Event() {}
+
+        public Status getStatus() { return status; }
+        public Instant getAt() { return at; }
+        public String getActor() { return actor; }
+        public String getNote() { return note; }
+
+        Event(Status status, Instant at, String actor, String note) {
+            this.status = status;
+            this.at = at;
+            this.actor = actor;
+            this.note = note;
+        }
+    }
+}

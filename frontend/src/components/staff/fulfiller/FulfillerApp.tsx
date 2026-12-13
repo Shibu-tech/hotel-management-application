@@ -1,5 +1,7 @@
 'use client';
 
+import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
 import { Suspense, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -885,7 +887,12 @@ function FulfillerAppContent() {
 
         {/* Scrollable Tab Content Container: Mobile, Tablet & Desktop responsive padding */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 pb-6 sm:pb-8 no-scrollbar overscroll-contain">
-          {activeTab === 'tasks' && <FulfillerTasksTab profile={profile} />}
+          {activeTab === 'tasks' && (
+            <>
+              {user?.departmentName?.toLowerCase().includes('house') && <StaffRoomServiceRequests />}
+              <FulfillerTasksTab profile={profile} />
+            </>
+          )}
           {activeTab === 'notifications' && (
             <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
           )}

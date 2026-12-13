@@ -1,0 +1,123 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+const BACKEND_BASE = (
+  process.env.BACKEND_INTERNAL_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:8080/api'
+)
+  .trim()
+  .replace(/\/+$/, '')
+  .replace(/\/api$/i, '');
+
+function rewriteSetCookieForHttp(cookieHeader: string): string {
+  return cookieHeader
+    .replace(/;\s*Secure/gi, '')
+    .replace(/;\s*SameSite=None/gi, '; SameSite=Lax');
+}
+
+async function proxyRequest(
+  req: NextRequest,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<NextResponse> {
+  const { path } = await context.params;
+  const targetPath = path.join('/');
+  const targetUrl = `${BACKEND_BASE}/api/${targetPath}${req.nextUrl.search}`;
+
+  const forwardHeaders = new Headers();
+  const passthroughHeaders = [
+    'accept',
+    'content-type',
+    'authorization',
+    'cookie',
+    'x-xsrf-token',
+    'x-requested-with',
+  ];
+  for (const name of passthroughHeaders) {
+    const value = req.headers.get(name);
+    if (value) {
+      forwardHeaders.set(name, value);
+    }
+  }
+
+  const method = req.method.toUpperCase();
+  const hasBody = method !== 'GET' && method !== 'HEAD';
+  const body = hasBody ? await req.arrayBuffer() : undefined;
+
+  let backendRes: Response;
+  try {
+    backendRes = await fetch(targetUrl, {
+      method,
+      headers: forwardHeaders,
+      body: body && body.byteLength > 0 ? body : undefined,
+      redirect: 'manual',
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error: 'Bad Gateway',
+        message: `Unable to reach backend server at ${BACKEND_BASE}.`,
+        detail: err instanceof Error ? err.message : String(err),
+      },
+      { status: 502 },
+    );
+  }
+
+  const resHeaders = new Headers();
+  const copyHeaders = ['content-type', 'content-disposition', 'cache-control'];
+  for (const name of copyHeaders) {
+    const value = backendRes.headers.get(name);
+    if (value) {
+      resHeaders.set(name, value);
+    }
+  }
+
+  const isHttp = req.nextUrl.protocol === 'http:';
+  const setCookies =
+    typeof backendRes.headers.getSetCookie === 'function'
+      ? backendRes.headers.getSetCookie()
+      : [];
+
+  if (setCookies.length > 0) {
+    for (const cookie of setCookies) {
+      resHeaders.append('set-cookie', isHttp ? rewriteSetCookieForHttp(cookie) : cookie);
+    }
+  } else {
+    const singleSetCookie = backendRes.headers.get('set-cookie');
+    if (singleSetCookie) {
+      resHeaders.append(
+        'set-cookie',
+        isHttp ? rewriteSetCookieForHttp(singleSetCookie) : singleSetCookie,
+      );
+    }
+  }
+
+  const responseBody = await backendRes.arrayBuffer();
+  return new NextResponse(responseBody, {
+    status: backendRes.status,
+    headers: resHeaders,
+  });
+}
+
+export async function GET(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}
+
+export async function POST(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}
+
+export async function PUT(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}
+
+export async function PATCH(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}
+
+export async function DELETE(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}
+
+export async function OPTIONS(req: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+  return proxyRequest(req, context);
+}

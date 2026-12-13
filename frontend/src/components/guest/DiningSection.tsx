@@ -45,7 +45,6 @@ import type {
 } from '@/types/demo';
 import {
   INITIAL_DINING_CATEGORIES,
-  INITIAL_DINING_MENU,
   COMMON_ALLERGENS,
 } from './diningData';
 
@@ -117,11 +116,9 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
   const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(null);
   const [trackingModalOpen, setTrackingModalOpen] = useState(false);
 
-  // Dynamic dishes from store with fallback
+  // Dynamic dishes from database-backed store (empty until Manager/Supervisor adds dishes)
   const menuList: DiningMenuItem[] = useMemo(() => {
-    return state.diningMenu && state.diningMenu.length > 0
-      ? state.diningMenu
-      : INITIAL_DINING_MENU;
+    return state.diningMenu ?? [];
   }, [state.diningMenu]);
 
   // Dynamic categories from store with fallback

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { HomeDashboard } from '@/components/guest/HomeDashboard';
 import { AllServicesSection } from '@/components/guest/AllServicesSection';
+import { isActiveRoomService, useRoomServiceRequests } from './RoomServiceRequests';
 import { ActivitySection } from '@/components/guest/ActivitySection';
 import { NotificationsHubSection } from '@/components/guest/NotificationsHubSection';
 import { ProfileSection } from '@/components/guest/ProfileSection';
@@ -217,6 +218,10 @@ export function GuestPortalPreview({
     return () => window.removeEventListener('open-guest-tour', handleOpen);
   }, []);
 
+  const roomService = useRoomServiceRequests(
+    undefined, isAuthenticatedGuestRoute && valid, activeSession?.bookingRef ?? undefined,
+  );
+
   // Active activity count for badge
   const activeActivityCount = useMemo(() => {
     const allItems = Object.values(state.items ?? {}).flat();
@@ -226,8 +231,8 @@ export function GuestPortalPreview({
     const pendingReminders = (state.guestReminders ?? []).filter(
       (r) => r.room === room && r.status !== 'completed',
     ).length;
-    return activeTasks + pendingReminders;
-  }, [state.items, state.guestReminders, room]);
+    return activeTasks + pendingReminders + (roomService.requests?.filter(isActiveRoomService).length ?? 0);
+  }, [state.items, state.guestReminders, room, roomService.requests]);
 
   // Unread personal notifications count for badge
   const unreadNotifCount = useMemo(() => {
@@ -483,7 +488,7 @@ export function GuestPortalPreview({
             {/* MAIN CONTENT AREA */}
             <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
               <div className="px-4 sm:px-8 lg:px-12 xl:px-16 py-5 sm:py-7 lg:py-9 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden">
-                <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} />
+                <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>
             </div>
 
@@ -602,7 +607,9 @@ function TabPanel({
   tab,
   subtab,
   tabProps,
+  roomService,
 }: {
+  roomService: ReturnType<typeof useRoomServiceRequests>;
   tab: GuestTabId;
   subtab?: string;
   tabProps: {
@@ -616,11 +623,11 @@ function TabPanel({
 }) {
   switch (tab) {
     case 'home':
-      return <HomeDashboard {...tabProps} />;
+      return <HomeDashboard {...tabProps} roomServiceRequests={roomService.requests} />;
     case 'services':
       return <AllServicesSection {...tabProps} initialSubtab={subtab as any} />;
     case 'activity':
-      return <ActivitySection {...tabProps} />;
+      return <ActivitySection {...tabProps} roomService={roomService} />;
     case 'notifications':
       return <NotificationsHubSection {...tabProps} initialSubtab={subtab as any} />;
     case 'profile':
@@ -659,9 +666,9 @@ function TabPanel({
     case 'folio':
       return <ProfileSection {...tabProps} initialSubtab="folio" />;
     case 'requests':
-      return <ActivitySection {...tabProps} />;
+      return <ActivitySection {...tabProps} roomService={roomService} />;
 
     default:
-      return <HomeDashboard {...tabProps} />;
+      return <HomeDashboard {...tabProps} roomServiceRequests={roomService.requests} />;
   }
 }

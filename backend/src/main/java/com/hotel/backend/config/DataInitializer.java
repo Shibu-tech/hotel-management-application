@@ -18,8 +18,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Development-only bootstrap initializer.
- * Strictly gated behind @Profile("dev") and never runs in default/production profiles.
- * Reads bootstrap admin credentials from environment variables so no fixed passwords exist in source code.
+ * Strictly gated behind @Profile("dev") and never runs in default/production
+ * profiles.
+ * Reads bootstrap admin credentials from environment variables so no fixed
+ * passwords exist in source code.
  */
 @Configuration
 @Profile("dev")
@@ -71,7 +73,8 @@ public class DataInitializer implements CommandLineRunner {
                 log.info("Seeded development ADMIN account from environment configuration.");
             }
         } else {
-            log.info("Skipping dev ADMIN seed: set DEV_SEED_ADMIN_EMAIL and DEV_SEED_ADMIN_PASSWORD (>=8 chars) to bootstrap in dev.");
+            log.info(
+                    "Skipping dev ADMIN seed: set DEV_SEED_ADMIN_EMAIL and DEV_SEED_ADMIN_PASSWORD (>=8 chars) to bootstrap in dev.");
         }
 
         // Ensure default hotel has baseline departments in dev if it already exists
