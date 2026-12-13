@@ -67,10 +67,16 @@ interface CartLineItem {
 export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
   const {
     state,
+    currentHotelSlug,
     placeRoomServiceOrder,
     guestApproveCustomDiningQuote,
     guestReplyCustomDiningClarification,
+    refreshDiningMenu,
   } = useDemo();
+
+  useEffect(() => {
+    void refreshDiningMenu();
+  }, [currentHotelSlug, refreshDiningMenu]);
 
   // Custom Dish Request states
   const [customDishModalOpen, setCustomDishModalOpen] = useState(false);
