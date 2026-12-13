@@ -1,0 +1,87 @@
+# Implemented Features
+
+Hotel Management Application
+
+Source snapshot `1d6a09c`, reviewed 13 December 2026
+
+## Platform administration and staff accounts
+
+This inventory covers the source snapshot shown above. **API-backed** capabilities use Spring Boot and PostgreSQL where they persist records. **Browser-local** capabilities use React state and localStorage, with simulated integrations where indicated. **Hybrid** capabilities combine both.
+
+| Feature area | Delivery | Implemented behavior |
+| --- | --- | --- |
+| Property administration | API-backed | List, create, edit, suspend/reactivate and delete properties. Provision a general manager with the property and reset that manager's password. View property contact details and identifiers. |
+| Hotel discovery | API-backed | List public properties, resolve a property from its numeric ID and load public staff presets for login. |
+| Staff authentication | API-backed | Email/password login, role-specific redirects, cookie session, current-user lookup and logout. Invalid-login throttling and account lockout. Protected hotel and admin routes. |
+| First sign-in and resets | API-backed | Show temporary credentials when provisioning or resetting supported accounts. Prompt for password change before opening protected pages. The forgot-password form records an inquiry and gives a generic response. |
+| Staff roster | API-backed | GM can list, create, view, update, activate/deactivate and reset hotel employee accounts. Assign roles and departments. The service validates employee identity and eligible department assignments. |
+| Departments | API-backed | Standard department initialization and backfill, department list, creation, rename/update and active-status toggle. |
+| Property QR | API-backed | Admin and property GM can view the property guest QR, obtain/copy the destination URL and download a PNG. Admin can list property QR records. The scan landing page resolves the selected hotel. |
+
+**Role surfaces.** Dedicated routes serve platform administrators, general managers, front-desk staff, department dispatcher/supervisors and fulfillers. Staff role and hotel identity come from the backend session. Development Quick Access can autofill sign-in for testing when enabled.
+
+Code references. frontend/src/app/admin/dashboard/page.tsx, components/login/PortalLoginView.tsx, components/executive/{StaffRosterTab,GeneralManagerQrTab}.tsx and components/staff/RoleDashboard.tsx. Backend AdminHotel, Auth, HotelEmployee, HotelDepartment, PublicHotel and HotelQr controllers and services.
+
+## Hotel website, bookings and front desk
+
+| Feature area | Delivery | Implemented behavior |
+| --- | --- | --- |
+| Public website | Browser-local | Branded hotel home, room catalog and explorer, room details and comparison, gallery, dining, spa, location and contact sections. |
+| Booking wizard | Browser-local | Enter travel dates and party size, check room availability, select room type, provide guest contact, see pricing and confirm through simulated card payment. Simulates card decline and pending PMS confirmation. |
+| Manage booking | Browser-local | Look up a local booking, view details, adjust dates or occupancy, calculate price differences and cancellation estimates, cancel, record pre-arrival consent and request early check-in. |
+| Floor and room inventory | API-backed | Show rooms and floors, add and remove room inventory, add and remove floors, and share the room management view between Front Desk and GM. Floor removal also removes rooms on that floor. |
+| Stay operations | Hybrid | View arrivals, in-house stays and departures. Register guest contact, capture expected or occupied stay, check guests in or out, and move guests between rooms. Room-based guest access is backed by the API. Operational lists, display overlays and added context use local state. |
+| Room and folio view | Hybrid | See occupancy and readiness, VIP and DND indicators, and guest details. Front Desk can copy guest contact and view itemized folio details. A room's balance label can be updated through the API. |
+| Front-desk service desk | Browser-local | Work operational and need-action queues, manage requests and guest messages, see VIP previews, review complaints, manage lost and found and track guest reminders. Policy and notification views are available in the console. |
+
+The booking flow writes a browser-local booking and expected-stay view. A guest needs a checked-in server room record with matching contact to access the portal.
+
+Code references. frontend/src/components/hotel/{HotelWebsite,RoomExplorer,BookingWizardModal,ManageBookingModal}.tsx, lib/bookings.ts and components/frontdesk. Backend HotelRoomController, HotelStayController and their services.
+
+## Guest portal
+
+| Feature area | Delivery | Implemented behavior |
+| --- | --- | --- |
+| QR access and session | API-backed | Scan a property QR and sign in with the email or phone recorded at Front Desk. See the assigned room and stay context. Log out or express check out. Checkout, room moves and hotel suspension end access tied to the prior room session. |
+| Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options, a guided tour and responsive navigation support discovery. |
+| In-room and hotel services | Browser-local | Browse housekeeping amenities and make requests, submit maintenance issues, order room service, and use concierge or front-desk request forms. Select scheduling details where available. |
+| Dining, spa and events | Browser-local | Browse menus and allergen information, create dining orders, submit custom dish requests and respond to quote or clarification messages. Browse or request spa/concierge services and events or celebrations. |
+| Stay controls and communication | Browser-local | Manage DND and room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. Use the help assistant's predefined guidance and in-app navigation. |
+| Folio, complaints and claims | Browser-local | View itemized folio, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
+
+Guest sign-in is passwordless contact matching. The booking, service and claims records displayed by the portal can depend on browser-local data. The help assistant falls back to bundled content when help API requests fail. The reviewed tree contains the UI and content for this fallback.
+
+Code references. frontend/src/components/shared/GuestPortalPreview.tsx, components/guest and server/modules/guest/help/HelpCenterData.ts. Backend GuestAuthController, GuestAuthService and HotelStayService.
+
+## Dispatch, supervision and fulfillment
+
+| Feature area | Delivery | Implemented behavior |
+| --- | --- | --- |
+| Department dispatch | Browser-local | View department queues and workload, create and triage tasks, assign or reassign, run auto-assignment, redistribute pending work, link duplicates and escalate. View SLA and routing policy screens. |
+| Supervisor operations | Browser-local | Review assigned work and blockers, handle escalations, review staffing and reassignment, act on resource or handover items and inspect room results. Approve an inspection or reopen it with corrective instructions. |
+| Department-specific views | Browser-local | Room oversight for housekeeping, menu orders for food and beverage, and medical/therapy work views when available to the department. View reports and policy information. |
+| Fulfiller task work | Browser-local | View assigned jobs and eligible open-pool work, claim tasks, transition their status, add photo evidence, report blockers, request reassignment and track notifications. |
+| Fulfiller availability | Browser-local | Set availability, submit break or emergency shift-change requests, view work and performance, and use the role-specific notifications, policy and profile views. |
+| Operational visibility | Browser-local | Local work history, shared task references, notifications/chimes, performance and SLA summaries, queue filters and audit views. |
+
+Categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. These cross-role workflows share the state of the current browser profile.
+
+Code references. frontend/src/components/dispatcher-supervisor, components/dispatcher, components/supervisor, components/staff/fulfiller and lib/{store,department-insights,policies}.
+
+## General manager operations and delivery limits
+
+| Feature area | Delivery | Implemented behavior |
+| --- | --- | --- |
+| Property overview | Hybrid | Landing views for property activity and performance, plus QR, staff roster and shared room management. The latter property administration surfaces call the backend. |
+| VIP and incident oversight | Browser-local | View VIP stays and front-desk operations, review elevated tasks and incidents, add comments or directives and track their status. |
+| Dining and workflow setup | Browser-local | Add or edit dining menu items and categories, toggle availability, configure workflow rules and view dual-SLA settings. |
+| Broadcasts | Browser-local | Configure and send in-app emergency broadcasts and track safety alert validation, approvals, acknowledgements and resolution. |
+| Claims and approvals | Browser-local | Review escalated compensation decisions with GM and Finance stages, read linked outcomes and notify the guest in-app. |
+| Management reporting | Browser-local | Operational summaries, performance and report views, audit trail, settings and profile. Simulated connector status supports demonstration flows. |
+| Localization and presentation | Browser-local | Language selector, bundled English, Hindi and Odia dictionaries, additional translation options, theme controls, responsive views and gesture help. |
+
+### Integration boundaries
+
+Payment authorization, settlement, refunds and PMS confirmation are simulated. Guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
+
+Code references. frontend/src/components/executive, components/shared/{LanguageSelector,GoogleTranslate,GestureGuideModal}.tsx and lib/{store,financialClaims,emergencyBroadcast,i18n}. Code review establishes these behaviors. The frontend auth/account suite passed 30 checks using source assertions and mocked requests.
