@@ -89,6 +89,21 @@ public class TenantAuthorizationService {
     }
 
     /**
+     * Dining menu management: ADMIN, GENERAL_MANAGER, or SUPERVISOR of that exact hotel slug.
+     */
+    public boolean canManageDishes(Authentication authentication, String slug) {
+        AuthenticatedUserPrincipal p = extractPrincipal(authentication);
+        if (p == null || !p.isActive() || slug == null || slug.isBlank()) {
+            return false;
+        }
+        if (p.getRole() == Role.ADMIN) {
+            return true;
+        }
+        return matchesHotelSlug(p, slug)
+                && (p.getRole() == Role.GENERAL_MANAGER || p.getRole() == Role.SUPERVISOR);
+    }
+
+    /**
      * QR management endpoints: ADMIN (any hotel) or GENERAL_MANAGER of that exact hotelId.
      */
     public boolean canManageHotelQr(Authentication authentication, Long hotelId) {

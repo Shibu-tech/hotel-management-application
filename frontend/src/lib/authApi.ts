@@ -53,13 +53,12 @@ export function getApiBaseUrl(): string {
   const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim();
   const normalized = normalizeApiBaseUrl(configured);
 
-  // In HTTPS deployments (e.g., Vercel frontend + Render backend), proxy cross-origin
-  // requests through Next.js same-origin `/api/*` rewrites so HttpOnly auth cookies and
-  // Double-Submit XSRF-TOKEN cookies stay first-party across all browsers.
+  // Proxy cross-origin requests (both on Vercel HTTPS and local http://localhost:3000)
+  // through Next.js same-origin `/api/*` rewrites so browser CORS preflights are avoided
+  // and HttpOnly auth cookies + Double-Submit XSRF-TOKEN cookies stay first-party.
   if (
     configured &&
     typeof window !== 'undefined' &&
-    window.location?.protocol === 'https:' &&
     /^https?:\/\//i.test(normalized)
   ) {
     try {

@@ -21,8 +21,15 @@ import {
   addHotelFloor,
   deleteHotelFloor,
 } from '@/lib/hotelRoomsApi';
+import {
+  fetchHotelDishes,
+  createHotelDish,
+  updateHotelDish,
+  toggleHotelDishAvailability,
+  deleteHotelDish,
+} from '@/lib/hotelDishesApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
-import { INITIAL_DINING_CATEGORIES, INITIAL_DINING_MENU } from '@/components/guest/diningData';
+import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
 import type { EventsCelebrationsConfig } from '@/types/demo';
 import type { DiningMenuItem, DietaryType, AllergenType, PortionOption, MenuItemAddon } from '@/types/demo';
@@ -230,7 +237,7 @@ function seedState(normalize = true): DemoState {
     departmentPolicies: seedDepartmentPolicies,
     guestReminders: seedGuestReminders,
     safetyAlerts: seedSafetyAlerts,
-    diningMenu: INITIAL_DINING_MENU,
+    diningMenu: [],
     diningCategories: INITIAL_DINING_CATEGORIES,
     activeDispatcherDept: 'Housekeeping' as DispatcherDepartment,
     customDiningRequests: seedCustomDiningRequests,
@@ -846,17 +853,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             )),
           ],
           safetyAlerts: saved.safetyAlerts ?? base.safetyAlerts,
-          diningMenu: saved.diningMenu
-            ? [
-                ...saved.diningMenu.map((sd) => {
-                  const baseDish = (base.diningMenu ?? []).find((b) => b.id === sd.id);
-                  return baseDish ? { ...baseDish, ...sd, image: sd.image || baseDish.image } : sd;
-                }),
-                ...((base.diningMenu ?? []).filter(
-                  (bd) => !saved.diningMenu?.some((sd) => sd.id === bd.id),
-                )),
-              ]
-            : base.diningMenu,
+          diningMenu: [],
           diningCategories: saved.diningCategories ?? base.diningCategories,
           activeDispatcherDept: saved.activeDispatcherDept ?? base.activeDispatcherDept ?? 'Housekeeping',
           customDiningRequests: saved.customDiningRequests ?? base.customDiningRequests,
@@ -1072,6 +1069,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
       });
     });
+  }, [hydrated, currentHotelSlug, setState]);
+
+  // Synchronize dining dishes from PostgreSQL backend for current hotel tenant
+  useEffect(() => {
+    if (!hydrated || !currentHotelSlug) return;
+    let isMounted = true;
+    fetchHotelDishes(currentHotelSlug).then((dishes) => {
+      if (!isMounted || !dishes) return;
+      setState((prev) => ({
+        ...prev,
+        diningMenu: dishes,
+      }));
+    });
+    return () => {
+      isMounted = false;
+    };
   }, [hydrated, currentHotelSlug, setState]);
 
   // Keep the whole site on one theme: mirror it onto <html data-theme> and class.
@@ -2330,8 +2343,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const addDiningMenuItem = useCallback<DemoApi['addDiningMenuItem']>(
     (item) => {
-      const id = `din-${Date.now().toString().slice(-6)}`;
-      const newItem: DiningMenuItem = { ...item, id };
+      const tempId = `din-${Date.now().toString().slice(-6)}`;
+      const newItem: DiningMenuItem = { ...item, id: tempId };
       setState((prev) => ({
         ...prev,
         diningMenu: [newItem, ...(prev.diningMenu ?? [])],
@@ -2345,10 +2358,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ...prev.feed,
         ].slice(0, 30),
       }));
-      notify(`Dish "${newItem.name}" added to Dining menu`);
-      return id;
+
+      createHotelDish(currentHotelSlug, item).then((saved) => {
+        if (saved) {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).map((d) => (d.id === tempId ? saved : d)),
+          }));
+          notify(`Dish "${saved.name}" saved to database`);
+        } else {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).filter((d) => d.id !== tempId),
+          }));
+          notify(`Failed to save "${item.name}" to database`);
+        }
+      });
+
+      return tempId;
     },
-    [notify],
+    [currentHotelSlug, notify],
   );
 
   const updateDiningMenuItem = useCallback<DemoApi['updateDiningMenuItem']>(
@@ -2359,9 +2388,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           item.id === id ? { ...item, ...updates } : item,
         ),
       }));
-      notify('Dish details updated');
+      updateHotelDish(currentHotelSlug, id, updates).then((saved) => {
+        if (saved) {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).map((d) => (d.id === id ? saved : d)),
+          }));
+          notify('Dish details updated in database');
+        } else {
+          notify('Failed to update dish in database');
+        }
+      });
     },
-    [notify],
+    [currentHotelSlug, notify],
   );
 
   const deleteDiningMenuItem = useCallback<DemoApi['deleteDiningMenuItem']>(
@@ -2370,9 +2409,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ...prev,
         diningMenu: (prev.diningMenu ?? []).filter((item) => item.id !== id),
       }));
-      notify('Dish removed from menu');
+      deleteHotelDish(currentHotelSlug, id).then((ok) => {
+        if (ok) {
+          notify('Dish removed from database');
+        } else {
+          fetchHotelDishes(currentHotelSlug).then((dishes) => {
+            if (dishes) {
+              setState((prev) => ({ ...prev, diningMenu: dishes }));
+            }
+          });
+          notify('Failed to remove dish from database');
+        }
+      });
     },
-    [notify],
+    [currentHotelSlug, notify],
   );
 
   const toggleDiningMenuItemAvailability = useCallback<DemoApi['toggleDiningMenuItemAvailability']>(
@@ -2383,8 +2433,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           item.id === id ? { ...item, isAvailable: !item.isAvailable } : item,
         ),
       }));
+      toggleHotelDishAvailability(currentHotelSlug, id).then((saved) => {
+        if (saved) {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).map((d) => (d.id === id ? saved : d)),
+          }));
+        }
+      });
     },
-    [],
+    [currentHotelSlug],
   );
 
   const updateOrderStatus = useCallback<DemoApi['updateOrderStatus']>(

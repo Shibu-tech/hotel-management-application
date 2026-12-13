@@ -102,10 +102,11 @@ public class SecurityConfig {
                 // Guest QR Portal passwordless auth (verifies active room stay & HttpOnly hotel_guest_token cookie)
                 .requestMatchers(HttpMethod.POST, "/api/guest-auth/login", "/api/guest-auth/checkout", "/api/guest-auth/logout").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/guest-auth/session").permitAll()
-                // Public hotel directory / basic verification endpoints (non-sensitive)
+                // Public hotel directory / basic verification / dining menu read endpoints (non-sensitive)
                 .requestMatchers(HttpMethod.GET, "/api/hotels/public-list").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes").permitAll()
                 // Platform Admin endpoints strictly protected by ROLE_ADMIN
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // All other endpoints (including /api/auth/me, /logout, /change-password,
