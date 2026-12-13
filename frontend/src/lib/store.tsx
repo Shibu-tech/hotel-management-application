@@ -379,6 +379,7 @@ interface DemoApi {
   updateDiningMenuItem: (id: string, updates: Partial<DiningMenuItem>) => void;
   deleteDiningMenuItem: (id: string) => void;
   toggleDiningMenuItemAvailability: (id: string) => void;
+  refreshDiningMenu: () => Promise<void>;
   updateOrderStatus: (orderId: string, status: string, tone?: 'info' | 'warning' | 'success' | 'danger') => void;
   acknowledgeSupervisorTask: (taskId: string) => void;
   rejectFulfillerTask: (taskId: string, reason: string) => void;
@@ -2493,6 +2494,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     },
     [currentHotelSlug],
   );
+
+  const refreshDiningMenu = useCallback(async () => {
+    if (!currentHotelSlug) return;
+    const dishes = await fetchHotelDishes(currentHotelSlug);
+    if (dishes) {
+      setState((prev) => ({
+        ...prev,
+        diningMenu: dishes,
+      }));
+    }
+  }, [currentHotelSlug]);
 
   const updateOrderStatus = useCallback<DemoApi['updateOrderStatus']>(
     (orderId, status, tone) => {
@@ -7424,6 +7436,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateDiningMenuItem,
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
+      refreshDiningMenu,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,
@@ -7554,6 +7567,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateDiningMenuItem,
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
+      refreshDiningMenu,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,
