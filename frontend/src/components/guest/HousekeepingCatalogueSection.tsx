@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
 import {
   Sparkles,
   Search,
@@ -41,7 +42,7 @@ import {
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
 
 export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: GuestTabProps) {
-  const { state, submitGuestRequest } = useDemo();
+  const { state } = useDemo();
 
   // Active top view tab: Amenities Catalogue vs Room Cleaning Services
   const [activeTab, setActiveTab] = useState<'amenities' | 'cleaning'>('amenities');
@@ -68,6 +69,7 @@ export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: Gu
   // Confirmation modal and toast state
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [confirmedRef, setConfirmedRef] = useState<string | null>(null);
+  const { send, submitting, error: submitError } = useRoomServiceSubmission();
 
   // Dynamic amenities from store if configured by admin, otherwise initial catalog
   const amenitiesList: AmenityProduct[] = useMemo(() => {
@@ -283,7 +285,7 @@ export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: Gu
   }, [scheduleType, selectedDateOption, selectedSlot, customAlarmTime, todayDate, tomorrowDate, dayAfterDate]);
 
   // Submit Request Handler
-  function handleConfirmSubmission() {
+  async function handleConfirmSubmission() {
     if (!hasSelections) return;
 
     let titleParts: string[] = [];
@@ -337,18 +339,14 @@ export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: Gu
 
     const fullDescription = descSections.join('\n\n');
 
-    // Submit into store
-    const ref = submitGuestRequest({
-      room,
-      title: mainTitle,
-      meta: `Room Service · Room ${room} · ${scheduleDisplayString} · ${finalTotal === 0 ? 'Complimentary' : `₹${finalTotal}`}`,
-      category: 'housekeeping',
+    const request = await send({
+      title: mainTitle.length <= 240 ? mainTitle : mainTitle.slice(0, 237) + '…',
       description: fullDescription,
-      priority: 'normal',
-      amount: finalTotal,
+      requestedFor: scheduleDisplayString,
     });
+    if (!request) return;
 
-    setConfirmedRef(ref);
+    setConfirmedRef(request.reference);
     setReviewModalOpen(false);
 
     // Reset selections
@@ -670,7 +668,8 @@ export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: Gu
                         <input
                           id="other-clean-note"
                           type="text"
-                          value={otherCleaningText}
+                          maxLength={500}
+                    value={otherCleaningText}
                           onChange={(e) => setOtherCleaningText(e.target.value)}
                           placeholder="e.g. Balcony window wipe, carpet spot clean..."
                           className="guest-field w-full px-3 py-1.5 text-xs text-white"
@@ -923,15 +922,17 @@ export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: Gu
               <button
                 type="button"
                 onClick={handleConfirmSubmission}
+                disabled={submitting}
                 className="flex-2 py-3 px-4 rounded-xl bg-cyan-400 text-ink-950 text-xs font-bold hover:bg-cyan-300 shadow-md flex items-center justify-center gap-2"
               >
                 <Check className="h-4 w-4" />
-                <span>Confirm &amp; Send Request</span>
+                <span>{submitting ? 'Sending…' : 'Confirm & Send Request'}</span>
               </button>
             </div>
           }
         >
           <div className="space-y-4 text-xs">
+            {submitError && <p role="alert" className="text-sm text-red-400">{submitError}</p>}
             {/* Service Destination */}
             <div className="p-3 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
               <div>
@@ -1109,6 +1110,7 @@ export function HousekeepingCatalogueSection({ room, guestName, onNavigate }: Gu
               <textarea
                 id="hk-notes"
                 rows={2}
+                maxLength={500}
                 value={additionalNotes}
                 onChange={(e) => setAdditionalNotes(e.target.value)}
                 placeholder="e.g. Leave package by vanity table, please knock softly, extra hangers in closet..."

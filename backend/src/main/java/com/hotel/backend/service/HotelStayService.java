@@ -7,9 +7,11 @@ import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomServiceRequestRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,14 +31,17 @@ public class HotelStayService {
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
+    private final RoomServiceRequestRepository roomServiceRequests;
 
     public HotelStayService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
-            FloorRepository floorRepository) {
+            FloorRepository floorRepository,
+            RoomServiceRequestRepository roomServiceRequests) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
+        this.roomServiceRequests = roomServiceRequests;
     }
 
     @Transactional
@@ -143,7 +148,7 @@ public class HotelStayService {
             throw new IllegalArgumentException("Source and destination rooms must be different.");
         }
 
-        Room source = roomRepository.findByHotelAndRoomNumber(hotel, fromNo).orElse(null);
+        Room source = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), fromNo).orElse(null);
         String guestName = source != null && source.getGuestName() != null ? source.getGuestName() : cleanOptional(req.getGuestName());
         String guestEmail = source != null && source.getGuestEmail() != null ? source.getGuestEmail() : GuestContactHelper.normalizeEmail(req.getGuestEmail());
         String guestPhone = source != null && source.getGuestPhone() != null ? source.getGuestPhone() : GuestContactHelper.normalizePhone(req.getGuestPhone());
@@ -189,7 +194,7 @@ public class HotelStayService {
 
     private RoomDto clearRoomStay(Hotel hotel, String roomNumber) {
         String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
-        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo).orElse(null);
+        Room room = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), cleanRoomNo).orElse(null);
         if (room == null) {
             // Provision dirty vacant placeholder for seeded demo rooms not yet persisted in rooms table
             room = findOrProvisionRoom(hotel, cleanRoomNo, null, null, null);
@@ -200,6 +205,12 @@ public class HotelStayService {
     }
 
     private void clearGuestFieldsAndMarkDirty(Room room) {
+        if (room.getBookingRef() != null) {
+            roomServiceRequests.findByHotelIdAndRoomNumberAndStayRefAndStatusNotIn(
+                            room.getHotel().getId(), room.getRoomNumber(), room.getBookingRef(),
+                            List.of(Status.COMPLETED, Status.CANCELLED))
+                    .forEach(request -> request.transition(Status.CANCELLED, "Stay ended", "Room access ended or moved."));
+        }
         room.setOccupied(false);
         room.setReadiness("dirty");
         room.setBadgeStatus("CLEANING");

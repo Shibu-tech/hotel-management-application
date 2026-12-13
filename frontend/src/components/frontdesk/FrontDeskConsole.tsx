@@ -1,5 +1,7 @@
 'use client';
 
+import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
 import './frontdesk.css';
 import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
@@ -520,7 +522,12 @@ export function FrontDeskConsole() {
               )}
               {tab === 'vip' && <VipPreviewPanel onSwitchTab={(t) => handleNavigate(t as TabId)} />}
               {tab === 'rooms' && <RoomsPanel />}
-              {tab === 'requests' && <RequestsPanel initialCategory={reqCategory} initialSourceTab={reqSourceTab} />}
+              {tab === 'requests' && (
+                <>
+                  <StaffRoomServiceRequests />
+                  <RequestsPanel initialCategory={reqCategory} initialSourceTab={reqSourceTab} />
+                </>
+              )}
               {tab === 'lostfound' && (
                 <FrontDeskLostFoundPanel
                   onOpenRequests={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}

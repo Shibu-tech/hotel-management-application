@@ -110,33 +110,34 @@ CREATE TABLE IF NOT EXISTS rooms (
 
 CREATE INDEX IF NOT EXISTS idx_room_hotel_floor ON rooms (hotel_id, floor);
 
--- 6. DISHES (Hotel-Scoped Dining Menu Catalog)
-CREATE TABLE IF NOT EXISTS dishes (
-    id BIGSERIAL PRIMARY KEY,
-    hotel_id BIGINT NOT NULL,
-    dish_name VARCHAR(150) NOT NULL,
-    category VARCHAR(80) NOT NULL,
-    cuisine VARCHAR(80),
-    price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
-    dietary_classification VARCHAR(32) NOT NULL DEFAULT 'veg',
-    description VARCHAR(1000),
-    image_url VARCHAR(500),
-    ingredients VARCHAR(1000),
-    allergens VARCHAR(500),
-    meal_times VARCHAR(200),
-    is_available BOOLEAN NOT NULL DEFAULT TRUE,
-    supports_spice_level BOOLEAN NOT NULL DEFAULT FALSE,
-    supports_portion_size BOOLEAN NOT NULL DEFAULT FALSE,
-    prep_notes_allowed BOOLEAN NOT NULL DEFAULT TRUE,
-    rating DOUBLE PRECISION DEFAULT 4.8,
-    rating_count INTEGER DEFAULT 1,
-    created_by VARCHAR(150),
-    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_dishes_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
-    CONSTRAINT chk_dish_dietary CHECK (dietary_classification IN ('veg', 'non_veg', 'vegan'))
+-- Durable guest room service requests and their ordered workflow events.
+CREATE TABLE IF NOT EXISTS room_service_requests (
+    id UUID PRIMARY KEY,
+    hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+    department_id BIGINT NOT NULL,
+    room_number VARCHAR(20) NOT NULL,
+    stay_ref VARCHAR(60) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    description VARCHAR(4000) NOT NULL,
+    requested_for VARCHAR(100) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    assignee_id BIGINT,
+    assignee_name VARCHAR(120),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    version BIGINT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_dishes_hotel_id ON dishes (hotel_id);
-CREATE INDEX IF NOT EXISTS idx_dishes_hotel_category ON dishes (hotel_id, category);
-CREATE INDEX IF NOT EXISTS idx_dishes_hotel_available ON dishes (hotel_id, is_available);
+CREATE INDEX IF NOT EXISTS idx_room_service_stay
+    ON room_service_requests(hotel_id, room_number, stay_ref);
+CREATE INDEX IF NOT EXISTS idx_room_service_department
+    ON room_service_requests(hotel_id, department_id, created_at);
+
+CREATE TABLE IF NOT EXISTS room_service_events (
+    request_id UUID NOT NULL REFERENCES room_service_requests(id) ON DELETE CASCADE,
+    event_order INTEGER NOT NULL,
+    event_status VARCHAR(24) NOT NULL,
+    event_time TIMESTAMP WITH TIME ZONE NOT NULL,
+    actor VARCHAR(120) NOT NULL,
+    note VARCHAR(500),
+    PRIMARY KEY (request_id, event_order)
+);

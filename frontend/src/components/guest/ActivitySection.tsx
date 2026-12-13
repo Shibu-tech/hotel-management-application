@@ -1,5 +1,7 @@
 'use client';
 
+import { isActiveRoomService, RoomServiceRequestList, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
 import { useState, useMemo } from 'react';
 import {
   ListChecks,
@@ -898,7 +900,9 @@ function TaskRatingAndFeedback({
 /* Main ActivitySection Component                                      */
 /* ------------------------------------------------------------------ */
 
-export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) {
+export function ActivitySection({
+  room, guestName, onNavigate, roomService,
+}: GuestTabProps & { roomService: ReturnType<typeof useRoomServiceRequests> }) {
   const {
     state,
     cancelGuestItem,
@@ -1020,6 +1024,7 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
   const activeIncidentsCount = myIncidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Closed').length;
 
   const totalActiveCount =
+    (roomService.requests?.filter(isActiveRoomService).length ?? 0) +
     activeWorkCount +
     activeCustomDiningCount +
     activeRefundsCount +
@@ -1117,6 +1122,7 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
   }
 
   const totalSubmittedTasksCount =
+    (roomService.requests?.length ?? 0) +
     myWorkItems.length +
     myCustomDining.length +
     myCompensationRefunds.length +
@@ -1211,7 +1217,7 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
                 : 'bg-white/5 text-mist-300 hover:text-white'
             }`}
           >
-            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length})
+            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length + (roomService.requests?.length ?? 0)})
           </button>
 
           <button
@@ -1290,8 +1296,12 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
         </div>
       </div>
 
+      {showServices && (roomService.requests?.length !== 0 || roomService.error) && (
+        <RoomServiceRequestList workflow={roomService} activeOnly={activeFilter === 'active'} />
+      )}
+
       {/* Zero State if guest has submitted no activities at all */}
-      {totalSubmittedTasksCount === 0 && (
+      {totalSubmittedTasksCount === 0 && !roomService.error && (
         <div className="guest-card p-12 text-center space-y-3">
           <div className="mx-auto w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-mist-400">
             <ListChecks className="h-6 w-6 text-amber-400/80" />
