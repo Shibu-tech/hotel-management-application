@@ -4,9 +4,11 @@ import com.hotel.backend.dto.*;
 import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomType;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,14 +23,17 @@ public class HotelRoomService {
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
+    private final RoomTypeRepository roomTypeRepository;
 
     public HotelRoomService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
-            FloorRepository floorRepository) {
+            FloorRepository floorRepository,
+            RoomTypeRepository roomTypeRepository) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
+        this.roomTypeRepository = roomTypeRepository;
     }
 
     @Transactional(readOnly = true)
@@ -40,6 +45,8 @@ public class HotelRoomService {
         List<Floor> floors = floorRepository.findByHotelOrderByFloorNumberAsc(hotel);
 
         List<RoomDto> roomDtos = rooms.stream().map(RoomDto::fromEntity).collect(Collectors.toList());
+        List<RoomTypeDto> roomTypeDtos = RoomTypeDto.fromEntities(
+                roomTypeRepository.findByHotelOrderByNameAsc(hotel), rooms);
 
         Map<Integer, FloorDto> floorInfoMap = new LinkedHashMap<>();
         Set<Integer> uniqueFloors = new TreeSet<>();
@@ -62,7 +69,8 @@ public class HotelRoomService {
                 hotel.getName(),
                 roomDtos,
                 new ArrayList<>(uniqueFloors),
-                floorInfoMap
+                floorInfoMap,
+                roomTypeDtos
         );
     }
 
@@ -81,6 +89,21 @@ public class HotelRoomService {
 
         if (roomRepository.existsByHotelAndRoomNumber(hotel, roomNo)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Room " + roomNo + " already exists in hotel " + slug);
+        }
+
+        // Room type must be one of the hotel's defined room types (each has a fixed price).
+        String requestedTag = req.getTypeTag() != null ? req.getTypeTag().trim() : "";
+        String typeTag;
+        String typeFull;
+        if (!requestedTag.isEmpty()) {
+            RoomType roomType = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, requestedTag)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Room type '" + requestedTag + "' does not exist. Add it under Room Types first."));
+            typeTag = roomType.getTag();
+            typeFull = roomType.getName();
+        } else {
+            typeTag = "DLX";
+            typeFull = req.getTypeFull() != null && !req.getTypeFull().isBlank() ? req.getTypeFull().trim() : "Deluxe Room";
         }
 
         // Ensure floor exists
@@ -113,8 +136,8 @@ public class HotelRoomService {
                 .hotel(hotel)
                 .roomNumber(roomNo)
                 .floor(req.getFloor())
-                .typeTag(req.getTypeTag() != null ? req.getTypeTag() : "DLX")
-                .typeFull(req.getTypeFull() != null ? req.getTypeFull() : "Deluxe Room")
+                .typeTag(typeTag)
+                .typeFull(typeFull)
                 .readiness(readiness)
                 .occupied(occupied)
                 .dnd(false)

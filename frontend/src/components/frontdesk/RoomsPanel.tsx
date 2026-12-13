@@ -98,7 +98,7 @@ export interface RoomTileData {
   pin: string;
 }
 
-export function RoomsPanel() {
+export function RoomsPanel({ canManageInventory = false }: { canManageInventory?: boolean } = {}) {
   const { state, currentHotelSlug, fdAction, notify } = useDemo();
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
@@ -586,18 +586,20 @@ export function RoomsPanel() {
             )}
           </div>
 
-          {/* Minimal Manage Rooms & Floors button - Always visible on right side */}
-          <div className="shrink-0 pl-1">
-            <button
-              type="button"
-              onClick={() => setIsManageModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 active:scale-95 transition-all cursor-pointer shadow-xs whitespace-nowrap"
-              title="Add or remove rooms and floors"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-amber-500" />
-              <span>Manage Rooms</span>
-            </button>
-          </div>
+          {/* Manage Rooms button — strictly for General Manager */}
+          {canManageInventory && (
+            <div className="shrink-0 pl-1">
+              <button
+                type="button"
+                onClick={() => setIsManageModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 active:scale-95 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+                title="Add or remove rooms and floors"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-amber-500" />
+                <span>Manage Rooms</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Subfilter Bar for Dirty / Cleaning if active */}
@@ -1767,11 +1769,13 @@ export function RoomsPanel() {
         </Modal>
       )}
 
-      {/* Dynamic Floor & Room Management Modal */}
-      <ManageRoomsModal
-        isOpen={isManageModalOpen}
-        onClose={() => setIsManageModalOpen(false)}
-      />
+      {/* Dynamic Floor & Room Management Modal (GM Only) */}
+      {canManageInventory && (
+        <ManageRoomsModal
+          isOpen={isManageModalOpen}
+          onClose={() => setIsManageModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -3,18 +3,23 @@ package com.hotel.backend.service;
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.RoomDto;
 import com.hotel.backend.dto.UpsertStayRequest;
+import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomServiceRequest.Status;
+import com.hotel.backend.model.RoomType;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.security.SecureRandom;
 import java.util.List;
 import java.util.UUID;
@@ -31,16 +36,19 @@ public class HotelStayService {
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
+    private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
 
     public HotelStayService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
             FloorRepository floorRepository,
+            RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
+        this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
     }
 
@@ -58,7 +66,32 @@ public class HotelStayService {
 
         ensureNoContactConflict(hotel, roomNumber, contact);
 
+        // Room type (fixed price): resolve from the requested type tag. Unknown tag -> 400.
+        String requestedTypeTag = cleanOptional(req.getTypeTag());
+        RoomType roomType = null;
+        if (requestedTypeTag != null) {
+            roomType = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, requestedTypeTag)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Room type '" + requestedTypeTag + "' is not defined for this hotel. Add it under Room Types first."));
+            if (roomType.getPrice() == null || roomType.getPrice().signum() <= 0) {
+                throw new IllegalStateException(
+                        "Price is not set for room type '" + roomType.getName() + "'. Set a fixed price under Room Types first.");
+            }
+            // Always store the canonical type tag + name
+            req.setTypeTag(roomType.getTag());
+            req.setTypeFull(roomType.getName());
+        }
+
         Room room = findOrProvisionRoom(hotel, roomNumber, req.getFloor(), req.getTypeTag(), req.getTypeFull());
+
+        if (roomType != null && room.getTypeTag() != null && !room.getTypeTag().equalsIgnoreCase(roomType.getTag())) {
+            throw new IllegalArgumentException("Room " + roomNumber + " is a '" + room.getTypeFull()
+                    + "' room, not '" + roomType.getName() + "'. Pick a room of the selected type.");
+        }
+        if (roomType == null && room.getTypeTag() != null) {
+            // Re-sync of an existing room without a type in the request: use the room's own type price
+            roomType = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag()).orElse(null);
+        }
         boolean hasExistingOccupant = (room.isOccupied() || "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()))
                 && room.getGuestName() != null && !room.getGuestName().isBlank();
         String requestedRef = req.getBookingRef() != null ? req.getBookingRef().trim() : "";
@@ -71,6 +104,36 @@ public class HotelStayService {
 
         boolean isExpected = "arriving".equalsIgnoreCase(req.getCategory())
                 || "expected".equalsIgnoreCase(req.getCategory());
+
+        String idDocType = cleanOptional(req.getIdDocType());
+        String idDocNumber = cleanOptional(req.getIdDocNumber());
+        if (!isExpected && (idDocType == null || idDocNumber == null) && !room.isIdVerified()) {
+            throw new IllegalArgumentException("Both ID type and ID number are required when checking in an Arrived guest.");
+        }
+        if (idDocNumber != null && idDocType == null) {
+            throw new IllegalArgumentException("Select an ID type for the entered ID number.");
+        }
+        if (idDocType != null && idDocNumber != null) {
+            room.setIdDocType(idDocType);
+            room.setIdDocNumber(idDocNumber);
+            room.setIdVerified(true);
+        } else if (!sameExistingStay) {
+            room.setIdDocType(idDocType);
+            room.setIdDocNumber(null);
+            room.setIdVerified(false);
+        }
+
+        BigDecimal earlyFee = BigDecimal.ZERO;
+        if (req.isEarlyCheckIn()) {
+            earlyFee = (req.getEarlyCheckInFee() != null && req.getEarlyCheckInFee().signum() > 0)
+                    ? req.getEarlyCheckInFee().setScale(2, RoundingMode.HALF_UP)
+                    : new BigDecimal("1500.00");
+            room.setEarlyCheckIn(true);
+            room.setEarlyCheckInFee(earlyFee);
+        } else if (!sameExistingStay) {
+            room.setEarlyCheckIn(false);
+            room.setEarlyCheckInFee(BigDecimal.ZERO);
+        }
 
         String stayRef = !requestedRef.isEmpty() ? requestedRef : nextStayRef();
         String readiness = (req.getReadiness() != null && !req.getReadiness().isBlank())
@@ -87,7 +150,16 @@ public class HotelStayService {
         room.setCheckInDate(cleanOptional(req.getCheckInDate()));
         room.setCheckOutDate(cleanOptional(req.getCheckOutDate()));
         room.setDuration(cleanOptional(req.getDuration()));
-        room.setFolioBalance(cleanOptional(req.getFolioBalance()));
+        // Folio: start from the fixed room-type price + early check-in fee (if selected).
+        String requestedFolio = cleanOptional(req.getFolioBalance());
+        if (sameExistingStay && room.getFolioBalance() != null && requestedFolio == null) {
+            // unchanged
+        } else if (roomType != null && roomType.getPrice() != null && roomType.getPrice().signum() > 0) {
+            BigDecimal totalFolio = roomType.getPrice().add(room.isEarlyCheckIn() ? room.getEarlyCheckInFee() : BigDecimal.ZERO);
+            room.setFolioBalance(formatInr(totalFolio));
+        } else {
+            room.setFolioBalance(requestedFolio);
+        }
         room.setVip(req.isVip());
         if (req.getTypeFull() != null && !req.getTypeFull().isBlank()) {
             room.setTypeFull(req.getTypeFull().trim());
@@ -226,7 +298,27 @@ public class HotelStayService {
         room.setVipTier(null);
         room.setFolioBalance(null);
         room.setPreferences(null);
+        room.setIdDocType(null);
+        room.setIdDocNumber(null);
+        room.setIdVerified(false);
+        room.setEarlyCheckIn(false);
+        room.setEarlyCheckInFee(BigDecimal.ZERO);
         room.setPin(generateRandomPin());
+    }
+
+    @Transactional
+    public RoomDto verifyStayId(String slug, String roomNumber, VerifyStayIdRequest req) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
+                .orElseThrow(() -> new ResourceNotFoundException("Room " + cleanRoomNo + " not found."));
+        if (room.getGuestName() == null || room.getGuestName().isBlank()) {
+            throw new IllegalStateException("No active guest stay found in Room " + cleanRoomNo + ".");
+        }
+        room.setIdDocType(req.getIdDocType().trim());
+        room.setIdDocNumber(req.getIdDocNumber().trim());
+        room.setIdVerified(true);
+        return RoomDto.fromEntity(roomRepository.save(room));
     }
 
     private void ensureNoContactConflict(Hotel hotel, String targetRoomNumber, GuestContactHelper.ValidatedContact contact) {
@@ -313,6 +405,10 @@ public class HotelStayService {
             }
         }
         return 1;
+    }
+
+    private static String formatInr(BigDecimal amount) {
+        return "\u20B9" + amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private static String nextStayRef() {

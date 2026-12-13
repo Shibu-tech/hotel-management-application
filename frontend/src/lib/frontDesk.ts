@@ -495,8 +495,14 @@ export function validateStayContact(rawEmail?: string, rawPhone?: string): Valid
   }
   if (phone) {
     const digits = extractPhoneDigits(phone);
-    if (digits.length < 7 || digits.length > 15) {
-      return { error: 'Enter a valid phone number (7–15 digits).' };
+    const national =
+      digits.length === 12 && digits.startsWith('91')
+        ? digits.slice(2)
+        : digits.length === 11 && digits.startsWith('0')
+          ? digits.slice(1)
+          : digits;
+    if (!/^[6-9]\d{9}$/.test(national)) {
+      return { error: 'Enter a valid 10-digit Indian mobile number starting with 6–9.' };
     }
   }
   return {
@@ -515,9 +521,8 @@ export interface AddStayInput {
   category: StayCategory;
   /** arrivals only */
   roomStatus: 'ready' | 'inspection_pending';
-  /** arrivals only; in-house guests are always verified */
-  idVerified: boolean;
-  /** arrivals only */
+  idDocType?: string;
+  idDocNumber?: string;
   earlyCheckIn: boolean;
   folioBalance: number;
   vip: boolean;
@@ -554,8 +559,23 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
   const arrivalIso = arriving ? DEMO_TODAY : addDays(DEMO_TODAY, departing ? -2 : -1);
   const departureIso = departing ? DEMO_TODAY : addDays(DEMO_TODAY, 2);
   const nights = arriving || departing ? 2 : 3;
-  const verified = arriving ? input.idVerified : true;
-  const balance = round(input.folioBalance);
+  const docType = (input.idDocType ?? '').trim();
+  const docNumber = (input.idDocNumber ?? '').trim();
+  if (!arriving && (!docType || !docNumber)) {
+    return { error: 'Select an ID type and enter the ID number for an Arrived guest.' };
+  }
+  const verified = Boolean(docType && docNumber);
+  const baseBalance = round(input.folioBalance);
+  const earlyFee = input.earlyCheckIn ? EARLY_CHECKIN_FEE : 0;
+  const totalBalance = round(baseBalance + earlyFee);
+
+  const chargeItems: Array<{ label: string; amount: number }> = [];
+  if (baseBalance > 0) {
+    chargeItems.push({ label: `${input.roomType.trim()} · Fixed Room Tariff`, amount: baseBalance });
+  }
+  if (earlyFee > 0) {
+    chargeItems.push({ label: 'Early Check-In Fee', amount: earlyFee });
+  }
 
   const stay: StayRecord = {
     id: uid('stay'),
@@ -574,17 +594,18 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
     preCheckIn: verified ? 'verified' : 'none',
     idChecked: verified,
     idVerificationStatus: verified ? 'verified' : 'pending',
-    ...(verified ? { idDocType: 'Passport', idDocNumber: `IND-${rec.no}779X` } : {}),
+    ...(docType ? { idDocType: docType } : {}),
+    ...(docNumber ? { idDocNumber: docNumber } : {}),
     paid: 0,
     cardMask: '•••• 4242',
-    earlyCheckIn: arriving && input.earlyCheckIn ? { fee: EARLY_CHECKIN_FEE, status: 'pending' } : undefined,
+    earlyCheckIn: input.earlyCheckIn ? { fee: EARLY_CHECKIN_FEE, status: 'approved' } : undefined,
     arrivalDate: arrivalIso,
     departureDate: departureIso,
     // arrivals post their balance to the folio at check-in; in-house guests get it immediately
-    charges: arriving && balance > 0 ? [{ label: 'Opening folio balance', amount: balance }] : undefined,
+    charges: arriving && chargeItems.length > 0 ? chargeItems : undefined,
   };
 
-  const folioLines: FolioLine[] = !arriving && balance > 0 ? [{ id: uid('fo'), label: 'Opening folio balance', amount: balance, date: nowLabel() }] : [];
+  const folioLines: FolioLine[] = !arriving ? chargeItems.map((c) => ({ id: uid('fo'), label: c.label, amount: c.amount, date: nowLabel() })) : [];
   const needsInspection = arriving && input.roomStatus === 'inspection_pending';
   const queued = (s.items.department_supervisor ?? []).some((i) => i.room === rec.no && i.status === 'Awaiting inspection');
   const inspection: WorkItem = {
@@ -609,6 +630,10 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
         occupied: !arriving,
         readiness: arriving ? input.roomStatus : 'ready',
         badgeStatus: arriving ? 'READY' : 'OCCUPIED',
+        typeFull: input.roomType.trim(),
+        folioBalance: totalBalance > 0
+          ? `₹${totalBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          : undefined,
         guestName: guest,
         guestPhone: contact.phone,
         guestEmail: contact.email,

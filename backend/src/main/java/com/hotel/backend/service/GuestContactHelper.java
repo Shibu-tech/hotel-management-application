@@ -24,14 +24,23 @@ public final class GuestContactHelper {
         return cleaned;
     }
 
+    private static final Pattern INDIAN_MOBILE_PATTERN = Pattern.compile("^[6-9]\\d{9}$");
+
     public static String normalizePhone(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         String cleaned = raw.trim();
         String digits = extractDigits(cleaned);
-        if (digits.length() < 7 || digits.length() > 15) {
-            throw new IllegalArgumentException("Enter a valid phone number (7 to 15 digits).");
+        String national = digits;
+        if (digits.length() == 12 && digits.startsWith("91")) {
+            national = digits.substring(2);
+        } else if (digits.length() == 11 && digits.startsWith("0")) {
+            national = digits.substring(1);
+        }
+        if (!INDIAN_MOBILE_PATTERN.matcher(national).matches()) {
+            throw new IllegalArgumentException(
+                    "Enter a valid 10-digit Indian mobile number starting with 6-9 (e.g. 9876543210 or +91 9876543210).");
         }
         return cleaned;
     }

@@ -48,12 +48,12 @@ goto error
 
 :chkMHome
 set "EXEC_DIR=%~dp0"
+if "%EXEC_DIR:~-1%"=="\" set "EXEC_DIR=%EXEC_DIR:~0,-1%"
 
 :init
 set MAVEN_PROJECTBASEDIR=%MAVEN_BASEDIR%
 IF NOT "%MAVEN_PROJECTBASEDIR%"=="" goto endDetectBaseDir
 
-set "EXEC_DIR=%~dp0"
 set "WDIR=%EXEC_DIR%"
 :findBaseDir
 IF EXIST "%WDIR%\.mvn" goto baseDirFound

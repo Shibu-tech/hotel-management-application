@@ -30,6 +30,11 @@ export interface RoomTileData {
   vip?: boolean;
   stay?: StayRecord;
   pin: string;
+  idDocType?: string;
+  idDocNumber?: string;
+  idVerified?: boolean;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
 }
 
 export interface RoomInventorySeed {

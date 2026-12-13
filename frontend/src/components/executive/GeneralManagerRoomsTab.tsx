@@ -16,5 +16,5 @@ export { READINESS_TONE, type StatusFilterId, type CleaningSubfilter, type RoomT
  * with identical room filters, centered stay detail & itemized folio views, and room management controls.
  */
 export function GeneralManagerRoomsTab() {
-  return <RoomsPanel />;
+  return <RoomsPanel canManageInventory />;
 }

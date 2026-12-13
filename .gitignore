@@ -48,6 +48,9 @@ backend/.flattened-pom.xml
 .project
 .settings/
 
+# Personal learning notes (private, never push)
+PROJECT_LEARN.md
+
 # Operating System Files
 .DS_Store
 Thumbs.db
