@@ -654,3 +654,44 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.match(gmRoomsSrc, /canManageInventory/);
   });
 });
+
+
+describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hotel State', () => {
+  it('CheckoutDialog supports one-by-one & Select All itemized folio settlement and blocks unpaid checkout', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(fdSrc, /export function confirmFolioLinesPayment\(/);
+    assert.match(fdSrc, /export function resolveStayFolioLines\(/);
+    assert.match(staysSrc, /confirmFolioLinesPayment\(/);
+    assert.match(staysSrc, /Unpaid Bills \(Check to Collect\)/);
+    assert.match(staysSrc, /Select All/);
+    assert.match(staysSrc, /Confirm Payment/);
+    assert.match(staysSrc, /disabled=\{hasOutstanding \|\| busy\}/);
+    assert.match(staysSrc, /updateHotelFolioBalance\(currentHotelSlug/);
+    assert.doesNotMatch(roomsSrc, /QR Login Active/);
+    assert.doesNotMatch(staysSrc, /QR Portal Active/);
+  });
+
+  it('StaysPanel shares hotel ID types between AddStayDialog and VerifyIdDialog', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    assert.match(staysSrc, /function IdTypeSelector\(/);
+    assert.match(staysSrc, /<IdTypeSelector[\s\S]*?idPrefix="verify"/);
+    assert.match(staysSrc, /<IdTypeSelector[\s\S]*?idPrefix="add"/);
+  });
+
+  it('store.tsx initializes fresh new hotel tenants cleanly without mockData leaks', () => {
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const lfSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskLostFoundPanel.tsx'), 'utf8');
+    const notifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/NotificationsPanel.tsx'), 'utf8');
+    const remSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/GuestRemindersPanel.tsx'), 'utf8');
+
+    assert.match(storeSrc, /else if \(initialSlug !== 'grand-adp'\) \{\s*setStoredState\(seedFreshTenantState\(initialSlug, initialName\)\);/);
+    assert.match(storeSrc, /staffAccounts:\s*\[\]/);
+    assert.match(storeSrc, /auditTrail:\s*\[\]/);
+    assert.match(lfSrc, /isDemoHotel \? INITIAL_CLAIMS : \[\]/);
+    assert.match(notifSrc, /isDemoHotel \? INITIAL_NOTIFICATIONS : \[\]/);
+    assert.match(remSrc, /isDemoHotel \? \[/);
+  });
+});

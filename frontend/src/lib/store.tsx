@@ -261,7 +261,6 @@ export function getTenantStorageKey(slug?: string): string {
 
 export function seedFreshTenantState(slug: string, name?: string): DemoState {
   const base = seedState(false);
-  const hotelLabel = name || slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   return {
     ...base,
     persona: null,
@@ -275,19 +274,11 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
       executive_viewer: [],
     },
     feed: [],
+    integrations: {},
+    revokedRooms: [],
     notifications: [],
-    auditTrail: [
-      {
-        id: `tenant-init-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        actor: 'Platform Administrator',
-        actorRole: 'Platform Administrator',
-        action: `Fresh Hotel Tenant '${hotelLabel}' initialized with clean operational state.`,
-        category: 'Access',
-        resource: 'Tenant Initialization',
-        outcome: 'success',
-      },
-    ],
+    staffAccounts: [],
+    auditTrail: [],
     bookings: [],
     folios: {},
     lostFound: [],
@@ -296,10 +287,16 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     transactions: [],
     refundRequests: [],
     inspections: [],
+    hotelServices: [],
+    guestPreferences: {},
     guestMessages: [],
     compensationRequests: [],
+    shiftSchedules: [],
+    departmentPolicies: [],
     guestReminders: [],
     safetyAlerts: [],
+    diningMenu: [],
+    diningCategories: [],
     customDiningRequests: [],
     guestCompensationRefundRequests: [],
     guestIncidents: [],
@@ -307,6 +304,7 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     dutyStatusRequests: [],
     guestComplaints: [],
     taskReassignRequests: [],
+    routingRules: [],
     resourceRequests: [],
     shiftHandovers: [],
     customRooms: [],
@@ -887,6 +885,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
         const migratedState = migrateOperationalReferences(mergedState);
         setStoredState(migratedState);
+      } else if (initialSlug !== 'grand-adp') {
+        setStoredState(seedFreshTenantState(initialSlug, initialName));
       }
     } catch {
       /* corrupted or unavailable storage: fall back to seed data */
@@ -6497,7 +6497,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const key = getTenantStorageKey(slug);
       const raw = window.localStorage.getItem(key);
       if (raw) {
-        setStoredState(JSON.parse(raw));
+        const parsed = JSON.parse(raw) as Partial<DemoState>;
+        if (slug !== 'grand-adp') {
+          const freshBase = seedFreshTenantState(slug, label);
+          setStoredState({ ...freshBase, ...parsed });
+        } else {
+          setStoredState(parsed as DemoState);
+        }
       } else if (slug !== 'grand-adp') {
         const fresh = seedFreshTenantState(slug, label);
         setStoredState(fresh);

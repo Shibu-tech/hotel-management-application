@@ -42,6 +42,7 @@ import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
+import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
 
@@ -1034,9 +1035,6 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                               ? `ID Verified${drawerRoom.stay.idDocType ? ` · ${drawerRoom.stay.idDocType}` : ''}`
                               : 'ID Check Pending'}
                           </Badge>
-                          {(drawerRoom.guestPhone || drawerRoom.guestEmail) && drawerRoom.stay.status === 'in_house' && (
-                            <Badge tone="success">QR Login Active</Badge>
-                          )}
                           {drawerRoom.stay.earlyCheckIn && drawerRoom.stay.earlyCheckIn.status !== 'declined' && (
                             <Badge tone={drawerRoom.stay.earlyCheckIn.status === 'approved' ? 'success' : 'warning'}>
                               Early Check-In {drawerRoom.stay.earlyCheckIn.status === 'approved' ? 'Approved' : 'Requested'}
@@ -1275,36 +1273,15 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
               {/* TAB 2: ITEMIZED FOLIO DETAIL VIEW */}
               {drawerTab === 'folio' && (() => {
-                const rawStoreLines: FolioLine[] = state.folios?.[drawerRoom.no] ?? [];
-                const arrivalCharges: FolioLine[] =
-                  rawStoreLines.length === 0 && drawerRoom.stay?.charges?.length
-                    ? drawerRoom.stay.charges.map((c, idx) => ({
-                        id: `pending-${idx}`,
-                        label: c.label,
-                        amount: c.amount,
-                        date: drawerRoom.stay?.arrival || 'At Check-In',
-                        disputed: false,
-                      }))
-                    : [];
                 const fallbackNumericBalance = parseFloat(
                   String(drawerRoom.folioBalance || '').replace(/[^0-9.]/g, ''),
                 );
-                const lines: FolioLine[] =
-                  rawStoreLines.length > 0
-                    ? rawStoreLines
-                    : arrivalCharges.length > 0
-                      ? arrivalCharges
-                      : Number.isFinite(fallbackNumericBalance) && fallbackNumericBalance > 0
-                        ? [
-                            {
-                              id: `summary-${drawerRoom.no}`,
-                              label: `Room Stay & Suite Folio · ${drawerRoom.duration || drawerRoom.typeFull}`,
-                              amount: fallbackNumericBalance,
-                              date: drawerRoom.checkInDate || 'Current Stay',
-                              disputed: false,
-                            },
-                          ]
-                        : [];
+                const lines: FolioLine[] = resolveStayFolioLines(
+                  state,
+                  drawerRoom.no,
+                  drawerRoom.stay,
+                  Number.isFinite(fallbackNumericBalance) ? fallbackNumericBalance : undefined,
+                );
 
                 const formatInr = (n: number) =>
                   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1342,59 +1319,32 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
                 const handleConfirmFolioPayment = () => {
                   if (selectedLines.length === 0) return;
-                  const paidIds = new Set(selectedLines.map((l) => l.id));
+                  const ids = selectedLines.map((l) => l.id);
                   const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                  const nextPaidTotal = Math.round((paidAmount + selectedAmount) * 100) / 100;
-                  const nextOutstanding = Math.max(0, Math.round((totalCharges - nextPaidTotal) * 100) / 100);
-                  const nextBalanceLabel = nextOutstanding > 0 ? formatInr(nextOutstanding) : '₹0.00 (Settled)';
+                  let balanceForBackend = '';
 
                   fdAction((s) => {
-                    const nextFolios = {
-                      ...(s.folios ?? {}),
-                      [drawerRoom.no]: lines.map((l) =>
-                        paidIds.has(l.id) ? { ...l, paid: true, paidAt: nowLabel } : l,
-                      ),
-                    };
-                    const nextStays = (s.frontDesk?.stays ?? []).map((st) => {
-                      if (
-                        st.room === drawerRoom.no &&
-                        (st.status === 'in_house' || st.status === 'expected')
-                      ) {
-                        return { ...st, paid: nextPaidTotal };
-                      }
-                      return st;
-                    });
-                    const hasCustom = (s.customRooms ?? []).some((cr) => cr.no === drawerRoom.no);
-                    const nextCustomRooms = hasCustom
-                      ? (s.customRooms ?? []).map((cr) =>
-                          cr.no === drawerRoom.no ? { ...cr, folioBalance: nextBalanceLabel } : cr,
-                        )
-                      : s.customRooms;
-
-                    return {
-                      next: {
-                        ...s,
-                        folios: nextFolios,
-                        frontDesk: { ...s.frontDesk, stays: nextStays },
-                        customRooms: nextCustomRooms,
-                        feed: [
-                          {
-                            id: `folio-pay-${Date.now()}`,
-                            at: nowLabel,
-                            role: 'Front Desk',
-                            text: `Folio payment confirmed · Room ${drawerRoom.no} · ${formatInr(selectedAmount)} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
-                          },
-                          ...(s.feed ?? []),
-                        ].slice(0, 30),
-                      },
-                      message: `Confirmed ${formatInr(selectedAmount)} payment for Room ${drawerRoom.no}.`,
-                    };
+                    const currentLines = resolveStayFolioLines(
+                      s,
+                      drawerRoom.no,
+                      drawerRoom.stay,
+                      Number.isFinite(fallbackNumericBalance) ? fallbackNumericBalance : undefined,
+                    );
+                    const { result, nextBalanceLabel } = confirmFolioLinesPayment(
+                      s,
+                      drawerRoom.no,
+                      currentLines,
+                      ids,
+                      nowLabel,
+                    );
+                    balanceForBackend = nextBalanceLabel;
+                    return result;
                   });
 
                   setSelectedFolioIds({});
 
-                  if (currentHotelSlug) {
-                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, nextBalanceLabel).catch(() => {
+                  if (currentHotelSlug && balanceForBackend) {
+                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch(() => {
                       // Local state already updated; backend sync is best-effort for demo/seed rooms
                     });
                   }
