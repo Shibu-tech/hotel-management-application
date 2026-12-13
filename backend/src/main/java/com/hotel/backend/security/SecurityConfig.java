@@ -107,6 +107,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/hotels/public-list").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes").permitAll()
                 // Platform Admin endpoints strictly protected by ROLE_ADMIN
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // All other endpoints (including /api/auth/me, /logout, /change-password,
