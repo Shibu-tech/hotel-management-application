@@ -285,7 +285,7 @@ describe('5. Production API URL Normalization & Same-Origin Vercel Rewrite Proxy
     assert.equal(normalizeApiBaseUrl(''), 'http://localhost:8080/api');
   });
 
-  it('uses same-origin /api proxy on HTTPS cross-origin deployments (Vercel -> Render) and normalized direct URL on localhost', async () => {
+  it('uses same-origin /api proxy for cross-origin API URLs (Vercel -> Render and localhost -> Render) and keeps direct same-origin URL', async () => {
     const { getApiBaseUrl } = await import('../src/lib/authApi.ts');
 
     process.env.NEXT_PUBLIC_API_URL = 'https://hotel-management-application-4v49.onrender.com';
@@ -303,13 +303,15 @@ describe('5. Production API URL Normalization & Same-Origin Vercel Rewrite Proxy
         origin: 'http://localhost:3000',
       },
     };
-    assert.equal(getApiBaseUrl(), 'https://hotel-management-application-4v49.onrender.com/api');
+    assert.equal(getApiBaseUrl(), '/api');
+
+    process.env.NEXT_PUBLIC_API_URL = 'http://localhost:3000/api';
+    assert.equal(getApiBaseUrl(), 'http://localhost:3000/api');
   });
 
-  it('next.config.mjs defines /api/:path* rewrite for production cookie & CSRF compatibility', () => {
-    const nextConfigSrc = fs.readFileSync(path.resolve(__dirname, '../next.config.mjs'), 'utf8');
-    assert.match(nextConfigSrc, /async rewrites\(\)/);
-    assert.match(nextConfigSrc, /source:\s*['"]\/api\/:path\*['"]/);
+  it('defines Next.js /api/[...path]/route.ts proxy for production cookie & CSRF compatibility', () => {
+    const routePath = path.join(FRONTEND_SRC, 'app/api/[...path]/route.ts');
+    assert.ok(fs.existsSync(routePath));
   });
 });
 

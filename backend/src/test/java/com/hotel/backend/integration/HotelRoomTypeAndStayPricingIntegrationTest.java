@@ -9,9 +9,13 @@ import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
+import com.hotel.backend.repository.DepartmentRepository;
+import com.hotel.backend.repository.DishRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.LoginRateLimiter;
@@ -41,8 +45,12 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @Autowired private UserRepository userRepository;
     @Autowired private HotelRepository hotelRepository;
     @Autowired private RoomRepository roomRepository;
+    @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
     @Autowired private RoomTypeRepository roomTypeRepository;
+    @Autowired private GuestIdTypeRepository guestIdTypeRepository;
+    @Autowired private DishRepository dishRepository;
     @Autowired private FloorRepository floorRepository;
+    @Autowired private DepartmentRepository departmentRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private LoginRateLimiter loginRateLimiter;
 
@@ -51,9 +59,13 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        roomServiceRequestRepository.deleteAll();
+        dishRepository.deleteAll();
         roomRepository.deleteAll();
         roomTypeRepository.deleteAll();
+        guestIdTypeRepository.deleteAll();
         floorRepository.deleteAll();
+        departmentRepository.deleteAll();
         userRepository.deleteAll();
         hotelRepository.deleteAll();
 
