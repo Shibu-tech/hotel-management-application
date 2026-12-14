@@ -2,7 +2,7 @@
 
 import { isActiveRoomService, RoomServiceRequestList, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   ListChecks,
   Clock,
@@ -39,6 +39,7 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { cn, money, statusTone } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -967,17 +968,48 @@ export function ActivitySection({
     }
   }
 
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchMyActiveGuestOrders().then((orders) => {
+      if (active) setDbActiveOrders(orders);
+    });
+    return () => {
+      active = false;
+    };
+  }, [room]);
+
   const myWorkItems = useMemo(() => {
-    return uniqueItems
+    const local = uniqueItems
       .filter(
         (i) =>
           i.guest &&
           i.room === room &&
           !i.customDiningId &&
           !i.compensationRefundId
-      )
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  }, [uniqueItems, room]);
+      );
+    const localRefs = new Set(local.map((i) => i.ref).filter(Boolean));
+    const fromDb: WorkItem[] = dbActiveOrders
+      .filter((ord) => !localRefs.has(ord.orderRef))
+      .map((ord) => ({
+        id: `db-ord-${ord.id}`,
+        title: `Dining order ${ord.orderRef}`,
+        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+        status: ord.status,
+        chip: ord.status,
+        tone: 'info',
+        room: ord.roomNumber,
+        guest: true,
+        category: 'room_service',
+        description: ord.notes || undefined,
+        ref: ord.orderRef,
+        createdAt: ord.createdAt,
+        orderedAt: ord.createdAt,
+        amount: Number(ord.finalAmount) || 0,
+      }));
+    return [...local, ...fromDb].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }, [uniqueItems, room, dbActiveOrders]);
 
   // 4. Reminders
   const myReminders = useMemo(() => {

@@ -28,6 +28,7 @@ import {
   toggleHotelDishAvailability,
   deleteHotelDish,
 } from '@/lib/hotelDishesApi';
+import { placeGuestDiningOrder, placeHotelRoomOrder } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
@@ -2384,6 +2385,43 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       notify(`Dining order placed · Reference ${ref}`);
       scheduleLifecycle('department_dispatcher', id, ref, `Dining ${ref}`, ORDER_LIFECYCLE);
+
+      // Persist order to PostgreSQL guest_orders and add finalAmount to room folio_balance
+      const orderPayload = {
+        roomNumber: room,
+        orderRef: ref,
+        items: lines.map((l) => ({
+          dishId: l.itemId,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+        })),
+        taxAmount: 0,
+        notes: note,
+        requestedServiceAt,
+      };
+      placeGuestDiningOrder(orderPayload)
+        .then(async (savedOrder) => {
+          if (savedOrder) return savedOrder;
+          return currentHotelSlug ? placeHotelRoomOrder(currentHotelSlug, orderPayload) : null;
+        })
+        .then((savedOrder) => {
+          if (!savedOrder) {
+            notify(`Order ${ref} kept locally — backend /orders endpoint unreachable or unauthenticated.`);
+            return;
+          }
+          if (savedOrder.updatedRoomFolioBalance) {
+            setState((prev) => ({
+              ...prev,
+              customRooms: (prev.customRooms ?? []).map((cr) =>
+                cr.no === room
+                  ? { ...cr, folioBalance: savedOrder.updatedRoomFolioBalance ?? cr.folioBalance }
+                  : cr,
+              ),
+            }));
+          }
+        });
+
       return ref;
     },
     [notify, scheduleLifecycle, state.diningMenu],
