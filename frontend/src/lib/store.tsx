@@ -28,6 +28,7 @@ import {
   toggleHotelDishAvailability,
   deleteHotelDish,
 } from '@/lib/hotelDishesApi';
+import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
@@ -313,6 +314,7 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     customFloors: [],
     removedRoomNos: [],
     removedFloors: [],
+    vipGuests: [],
     frontDesk: {
       rooms: [],
       stays: [],
@@ -1157,6 +1159,103 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         diningMenu: dishes,
       }));
     });
+    return () => {
+      isMounted = false;
+    };
+  }, [hydrated, currentHotelSlug, setState]);
+
+  // Synchronize VIP guest registry & preferences from PostgreSQL backend
+  useEffect(() => {
+    if (!hydrated || !currentHotelSlug) return;
+    let isMounted = true;
+    fetchHotelVipGuests(currentHotelSlug)
+      .then((vips) => {
+        if (!isMounted || !Array.isArray(vips)) return;
+        setState((prev) => {
+          const stays = [...(prev.frontDesk?.stays ?? [])];
+          for (const v of vips) {
+            const matchIdx = stays.findIndex(
+              (st) =>
+                (v.stayRef && st.bookingRef === v.stayRef) ||
+                (v.roomNumber && st.room === v.roomNumber && st.status !== 'checked_out'),
+            );
+            if (matchIdx >= 0) {
+              const cur = stays[matchIdx];
+              stays[matchIdx] = {
+                ...cur,
+                vip: true,
+                vipTier: v.vipTag || 'VIP',
+                memberCode: v.memberCode || cur.memberCode,
+                preferencesSummary: v.roomPreferences || cur.preferencesSummary,
+                dietarySummary: v.foodPreferences || cur.dietarySummary,
+                milestone: v.notes || cur.milestone,
+                gmStatus: v.gmProtocol || cur.gmStatus,
+                verifiedBy: v.verifiedBy || cur.verifiedBy,
+              };
+            } else if (v.status === 'CHECKED_OUT' && v.roomNumber) {
+              const alreadyHistory = stays.some(
+                (st) =>
+                  st.status === 'checked_out' &&
+                  ((v.stayRef && st.bookingRef === v.stayRef) ||
+                    (st.room === v.roomNumber && st.guest.toLowerCase() === v.guestName.toLowerCase())),
+              );
+              if (!alreadyHistory) {
+                const parsedNights = inferStayNights(v.duration, v.checkInDate, v.checkOutDate, 1);
+                const amt = parseFloat(String(v.folioBalance || '').replace(/[^0-9.]/g, ''));
+                stays.push({
+                  id: `be-vip-out-${v.id ?? v.memberCode}`,
+                  room: v.roomNumber,
+                  guest: v.guestName,
+                  guestPhone: v.guestPhone,
+                  guestEmail: v.guestEmail,
+                  bookingRef: v.stayRef || v.memberCode,
+                  roomType: v.typeFull || v.typeTag || 'Room',
+                  arrival: v.checkInDate || 'Check-In',
+                  departure: v.checkOutDate || 'Checked Out',
+                  nights: parsedNights,
+                  status: 'checked_out',
+                  vip: true,
+                  vipTier: v.vipTag || 'VIP',
+                  memberCode: v.memberCode,
+                  preferencesSummary: v.roomPreferences,
+                  dietarySummary: v.foodPreferences,
+                  milestone: v.notes,
+                  verifiedBy: v.verifiedBy,
+                  preCheckIn: 'verified',
+                  idChecked: true,
+                  paid: Number.isFinite(amt) ? amt : 0,
+                  cardMask: '••••',
+                  ...(Number.isFinite(amt) && amt > 0
+                    ? {
+                        folioHistory: [
+                          {
+                            id: `be-vip-fo-${v.id ?? v.memberCode}`,
+                            label: `${v.typeFull || 'VIP Stay'} (${parsedNights} night${parsedNights === 1 ? '' : 's'}) · Settled`,
+                            amount: amt,
+                            date: v.checkOutDate || 'Checked Out',
+                            paid: true,
+                            paidAt: v.checkOutDate || 'Checked Out',
+                          },
+                        ],
+                      }
+                    : {}),
+                });
+              }
+            }
+          }
+          return {
+            ...prev,
+            vipGuests: vips,
+            frontDesk: {
+              ...prev.frontDesk,
+              stays,
+            },
+          };
+        });
+      })
+      .catch(() => {
+        // Offline / unauthenticated state skips VIP sync cleanly
+      });
     return () => {
       isMounted = false;
     };

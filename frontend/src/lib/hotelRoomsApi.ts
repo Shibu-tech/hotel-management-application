@@ -1,5 +1,5 @@
 import type { RoomTileData } from '@/lib/inventoryRooms';
-import { apiFetch } from '@/lib/authApi';
+import { apiFetch, parseApiJson } from '@/lib/authApi';
 import type { RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 
 export interface BackendFloorDto {
@@ -28,6 +28,28 @@ export interface CreateRoomPayload {
   guestPhone?: string;
   guestEmail?: string;
   pin?: string;
+}
+
+export interface UpdateRoomStatusPayload {
+  readiness: 'ready' | 'cleaning' | 'dirty' | 'inspection_pending' | 'inspection_failed' | 'out_of_order';
+  cleanerAssigned?: string;
+  /** Only used when the room was never saved in the database (seeded demo rooms). */
+  floor?: number;
+  typeTag?: string;
+  typeFull?: string;
+}
+
+/** Saves a Rooms-section status change. Throws ApiError (with a readable message) on failure. */
+export async function updateHotelRoomStatus(
+  slug: string,
+  roomNo: string,
+  payload: UpdateRoomStatusPayload,
+): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/rooms/${encodeURIComponent(roomNo)}/status`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+  );
+  await parseApiJson<unknown>(res);
 }
 
 export interface CreateFloorPayload {

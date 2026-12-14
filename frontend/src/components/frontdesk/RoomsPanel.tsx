@@ -45,7 +45,8 @@ import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
-import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
+import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
+import { ApiError } from '@/lib/authApi';
 import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
@@ -68,6 +69,14 @@ export type StatusFilterId =
   | 'dnd';
 
 export type CleaningSubfilter = 'all' | 'guest_request' | 'cycle' | 'post_departure';
+
+/** Room status choices in the Room Details dropdown that are saved to the database. */
+const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
+  Ready: 'ready',
+  'Dirty / Cleaning': 'cleaning',
+  'Awaiting Inspection': 'inspection_pending',
+  'Out of Order': 'out_of_order',
+};
 
 export interface RoomTileData {
   no: string;
@@ -105,11 +114,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const { state, currentHotelSlug, fdAction, notify } = useDemo();
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
-  const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<number | 'all'>('all');
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedFloors, setCollapsedFloors] = useState<Record<number, boolean>>({});
+  const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
 
   // Selected room highlight state (defaults to '303' per specification)
   const [selectedRoomNo, setSelectedRoomNo] = useState<string>('303');
@@ -214,18 +223,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       if (activeStatusFilter === 'ready' && r.statusKind !== 'ready') return false;
       if (activeStatusFilter === 'occupied' && !(r.statusKind === 'occupied' || r.occupied)) return false;
       if (activeStatusFilter === 'post_departure' && !(r.statusKind === 'post_departure' || r.cleaningCategory === 'post_departure' || stays.some((s) => s.room === r.no && s.status === 'checked_out'))) return false;
-      if (activeStatusFilter === 'dirty_cleaning') {
-        if (cleaningSubfilter === 'guest_request') {
-          return r.cleaningCategory === 'guest_request';
-        }
-        if (cleaningSubfilter === 'cycle') {
-          return r.cleaningCategory === 'cycle';
-        }
-        if (cleaningSubfilter === 'post_departure') {
-          return r.statusKind === 'post_departure' || r.cleaningCategory === 'post_departure' || stays.some((s) => s.room === r.no && s.status === 'checked_out');
-        }
-        return r.statusKind === 'dirty' || r.statusKind === 'cleaning' || r.cleaningCategory !== undefined;
-      }
+      if (activeStatusFilter === 'dirty_cleaning' && !(r.statusKind === 'dirty' || r.statusKind === 'cleaning' || r.cleaningCategory !== undefined)) return false;
+      if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'guest_request' && r.cleaningCategory !== 'guest_request') return false;
+      if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'cycle' && r.cleaningCategory !== 'cycle') return false;
+      if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'post_departure' && !(r.statusKind === 'post_departure' || r.cleaningCategory === 'post_departure' || stays.some((s) => s.room === r.no && s.status === 'checked_out'))) return false;
       if (activeStatusFilter === 'checkin' && !(r.statusKind === 'checkin' || stays.some((s) => s.room === r.no && s.status === 'expected'))) return false;
       if (activeStatusFilter === 'checkout' && !(r.statusKind === 'checkout' || stays.some((s) => s.room === r.no && s.status === 'in_house' && s.departsToday))) return false;
       if (activeStatusFilter === 'dnd' && !r.dnd) return false;
@@ -238,7 +239,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
       return true;
     });
-  }, [allRooms, activeStatusFilter, selectedFloorFilter, searchQuery, stays]);
+  }, [allRooms, activeStatusFilter, cleaningSubfilter, selectedFloorFilter, searchQuery, stays]);
 
   const toggleFloorCollapse = (fl: number) => {
     setCollapsedFloors((prev) => ({ ...prev, [fl]: !prev[fl] }));
@@ -292,38 +293,42 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     }
   };
 
-  const handleDrawerStatusChange = (newStatus: string) => {
+  const handleDrawerStatusChange = async (newStatus: string, cleanerAssigned?: string) => {
     if (!drawerRoomNo) return;
-    if (newStatus === 'Ready') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'ready', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Dirty / Cleaning') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'cleaning', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Awaiting Inspection') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'inspection_pending', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Out of Order') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'out_of_order', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Occupied') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'ready', occupied: true, dnd: false },
-      }));
-    } else if (newStatus === 'DND') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { dnd: true },
-      }));
+    const roomNo = drawerRoomNo;
+
+    // DND is handled separately (not saved here).
+    if (newStatus === 'DND') {
+      setRoomOverrides((prev) => ({ ...prev, [roomNo]: { dnd: true } }));
+      return;
+    }
+
+    // "Occupied" is never set from this dropdown: a room becomes occupied only through Stays (Add stay / Check in).
+    const readiness = DRAWER_STATUS_TO_READINESS[newStatus];
+    if (!readiness) return;
+
+    const room = allRooms.find((r) => r.no === roomNo);
+    const previous = roomOverrides[roomNo];
+    setRoomOverrides((prev) => ({ ...prev, [roomNo]: { readiness, dnd: false } }));
+
+    if (!currentHotelSlug) return;
+    try {
+      await updateHotelRoomStatus(currentHotelSlug, roomNo, {
+        readiness,
+        cleanerAssigned,
+        floor: room?.floor,
+        typeTag: room?.typeTag,
+        typeFull: room?.typeFull,
+      });
+    } catch (err: unknown) {
+      // Not saved: undo the on-screen change so the screen never disagrees with the database.
+      setRoomOverrides((prev) => {
+        const next = { ...prev };
+        if (previous) next[roomNo] = previous;
+        else delete next[roomNo];
+        return next;
+      });
+      notify(err instanceof Error ? err.message : 'Could not save the room status. Please try again.');
     }
   };
 
@@ -493,10 +498,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 <div key={item.id} className="space-y-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveStatusFilter(item.id as StatusFilterId);
-                      if (item.id === 'dirty_cleaning') setCleaningSubfilter('all');
-                    }}
+                    onClick={() => setActiveStatusFilter(item.id as StatusFilterId)}
                     className={cn(
                       'w-full flex items-center justify-between p-2.5 rounded-xl border text-xs font-semibold transition-all duration-150',
                       isSelected
@@ -518,58 +520,6 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     </span>
                   </button>
 
-                  {item.id === 'dirty_cleaning' && isSelected && (
-                    <div className="ml-4 pl-2.5 py-1.5 space-y-1 border-l-2 border-amber-400/40 bg-white/[0.02] rounded-r-lg">
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('all')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'all'
-                            ? 'text-cyan-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • All Cleaning
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('guest_request')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'guest_request'
-                            ? 'text-amber-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • On Guest Request
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('cycle')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'cycle'
-                            ? 'text-sky-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • Cleaning Cycle (3d)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('post_departure')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'post_departure'
-                            ? 'text-violet-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • Post-Departure
-                      </button>
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -622,8 +572,8 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 type="button"
                 onClick={() => {
                   setActiveStatusFilter('all');
-                  setCleaningSubfilter('all');
                   setSelectedFloorFilter('all');
+                  setCleaningSubfilter('all');
                   setSearchQuery('');
                 }}
                 className="text-xs text-amber-500 hover:text-amber-400 flex items-center gap-1 font-semibold shrink-0 cursor-pointer pl-1 whitespace-nowrap"
@@ -649,28 +599,30 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
           )}
         </div>
 
-        {/* Subfilter Bar for Dirty / Cleaning if active */}
+
+        {/* Cleaning Subfilters (only while Dirty / Cleaning is selected in the sidebar) */}
         {activeStatusFilter === 'dirty_cleaning' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-3 pb-1 shrink-0">
-            <span className="text-[11px] font-bold text-mist-400 mr-1 uppercase tracking-wider">Cleaning Subfilters:</span>
-            {[
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3 shrink-0" role="group" aria-label="Cleaning subfilters">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">Cleaning Subfilters:</span>
+            {([
               { id: 'all', label: 'All Cleaning' },
               { id: 'guest_request', label: 'On Guest Request' },
               { id: 'cycle', label: 'Cleaning Cycle (Every 3 Days)' },
               { id: 'post_departure', label: 'Post-Departure Turnover' },
-            ].map((sub) => (
+            ] as { id: CleaningSubfilter; label: string }[]).map((sf) => (
               <button
-                key={sub.id}
+                key={sf.id}
                 type="button"
-                onClick={() => setCleaningSubfilter(sub.id as CleaningSubfilter)}
+                aria-pressed={cleaningSubfilter === sf.id}
+                onClick={() => setCleaningSubfilter(sf.id)}
                 className={cn(
-                  'px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer',
-                  cleaningSubfilter === sub.id
-                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                    : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5'
+                  'rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition shrink-0 cursor-pointer whitespace-nowrap',
+                  cleaningSubfilter === sf.id
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5',
                 )}
               >
-                {sub.label}
+                {sf.label}
               </button>
             ))}
           </div>
@@ -827,14 +779,14 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   value={
                     drawerRoom.dnd
                       ? 'DND'
-                      : drawerRoom.occupied
-                        ? 'Occupied'
-                        : drawerRoom.readiness === 'out_of_order'
-                          ? 'Out of Order'
-                          : drawerRoom.readiness === 'inspection_pending'
-                            ? 'Awaiting Inspection'
-                            : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty'
-                              ? 'Dirty / Cleaning'
+                      : drawerRoom.readiness === 'out_of_order'
+                        ? 'Out of Order'
+                        : drawerRoom.readiness === 'inspection_pending'
+                          ? 'Awaiting Inspection'
+                          : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty'
+                            ? 'Dirty / Cleaning'
+                            : drawerRoom.occupied
+                              ? 'Occupied'
                               : 'Ready'
                   }
                   onChange={(e) => handleDrawerStatusChange(e.target.value)}
@@ -844,7 +796,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   <option value="Dirty / Cleaning">Dirty / Cleaning (Turnover)</option>
                   <option value="Awaiting Inspection">Awaiting Inspection</option>
                   <option value="Out of Order">Out of Order (Maintenance)</option>
-                  <option value="Occupied">Occupied (Guest In-House)</option>
+                  <option value="Occupied" disabled={!drawerRoom.occupied}>Occupied (Guest In-House)</option>
                   <option value="DND">DND (Do Not Disturb)</option>
                 </select>
               </div>
@@ -1346,8 +1298,12 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   }
 
                   if (currentHotelSlug && balanceForBackend) {
-                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch(() => {
-                      // Local state already updated; backend sync is best-effort for demo/seed rooms
+                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch((err: unknown) => {
+                      // Seeded demo rooms that were never saved in the database return 404: nothing to sync.
+                      if (err instanceof ApiError && err.status === 404) return;
+                      notify(
+                        `Payment is shown here but could not be saved to the server: ${err instanceof Error ? err.message : 'please try again.'}`,
+                      );
                     });
                   }
                 };
@@ -1739,7 +1695,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 iconLeft={Send}
                 onClick={() => {
                   setShowAssignTaskModal(false);
-                  handleDrawerStatusChange('Dirty / Cleaning');
+                  handleDrawerStatusChange('Dirty / Cleaning', taskAssignee);
                 }}
               >
                 Dispatch Task

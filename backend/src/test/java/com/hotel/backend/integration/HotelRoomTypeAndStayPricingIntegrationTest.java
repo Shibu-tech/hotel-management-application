@@ -19,6 +19,7 @@ import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.repository.VipGuestRepository;
 import com.hotel.backend.security.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +52,7 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private DishRepository dishRepository;
     @Autowired private GuestOrderRepository guestOrderRepository;
+    @Autowired private VipGuestRepository vipGuestRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private DepartmentRepository departmentRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -61,6 +63,7 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        vipGuestRepository.deleteAll();
         guestOrderRepository.deleteAll();
         roomServiceRequestRepository.deleteAll();
         dishRepository.deleteAll();

@@ -758,3 +758,70 @@ describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hote
     assert.match(invSrc, /stayCharges\.length > 0/);
   });
 });
+
+describe('12. Full-Stack VIP Guest Registry, Stay Prefill, Folio Checkout & Theme Polish', () => {
+  it('vipGuestsApi.ts talks to /api/hotels/{slug}/vip-guests backend endpoints', () => {
+    const apiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/vipGuestsApi.ts'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+
+    assert.match(apiSrc, /export async function fetchHotelVipGuests\(/);
+    assert.match(apiSrc, /export async function registerHotelVipGuest\(/);
+    assert.match(apiSrc, /\/hotels\/\$\{encodeURIComponent\(slug\)\}\/vip-guests/);
+    assert.match(storeSrc, /fetchHotelVipGuests\(currentHotelSlug\)/);
+  });
+
+  it('RegisterVipMemberModal removes VIP Membership Category, reuses room-type & vacant-room selection + contact validation, and fixes padding/theme tokens', () => {
+    const vipModalsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestModals.tsx'), 'utf8');
+    const vipBoardSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestsBoard.tsx'), 'utf8');
+    const vipPreviewSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/VipPreviewPanel.tsx'), 'utf8');
+    const gmVipSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerVipTab.tsx'), 'utf8');
+
+    // No VIP Membership Category selector
+    assert.doesNotMatch(vipModalsSrc, /VIP Membership Category/);
+    assert.doesNotMatch(vipBoardSrc, /VIP Membership Category/);
+    // Same Room Type + Vacant Room + contact + multi-night pricing
+    assert.match(vipModalsSrc, /fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(vipModalsSrc, /Room number \(vacant\)/);
+    assert.match(vipModalsSrc, /validateStayContact\(contactEmail, contactPhone\)/);
+    assert.match(vipModalsSrc, /registerHotelVipGuest\(currentHotelSlug/);
+    assert.match(vipModalsSrc, /roomChargeForNights = price \* stayNights/);
+    // Reuses standard CheckoutDialog for folio & departures checkout
+    assert.match(vipBoardSrc, /<CheckoutDialog/);
+    assert.match(vipBoardSrc, /checkOutHotelStay\(currentHotelSlug, liveCheckoutStay\.room\)/);
+    // Uses valid Tailwind v3 padding/gap classes and light/dark-safe tokens
+    assert.doesNotMatch(vipBoardSrc, /p-4\.5|gap-4\.5|py-0\.2|text-ink-950/);
+    assert.match(vipPreviewSrc, /<VipGuestsBoard/);
+    assert.match(gmVipSrc, /<VipGuestsBoard/);
+  });
+
+  it('StaysPanel and FrontDeskConsole link AddStay VIP guest prefill and VIP banner to VIP Member Profile', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const fdConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskConsole.tsx'), 'utf8');
+
+    assert.match(staysSrc, /onOpenVipProfile/);
+    assert.match(staysSrc, /title="Open VIP Member Profile"/);
+    assert.match(staysSrc, /setShowVipModal\(true\)/);
+    assert.match(staysSrc, /<RegisterVipMemberModal/);
+    assert.match(fdConsoleSrc, /initialFocusedVip=\{focusedVip\}/);
+  });
+
+  it('Stays and VIP Guests UI use minimal modals, compact stay dates, and View Profile action', () => {
+    const bookingsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/bookings.ts'), 'utf8');
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const vipBoardSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestsBoard.tsx'), 'utf8');
+    const vipModalsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestModals.tsx'), 'utf8');
+
+    assert.match(bookingsSrc, /export function formatCompactStayRange/);
+    assert.match(staysSrc, /formatCompactStayRange\(/);
+    assert.doesNotMatch(staysSrc, /<Modal[\s\S]*?description=/);
+    assert.doesNotMatch(staysSrc, /Arrivals, in-house guests and departures/);
+
+    assert.match(vipBoardSrc, /formatCompactStayRange\(/);
+    assert.match(vipBoardSrc, /View Profile/);
+    assert.doesNotMatch(vipBoardSrc, /Folio Balance/);
+    assert.doesNotMatch(vipBoardSrc, /Guest Contact/);
+    assert.doesNotMatch(vipBoardSrc, /Direct Message/);
+    assert.doesNotMatch(vipBoardSrc, /<Modal[\s\S]*?description=/);
+    assert.doesNotMatch(vipModalsSrc, /<Modal[\s\S]*?description=/);
+  });
+});
