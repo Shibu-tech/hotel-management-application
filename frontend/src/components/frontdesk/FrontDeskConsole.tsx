@@ -46,6 +46,7 @@ import { RoomsPanel } from '@/components/frontdesk/RoomsPanel';
 import { StaysPanel } from '@/components/frontdesk/StaysPanel';
 import { GuestRemindersPanel } from '@/components/frontdesk/GuestRemindersPanel';
 import { VipPreviewPanel } from '@/components/frontdesk/VipPreviewPanel';
+import type { FocusedVipTarget } from '@/components/vip/VipGuestsBoard';
 import { FrontDeskPoliciesPanel } from '@/components/frontdesk/FrontDeskPoliciesPanel';
 import { FrontDeskMobileDashboard } from '@/components/frontdesk/FrontDeskMobileDashboard';
 import { CountUp, spotlight } from '@/lib/gestures';
@@ -90,6 +91,7 @@ export function FrontDeskConsole() {
   const [reqSourceTab, setReqSourceTab] = useState<RequestSourceTab>('guest_requests');
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [notificationsDrawerOpen, setNotificationsDrawerOpen] = useState(false);
+  const [focusedVip, setFocusedVip] = useState<FocusedVipTarget | null>(null);
   const [pill, setPill] = useState({ left: 0, width: 0 });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileActivityOpen, setMobileActivityOpen] = useState(false);
@@ -116,7 +118,7 @@ export function FrontDeskConsole() {
   const actionable = queue.filter(needsAction);
   const readyRooms = rooms.filter((r) => !r.occupied && r.readiness === 'ready');
   const claims = queue.filter((i) => i.category === 'lost_found' && !isDone(i));
-  const vipCount = stays.filter((s) => s.vip).length;
+  const vipCount = stays.filter((s) => s.vip && s.status !== 'checked_out').length;
   const pendingReminders = (state.guestReminders ?? []).filter((r) => r.status === 'pending');
 
   const unreadSafetyAlerts = (state.safetyAlerts ?? []).filter((a) => a.status === 'draft_pending_validation').length;
@@ -522,10 +524,22 @@ export function FrontDeskConsole() {
               {/* Stays Section - on desktop, default/dashboard falls back to Stays */}
               {(tab === 'stays' || tab === 'dashboard') && (
                 <div className={tab === 'dashboard' ? 'hidden lg:block' : 'block'}>
-                  <StaysPanel initialFilter={staysFilter} />
+                  <StaysPanel
+                    initialFilter={staysFilter}
+                    onOpenVipProfile={(stay) => {
+                      setFocusedVip({ stayId: stay.id, room: stay.room, guest: stay.guest });
+                      handleNavigate('vip');
+                    }}
+                  />
                 </div>
               )}
-              {tab === 'vip' && <VipPreviewPanel onSwitchTab={(t) => handleNavigate(t as TabId)} />}
+              {tab === 'vip' && (
+                <VipPreviewPanel
+                  onSwitchTab={(t) => handleNavigate(t as TabId)}
+                  initialFocusedVip={focusedVip}
+                  onClearFocusedVip={() => setFocusedVip(null)}
+                />
+              )}
               {tab === 'rooms' && <RoomsPanel />}
               {tab === 'requests' && (
                 <>

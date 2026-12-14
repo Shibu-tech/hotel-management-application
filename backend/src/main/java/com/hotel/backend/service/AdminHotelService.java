@@ -18,6 +18,7 @@ import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.repository.VipGuestRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +42,7 @@ public class AdminHotelService {
     private final GuestIdTypeRepository guestIdTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
     private final FloorRepository floorRepository;
+    private final VipGuestRepository vipGuestRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -52,6 +54,7 @@ public class AdminHotelService {
             GuestIdTypeRepository guestIdTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
             FloorRepository floorRepository,
+            VipGuestRepository vipGuestRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
@@ -61,6 +64,7 @@ public class AdminHotelService {
         this.guestIdTypeRepository = guestIdTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
         this.floorRepository = floorRepository;
+        this.vipGuestRepository = vipGuestRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -142,6 +146,7 @@ public class AdminHotelService {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
         roomServiceRequests.deleteByHotelId(hotelId);
+        vipGuestRepository.deleteByHotelId(hotelId);
         roomRepository.deleteByHotelId(hotelId);
         roomTypeRepository.deleteByHotelId(hotelId);
         guestIdTypeRepository.deleteByHotelId(hotelId);

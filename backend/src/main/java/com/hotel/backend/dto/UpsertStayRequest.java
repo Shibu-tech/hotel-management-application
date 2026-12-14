@@ -29,6 +29,7 @@ public class UpsertStayRequest {
     private String bookingRef;
     private String folioBalance;
     private boolean vip;
+    private String vipTier;
     private String idDocType;
     private String idDocNumber;
     private boolean earlyCheckIn;
@@ -83,6 +84,9 @@ public class UpsertStayRequest {
 
     public boolean isVip() { return vip; }
     public void setVip(boolean vip) { this.vip = vip; }
+
+    public String getVipTier() { return vipTier; }
+    public void setVipTier(String vipTier) { this.vipTier = vipTier; }
 
     public String getIdDocType() { return idDocType; }
     public void setIdDocType(String idDocType) { this.idDocType = idDocType; }

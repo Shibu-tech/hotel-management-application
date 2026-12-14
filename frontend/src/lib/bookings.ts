@@ -122,6 +122,32 @@ export function inferStayNights(
   return fallbackNights;
 }
 
+/** Formats stay dates cleanly as "06 to 12 Nov" (or "29 Dec to 02 Jan" across months). */
+export function formatCompactStayRange(
+  arrival?: string,
+  departure?: string,
+  arrivalIso?: string,
+  departureIso?: string,
+): string {
+  const inIso = arrivalIso || parseFlexibleDateIso(arrival);
+  const outIso = departureIso || parseFlexibleDateIso(departure);
+  if (inIso && outIso) {
+    const dIn = new Date(`${inIso}T00:00:00Z`);
+    const dOut = new Date(`${outIso}T00:00:00Z`);
+    if (!Number.isNaN(dIn.getTime()) && !Number.isNaN(dOut.getTime())) {
+      const inDay = String(dIn.getUTCDate()).padStart(2, '0');
+      const inMon = MO[dIn.getUTCMonth()];
+      const outDay = String(dOut.getUTCDate()).padStart(2, '0');
+      const outMon = MO[dOut.getUTCMonth()];
+      return inMon === outMon ? `${inDay} to ${outDay} ${outMon}` : `${inDay} ${inMon} to ${outDay} ${outMon}`;
+    }
+  }
+  const cleanOut = String(departure || '').split('·')[0].trim();
+  const cleanIn = String(arrival || '').split('·')[0].trim();
+  if (cleanIn && cleanOut) return `${cleanIn} to ${cleanOut}`;
+  return cleanOut || cleanIn || '—';
+}
+
 /* --------------------------------------------------------------------- */
 /* Search query (shared by the home search, explorer, detail and booking) */
 /* --------------------------------------------------------------------- */

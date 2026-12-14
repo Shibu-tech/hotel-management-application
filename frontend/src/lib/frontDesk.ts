@@ -437,6 +437,17 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
           st.id === stayId && folioHistory.length > 0 ? { ...st, folioHistory } : st,
         ),
       },
+      vipGuests: (s.vipGuests ?? []).map((vg) =>
+        (stay.bookingRef && vg.stayRef === stay.bookingRef) ||
+        (vg.roomNumber === stay.room && vg.status !== 'CHECKED_OUT')
+          ? {
+              ...vg,
+              status: 'CHECKED_OUT',
+              checkOutDate: stay.departure,
+              folioBalance: '₹0.00 (Settled)',
+            }
+          : vg,
+      ),
       customRooms: patchCustomRoom(s.customRooms, stay.room, {
         occupied: false,
         readiness: 'dirty',
@@ -723,6 +734,12 @@ export interface AddStayInput {
   earlyCheckIn: boolean;
   folioBalance: number;
   vip: boolean;
+  vipTier?: string;
+  roomPreferences?: string;
+  foodPreferences?: string;
+  notes?: string;
+  verifiedBy?: string;
+  memberCode?: string;
 }
 
 /** Frontend test helper: creates a stay in the shared store so every Front Desk view updates at once. */
@@ -792,6 +809,13 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
     guestPhone: contact.phone,
     bookingRef: input.bookingRef || `STAY-${Date.now().toString(36).toUpperCase()}`,
     vip: input.vip || undefined,
+    vipTier: input.vip ? (input.vipTier?.trim() || 'VIP') : undefined,
+    preferencesSummary: input.roomPreferences?.trim() || undefined,
+    dietarySummary: input.foodPreferences?.trim() || undefined,
+    milestone: input.notes?.trim() || undefined,
+    gmStatus: input.vip ? 'VIP Protocol Active' : undefined,
+    verifiedBy: input.vip ? (input.verifiedBy?.trim() || 'Front Desk') : undefined,
+    memberCode: input.memberCode,
     roomType: input.roomType.trim(),
     arrival: `${fmtDay(arrivalIso)} · 14:00`,
     departure: `${fmtDay(departureIso)} · 11:00`,
@@ -852,7 +876,43 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
         duration: `${nights} Night${nights === 1 ? '' : 's'} · ${stay.guests ?? 1} Guest${(stay.guests ?? 1) === 1 ? '' : 's'}`,
         guestsCount: stay.guests ?? 1,
         vip: Boolean(input.vip),
+        vipTier: input.vip ? (input.vipTier?.trim() || 'VIP') : undefined,
+        ...(input.roomPreferences?.trim() ? { preferences: input.roomPreferences.trim() } : {}),
       }),
+      ...(input.vip
+        ? {
+            vipGuests: [
+              {
+                memberCode: input.memberCode || `VIP-${rec.no}-${Date.now().toString().slice(-4)}`,
+                guestName: guest,
+                guestEmail: contact.email,
+                guestPhone: contact.phone,
+                roomNumber: rec.no,
+                typeFull: input.roomType.trim(),
+                stayRef: stay.bookingRef,
+                vipTag: 'VIP',
+                roomPreferences: input.roomPreferences?.trim() || undefined,
+                foodPreferences: input.foodPreferences?.trim() || undefined,
+                notes: input.notes?.trim() || undefined,
+                verifiedBy: input.verifiedBy?.trim() || 'Front Desk',
+                gmProtocol: 'VIP Protocol Active',
+                status: arriving ? 'EXPECTED' : 'ACTIVE',
+                checkInDate: stay.arrival,
+                checkOutDate: stay.departure,
+                duration: `${nights} Night${nights === 1 ? '' : 's'} · ${stay.guests ?? 1} Guest${(stay.guests ?? 1) === 1 ? '' : 's'}`,
+                folioBalance:
+                  totalBalance > 0
+                    ? `₹${totalBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                    : undefined,
+                earlyCheckIn: input.earlyCheckIn,
+                earlyCheckInFee: earlyFee,
+              },
+              ...(s.vipGuests ?? []).filter(
+                (vg) => vg.stayRef !== stay.bookingRef && vg.roomNumber !== rec.no,
+              ),
+            ],
+          }
+        : {}),
       revokedRooms: arriving ? s.revokedRooms : s.revokedRooms.filter((r) => r !== rec.no),
       feed: feedWith(s, 'Front Desk', `Stay added (demo) · ${guest} · Room ${rec.no} · ${arriving ? 'arriving' : departing ? 'departing today' : 'in house'}`),
     },

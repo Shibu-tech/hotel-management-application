@@ -7,6 +7,7 @@ import {
   BedDouble,
   CircleAlert,
   CircleCheck,
+  Crown,
   LogIn,
   LogOut,
   Mail,
@@ -18,13 +19,17 @@ import {
   ShieldCheck,
   Trash2,
   User,
-  UserCheck,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
 import { READINESS_TONE } from '@/components/frontdesk/RoomsPanel';
+import {
+  RegisterVipMemberModal,
+  VipMemberProfileModal,
+  buildVipProfileFromStay,
+} from '@/components/vip/VipGuestModals';
 import { ApiError } from '@/lib/authApi';
 import {
   addHotelIdType,
@@ -62,7 +67,7 @@ import {
   validateStayContact,
   type StayCategory,
 } from '@/lib/frontDesk';
-import { addDays, DEMO_TODAY, fmtDay, nightsBetween, parseDemoDay } from '@/lib/bookings';
+import { addDays, DEMO_TODAY, fmtDay, formatCompactStayRange, nightsBetween, parseDemoDay } from '@/lib/bookings';
 import { EARLY_CHECKIN_FEE, ROOM_TYPES, roomByNo, roomTypeById } from '@/lib/hotelCatalog';
 import { useDemo } from '@/lib/store';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
@@ -101,11 +106,18 @@ const DEFAULT_FALLBACK_ID_TYPES: GuestIdTypeDto[] = [
   { id: -4, name: 'Voter ID' },
 ];
 
-export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }) {
+export function StaysPanel({
+  initialFilter = 'all',
+  onOpenVipProfile,
+}: {
+  initialFilter?: Filter;
+  onOpenVipProfile?: (stay: StayRecord) => void;
+}) {
   const { state, fdAction, currentHotelSlug, notify } = useDemo();
   const [filter, setFilter] = useState<Filter>(initialFilter);
   const [query, setQuery] = useState('');
   const [dialog, setDialog] = useState<Dialog>(null);
+  const [fallbackVipStay, setFallbackVipStay] = useState<StayRecord | null>(null);
   const [busyStayAction, setBusyStayAction] = useState(false);
   const [idTypes, setIdTypes] = useState<GuestIdTypeDto[]>(() => (currentHotelSlug ? [] : DEFAULT_FALLBACK_ID_TYPES));
   const [idTypesError, setIdTypesError] = useState<string | null>(null);
@@ -180,9 +192,22 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
 
   return (
     <Panel
-      title="Stays"
-      hint="Arrivals, in-house guests and departures"
-      icon={UserCheck}
+      sticky
+      headerLeft={
+        <div role="group" aria-label="Filter stays" className="flex flex-wrap gap-1.5">
+          {FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              aria-pressed={filter === f.id}
+              onClick={() => setFilter(f.id)}
+              className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition', filter === f.id ? 'chip-accent' : 'border-white/10 text-mist-300 hover:bg-white/5')}
+            >
+              {f.label} <span className="ml-0.5 tabular-nums opacity-70">{counts[f.id]}</span>
+            </button>
+          ))}
+        </div>
+      }
       action={
         <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
           <Button size="sm" variant="accent" iconLeft={Plus} className="shrink-0" onClick={() => setDialog({ kind: 'add' })}>
@@ -205,20 +230,6 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
         </div>
       }
     >
-      <div role="group" aria-label="Filter stays" className="mb-4 flex flex-wrap gap-1.5">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={filter === f.id}
-            onClick={() => setFilter(f.id)}
-            className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition', filter === f.id ? 'chip-accent' : 'border-white/10 text-mist-300 hover:bg-white/5')}
-          >
-            {f.label} <span className="ml-0.5 tabular-nums opacity-70">{counts[f.id]}</span>
-          </button>
-        ))}
-      </div>
-
       {rows.length === 0 ? (
         <div className="grid place-items-center gap-2 rounded-2xl border border-dashed border-white/10 py-12 text-center">
           <BedDouble className="h-6 w-6 text-mist-500" aria-hidden />
@@ -227,7 +238,15 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
       ) : (
         <ul className="space-y-3">
           {rows.map((st) => (
-            <StayRow key={st.id} stay={st} onDialog={(kind) => setDialog({ kind, stayId: st.id })} />
+            <StayRow
+              key={st.id}
+              stay={st}
+              onDialog={(kind) => setDialog({ kind, stayId: st.id })}
+              onVipClick={() => {
+                if (onOpenVipProfile) onOpenVipProfile(st);
+                else setFallbackVipStay(st);
+              }}
+            />
           ))}
         </ul>
       )}
@@ -319,6 +338,25 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
           onOpenFolio={() => setDialog({ kind: 'checkout', stayId: dialogStay.id })}
         />
       )}
+      {fallbackVipStay && (
+        <VipMemberProfileModal
+          profile={buildVipProfileFromStay(
+            fallbackVipStay,
+            state,
+            (state.vipGuests ?? []).find(
+              (v) =>
+                (v.stayRef && fallbackVipStay.bookingRef && v.stayRef === fallbackVipStay.bookingRef) ||
+                v.roomNumber === fallbackVipStay.room,
+            ),
+          )}
+          onClose={() => setFallbackVipStay(null)}
+          onOpenFolio={() => {
+            const stayId = fallbackVipStay.id;
+            setFallbackVipStay(null);
+            setDialog({ kind: 'checkout', stayId });
+          }}
+        />
+      )}
     </Panel>
   );
 }
@@ -341,9 +379,11 @@ function checkInHint(stay: StayRecord, room: RoomRecord | undefined, blocker: st
 function StayRow({
   stay,
   onDialog,
+  onVipClick,
 }: {
   stay: StayRecord;
   onDialog: (kind: 'verify' | 'checkout' | 'move' | 'editContact' | 'detail') => void;
+  onVipClick: () => void;
 }) {
   const { state, fdAction, currentHotelSlug, notify } = useDemo();
   const [cleanerAssigned, setCleanerAssigned] = useState(false);
@@ -410,11 +450,24 @@ function StayRow({
             >
               {stay.guest}
             </button>
-            {stay.vip && <Badge tone="accent">VIP</Badge>}
+            {stay.vip && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onVipClick();
+                }}
+                title="Open VIP Member Profile"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300 transition hover:bg-amber-500/25 cursor-pointer"
+              >
+                <Crown className="h-3 w-3" aria-hidden />
+                <span>VIP</span>
+              </button>
+            )}
           </h3>
           <p className="mt-0.5 text-xs text-mist-400">
             Room {stay.room} · {stay.roomType} · {stay.nights} night{stay.nights === 1 ? '' : 's'} ·{' '}
-            {arriving ? `Arrives ${stay.arrival}` : stay.status === 'in_house' ? `Departs ${stay.departure}` : `Left ${stay.departure}`}
+            {formatCompactStayRange(stay.arrival, stay.departure, stay.arrivalDate, stay.departureDate)}
             {stay.movedFrom ? ` · Moved from ${stay.movedFrom}` : ''}
           </p>
           {(stay.guestPhone || stay.guestEmail) && (
@@ -613,7 +666,7 @@ function RoomReadinessTag({ room, onMarkReady }: { room: RoomRecord; onMarkReady
 /* Dialogs                                                               */
 /* --------------------------------------------------------------------- */
 
-function IdTypeSelector({
+export function IdTypeSelector({
   idPrefix,
   hotelSlug,
   idTypes,
@@ -738,12 +791,7 @@ function IdTypeSelector({
         >
           <div className="w-full max-w-md rounded-2xl border border-white/15 bg-ink-900 p-5 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <h4 className="text-base font-semibold text-white">Manage ID Types</h4>
-                <p className="mt-0.5 text-xs text-mist-400">
-                  Add new ID options or delete unused ones. Existing guest ID records stay saved in the database.
-                </p>
-              </div>
+              <h4 className="text-base font-semibold text-white">Manage ID Types</h4>
               <button
                 type="button"
                 onClick={() => {
@@ -928,7 +976,6 @@ function VerifyIdDialog({
   return (
     <Modal
       title={`Verify ID · ${stay.guest}`}
-      description="Record the guest's government ID details on arrival to mark them ID Verified."
       onClose={onClose}
       footer={
         <>
@@ -1081,6 +1128,7 @@ function AddStayDialog({
   const [roomStatus, setRoomStatus] = useState<'ready' | 'inspection_pending'>('ready');
   const [earlyCheckIn, setEarlyCheckIn] = useState(false);
   const [vip, setVip] = useState(false);
+  const [showVipModal, setShowVipModal] = useState(false);
   const [tried, setTried] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1202,10 +1250,46 @@ function AddStayDialog({
     </div>
   );
 
+  if (showVipModal) {
+    return (
+      <RegisterVipMemberModal
+        prefill={{
+          guestName: guest,
+          contactPhone: guestPhone,
+          contactEmail: guestEmail,
+          typeTag: activeType?.tag ?? typeTag,
+          roomNo: activeRoom || room,
+          checkInDate,
+          checkOutDate,
+          category,
+          roomStatus,
+          idDocType: activeIdTypeName,
+          idDocNumber,
+          earlyCheckIn,
+        }}
+        verifiedByLabel="Front Desk"
+        idTypes={idTypes}
+        onIdTypesChange={onIdTypesChange}
+        onClose={() => setShowVipModal(false)}
+        onSuccess={onClose}
+        renderIdTypeSelector={({ selectedName, onSelectName, onError }) => (
+          <IdTypeSelector
+            idPrefix="add-vip"
+            hotelSlug={currentHotelSlug}
+            idTypes={idTypes}
+            selectedName={selectedName}
+            onSelectName={onSelectName}
+            onIdTypesChange={onIdTypesChange}
+            onError={onError}
+          />
+        )}
+      />
+    );
+  }
+
   return (
     <Modal
       title="Add Stay"
-      description="Register guest details for their assigned room. Phone number or email (either or both) enables passwordless QR Guest Portal login."
       onClose={onClose}
       footer={
         <>
@@ -1465,8 +1549,19 @@ function AddStayDialog({
                 <span>Early Check-In (+{inr(EARLY_CHECKIN_FEE)} added to folio)</span>
               </label>
               <label className="flex cursor-pointer items-center gap-2.5 text-xs text-mist-200">
-                <input type="checkbox" checked={vip} onChange={(e) => setVip(e.target.checked)} className="h-4 w-4" />
-                <span>VIP guest</span>
+                <input
+                  type="checkbox"
+                  checked={vip || showVipModal}
+                  onChange={(e) => {
+                    if (e.target.checked) {
+                      setShowVipModal(true);
+                    } else {
+                      setVip(false);
+                    }
+                  }}
+                  className="h-4 w-4"
+                />
+                <span>VIP guest (opens VIP Member Registration)</span>
               </label>
             </div>
           </div>
@@ -1482,7 +1577,7 @@ function AddStayDialog({
   );
 }
 
-function CheckoutDialog({
+export function CheckoutDialog({
   stay,
   busy = false,
   onClose,
@@ -1576,11 +1671,6 @@ function CheckoutDialog({
   return (
     <Modal
       title={isCheckedOut ? `Settled Folio Record · Room ${stay.room}` : `Folio & checkout · Room ${stay.room}`}
-      description={
-        isCheckedOut
-          ? `${stay.guest} · Checked out (${stay.departure}). Historical folio payment summary.`
-          : `${stay.guest}. Check bills one by one or all at once, confirm payment, then confirm departure.`
-      }
       onClose={onClose}
       footer={
         <>
@@ -1776,7 +1866,6 @@ function StayDetailDialog({
   return (
     <Modal
       title={stay.guest}
-      description={`Room ${stay.room} · ${stay.roomType} · ${statusLabel}`}
       onClose={onClose}
       footer={
         <>
@@ -1885,7 +1974,6 @@ function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () =>
   return (
     <Modal
       title={`Edit Contact · ${stay.guest}`}
-      description={`Room ${stay.room}. Update phone number or email (at least one required for Guest QR login).`}
       onClose={onClose}
       footer={
         <>
@@ -2034,7 +2122,6 @@ function MoveDialog({
   return (
     <Modal
       title={`Move ${stay.guest}`}
-      description={`Currently in Room ${stay.room} (${stay.roomType}). Only vacant, inspected rooms can be assigned.`}
       onClose={onClose}
       footer={
         <>

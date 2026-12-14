@@ -42,6 +42,15 @@ public class HotelRoomController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/rooms/{roomNo}/status")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<RoomDto> updateRoomStatus(
+            @PathVariable String slug,
+            @PathVariable String roomNo,
+            @RequestBody UpdateRoomStatusRequest request) {
+        return ResponseEntity.ok(hotelRoomService.updateRoomStatus(slug, roomNo, request));
+    }
+
     @PostMapping("/floors")
     @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<FloorDto> addFloor(

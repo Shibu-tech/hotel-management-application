@@ -12,12 +12,14 @@ import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.RoomType;
+import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
+import com.hotel.backend.repository.VipGuestRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +44,7 @@ public class HotelStayService {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
     private final GuestOrderRepository guestOrderRepository;
+    private final VipGuestRepository vipGuestRepository;
 
     public HotelStayService(
             HotelRepository hotelRepository,
@@ -49,13 +52,15 @@ public class HotelStayService {
             FloorRepository floorRepository,
             RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
-            GuestOrderRepository guestOrderRepository) {
+            GuestOrderRepository guestOrderRepository,
+            VipGuestRepository vipGuestRepository) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
         this.guestOrderRepository = guestOrderRepository;
+        this.vipGuestRepository = vipGuestRepository;
     }
 
     @Transactional
@@ -174,6 +179,9 @@ public class HotelStayService {
             room.setFolioBalance(requestedFolio);
         }
         room.setVip(req.isVip());
+        room.setVipTier(req.isVip()
+                ? (cleanOptional(req.getVipTier()) != null ? cleanOptional(req.getVipTier()) : "VIP")
+                : null);
         if (req.getTypeFull() != null && !req.getTypeFull().isBlank()) {
             room.setTypeFull(req.getTypeFull().trim());
         }
@@ -185,6 +193,7 @@ public class HotelStayService {
         }
 
         Room saved = roomRepository.save(room);
+        syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
         return RoomDto.fromEntity(saved);
     }
 
@@ -210,6 +219,7 @@ public class HotelStayService {
         }
 
         Room saved = roomRepository.save(room);
+        syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
         return RoomDto.fromEntity(saved);
     }
 
@@ -288,6 +298,9 @@ public class HotelStayService {
         dest.setCheckOutDate(checkOutDate);
         dest.setDuration(duration);
         dest.setVip(vip);
+        if (vip) {
+            dest.setVipTier("VIP");
+        }
         dest.setFolioBalance(folioBalance);
         dest.setIdDocType(idDocType);
         dest.setIdDocNumber(idDocNumber);
@@ -302,7 +315,11 @@ public class HotelStayService {
         }
         dest.setPin(generateRandomPin());
 
-        return RoomDto.fromEntity(roomRepository.save(dest));
+        Room savedDest = roomRepository.save(dest);
+        if (vip) {
+            syncActiveVipRecords(hotel, savedDest, "ACTIVE", fromNo, savedDest.getBookingRef());
+        }
+        return RoomDto.fromEntity(savedDest);
     }
 
     private RoomDto clearRoomStay(Hotel hotel, String roomNumber) {
@@ -314,6 +331,7 @@ public class HotelStayService {
         }
         clearGuestFieldsAndMarkDirty(room);
         Room saved = roomRepository.save(room);
+        syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
         return RoomDto.fromEntity(saved);
     }
 
@@ -336,6 +354,23 @@ public class HotelStayService {
                     order.setActiveForGuest(false);
                 }
                 guestOrderRepository.saveAll(activeOrders);
+            }
+            // Mark matching active/expected VIP guest profile as checked out while preserving history
+            List<VipGuest> activeVips = findMatchingVipGuests(room.getHotel(), room.getBookingRef(), room.getRoomNumber());
+            if (!activeVips.isEmpty()) {
+                for (VipGuest vg : activeVips) {
+                    vg.setStatus("CHECKED_OUT");
+                    if (room.getCheckOutDate() != null && !room.getCheckOutDate().isBlank()) {
+                        vg.setCheckOutDate(room.getCheckOutDate());
+                    }
+                    if (room.getDuration() != null && !room.getDuration().isBlank()) {
+                        vg.setDuration(room.getDuration());
+                    }
+                    if (room.getFolioBalance() != null && !room.getFolioBalance().isBlank()) {
+                        vg.setFolioBalance(room.getFolioBalance());
+                    }
+                }
+                vipGuestRepository.saveAll(activeVips);
             }
         }
         room.setOccupied(false);
@@ -393,7 +428,9 @@ public class HotelStayService {
         ensureNoContactConflict(hotel, cleanRoomNo, contact);
         room.setGuestEmail(contact.email());
         room.setGuestPhone(contact.phone());
-        return RoomDto.fromEntity(roomRepository.save(room));
+        Room saved = roomRepository.save(room);
+        syncActiveVipRecords(hotel, saved, null, cleanRoomNo, saved.getBookingRef());
+        return RoomDto.fromEntity(saved);
     }
 
     private void ensureNoContactConflict(Hotel hotel, String targetRoomNumber, GuestContactHelper.ValidatedContact contact) {
@@ -452,7 +489,48 @@ public class HotelStayService {
         Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Room " + cleanRoomNo + " not found."));
         room.setFolioBalance(cleanOptional(folioBalance));
-        return RoomDto.fromEntity(roomRepository.save(room));
+        Room saved = roomRepository.save(room);
+        syncActiveVipRecords(hotel, saved, null, cleanRoomNo, saved.getBookingRef());
+        return RoomDto.fromEntity(saved);
+    }
+
+    private List<VipGuest> findMatchingVipGuests(Hotel hotel, String stayRef, String roomNumber) {
+        if (hotel == null) return List.of();
+        if (stayRef != null && !stayRef.isBlank()) {
+            var byRef = vipGuestRepository.findFirstByHotelAndStayRefOrderByCreatedAtDesc(hotel, stayRef);
+            if (byRef.isPresent() && !"CHECKED_OUT".equalsIgnoreCase(byRef.get().getStatus())) {
+                return List.of(byRef.get());
+            }
+        }
+        if (roomNumber != null && !roomNumber.isBlank()) {
+            return vipGuestRepository.findByHotelAndRoomNumberAndStatusIn(
+                    hotel, roomNumber, List.of("ACTIVE", "EXPECTED"));
+        }
+        return List.of();
+    }
+
+    private void syncActiveVipRecords(Hotel hotel, Room room, String newStatus, String lookupRoomNo, String newStayRef) {
+        if (hotel == null || room == null) return;
+        List<VipGuest> matches = findMatchingVipGuests(hotel, room.getBookingRef(), lookupRoomNo);
+        if (matches.isEmpty() && newStayRef != null && !newStayRef.equals(room.getBookingRef())) {
+            matches = vipGuestRepository.findByHotelAndRoomNumberAndStatusIn(
+                    hotel, lookupRoomNo, List.of("ACTIVE", "EXPECTED"));
+        }
+        if (matches.isEmpty()) return;
+        for (VipGuest vg : matches) {
+            if (newStatus != null) vg.setStatus(newStatus);
+            vg.setRoomNumber(room.getRoomNumber());
+            vg.setTypeTag(room.getTypeTag());
+            vg.setTypeFull(room.getTypeFull());
+            if (newStayRef != null && !newStayRef.isBlank()) vg.setStayRef(newStayRef);
+            vg.setGuestEmail(room.getGuestEmail());
+            vg.setGuestPhone(room.getGuestPhone());
+            vg.setCheckInDate(room.getCheckInDate());
+            vg.setCheckOutDate(room.getCheckOutDate());
+            vg.setDuration(room.getDuration());
+            vg.setFolioBalance(room.getFolioBalance());
+        }
+        vipGuestRepository.saveAll(matches);
     }
 
     private Hotel findHotelOrThrow(String slug) {

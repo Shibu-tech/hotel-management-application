@@ -18,6 +18,7 @@ import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.repository.VipGuestRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -45,6 +46,7 @@ class GuestOrderIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private GuestOrderRepository guestOrderRepository;
+    @Autowired private VipGuestRepository vipGuestRepository;
     @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
     @Autowired private DishRepository dishRepository;
     @Autowired private RoomRepository roomRepository;
@@ -61,6 +63,7 @@ class GuestOrderIntegrationTest {
 
     @BeforeEach
     void setup() {
+        vipGuestRepository.deleteAll();
         guestOrderRepository.deleteAll();
         roomServiceRequestRepository.deleteAll();
         dishRepository.deleteAll();

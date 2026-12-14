@@ -660,6 +660,7 @@ export interface StayRecord {
   preferencesSummary?: string;
   gmStatus?: string;
   verifiedBy?: string;
+  memberCode?: string;
   /** F08: pre-arrival registration state */
   preCheckIn: 'none' | 'pending_verify' | 'verified';
   idChecked: boolean;
@@ -1268,6 +1269,37 @@ export interface DemoState {
   customFloors?: CustomFloorInfo[];
   removedRoomNos?: string[];
   removedFloors?: number[];
+  /** Backend-persisted VIP guest profiles & preferences */
+  vipGuests?: VipGuestRecord[];
+}
+
+export interface VipGuestRecord {
+  id?: number;
+  memberCode: string;
+  guestName: string;
+  guestEmail?: string;
+  guestPhone?: string;
+  roomNumber?: string;
+  typeTag?: string;
+  typeFull?: string;
+  stayRef?: string;
+  vipTag?: string;
+  roomPreferences?: string;
+  foodPreferences?: string;
+  notes?: string;
+  verifiedBy?: string;
+  gmProtocol?: string;
+  status: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  duration?: string;
+  folioBalance?: string;
+  idDocType?: string;
+  idDocNumber?: string;
+  idVerified?: boolean;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
+  createdAt?: string;
 }
 
 export interface CustomFloorInfo {

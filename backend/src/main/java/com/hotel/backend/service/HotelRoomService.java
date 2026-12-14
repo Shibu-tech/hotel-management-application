@@ -20,6 +20,9 @@ import java.util.stream.Collectors;
 @Service
 public class HotelRoomService {
 
+    private static final Set<String> ALLOWED_READINESS =
+            Set.of("ready", "cleaning", "dirty", "inspection_pending", "inspection_failed", "out_of_order");
+
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
@@ -159,6 +162,123 @@ public class HotelRoomService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found with slug: " + slug));
 
         roomRepository.deleteByHotelAndRoomNumber(hotel, roomNo);
+    }
+
+    private static String badgeForReadiness(String readiness) {
+        return switch (readiness) {
+            case "ready" -> "READY";
+            case "cleaning", "dirty" -> "CLEANING";
+            case "inspection_pending", "inspection_failed" -> "INSPECTION PENDING";
+            case "out_of_order" -> "OUT_OF_ORDER";
+            default -> "READY";
+        };
+    }
+
+    private static int inferFloorNumber(String roomNo) {
+        String digits = roomNo.replaceAll("\\D", "");
+        try {
+            if (digits.length() >= 3) {
+                int f = Integer.parseInt(digits.substring(0, digits.length() - 2));
+                if (f > 0) return f;
+            }
+            if (!digits.isEmpty()) {
+                int first = Integer.parseInt(digits.substring(0, 1));
+                if (first > 0) return first;
+            }
+        } catch (NumberFormatException ignored) {
+            // fall through
+        }
+        return 1;
+    }
+
+    private static String generatePin(String roomNo) {
+        try {
+            int n = Integer.parseInt(roomNo.replaceAll("\\D+", ""));
+            return (((n * 137 + 49) % 9000) + 1000) + "#";
+        } catch (Exception e) {
+            return "1001#";
+        }
+    }
+
+    /** Creates the room row for a room that is shown on screen but was never saved (seeded demo rooms). */
+    private Room provisionRoom(Hotel hotel, String roomNo, UpdateRoomStatusRequest req) {
+        if (roomNo.isEmpty()) {
+            throw new IllegalArgumentException("Room number is required.");
+        }
+        int floorNo = (req.getFloor() != null && req.getFloor() > 0) ? req.getFloor() : inferFloorNumber(roomNo);
+        if (!floorRepository.existsByHotelAndFloorNumber(hotel, floorNo)) {
+            floorRepository.save(Floor.builder()
+                    .hotel(hotel)
+                    .floorNumber(floorNo)
+                    .name("FLOOR " + floorNo)
+                    .wing("Floor " + floorNo + " Wing")
+                    .build());
+        }
+
+        String tag = req.getTypeTag() != null && !req.getTypeTag().isBlank() ? req.getTypeTag().trim() : "DLX";
+        String full = req.getTypeFull() != null && !req.getTypeFull().isBlank() ? req.getTypeFull().trim() : "Deluxe Room";
+        RoomType known = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, tag).orElse(null);
+        if (known != null) {
+            tag = known.getTag();
+            full = known.getName();
+        }
+
+        return Room.builder()
+                .hotel(hotel)
+                .roomNumber(roomNo)
+                .floor(floorNo)
+                .typeTag(tag)
+                .typeFull(full)
+                .readiness("ready")
+                .occupied(false)
+                .dnd(false)
+                .badgeStatus("READY")
+                .pin(generatePin(roomNo))
+                .vip(false)
+                .build();
+    }
+
+    /**
+     * Saves a room status chosen in the Rooms section. Only the cleanliness / availability status is stored here;
+     * occupancy always comes from Stays (Add stay / Check-in / Check-out), never from this endpoint.
+     */
+    @Transactional
+    public RoomDto updateRoomStatus(String slug, String roomNo, UpdateRoomStatusRequest req) {
+        Hotel hotel = hotelRepository.findBySlug(slug.trim().toLowerCase())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found with slug: " + slug));
+
+        String cleanRoomNo = roomNo != null ? roomNo.trim() : "";
+        String readiness = req.getReadiness() != null ? req.getReadiness().trim().toLowerCase(Locale.ROOT) : "";
+        if (!ALLOWED_READINESS.contains(readiness)) {
+            throw new IllegalArgumentException(
+                    "Invalid room status '" + req.getReadiness() + "'. Allowed: ready, cleaning, dirty, inspection_pending, inspection_failed, out_of_order.");
+        }
+
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
+                .orElseGet(() -> provisionRoom(hotel, cleanRoomNo, req));
+
+        if ("out_of_order".equals(readiness) && room.isOccupied()) {
+            throw new IllegalStateException("Room " + cleanRoomNo
+                    + " has an in-house guest. Check out or move the guest before marking it Out of Order.");
+        }
+
+        room.setReadiness(readiness);
+        boolean expectedArrival = "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()) && !room.isOccupied();
+        if (room.isOccupied()) {
+            room.setBadgeStatus("OCCUPIED");
+        } else if (!expectedArrival) {
+            room.setBadgeStatus(badgeForReadiness(readiness));
+        }
+
+        if ("ready".equals(readiness)) {
+            room.setCleanerAssigned(null);
+            room.setCleaningCategory(null);
+        } else if (req.getCleanerAssigned() != null && !req.getCleanerAssigned().isBlank()) {
+            String cleaner = req.getCleanerAssigned().trim();
+            room.setCleanerAssigned(cleaner.length() > 120 ? cleaner.substring(0, 120) : cleaner);
+        }
+
+        return RoomDto.fromEntity(roomRepository.save(room));
     }
 
     @Transactional
