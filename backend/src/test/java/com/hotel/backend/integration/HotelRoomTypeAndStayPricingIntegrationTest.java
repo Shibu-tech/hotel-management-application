@@ -13,6 +13,7 @@ import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.DishRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
+import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
@@ -49,6 +50,7 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @Autowired private RoomTypeRepository roomTypeRepository;
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private DishRepository dishRepository;
+    @Autowired private GuestOrderRepository guestOrderRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private DepartmentRepository departmentRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -59,6 +61,7 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        guestOrderRepository.deleteAll();
         roomServiceRequestRepository.deleteAll();
         dishRepository.deleteAll();
         roomRepository.deleteAll();

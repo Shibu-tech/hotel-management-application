@@ -28,6 +28,7 @@ import {
   toggleHotelDishAvailability,
   deleteHotelDish,
 } from '@/lib/hotelDishesApi';
+import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
@@ -209,7 +210,7 @@ function seedState(normalize = true): DemoState {
     feed: seedFeed,
     integrations: seedIntegrations,
     revokedRooms: [] as string[],
-    folios: folioSeed,
+    folios: {},
     lostFound: lostFoundSeed,
     theme: 'dark',
     guestThemeOption: 'classic',
@@ -374,12 +375,13 @@ interface DemoApi {
   setGuestThemeOption: (option: GuestThemeOption) => void;
   setActiveDispatcherDept: (dept: DispatcherDepartment) => void;
   submitGuestRequest: (input: GuestRequestInput) => string;
-  placeRoomServiceOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string) => string;
-  placeDiningOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string) => string;
+  placeRoomServiceOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string, taxAmount?: number) => string;
+  placeDiningOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string, taxAmount?: number) => string;
   addDiningMenuItem: (item: Omit<DiningMenuItem, 'id'>) => string;
   updateDiningMenuItem: (id: string, updates: Partial<DiningMenuItem>) => void;
   deleteDiningMenuItem: (id: string) => void;
   toggleDiningMenuItemAvailability: (id: string) => void;
+  refreshDiningMenu: () => Promise<void>;
   updateOrderStatus: (orderId: string, status: string, tone?: 'info' | 'warning' | 'success' | 'danger') => void;
   acknowledgeSupervisorTask: (taskId: string) => void;
   rejectFulfillerTask: (taskId: string, reason: string) => void;
@@ -1073,29 +1075,30 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         );
         const nextRevoked = (prev.revokedRooms ?? []).filter((rNo) => !occupiedBackendRooms.has(rNo));
 
-        const nextFolios: Record<string, FolioLine[]> = { ...(prev.folios ?? {}) };
+        const nextFolios: Record<string, FolioLine[]> = {};
         for (const br of backendRooms) {
           const badge = String(br.badgeStatus || '');
           const hasActiveBackendStay = Boolean(br.occupied) || (badge === 'EXPECTED' && Boolean(br.guestName));
           if (!hasActiveBackendStay) continue;
-          const existingLines = nextFolios[br.no] ?? [];
+          const existingLines = prev.folios?.[br.no] ?? [];
           const numericBalance = parseFloat(String(br.folioBalance || '').replace(/[^0-9.]/g, ''));
-          const existingSum = Math.round(existingLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0) * 100) / 100;
-          const onlyAutoStayLines =
-            existingLines.length === 0 ||
-            (!existingLines.some((l) => l.paid) &&
-              existingLines.every(
-                (l) =>
-                  l.id.startsWith('be-') ||
-                  l.label.includes('Room Tariff') ||
-                  l.label === 'Early Check-In Fee',
-              ));
-          const needsSync =
+          const existingUnpaidSum =
+            Math.round(
+              existingLines
+                .filter((l) => !l.paid)
+                .reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0) * 100,
+            ) / 100;
+          const keepPartialPaid =
+            existingLines.some((l) => l.paid) &&
             Number.isFinite(numericBalance) &&
-            numericBalance > 0 &&
-            (existingLines.length === 0 || (onlyAutoStayLines && Math.abs(existingSum - numericBalance) > 0.01));
+            Math.abs(existingUnpaidSum - numericBalance) <= 0.01;
 
-          if (needsSync) {
+          if (keepPartialPaid) {
+            nextFolios[br.no] = existingLines;
+            continue;
+          }
+
+          if (Number.isFinite(numericBalance) && numericBalance > 0) {
             const stayNights = inferStayNights(br.duration, br.checkInDate, br.checkOutDate, 1);
             const earlyFee = br.earlyCheckIn ? Number(br.earlyCheckInFee || 1500) : 0;
             const roomCharge = Math.max(0, Math.round((numericBalance - earlyFee) * 100) / 100);
@@ -2361,8 +2364,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const placeRoomServiceOrder = useCallback<DemoApi['placeRoomServiceOrder']>(
-    (room, lines, note, requestedServiceAt) => {
-      const total = Math.round(lines.reduce((sum, l) => sum + l.price * l.qty, 0) * 100) / 100;
+    (room, lines, note, requestedServiceAt, taxAmount = 0) => {
+      const normalizedTax = Math.round(Math.max(0, taxAmount) * 100) / 100;
+      const total = Math.round((lines.reduce((sum, l) => sum + l.price * l.qty, 0) + normalizedTax) * 100) / 100;
       const ref = nextRef('FB', room);
       const id = uid();
       const createdAt = new Date().toISOString();
@@ -2405,10 +2409,56 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }));
 
       notify(`Dining order placed · Reference ${ref}`);
-      scheduleLifecycle('department_dispatcher', id, ref, `Dining ${ref}`, ORDER_LIFECYCLE);
+
+      // Persist order to PostgreSQL guest_orders and add finalAmount to room folio_balance
+      const orderPayload = {
+        roomNumber: room,
+        orderRef: ref,
+        items: lines.map((l) => ({
+          dishId: l.itemId,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+        })),
+        taxAmount: normalizedTax,
+        notes: note,
+        requestedServiceAt,
+      };
+      placeGuestDiningOrderWithResult(orderPayload)
+        .then(async (guestResult) => {
+          if (guestResult.order) return guestResult;
+          if (currentHotelSlug) {
+            const staffResult = await placeHotelRoomOrderWithResult(currentHotelSlug, orderPayload);
+            if (staffResult.order) return staffResult;
+            return guestResult.status && guestResult.status !== 401 ? guestResult : staffResult;
+          }
+          return guestResult;
+        })
+        .then((result) => {
+          const savedOrder = result.order;
+          if (!savedOrder) {
+            const detail = result.error
+              ? `${result.status ? `HTTP ${result.status}: ` : ''}${result.error}`
+              : 'backend /orders endpoint unreachable or unauthenticated';
+            console.error('[placeRoomServiceOrder] Failed to persist order to DB:', detail, orderPayload);
+            notify(`Order ${ref} kept locally — failed to save to database (${detail}).`);
+            return;
+          }
+          if (savedOrder.updatedRoomFolioBalance) {
+            setState((prev) => ({
+              ...prev,
+              customRooms: (prev.customRooms ?? []).map((cr) =>
+                cr.no === room
+                  ? { ...cr, folioBalance: savedOrder.updatedRoomFolioBalance ?? cr.folioBalance }
+                  : cr,
+              ),
+            }));
+          }
+        });
+
       return ref;
     },
-    [notify, scheduleLifecycle, state.diningMenu],
+    [currentHotelSlug, notify, state.diningMenu],
   );
 
   const placeDiningOrder = placeRoomServiceOrder;
@@ -2516,6 +2566,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     },
     [currentHotelSlug],
   );
+
+  const refreshDiningMenu = useCallback(async () => {
+    if (!currentHotelSlug) return;
+    const dishes = await fetchHotelDishes(currentHotelSlug);
+    if (dishes) {
+      setState((prev) => ({
+        ...prev,
+        diningMenu: dishes,
+      }));
+    }
+  }, [currentHotelSlug]);
 
   const updateOrderStatus = useCallback<DemoApi['updateOrderStatus']>(
     (orderId, status, tone) => {
@@ -7447,6 +7508,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateDiningMenuItem,
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
+      refreshDiningMenu,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,
@@ -7577,6 +7639,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateDiningMenuItem,
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
+      refreshDiningMenu,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,

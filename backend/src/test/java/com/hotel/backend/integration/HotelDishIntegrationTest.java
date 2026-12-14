@@ -11,6 +11,7 @@ import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.DishRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
+import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
@@ -42,6 +43,7 @@ class HotelDishIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private DishRepository dishRepository;
+    @Autowired private GuestOrderRepository guestOrderRepository;
     @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
     @Autowired private RoomRepository roomRepository;
     @Autowired private RoomTypeRepository roomTypeRepository;
@@ -57,6 +59,7 @@ class HotelDishIntegrationTest {
 
     @BeforeEach
     void setup() {
+        guestOrderRepository.deleteAll();
         dishRepository.deleteAll();
         roomServiceRequestRepository.deleteAll();
         roomRepository.deleteAll();

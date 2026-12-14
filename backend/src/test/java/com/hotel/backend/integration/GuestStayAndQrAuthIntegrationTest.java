@@ -16,6 +16,7 @@ import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
+import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
@@ -56,6 +57,7 @@ class GuestStayAndQrAuthIntegrationTest {
     @Autowired private RoomTypeRepository roomTypeRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
+    @Autowired private GuestOrderRepository guestOrderRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private LoginRateLimiter loginRateLimiter;
 
@@ -67,6 +69,7 @@ class GuestStayAndQrAuthIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        guestOrderRepository.deleteAll();
         roomRepository.deleteAll();
         roomTypeRepository.deleteAll();
         guestIdTypeRepository.deleteAll();

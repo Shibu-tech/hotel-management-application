@@ -110,19 +110,57 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
 
   // Attach CSRF header for cookie-authenticated mutating requests
   if (MUTATING_METHODS.has(method)) {
-    const xsrf = readCookie('XSRF-TOKEN');
+    let xsrf = readCookie('XSRF-TOKEN');
+    if (!xsrf && typeof window !== 'undefined') {
+      try {
+        await fetch(`${getApiBaseUrl()}/health`, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        xsrf = readCookie('XSRF-TOKEN');
+      } catch {
+        // Ignore priming failure and proceed with request
+      }
+    }
     if (xsrf && !headers.has('X-XSRF-TOKEN')) {
       headers.set('X-XSRF-TOKEN', xsrf);
     }
   }
 
-  return fetch(url, {
+  const response = await fetch(url, {
     ...init,
     method,
     headers,
     credentials: 'include',
     cache: init.cache ?? 'no-store',
   });
+
+  // If a browser tab holds a stale XSRF-TOKEN cookie, refresh it once and retry
+  if (response.status === 403 && MUTATING_METHODS.has(method) && typeof window !== 'undefined') {
+    try {
+      await fetch(`${getApiBaseUrl()}/health`, {
+        method: 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const refreshedXsrf = readCookie('XSRF-TOKEN');
+      if (refreshedXsrf && refreshedXsrf !== headers.get('X-XSRF-TOKEN')) {
+        headers.set('X-XSRF-TOKEN', refreshedXsrf);
+        return fetch(url, {
+          ...init,
+          method,
+          headers,
+          credentials: 'include',
+          cache: init.cache ?? 'no-store',
+        });
+      }
+    } catch {
+      // Return original 403 response if CSRF refresh fails
+    }
+  }
+
+  return response;
 }
 
 export async function parseApiJson<T>(res: Response): Promise<T> {

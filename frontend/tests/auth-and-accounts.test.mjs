@@ -754,7 +754,7 @@ describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hote
     assert.match(staysSrc, /Add Reason/);
     assert.match(staysSrc, /role="switch"/);
     assert.match(staysSrc, /className="field h-10 w-full"/);
-    assert.match(storeSrc, /Math\.abs\(existingSum - numericBalance\) > 0\.01/);
+    assert.match(storeSrc, /Math\.abs\(existingUnpaidSum - numericBalance\) <= 0\.01/);
     assert.match(invSrc, /stayCharges\.length > 0/);
   });
 });

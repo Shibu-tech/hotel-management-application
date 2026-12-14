@@ -2,7 +2,7 @@
 
 import { isActiveRoomService, RoomServiceRequestList, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   ListChecks,
   Clock,
@@ -39,6 +39,7 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { cn, money, statusTone } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -235,7 +236,7 @@ function getStagesForService(
       let currentStep = 0;
       if (['delivered', 'completed', 'fulfilled'].includes(normStatus)) currentStep = 4;
       else if (['ready for delivery', 'ready', 'out for delivery', 'on the way'].includes(normStatus)) currentStep = 3;
-      else if (['preparation', 'in preparation', 'preparing', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
+      else if (['preparation', 'in preparation', 'preparing', 'preparing in kitchen', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
       else if (['chef review', 'under review', 'under kitchen review', 'price quoted', 'clarification requested', 'assigned', 'accepted'].includes(normStatus)) currentStep = 1;
       else currentStep = 0;
 
@@ -967,17 +968,57 @@ export function ActivitySection({
     }
   }
 
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadActiveOrders = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) setDbActiveOrders(orders);
+      });
+    };
+    loadActiveOrders();
+    const timer = window.setInterval(loadActiveOrders, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
   const myWorkItems = useMemo(() => {
-    return uniqueItems
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+    const local = uniqueItems
       .filter(
         (i) =>
           i.guest &&
           i.room === room &&
           !i.customDiningId &&
-          !i.compensationRefundId
-      )
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  }, [uniqueItems, room]);
+          !i.compensationRefundId &&
+          !(i.ref && dbRefs.has(i.ref))
+      );
+    const fromDb: WorkItem[] = dbActiveOrders.map((ord) => ({
+      id: `db-ord-${ord.id}`,
+      title: `Dining order ${ord.orderRef}`,
+      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+      status: ord.status,
+      chip: ord.status,
+      tone:
+        ord.status === 'Rejected' || ord.status === 'Cancelled'
+          ? 'danger'
+          : ord.status === 'Delivered'
+          ? 'success'
+          : 'info',
+      room: ord.roomNumber,
+      guest: true,
+      category: 'room_service',
+      description: ord.notes || undefined,
+      ref: ord.orderRef,
+      createdAt: ord.createdAt,
+      orderedAt: ord.createdAt,
+      amount: Number(ord.finalAmount) || 0,
+    }));
+    return [...fromDb, ...local].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+  }, [uniqueItems, room, dbActiveOrders]);
 
   // 4. Reminders
   const myReminders = useMemo(() => {

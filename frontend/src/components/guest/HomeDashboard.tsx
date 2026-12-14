@@ -3,7 +3,7 @@
 import { isActiveRoomService, roomServiceStatusLabels, useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   BedDouble,
   Bell,
@@ -30,6 +30,7 @@ import {
   PartyPopper,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
@@ -215,6 +216,23 @@ export function HomeDashboard({
     }
   }
 
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const syncOrders = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) setDbActiveOrders(orders);
+      });
+    };
+    syncOrders();
+    const timer = window.setInterval(syncOrders, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
     const list: PendingTimelineItem[] = (roomServiceRequests ?? []).filter(isActiveRoomService).map((request) => ({
@@ -228,9 +246,38 @@ export function HomeDashboard({
       timestamp: formatTimestamp(request.createdAt),
     }));
 
-    // 1. Service requests & Dining orders
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+
+    // 0. Live DB guest dining orders (authoritative status from supervisor updates)
+    for (const ord of dbActiveOrders) {
+      if (['Completed', 'Delivered', 'Cancelled', 'Closed', 'Rejected', 'Resolved'].includes(ord.status)) {
+        continue;
+      }
+      let status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress' = 'Pending';
+      if (ord.status === 'Accepted') status = 'Accepted';
+      else if (ord.status === 'Assigned') status = 'Assigned';
+      else if (
+        ['In Progress', 'Preparing', 'Preparing in Kitchen', 'Ready', 'Out for Delivery', 'On the way'].includes(ord.status)
+      ) {
+        status = 'In Progress';
+      }
+
+      list.push({
+        id: `db-ord-${ord.id}`,
+        type: 'dining',
+        category: 'room_service',
+        serviceName: `Dining order ${ord.orderRef}`,
+        description: ord.itemsSummary,
+        status,
+        rawDate: ord.createdAt || '',
+        timestamp: formatTimestamp(ord.createdAt),
+      });
+    }
+
+    // 1. Service requests & Dining orders (skip local dining orders already backed by DB)
     for (const item of uniqueItems) {
       if (!item.guest || item.room !== room) continue;
+      if (item.ref && dbRefs.has(item.ref)) continue;
       // AUTOMATIC REMOVAL: Exclude completed, delivered, cancelled, closed, rejected, resolved
       if (['Completed', 'Delivered', 'Cancelled', 'Closed', 'Rejected', 'Resolved'].includes(item.status)) {
         continue;
@@ -239,7 +286,11 @@ export function HomeDashboard({
       let status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress' = 'Pending';
       if (item.status === 'Accepted') status = 'Accepted';
       else if (item.status === 'Assigned') status = 'Assigned';
-      else if (['In Progress', 'Preparing', 'Ready', 'Out for Delivery', 'On the way'].includes(item.status)) status = 'In Progress';
+      else if (
+        ['In Progress', 'Preparing', 'Preparing in Kitchen', 'Ready', 'Out for Delivery', 'On the way'].includes(item.status)
+      ) {
+        status = 'In Progress';
+      }
 
       list.push({
         id: item.id,
