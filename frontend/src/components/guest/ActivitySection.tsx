@@ -972,43 +972,52 @@ export function ActivitySection({
 
   useEffect(() => {
     let active = true;
-    fetchMyActiveGuestOrders().then((orders) => {
-      if (active) setDbActiveOrders(orders);
-    });
+    const loadActiveOrders = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) setDbActiveOrders(orders);
+      });
+    };
+    loadActiveOrders();
+    const timer = window.setInterval(loadActiveOrders, 10000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
   }, [room]);
 
   const myWorkItems = useMemo(() => {
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
     const local = uniqueItems
       .filter(
         (i) =>
           i.guest &&
           i.room === room &&
           !i.customDiningId &&
-          !i.compensationRefundId
+          !i.compensationRefundId &&
+          !(i.ref && dbRefs.has(i.ref))
       );
-    const localRefs = new Set(local.map((i) => i.ref).filter(Boolean));
-    const fromDb: WorkItem[] = dbActiveOrders
-      .filter((ord) => !localRefs.has(ord.orderRef))
-      .map((ord) => ({
-        id: `db-ord-${ord.id}`,
-        title: `Dining order ${ord.orderRef}`,
-        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
-        status: ord.status,
-        chip: ord.status,
-        tone: 'info',
-        room: ord.roomNumber,
-        guest: true,
-        category: 'room_service',
-        description: ord.notes || undefined,
-        ref: ord.orderRef,
-        createdAt: ord.createdAt,
-        orderedAt: ord.createdAt,
-        amount: Number(ord.finalAmount) || 0,
-      }));
-    return [...local, ...fromDb].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
+    const fromDb: WorkItem[] = dbActiveOrders.map((ord) => ({
+      id: `db-ord-${ord.id}`,
+      title: `Dining order ${ord.orderRef}`,
+      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+      status: ord.status,
+      chip: ord.status,
+      tone:
+        ord.status === 'Rejected' || ord.status === 'Cancelled'
+          ? 'danger'
+          : ord.status === 'Delivered'
+          ? 'success'
+          : 'info',
+      room: ord.roomNumber,
+      guest: true,
+      category: 'room_service',
+      description: ord.notes || undefined,
+      ref: ord.orderRef,
+      createdAt: ord.createdAt,
+      orderedAt: ord.createdAt,
+      amount: Number(ord.finalAmount) || 0,
+    }));
+    return [...fromDb, ...local].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
   }, [uniqueItems, room, dbActiveOrders]);
 
   // 4. Reminders
