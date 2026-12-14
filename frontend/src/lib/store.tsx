@@ -28,7 +28,7 @@ import {
   toggleHotelDishAvailability,
   deleteHotelDish,
 } from '@/lib/hotelDishesApi';
-import { placeGuestDiningOrder, placeHotelRoomOrder } from '@/lib/guestOrdersApi';
+import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
@@ -374,8 +374,8 @@ interface DemoApi {
   setGuestThemeOption: (option: GuestThemeOption) => void;
   setActiveDispatcherDept: (dept: DispatcherDepartment) => void;
   submitGuestRequest: (input: GuestRequestInput) => string;
-  placeRoomServiceOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string) => string;
-  placeDiningOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string) => string;
+  placeRoomServiceOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string, taxAmount?: number) => string;
+  placeDiningOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string, taxAmount?: number) => string;
   addDiningMenuItem: (item: Omit<DiningMenuItem, 'id'>) => string;
   updateDiningMenuItem: (id: string, updates: Partial<DiningMenuItem>) => void;
   deleteDiningMenuItem: (id: string) => void;
@@ -2340,8 +2340,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const placeRoomServiceOrder = useCallback<DemoApi['placeRoomServiceOrder']>(
-    (room, lines, note, requestedServiceAt) => {
-      const total = Math.round(lines.reduce((sum, l) => sum + l.price * l.qty, 0) * 100) / 100;
+    (room, lines, note, requestedServiceAt, taxAmount = 0) => {
+      const normalizedTax = Math.round(Math.max(0, taxAmount) * 100) / 100;
+      const total = Math.round((lines.reduce((sum, l) => sum + l.price * l.qty, 0) + normalizedTax) * 100) / 100;
       const ref = nextRef('FB', room);
       const id = uid();
       const createdAt = new Date().toISOString();
@@ -2396,18 +2397,28 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           qty: l.qty,
           price: l.price,
         })),
-        taxAmount: 0,
+        taxAmount: normalizedTax,
         notes: note,
         requestedServiceAt,
       };
-      placeGuestDiningOrder(orderPayload)
-        .then(async (savedOrder) => {
-          if (savedOrder) return savedOrder;
-          return currentHotelSlug ? placeHotelRoomOrder(currentHotelSlug, orderPayload) : null;
+      placeGuestDiningOrderWithResult(orderPayload)
+        .then(async (guestResult) => {
+          if (guestResult.order) return guestResult;
+          if (currentHotelSlug) {
+            const staffResult = await placeHotelRoomOrderWithResult(currentHotelSlug, orderPayload);
+            if (staffResult.order) return staffResult;
+            return guestResult.status && guestResult.status !== 401 ? guestResult : staffResult;
+          }
+          return guestResult;
         })
-        .then((savedOrder) => {
+        .then((result) => {
+          const savedOrder = result.order;
           if (!savedOrder) {
-            notify(`Order ${ref} kept locally — backend /orders endpoint unreachable or unauthenticated.`);
+            const detail = result.error
+              ? `${result.status ? `HTTP ${result.status}: ` : ''}${result.error}`
+              : 'backend /orders endpoint unreachable or unauthenticated';
+            console.error('[placeRoomServiceOrder] Failed to persist order to DB:', detail, orderPayload);
+            notify(`Order ${ref} kept locally — failed to save to database (${detail}).`);
             return;
           }
           if (savedOrder.updatedRoomFolioBalance) {
@@ -2424,7 +2435,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       return ref;
     },
-    [notify, scheduleLifecycle, state.diningMenu],
+    [currentHotelSlug, notify, scheduleLifecycle, state.diningMenu],
   );
 
   const placeDiningOrder = placeRoomServiceOrder;

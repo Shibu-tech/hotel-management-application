@@ -40,39 +40,77 @@ export interface BackendGuestOrderDto {
   updatedAt: string;
 }
 
-export async function placeGuestDiningOrder(
+export interface PlaceGuestOrderResult {
+  order: BackendGuestOrderDto | null;
+  status?: number;
+  error?: string;
+}
+
+async function extractOrderError(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return `HTTP ${res.status}`;
+    const parsed = JSON.parse(text) as { message?: string; error?: string };
+    return parsed.message || parsed.error || `HTTP ${res.status}`;
+  } catch {
+    return `HTTP ${res.status}`;
+  }
+}
+
+export async function placeGuestDiningOrderWithResult(
   payload: CreateGuestOrderPayload,
-): Promise<BackendGuestOrderDto | null> {
+): Promise<PlaceGuestOrderResult> {
   try {
     const res = await apiFetch('/guest-auth/orders', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      return null;
+      return { order: null, status: res.status, error: await extractOrderError(res) };
     }
-    return await res.json();
-  } catch {
-    return null;
+    return { order: await res.json(), status: res.status };
+  } catch (err) {
+    return {
+      order: null,
+      error: err instanceof Error ? err.message : 'Network error placing guest order',
+    };
   }
 }
 
-export async function placeHotelRoomOrder(
+export async function placeHotelRoomOrderWithResult(
   slug: string,
   payload: CreateGuestOrderPayload,
-): Promise<BackendGuestOrderDto | null> {
+): Promise<PlaceGuestOrderResult> {
   try {
     const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/orders`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
     if (!res.ok) {
-      return null;
+      return { order: null, status: res.status, error: await extractOrderError(res) };
     }
-    return await res.json();
-  } catch {
-    return null;
+    return { order: await res.json(), status: res.status };
+  } catch (err) {
+    return {
+      order: null,
+      error: err instanceof Error ? err.message : 'Network error placing hotel room order',
+    };
   }
+}
+
+export async function placeGuestDiningOrder(
+  payload: CreateGuestOrderPayload,
+): Promise<BackendGuestOrderDto | null> {
+  const result = await placeGuestDiningOrderWithResult(payload);
+  return result.order;
+}
+
+export async function placeHotelRoomOrder(
+  slug: string,
+  payload: CreateGuestOrderPayload,
+): Promise<BackendGuestOrderDto | null> {
+  const result = await placeHotelRoomOrderWithResult(slug, payload);
+  return result.order;
 }
 
 export async function fetchMyActiveGuestOrders(): Promise<BackendGuestOrderDto[]> {
