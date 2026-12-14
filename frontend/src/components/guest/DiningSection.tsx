@@ -31,6 +31,7 @@ import { TimePickerInput } from '@/components/ui/TimePickerInput';
 import { displayTime } from '@/components/ui/TimePickerModal';
 import { scheduledDiningTime } from '@/lib/department-insights';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { money } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import { CustomDishRequestModal } from './CustomDishRequestModal';
@@ -382,7 +383,7 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
     setTrackingModalOpen(true);
   }
 
-  // Active order from store matching room & dining
+  // Active order from store matching room & dining, overridden by live DB status when available
   const activeDiningOrder = useMemo(() => {
     if (!confirmedOrderId) return null;
     const allItems = [
@@ -391,6 +392,29 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
     ];
     return allItems.find((i) => i.ref === confirmedOrderId);
   }, [confirmedOrderId, state.items]);
+
+  const [dbTrackedOrder, setDbTrackedOrder] = useState<BackendGuestOrderDto | null>(null);
+
+  useEffect(() => {
+    if (!trackingModalOpen || !confirmedOrderId) {
+      setDbTrackedOrder(null);
+      return;
+    }
+    let active = true;
+    const syncTrackedOrder = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (!active) return;
+        const match = orders.find((o) => o.orderRef === confirmedOrderId) ?? null;
+        if (match) setDbTrackedOrder(match);
+      });
+    };
+    syncTrackedOrder();
+    const timer = window.setInterval(syncTrackedOrder, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [trackingModalOpen, confirmedOrderId]);
 
   // Dietary symbol component (Swiggy/Zomato style)
   const renderDietaryIcon = (dietary: DietaryType) => {
@@ -1427,10 +1451,21 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
               </h4>
 
               {(() => {
-                const currentStatus = activeDiningOrder?.status || 'Order Placed';
+                const currentStatus = dbTrackedOrder?.status || activeDiningOrder?.status || 'Order Placed';
+                const normalizedStatus = currentStatus.toLowerCase();
+                if (normalizedStatus === 'rejected' || normalizedStatus === 'cancelled') {
+                  return (
+                    <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-200 space-y-1">
+                      <p className="font-bold text-rose-300">Order {currentStatus}</p>
+                      <p className="text-mist-300">
+                        The Food &amp; Beverage supervisor marked this order as {currentStatus.toLowerCase()}. Any room folio charge for this order has been refunded.
+                      </p>
+                    </div>
+                  );
+                }
                 const stages = [
-                  { label: 'Order Placed', desc: 'Order received at kitchen' },
-                  { label: 'Accepted', desc: 'Chef acknowledged order' },
+                  { label: 'Order Placed', desc: 'Awaiting supervisor review' },
+                  { label: 'Accepted', desc: 'Supervisor accepted order' },
                   { label: 'Preparing', desc: 'Gourmet cooking in progress' },
                   { label: 'Ready', desc: 'Plated & packaged hot' },
                   { label: 'Out for Delivery', desc: 'Runner dispatched to room' },

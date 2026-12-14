@@ -2385,7 +2385,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }));
 
       notify(`Dining order placed · Reference ${ref}`);
-      scheduleLifecycle('department_dispatcher', id, ref, `Dining ${ref}`, ORDER_LIFECYCLE);
 
       // Persist order to PostgreSQL guest_orders and add finalAmount to room folio_balance
       const orderPayload = {
@@ -2435,7 +2434,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       return ref;
     },
-    [currentHotelSlug, notify, scheduleLifecycle, state.diningMenu],
+    [currentHotelSlug, notify, state.diningMenu],
   );
 
   const placeDiningOrder = placeRoomServiceOrder;
