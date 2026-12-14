@@ -30,7 +30,7 @@ import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
-import { seedItems, seedIncidents } from '@/lib/mockData';
+import { seedItems, seedIncidents, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
 import type { SupervisorInspection, RoleId, DispatcherDepartment, WorkItem, StaffAccount } from '@/types/demo';
 
 // Dispatcher Tabs
@@ -196,7 +196,7 @@ export function DispatcherSupervisorConsole() {
     if (currentDept === 'Housekeeping') return d.includes('house');
     if (currentDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
     if (currentDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
-    if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev');
+    if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     return true;
   };
 
@@ -375,8 +375,12 @@ export function DispatcherSupervisorConsole() {
     }).length;
   }, [allTasks, currentDept]);
 
+  const seedDutyReqIds = useMemo(() => new Set((seedDutyStatusRequests ?? []).map((r) => r.id)), []);
+  const seedReassignReqIds = useMemo(() => new Set((seedTaskReassignRequests ?? []).map((r) => r.id)), []);
+
   const pendingDutyRequestsCount = useMemo(() => {
     const dutyCount = (state.dutyStatusRequests ?? []).filter((r) => {
+      if (currentDept === 'Food & Beverages' && seedDutyReqIds.has(r.id)) return false;
       const isPending = r.status === 'pending';
       const d1 = (r.department || '').toLowerCase();
       const d2 = currentDept.toLowerCase();
@@ -385,11 +389,12 @@ export function DispatcherSupervisorConsole() {
         (d2.includes('house') && d1.includes('house')) ||
         ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
         ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev')));
+        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
       return isPending && inDept;
     }).length;
 
     const reassignCount = (state.taskReassignRequests ?? []).filter((r) => {
+      if (currentDept === 'Food & Beverages' && seedReassignReqIds.has(r.id)) return false;
       const isPending = r.status === 'pending';
       const d1 = (r.department || '').toLowerCase();
       const d2 = currentDept.toLowerCase();
@@ -398,12 +403,12 @@ export function DispatcherSupervisorConsole() {
         (d2.includes('house') && d1.includes('house')) ||
         ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
         ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev')));
+        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
       return isPending && inDept;
     }).length;
 
     return dutyCount + reassignCount;
-  }, [state.dutyStatusRequests, state.taskReassignRequests, currentDept]);
+  }, [state.dutyStatusRequests, state.taskReassignRequests, currentDept, seedDutyReqIds, seedReassignReqIds]);
 
   const navItems: NavItem[] = [
     {
@@ -620,7 +625,7 @@ export function DispatcherSupervisorConsole() {
 
           {activeTab === 'menu_orders' && <DispatcherMenuOrdersTab />}
 
-          {activeTab === 'workload' && <DispatcherWorkloadTab staffList={staffList} department={currentDept} />}
+          {activeTab === 'workload' && <DispatcherWorkloadTab staffList={staffList} department={currentDept} tasks={allTasks} />}
 
           {activeTab === 'blockers' && (
             <DispatcherEscalationsTab
