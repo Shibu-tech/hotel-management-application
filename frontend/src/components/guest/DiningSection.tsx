@@ -409,7 +409,7 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
       });
     };
     syncTrackedOrder();
-    const timer = window.setInterval(syncTrackedOrder, 5000);
+    const timer = window.setInterval(syncTrackedOrder, 3000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -1474,9 +1474,13 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
 
                 const currentIdx = stages.findIndex(
                   (s) =>
-                    s.label.toLowerCase() === currentStatus.toLowerCase() ||
-                    (s.label === 'Out for Delivery' && currentStatus === 'On the way') ||
-                    (s.label === 'Order Placed' && currentStatus === 'Received'),
+                    s.label.toLowerCase() === normalizedStatus ||
+                    (s.label === 'Order Placed' && ['received', 'pending'].includes(normalizedStatus)) ||
+                    (s.label === 'Preparing' &&
+                      ['preparing in kitchen', 'in preparation', 'preparation', 'cooking'].includes(normalizedStatus)) ||
+                    (s.label === 'Ready' && normalizedStatus === 'ready for delivery') ||
+                    (s.label === 'Out for Delivery' && normalizedStatus === 'on the way') ||
+                    (s.label === 'Delivered' && ['completed', 'fulfilled'].includes(normalizedStatus)),
                 );
                 const activeIdx = currentIdx >= 0 ? currentIdx : 0;
 
