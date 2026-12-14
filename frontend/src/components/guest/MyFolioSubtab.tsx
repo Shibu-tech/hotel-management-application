@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Receipt,
   FileText,
@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { guests } from '@/lib/mockData';
 import { useDemo } from '@/lib/store';
+import { fetchGuestSession, type GuestSessionInfo } from '@/lib/guestAuthApi';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { money } from '@/lib/utils';
 import { GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -37,11 +39,89 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const lines = state.folios?.[room] ?? [];
-  const guest = guests.find((g) => g.room === room);
-  const stay = (state.frontDesk?.stays ?? []).find((s) => s.room === room);
+  const [liveSession, setLiveSession] = useState<GuestSessionInfo | null>(null);
+  const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbLoaded, setDbLoaded] = useState(false);
 
-  // Financial Breakdown calculations
+  useEffect(() => {
+    let active = true;
+    const syncFolioData = () => {
+      fetchGuestSession().then((res) => {
+        if (active && res.status === 'active') {
+          setLiveSession(res.session);
+        }
+      });
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) {
+          setDbOrders(orders);
+          setDbLoaded(true);
+        }
+      });
+    };
+    syncFolioData();
+    const timer = window.setInterval(syncFolioData, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
+  const stay = (state.frontDesk?.stays ?? []).find((s) => s.room === room);
+  const storeLines = state.folios?.[room] ?? [];
+  const guest = guests.find((g) => g.room === room);
+
+  const lines = useMemo<FolioLine[]>(() => {
+    if (!liveSession) {
+      return storeLines;
+    }
+
+    const parsedLiveBalance = parseFloat(
+      String(liveSession.folioBalance || '').replace(/[^0-9.]/g, ''),
+    );
+    const liveNumericBalance = Number.isFinite(parsedLiveBalance) ? parsedLiveBalance : 0;
+
+    const dbOrderLines: FolioLine[] = dbOrders
+      .filter((ord) => ord.addedToFolio !== false && !['Rejected', 'Cancelled'].includes(ord.status))
+      .map((ord) => ({
+        id: `db-order-${ord.id}`,
+        label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
+        amount: Number(ord.finalAmount) || 0,
+        date: ord.createdAt,
+      }));
+
+    if (!dbLoaded) {
+      return dbOrderLines;
+    }
+
+    const ordersTotal = Math.round(dbOrderLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+    const stayBaseBalance = Math.max(0, Math.round((liveNumericBalance - ordersTotal) * 100) / 100);
+    const stayLines: FolioLine[] = [];
+
+    if (stayBaseBalance > 0) {
+      const earlyFee = liveSession.earlyCheckIn ? Number(liveSession.earlyCheckInFee || 0) : 0;
+      const tariffAmount = Math.max(0, Math.round((stayBaseBalance - earlyFee) * 100) / 100);
+      if (tariffAmount > 0) {
+        stayLines.push({
+          id: `be-folio-${room}`,
+          label: `${liveSession.roomType || stay?.roomType || 'Room'} · Room Stay Tariff`,
+          amount: tariffAmount,
+          date: liveSession.checkInDate || stay?.arrival || 'Check-In',
+        });
+      }
+      if (earlyFee > 0 && stayBaseBalance >= earlyFee) {
+        stayLines.push({
+          id: `be-early-${room}`,
+          label: 'Early Check-In Fee',
+          amount: earlyFee,
+          date: liveSession.checkInDate || stay?.arrival || 'Check-In',
+        });
+      }
+    }
+
+    return [...stayLines, ...dbOrderLines];
+  }, [liveSession, dbOrders, dbLoaded, storeLines, room, stay?.roomType, stay?.arrival]);
+
+  // Financial Breakdown calculations matching Front Desk & GM Folio exactly
   const breakdown = useMemo(() => {
     let roomCharges = 0;
     let serviceCharges = 0;
@@ -56,23 +136,15 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
         } else {
           creditsAndDiscounts += Math.abs(l.amount);
         }
+      } else if (l.id.startsWith('be-folio-') || l.id.startsWith('be-early-') || (!l.id.startsWith('db-order-') && (label.includes('room') || label.includes('night') || label.includes('suite') || label.includes('deluxe') || label.includes('early check-in')))) {
+        roomCharges += l.amount;
       } else {
-        if (label.includes('room') || label.includes('night') || label.includes('suite') || label.includes('deluxe')) {
-          roomCharges += l.amount;
-        } else {
-          serviceCharges += l.amount;
-        }
+        serviceCharges += l.amount;
       }
     });
 
-    // If only basic charges seeded, add a room rate baseline for realistic hotel invoice representation
-    if (roomCharges === 0 && lines.length > 0) {
-      roomCharges = 420; // 2 nights standard package
-    }
-
-    const subtotal = roomCharges + serviceCharges - creditsAndDiscounts;
-    const taxesAndFees = Math.round(subtotal * 0.18 * 100) / 100; // 18% GST / luxury hospitality tax
-    const totalBill = Math.round((subtotal + taxesAndFees) * 100) / 100;
+    const totalBill = Math.round((roomCharges + serviceCharges - creditsAndDiscounts) * 100) / 100;
+    const taxesAndFees = 0;
     const outstandingBalance = Math.max(0, Math.round((totalBill - paymentsReceived) * 100) / 100);
 
     return {
@@ -134,9 +206,9 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
                 Active In-House
               </span>
             </div>
-            <h2 className="text-base font-bold text-white">{guestName} · {stay?.roomType || 'Deluxe King'}</h2>
+            <h2 className="text-base font-bold text-white">{guestName} · {liveSession?.roomType || stay?.roomType || 'Deluxe King'}</h2>
             <p className="text-xs text-mist-400">
-              Billing Reference: <strong className="text-mist-200 font-mono">FOL-402-2026</strong> · Card on file ({stay?.cardMask || '•••• 4242'})
+              Billing Reference: <strong className="text-mist-200 font-mono">{liveSession?.bookingRef || stay?.bookingRef || `FOL-${room}`}</strong> · Card on file ({stay?.cardMask || '•••• 4242'})
             </p>
           </div>
 
@@ -197,12 +269,12 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
 
         <div className="space-y-2 text-xs divide-y divide-white/5">
           <div className="flex items-center justify-between py-1.5">
-            <span className="text-mist-300">Room &amp; Suite Charges (2 Nights)</span>
+            <span className="text-mist-300">Room &amp; Suite Stay Tariff</span>
             <span className="font-semibold text-white">{money(breakdown.roomCharges)}</span>
           </div>
 
           <div className="flex items-center justify-between py-1.5">
-            <span className="text-mist-300">Dining, Spa &amp; Departmental Services</span>
+            <span className="text-mist-300">Dining &amp; Service Orders (incl. GST)</span>
             <span className="font-semibold text-white">{money(breakdown.serviceCharges)}</span>
           </div>
 
@@ -216,13 +288,15 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
             </div>
           )}
 
-          <div className="flex items-center justify-between py-1.5 text-mist-300">
-            <span className="flex items-center gap-1.5">
-              <Percent className="h-3.5 w-3.5 text-mist-400" />
-              <span>Goods &amp; Services Tax (18% GST / Hospitality Cess)</span>
-            </span>
-            <span className="font-semibold text-white">{money(breakdown.taxesAndFees)}</span>
-          </div>
+          {breakdown.taxesAndFees > 0 && (
+            <div className="flex items-center justify-between py-1.5 text-mist-300">
+              <span className="flex items-center gap-1.5">
+                <Percent className="h-3.5 w-3.5 text-mist-400" />
+                <span>Additional Taxes &amp; Fees</span>
+              </span>
+              <span className="font-semibold text-white">{money(breakdown.taxesAndFees)}</span>
+            </div>
+          )}
 
           <div className="flex items-center justify-between py-2 pt-2.5 font-bold text-sm">
             <span className="text-white">Net Total Stay Bill</span>

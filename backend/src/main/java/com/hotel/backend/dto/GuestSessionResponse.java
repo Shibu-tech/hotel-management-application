@@ -15,13 +15,17 @@ public class GuestSessionResponse {
     private String bookingRef;
     private boolean vip;
     private String redirectUrl;
+    private String folioBalance;
+    private boolean earlyCheckIn;
+    private java.math.BigDecimal earlyCheckInFee;
 
     public GuestSessionResponse() {}
 
     public GuestSessionResponse(
             Long hotelId, String hotelName, String hotelSlug, String roomNumber, String roomType,
             String guestName, String guestEmail, String guestPhone, String checkInDate,
-            String checkOutDate, String bookingRef, boolean vip, String redirectUrl) {
+            String checkOutDate, String bookingRef, boolean vip, String redirectUrl,
+            String folioBalance, boolean earlyCheckIn, java.math.BigDecimal earlyCheckInFee) {
         this.hotelId = hotelId;
         this.hotelName = hotelName;
         this.hotelSlug = hotelSlug;
@@ -35,6 +39,9 @@ public class GuestSessionResponse {
         this.bookingRef = bookingRef;
         this.vip = vip;
         this.redirectUrl = redirectUrl;
+        this.folioBalance = folioBalance;
+        this.earlyCheckIn = earlyCheckIn;
+        this.earlyCheckInFee = earlyCheckInFee;
     }
 
     public static Builder builder() { return new Builder(); }
@@ -53,6 +60,9 @@ public class GuestSessionResponse {
         private String bookingRef;
         private boolean vip;
         private String redirectUrl;
+        private String folioBalance;
+        private boolean earlyCheckIn;
+        private java.math.BigDecimal earlyCheckInFee;
 
         public Builder hotelId(Long hotelId) { this.hotelId = hotelId; return this; }
         public Builder hotelName(String hotelName) { this.hotelName = hotelName; return this; }
@@ -67,10 +77,14 @@ public class GuestSessionResponse {
         public Builder bookingRef(String bookingRef) { this.bookingRef = bookingRef; return this; }
         public Builder vip(boolean vip) { this.vip = vip; return this; }
         public Builder redirectUrl(String redirectUrl) { this.redirectUrl = redirectUrl; return this; }
+        public Builder folioBalance(String folioBalance) { this.folioBalance = folioBalance; return this; }
+        public Builder earlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; return this; }
+        public Builder earlyCheckInFee(java.math.BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; return this; }
 
         public GuestSessionResponse build() {
             return new GuestSessionResponse(hotelId, hotelName, hotelSlug, roomNumber, roomType,
-                    guestName, guestEmail, guestPhone, checkInDate, checkOutDate, bookingRef, vip, redirectUrl);
+                    guestName, guestEmail, guestPhone, checkInDate, checkOutDate, bookingRef, vip, redirectUrl,
+                    folioBalance, earlyCheckIn, earlyCheckInFee);
         }
     }
 
@@ -112,4 +126,13 @@ public class GuestSessionResponse {
 
     public String getRedirectUrl() { return redirectUrl; }
     public void setRedirectUrl(String redirectUrl) { this.redirectUrl = redirectUrl; }
+
+    public String getFolioBalance() { return folioBalance; }
+    public void setFolioBalance(String folioBalance) { this.folioBalance = folioBalance; }
+
+    public boolean isEarlyCheckIn() { return earlyCheckIn; }
+    public void setEarlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; }
+
+    public java.math.BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
+    public void setEarlyCheckInFee(java.math.BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; }
 }
