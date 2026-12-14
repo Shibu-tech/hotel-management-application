@@ -278,13 +278,21 @@ export function DispatcherMenuOrdersTab() {
   const getOrderStatusConfig = (status: string) => {
     switch (status) {
       case 'Order Placed':
-      case 'Accepted':
       case 'pending':
         return {
           label: 'Order Placed',
           tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
           dot: 'bg-blue-500',
           icon: Clock,
+          nextStatus: 'Accepted',
+          nextLabel: 'Accept Order',
+        };
+      case 'Accepted':
+        return {
+          label: 'Accepted',
+          tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20',
+          dot: 'bg-indigo-500',
+          icon: CheckCircle2,
           nextStatus: 'Preparing in Kitchen',
           nextLabel: 'Start Preparing',
         };
@@ -321,9 +329,10 @@ export function DispatcherMenuOrdersTab() {
           nextLabel: null,
         };
       case 'Cancelled':
+      case 'Rejected':
       case 'rejected':
         return {
-          label: 'Cancelled',
+          label: status === 'Rejected' || status === 'rejected' ? 'Rejected' : 'Cancelled',
           tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
           dot: 'bg-rose-500',
           icon: X,
@@ -920,13 +929,13 @@ export function DispatcherMenuOrdersTab() {
                           </button>
                         )}
 
-                        {order.status !== 'Delivered' && order.status !== 'Cancelled' && (
+                        {order.status !== 'Delivered' && order.status !== 'Cancelled' && order.status !== 'Rejected' && (
                           <button
                             type="button"
-                            onClick={() => void handleDbOrderStatusChange(order.id, 'Cancelled', 'danger')}
+                            onClick={() => void handleDbOrderStatusChange(order.id, 'Rejected', 'danger')}
                             className="px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition-all cursor-pointer"
                           >
-                            Cancel Order
+                            Reject Order
                           </button>
                         )}
 
@@ -938,9 +947,11 @@ export function DispatcherMenuOrdersTab() {
                           className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-amber-500"
                         >
                           <option value="Order Placed">Order Placed</option>
+                          <option value="Accepted">Accepted</option>
                           <option value="Preparing in Kitchen">Preparing in Kitchen</option>
                           <option value="Out for Delivery">Out for Delivery</option>
                           <option value="Delivered">Delivered</option>
+                          <option value="Rejected">Rejected</option>
                           <option value="Cancelled">Cancelled</option>
                         </select>
                       </div>
