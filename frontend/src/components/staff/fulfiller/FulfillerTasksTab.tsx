@@ -30,6 +30,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
 import { cn, statusTone } from '@/lib/utils';
 import type { WorkItem } from '@/types/demo';
@@ -145,8 +146,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const isOnBreak = currentAvail === 'break';
   const isOffDuty = currentAvail === 'off_duty';
 
-  // Primary view: "my_tasks" vs "all_tasks"
+  // Primary view: "my_tasks" vs "all_tasks" (Dining/F&B only shows tasks assigned to this fulfiller)
+  const isDiningDept = activeProfile.deptKey === 'fnb';
   const [primaryView, setPrimaryView] = useState<PrimaryView>('my_tasks');
+  const effectivePrimaryView: PrimaryView = isDiningDept ? 'my_tasks' : primaryView;
   const [myFilter, setMyFilter] = useState<MyTasksFilter>('all');
 
   const [selectedTask, setSelectedTask] = useState<WorkItem | null>(null);
@@ -190,6 +193,16 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     return isUnassignedStatus && hasNoAssignee && notActiveOrDone;
   };
 
+  const seedItemIds = useMemo(
+    () =>
+      new Set([
+        ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+      ]),
+    [],
+  );
+
   // All combined department tasks across queues for the active department (excluding colleagues' tasks and supervisor audits)
   const allDepartmentTasks = useMemo(() => {
     const rawFulfiller = state.items.task_fulfiller ?? [];
@@ -200,14 +213,15 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
 
     return combined
       .filter((t) => !t.id.startsWith('sup-'))
+      .filter((t) => !(isDiningDept && seedItemIds.has(t.id)))
       .filter((t) => taskMatchesFulfillerDept(t, activeProfile.deptKey))
       .filter((t) => {
-        // Only keep tasks assigned to this fulfiller OR unassigned queue tasks waiting to be claimed
-        const isUnassigned = isQueueTaskUnassigned(t);
+        // For Dining, strictly show only tasks assigned to this fulfiller (no open pool / dummy tasks)
+        const isUnassigned = !isDiningDept && isQueueTaskUnassigned(t);
         const isAssignedToMe = isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isDiningDept, seedItemIds]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -512,82 +526,84 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         }}
       />
 
-      {/* Primary Section Switcher: My Tasks vs All Tasks */}
-      <div
-        className={cn(
-          'grid grid-cols-2 p-1 rounded-2xl max-w-md sm:max-w-lg mx-auto w-full transition-colors',
-          isLight
-            ? 'bg-[#f6f3ec] border border-[#e7e2d7]'
-            : 'bg-white/[0.04] border border-white/10',
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setPrimaryView('my_tasks')}
+      {/* Primary Section Switcher: My Tasks vs All Tasks (Dining shows assigned My Tasks only) */}
+      {!isDiningDept && (
+        <div
           className={cn(
-            'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
-            primaryView === 'my_tasks'
-              ? isLight
-                ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
-                : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
-              : isLight
-                ? 'text-[#686252] hover:text-[#353229]'
-                : 'text-[#d9cebe] hover:text-white',
+            'grid grid-cols-2 p-1 rounded-2xl max-w-md sm:max-w-lg mx-auto w-full transition-colors',
+            isLight
+              ? 'bg-[#f6f3ec] border border-[#e7e2d7]'
+              : 'bg-white/[0.04] border border-white/10',
           )}
         >
-          <User className="h-3.5 w-3.5" />
-          <span>My Tasks</span>
-          <span
+          <button
+            type="button"
+            onClick={() => setPrimaryView('my_tasks')}
             className={cn(
-              'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
-              primaryView === 'my_tasks'
+              'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
+              effectivePrimaryView === 'my_tasks'
                 ? isLight
-                  ? 'bg-[#f6f3ec] text-[#353229] border border-[#e7e2d7]'
-                  : 'bg-black/20 text-[#14120e]'
+                  ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
+                  : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
                 : isLight
-                  ? 'bg-[#e7e2d7] text-[#686252]'
-                  : 'bg-white/10 text-mist-300',
+                  ? 'text-[#686252] hover:text-[#353229]'
+                  : 'text-[#d9cebe] hover:text-white',
             )}
           >
-            {activeMyTasksCount}
-          </span>
-        </button>
+            <User className="h-3.5 w-3.5" />
+            <span>My Tasks</span>
+            <span
+              className={cn(
+                'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
+                effectivePrimaryView === 'my_tasks'
+                  ? isLight
+                    ? 'bg-[#f6f3ec] text-[#353229] border border-[#e7e2d7]'
+                    : 'bg-black/20 text-[#14120e]'
+                  : isLight
+                    ? 'bg-[#e7e2d7] text-[#686252]'
+                    : 'bg-white/10 text-mist-300',
+              )}
+            >
+              {activeMyTasksCount}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setPrimaryView('all_tasks')}
-          className={cn(
-            'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
-            primaryView === 'all_tasks'
-              ? isLight
-                ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
-                : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
-              : isLight
-                ? 'text-[#686252] hover:text-[#353229]'
-                : 'text-[#d9cebe] hover:text-white',
-          )}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Open to Claim</span>
-          <span
+          <button
+            type="button"
+            onClick={() => setPrimaryView('all_tasks')}
             className={cn(
-              'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
-              primaryView === 'all_tasks'
+              'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
+              effectivePrimaryView === 'all_tasks'
                 ? isLight
-                  ? 'bg-[#ebe2cc] text-[#353229] border border-[#b7b09e]'
-                  : 'bg-black/20 text-[#14120e]'
+                  ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
+                  : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
                 : isLight
-                  ? 'bg-[#f6f3ec] text-[#8b7550] border border-[#e7e2d7]'
-                  : 'bg-[#dfc187]/20 text-[#dfc187]',
+                  ? 'text-[#686252] hover:text-[#353229]'
+                  : 'text-[#d9cebe] hover:text-white',
             )}
           >
-            {unassignedPool.length}
-          </span>
-        </button>
-      </div>
+            <Layers className="h-3.5 w-3.5" />
+            <span>Open to Claim</span>
+            <span
+              className={cn(
+                'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
+                effectivePrimaryView === 'all_tasks'
+                  ? isLight
+                    ? 'bg-[#ebe2cc] text-[#353229] border border-[#b7b09e]'
+                    : 'bg-black/20 text-[#14120e]'
+                  : isLight
+                    ? 'bg-[#f6f3ec] text-[#8b7550] border border-[#e7e2d7]'
+                    : 'bg-[#dfc187]/20 text-[#dfc187]',
+              )}
+            >
+              {unassignedPool.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Sub-Filters: My Tasks */}
-      {primaryView === 'my_tasks' && (
+      {effectivePrimaryView === 'my_tasks' && (
         <div className="no-scrollbar -mx-4 sm:mx-0 flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:justify-center px-4 sm:px-0 pb-1">
           <button
             type="button"
@@ -882,7 +898,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
 
       {/* Task List Rendering: Mobile 1-col, Tablet 2-col, Desktop 3-to-4 col */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4">
-        {(primaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).length === 0 ? (
+        {(effectivePrimaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).length === 0 ? (
           <div
             className={cn(
               'col-span-full flex flex-col items-center justify-center rounded-3xl border py-12 px-4 text-center transition-colors',
@@ -898,16 +914,16 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               <CheckCircle2 className={cn('h-6 w-6', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
             </span>
             <p className={cn('mt-3 text-sm font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-              {primaryView === 'all_tasks' ? 'No tasks open to claim' : 'All clear'}
+              {effectivePrimaryView === 'all_tasks' ? 'No tasks open to claim' : 'All clear'}
             </p>
             <p className={cn('mt-1 text-xs max-w-xs', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-              {primaryView === 'all_tasks'
+              {effectivePrimaryView === 'all_tasks'
                 ? `All ${activeProfile.departmentName} tasks are currently assigned.`
                 : 'No tasks currently in this view.'}
             </p>
           </div>
         ) : (
-          (primaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).map((task) => {
+          (effectivePrimaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).map((task) => {
             const isAssigned = task.status === 'Assigned';
             const isAccepted = task.status === 'Accepted';
             const isInProgress = task.status === 'In progress' || task.status === 'On the way';
