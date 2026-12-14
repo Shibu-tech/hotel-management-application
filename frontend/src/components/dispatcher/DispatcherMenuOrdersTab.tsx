@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   UtensilsCrossed,
   ShoppingBag,
@@ -29,6 +29,11 @@ import {
 import { useDemo } from '@/lib/store';
 import type { DiningMenuItem, DietaryType, WorkItem } from '@/types/demo';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
+import {
+  fetchAllHotelOrders,
+  updateHotelOrderStatus,
+  type BackendGuestOrderDto,
+} from '@/lib/guestOrdersApi';
 
 // Preset sample dish images for quick addition
 const PRESET_DISH_IMAGES = [
@@ -44,10 +49,12 @@ const PRESET_DISH_IMAGES = [
 export function DispatcherMenuOrdersTab() {
   const {
     state,
+    currentHotelSlug,
     addDiningMenuItem,
     deleteDiningMenuItem,
     toggleDiningMenuItemAvailability,
     updateOrderStatus,
+    notify,
   } = useDemo();
 
   // Active sub-section: 'menu' (Existing Menu) vs 'orders' (Guest Orders)
@@ -102,49 +109,85 @@ export function DispatcherMenuOrdersTab() {
   }, [state.diningMenu, menuSearch, selectedCategory, selectedDietary]);
 
   // -------------------------------------------------------------
-  // ORDERS STATE & FILTERING
+  // ORDERS STATE & FILTERING (Backed strictly by PostgreSQL guest_orders)
   // -------------------------------------------------------------
   const [orderSearch, setOrderSearch] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('All');
+  const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
 
-  // Gather all dining / room service orders
+  const loadDbOrders = useCallback(async () => {
+    if (!currentHotelSlug) return;
+    const rows = await fetchAllHotelOrders(currentHotelSlug);
+    setDbOrders(rows);
+  }, [currentHotelSlug]);
+
+  useEffect(() => {
+    void loadDbOrders();
+    const timer = window.setInterval(() => {
+      void loadDbOrders();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [loadDbOrders]);
+
+  const handleDbOrderStatusChange = async (orderId: string, nextStatus: string, tone?: 'info' | 'warning' | 'success' | 'danger') => {
+    const numericId = Number(orderId.replace('db-order-', ''));
+    if (!Number.isFinite(numericId) || !currentHotelSlug) {
+      updateOrderStatus(orderId, nextStatus, tone);
+      return;
+    }
+    setDbOrders((prev) =>
+      prev.map((o) => (o.id === numericId ? { ...o, status: nextStatus } : o)),
+    );
+    const updated = await updateHotelOrderStatus(currentHotelSlug, numericId, nextStatus);
+    if (updated) {
+      setDbOrders((prev) => prev.map((o) => (o.id === numericId ? updated : o)));
+      notify(`Order #${updated.orderRef} updated to ${updated.status}`);
+    } else {
+      void loadDbOrders();
+    }
+  };
+
+  // Strictly show only guest orders stored in the database (no frontend mock/seeded orders)
   const allOrders = useMemo(() => {
-    const supervisorItems = state.items.department_dispatcher_supervisor || [];
-    const dispatcherItems = state.items.department_dispatcher || [];
-    const fulfillerItems = state.items.task_fulfiller || [];
-    const combined = [...supervisorItems, ...dispatcherItems, ...fulfillerItems];
-
-    // Filter by F&B or room service criteria
-    const map = new Map<string, WorkItem>();
-    combined.forEach((item) => {
-      const isFnb =
-        item.category === 'room_service' ||
-        item.department === 'Food & Beverage' ||
-        item.department === 'Food & Beverages' ||
-        (item.orderLines && item.orderLines.length > 0) ||
-        item.ref?.startsWith('DIN') ||
-        item.ref?.startsWith('RS') ||
-        item.ref?.startsWith('FB');
-
-      if (isFnb) {
-        // Keep the latest or most detailed version
-        if (!map.has(item.id)) {
-          map.set(item.id, item);
-        } else {
-          const prev = map.get(item.id)!;
-          if (item.orderLines && (!prev.orderLines || prev.orderLines.length === 0)) {
-            map.set(item.id, item);
+    return dbOrders.map((ord): WorkItem => {
+      let parsedLines: { itemId: string; name: string; qty: number; price: number; lineTotal?: number }[] = [];
+      if (ord.itemsJson) {
+        try {
+          const raw = JSON.parse(ord.itemsJson);
+          if (Array.isArray(raw)) {
+            parsedLines = raw.map((it: any, idx: number) => ({
+              itemId: String(it.dishId || `item-${idx}`),
+              name: String(it.name || 'Dish'),
+              qty: Number(it.qty) || 1,
+              price: Number(it.price) || 0,
+              lineTotal: (Number(it.qty) || 1) * (Number(it.price) || 0),
+            }));
           }
+        } catch {
+          parsedLines = [];
         }
       }
-    });
 
-    return Array.from(map.values()).sort((a, b) => {
-      const timeA = new Date(a.orderedAt || a.createdAt || 0).getTime();
-      const timeB = new Date(b.orderedAt || b.createdAt || 0).getTime();
-      return timeB - timeA;
+      return {
+        id: `db-order-${ord.id}`,
+        title: `Dining order ${ord.orderRef}`,
+        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+        status: ord.status || 'Order Placed',
+        chip: ord.status || 'Order Placed',
+        tone: 'info',
+        room: ord.roomNumber,
+        guest: true,
+        category: 'room_service',
+        description: ord.notes || undefined,
+        ref: ord.orderRef,
+        createdAt: ord.createdAt,
+        orderedAt: ord.createdAt,
+        requestedServiceAt: ord.requestedServiceAt || undefined,
+        orderLines: parsedLines,
+        amount: Number(ord.finalAmount) || 0,
+      };
     });
-  }, [state.items]);
+  }, [dbOrders]);
 
   // Filtered Orders
   const filteredOrders = useMemo(() => {
@@ -869,7 +912,7 @@ export function DispatcherMenuOrdersTab() {
                         {statusConfig.nextStatus && (
                           <button
                             type="button"
-                            onClick={() => updateOrderStatus(order.id, statusConfig.nextStatus!)}
+                            onClick={() => void handleDbOrderStatusChange(order.id, statusConfig.nextStatus!)}
                             className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-xs active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer"
                           >
                             <span>{statusConfig.nextLabel}</span>
@@ -880,7 +923,7 @@ export function DispatcherMenuOrdersTab() {
                         {order.status !== 'Delivered' && order.status !== 'Cancelled' && (
                           <button
                             type="button"
-                            onClick={() => updateOrderStatus(order.id, 'Cancelled', 'danger')}
+                            onClick={() => void handleDbOrderStatusChange(order.id, 'Cancelled', 'danger')}
                             className="px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition-all cursor-pointer"
                           >
                             Cancel Order
@@ -891,7 +934,7 @@ export function DispatcherMenuOrdersTab() {
                         <select
                           aria-label="Direct Status Selector"
                           value={order.status}
-                          onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                          onChange={(e) => void handleDbOrderStatusChange(order.id, e.target.value)}
                           className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-amber-500"
                         >
                           <option value="Order Placed">Order Placed</option>

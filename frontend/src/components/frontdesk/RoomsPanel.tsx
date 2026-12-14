@@ -44,6 +44,8 @@ import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
+import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
 import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
@@ -117,6 +119,30 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'tasks' | 'timeline'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
+  const [drawerDbOrders, setDrawerDbOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [drawerLiveFolioBalance, setDrawerLiveFolioBalance] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!drawerRoomNo || !currentHotelSlug) {
+      setDrawerDbOrders([]);
+      setDrawerLiveFolioBalance(null);
+      return;
+    }
+    let active = true;
+    fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
+      if (active) setDrawerDbOrders(orders);
+    });
+    fetchHotelInventory(currentHotelSlug).then((inv) => {
+      if (!active || !inv) return;
+      const match = (inv.allRooms || []).find((r) => r.no === drawerRoomNo);
+      if (match?.folioBalance) {
+        setDrawerLiveFolioBalance(match.folioBalance);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [drawerRoomNo, currentHotelSlug]);
 
   // Quick Task Modal
   const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
@@ -1062,6 +1088,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                         <div className="flex items-center gap-1.5 text-right">
                           <span className="font-bold text-emerald-400 text-xs">
                             {(() => {
+                              if (drawerLiveFolioBalance) {
+                                return drawerLiveFolioBalance;
+                              }
                               const storeLines = state.folios?.[drawerRoom.no];
                               if (storeLines && storeLines.length > 0) {
                                 const total = storeLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
@@ -1273,15 +1302,25 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
               {/* TAB 2: ITEMIZED FOLIO DETAIL VIEW */}
               {drawerTab === 'folio' && (() => {
+                const effectiveBalanceStr = drawerLiveFolioBalance ?? drawerRoom.folioBalance;
                 const fallbackNumericBalance = parseFloat(
-                  String(drawerRoom.folioBalance || '').replace(/[^0-9.]/g, ''),
+                  String(effectiveBalanceStr || '').replace(/[^0-9.]/g, ''),
                 );
-                const lines: FolioLine[] = resolveStayFolioLines(
+                const baseLines: FolioLine[] = resolveStayFolioLines(
                   state,
                   drawerRoom.no,
                   drawerRoom.stay,
                   Number.isFinite(fallbackNumericBalance) ? fallbackNumericBalance : undefined,
                 );
+                const dbOrderLines: FolioLine[] = drawerDbOrders
+                  .filter((ord) => !baseLines.some((bl) => bl.label.includes(ord.orderRef) || (bl.label.includes(ord.itemsSummary) && Math.abs(bl.amount - ord.finalAmount) < 0.01)))
+                  .map((ord) => ({
+                    id: `db-order-${ord.id}`,
+                    label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
+                    amount: Number(ord.finalAmount) || 0,
+                    date: ord.createdAt,
+                  }));
+                const lines: FolioLine[] = [...baseLines, ...dbOrderLines];
 
                 const formatInr = (n: number) =>
                   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

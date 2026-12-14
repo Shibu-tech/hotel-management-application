@@ -6,11 +6,13 @@ import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Floor;
+import com.hotel.backend.model.GuestOrder;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.RoomType;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
@@ -38,18 +40,21 @@ public class HotelStayService {
     private final FloorRepository floorRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
+    private final GuestOrderRepository guestOrderRepository;
 
     public HotelStayService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
             FloorRepository floorRepository,
             RoomTypeRepository roomTypeRepository,
-            RoomServiceRequestRepository roomServiceRequests) {
+            RoomServiceRequestRepository roomServiceRequests,
+            GuestOrderRepository guestOrderRepository) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
+        this.guestOrderRepository = guestOrderRepository;
     }
 
     @Transactional
@@ -282,6 +287,20 @@ public class HotelStayService {
                             room.getHotel().getId(), room.getRoomNumber(), room.getBookingRef(),
                             List.of(Status.COMPLETED, Status.CANCELLED))
                     .forEach(request -> request.transition(Status.CANCELLED, "Stay ended", "Room access ended or moved."));
+        }
+        // Archive guest portal order visibility while preserving complete order history in hotel DB
+        if (room.getHotel() != null && room.getRoomNumber() != null) {
+            List<GuestOrder> activeOrders = (room.getBookingRef() != null && !room.getBookingRef().isBlank())
+                    ? guestOrderRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+                            room.getHotel().getId(), room.getRoomNumber(), room.getBookingRef())
+                    : guestOrderRepository.findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
+                            room.getHotel().getId(), room.getRoomNumber());
+            if (!activeOrders.isEmpty()) {
+                for (GuestOrder order : activeOrders) {
+                    order.setActiveForGuest(false);
+                }
+                guestOrderRepository.saveAll(activeOrders);
+            }
         }
         room.setOccupied(false);
         room.setReadiness("dirty");

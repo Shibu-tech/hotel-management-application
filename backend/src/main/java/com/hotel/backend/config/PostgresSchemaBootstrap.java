@@ -157,8 +157,37 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_id ON dishes (hotel_id)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_category ON dishes (hotel_id, category)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_available ON dishes (hotel_id, is_available)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS guest_orders (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80),
+                            guest_name VARCHAR(120),
+                            guest_email VARCHAR(160),
+                            guest_phone VARCHAR(60),
+                            order_ref VARCHAR(60) NOT NULL,
+                            items_summary VARCHAR(1000) NOT NULL,
+                            items_json TEXT,
+                            subtotal_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            tax_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            final_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            status VARCHAR(40) NOT NULL DEFAULT 'Order Placed',
+                            notes VARCHAR(1000),
+                            requested_service_at VARCHAR(80),
+                            active_for_guest BOOLEAN NOT NULL DEFAULT TRUE,
+                            added_to_folio BOOLEAN NOT NULL DEFAULT TRUE,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_guest_orders_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_hotel_room ON guest_orders (hotel_id, room_number)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_stay_active ON guest_orders (hotel_id, room_number, stay_ref, active_for_guest)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_ref ON guest_orders (hotel_id, order_ref)");
             }
-            log.info("Verified PostgreSQL schema migrations for room_types, guest_id_types, rooms, room_service_requests, room_service_events, and dishes.");
+            log.info("Verified PostgreSQL schema migrations for room_types, guest_id_types, rooms, room_service_requests, room_service_events, dishes, and guest_orders.");
         } catch (Exception ex) {
             log.warn("Could not apply PostgreSQL schema bootstrap automatically: {}", ex.getMessage());
         }
