@@ -682,6 +682,8 @@ export interface StayRecord {
   departureDate?: string;
   /** folio lines posted at check-in for a website booking */
   charges?: Array<{ label: string; amount: number }>;
+  /** historical itemized folio lines preserved on a checked-out stay record */
+  folioHistory?: FolioLine[];
   /** amount already paid online (simulated); becomes `paid` at check-in */
   prepaid?: number;
   guests?: number;

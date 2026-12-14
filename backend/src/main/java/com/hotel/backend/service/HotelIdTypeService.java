@@ -72,11 +72,7 @@ public class HotelIdTypeService {
             if (guestIdTypeRepository.countByHotel(hotel) == 0) {
                 for (String defaultName : DEFAULT_ID_TYPES) {
                     if (!guestIdTypeRepository.existsByHotelAndNameIgnoreCase(hotel, defaultName)) {
-                        try {
-                            guestIdTypeRepository.saveAndFlush(new GuestIdType(hotel, defaultName));
-                        } catch (DataIntegrityViolationException ignored) {
-                            // Concurrent insert already seeded this default ID type
-                        }
+                        guestIdTypeRepository.save(new GuestIdType(hotel, defaultName));
                     }
                 }
             }

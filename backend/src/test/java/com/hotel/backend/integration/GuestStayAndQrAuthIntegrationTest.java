@@ -5,17 +5,20 @@ import com.hotel.backend.dto.CreateGuestIdTypeRequest;
 import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.LoginRequest;
 import com.hotel.backend.dto.MoveStayRequest;
+import com.hotel.backend.dto.UpdateStayContactRequest;
 import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomType;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
@@ -30,10 +33,13 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.math.BigDecimal;
+
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -47,6 +53,7 @@ class GuestStayAndQrAuthIntegrationTest {
     @Autowired private HotelRepository hotelRepository;
     @Autowired private DepartmentRepository departmentRepository;
     @Autowired private RoomRepository roomRepository;
+    @Autowired private RoomTypeRepository roomTypeRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -61,6 +68,7 @@ class GuestStayAndQrAuthIntegrationTest {
     void setUp() {
         loginRateLimiter.clearAll();
         roomRepository.deleteAll();
+        roomTypeRepository.deleteAll();
         guestIdTypeRepository.deleteAll();
         floorRepository.deleteAll();
         userRepository.deleteAll();
@@ -398,6 +406,11 @@ class GuestStayAndQrAuthIntegrationTest {
         AuthPair fd = signInStaff("fd.a@horizon.test");
 
         // 1. Default ID types listed + custom ID type added and deleted
+        mockMvc.perform(get("/api/hotels/grand-horizon/id-types")
+                        .cookie(fd.authCookie(), fd.xsrfCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").exists());
+
         MvcResult createIdRes = mockMvc.perform(post("/api/hotels/grand-horizon/id-types")
                         .cookie(fd.authCookie(), fd.xsrfCookie())
                         .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
@@ -455,5 +468,115 @@ class GuestStayAndQrAuthIntegrationTest {
                 .andExpect(jsonPath("$.idVerified").value(true))
                 .andExpect(jsonPath("$.idDocType").value("Aadhaar Card"))
                 .andExpect(jsonPath("$.idDocNumber").value("7788-9900-1122"));
+
+        // 4. Add another custom ID type, assign it to Room 302, then delete the ID type -> Room 302 keeps its recorded ID!
+        MvcResult voterCustom = mockMvc.perform(post("/api/hotels/grand-horizon/id-types")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateGuestIdTypeRequest() {{ setName("Corporate Badge"); }})))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long badgeId = objectMapper.readTree(voterCustom.getResponse().getContentAsString()).get("id").asLong();
+
+        UpsertStayRequest stay302 = new UpsertStayRequest();
+        stay302.setRoomNumber("302");
+        stay302.setGuestName("Kiran Verma");
+        stay302.setGuestEmail("kiran@stay.test");
+        stay302.setCategory("in_house");
+        stay302.setIdDocType("Corporate Badge");
+        stay302.setIdDocNumber("CORP-8811");
+        stay302.setCheckInDate("Mon 14 Dec · 14:00");
+        stay302.setCheckOutDate("Thu 17 Dec · 11:00");
+        stay302.setDuration("3 Nights · 1 Guest");
+        stay302.setNights(3);
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(stay302)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.guestEmail").value("kiran@stay.test"))
+                .andExpect(jsonPath("$.duration").value("3 Nights · 1 Guest"));
+
+        mockMvc.perform(delete("/api/hotels/grand-horizon/id-types/" + badgeId)
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue()))
+                .andExpect(status().isNoContent());
+
+        Room keptStay = roomRepository.findByHotelAndRoomNumber(hotelA, "302").orElseThrow();
+        assertEquals("Corporate Badge", keptStay.getIdDocType());
+        assertEquals("CORP-8811", keptStay.getIdDocNumber());
+        assertEquals("kiran@stay.test", keptStay.getGuestEmail());
+    }
+
+    @Test
+    @DisplayName("Front Desk can edit guest contact and move stay to a custom room type preserving folio & ID")
+    void editContactAndMoveToCustomRoomType() throws Exception {
+        AuthPair fd = signInStaff("fd.a@horizon.test");
+        roomTypeRepository.save(new RoomType(hotelA, "SKY", "Skyline Villa", new BigDecimal("14500.00")));
+
+        UpsertStayRequest stayReq = new UpsertStayRequest();
+        stayReq.setRoomNumber("401");
+        stayReq.setGuestName("Riya Sen");
+        stayReq.setGuestPhone("9876500001");
+        stayReq.setGuestEmail("old.riya@stay.test");
+        stayReq.setCategory("in_house");
+        stayReq.setIdDocType("Passport");
+        stayReq.setIdDocNumber("P9988776");
+        stayReq.setFolioBalance("₹12000.00");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(stayReq)))
+                .andExpect(status().isOk());
+
+        // Edit phone & email
+        UpdateStayContactRequest contactReq = new UpdateStayContactRequest();
+        contactReq.setGuestPhone("9876500099");
+        contactReq.setGuestEmail("new.riya@stay.test");
+
+        mockMvc.perform(patch("/api/hotels/grand-horizon/stays/401/contact")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(contactReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.guestPhone").value("9876500099"))
+                .andExpect(jsonPath("$.guestEmail").value("new.riya@stay.test"));
+
+        // Old phone fails QR login; new phone succeeds
+        mockMvc.perform(post("/api/guest-auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9876500001"))))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/guest-auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9876500099"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roomNumber").value("401"));
+
+        // Move room to custom Skyline Villa (SKY) Room 505 -> preserves folio & ID
+        MoveStayRequest moveReq = new MoveStayRequest();
+        moveReq.setFromRoomNumber("401");
+        moveReq.setToRoomNumber("505");
+        moveReq.setToTypeTag("SKY");
+        moveReq.setToTypeFull("Skyline Villa");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays/move")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(moveReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.no").value("505"))
+                .andExpect(jsonPath("$.typeTag").value("SKY"))
+                .andExpect(jsonPath("$.typeFull").value("Skyline Villa"))
+                .andExpect(jsonPath("$.folioBalance").value("₹12000.00"))
+                .andExpect(jsonPath("$.idVerified").value(true));
     }
 }

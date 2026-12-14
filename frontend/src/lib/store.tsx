@@ -70,6 +70,7 @@ import {
   MANAGER_COMPENSATION_THRESHOLD,
 } from '@/lib/mockData';
 import { afterAdvance, markCheckedOut, type FdResult } from '@/lib/frontDesk';
+import { inferStayNights } from '@/lib/bookings';
 import { seedFrontDeskClaims } from '@/lib/financialClaims';
 import { roleById } from '@/lib/roles';
 import type {
@@ -988,19 +989,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             );
 
             if (hasActiveBackendStay) {
-              const parsedNights = parseInt(String(br.duration || '').replace(/\D+/g, ''), 10);
+              const parsedNights = inferStayNights(br.duration, br.checkInDate, br.checkOutDate, 1);
               const nextStatus = br.occupied ? ('in_house' as const) : ('expected' as const);
               if (activeIdx >= 0) {
                 const existing = staysCopy[activeIdx];
                 staysCopy[activeIdx] = {
                   ...existing,
                   guest: br.guestName?.trim() || existing.guest,
-                  guestPhone: br.guestPhone ?? existing.guestPhone,
-                  guestEmail: br.guestEmail ?? existing.guestEmail,
+                  guestPhone: (br.guestPhone && br.guestPhone.trim()) || existing.guestPhone,
+                  guestEmail: (br.guestEmail && br.guestEmail.trim()) || existing.guestEmail,
                   bookingRef: br.bookingRef ?? existing.bookingRef,
                   roomType: br.typeFull || br.typeTag || existing.roomType,
                   arrival: br.checkInDate || existing.arrival,
                   departure: br.checkOutDate || existing.departure,
+                  nights: parsedNights,
                   vip: br.vip ?? existing.vip,
                   vipTier: br.vipTier ?? existing.vipTier,
                   accessPin: br.pin ?? existing.accessPin,
@@ -1024,11 +1026,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   roomType: br.typeFull || br.typeTag || 'Deluxe King',
                   arrival: br.checkInDate || 'Today',
                   departure: br.checkOutDate || 'Tomorrow',
-                  nights: Number.isFinite(parsedNights) && parsedNights > 0 ? parsedNights : 2,
+                  nights: parsedNights,
                   status: nextStatus,
                   vip: Boolean(br.vip),
                   vipTier: br.vipTier,
-                  guests: br.guestsCount ?? 2,
+                  guests: br.guestsCount ?? 1,
                   preCheckIn: br.idVerified || br.occupied ? 'verified' : 'none',
                   idChecked: Boolean(br.idVerified || br.occupied),
                   idDocType: br.idDocType,
@@ -1043,12 +1045,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               }
             } else if (!br.guestName && !br.guestPhone && !br.guestEmail && activeIdx >= 0) {
               // Backend room is vacant and contact cleared -> mark stale local active stay checked out
+              const prevStay = staysCopy[activeIdx];
+              const existingFolio = prev.folios?.[br.no] ?? [];
               staysCopy[activeIdx] = {
-                ...staysCopy[activeIdx],
+                ...prevStay,
                 status: 'checked_out',
                 guestEmail: undefined,
                 guestPhone: undefined,
                 accessPin: undefined,
+                ...(existingFolio.length > 0 && !prevStay.folioHistory
+                  ? { folioHistory: existingFolio.map((l) => ({ ...l, paid: true })) }
+                  : {}),
               };
             }
           }
@@ -1073,14 +1080,30 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           if (!hasActiveBackendStay) continue;
           const existingLines = nextFolios[br.no] ?? [];
           const numericBalance = parseFloat(String(br.folioBalance || '').replace(/[^0-9.]/g, ''));
-          if (existingLines.length === 0 && Number.isFinite(numericBalance) && numericBalance > 0) {
+          const existingSum = Math.round(existingLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0) * 100) / 100;
+          const onlyAutoStayLines =
+            existingLines.length === 0 ||
+            (!existingLines.some((l) => l.paid) &&
+              existingLines.every(
+                (l) =>
+                  l.id.startsWith('be-') ||
+                  l.label.includes('Room Tariff') ||
+                  l.label === 'Early Check-In Fee',
+              ));
+          const needsSync =
+            Number.isFinite(numericBalance) &&
+            numericBalance > 0 &&
+            (existingLines.length === 0 || (onlyAutoStayLines && Math.abs(existingSum - numericBalance) > 0.01));
+
+          if (needsSync) {
+            const stayNights = inferStayNights(br.duration, br.checkInDate, br.checkOutDate, 1);
             const earlyFee = br.earlyCheckIn ? Number(br.earlyCheckInFee || 1500) : 0;
             const roomCharge = Math.max(0, Math.round((numericBalance - earlyFee) * 100) / 100);
             const items: FolioLine[] = [];
             if (roomCharge > 0) {
               items.push({
                 id: `be-folio-${br.no}`,
-                label: `${br.typeFull || br.typeTag || 'Room'} · Fixed Room Tariff`,
+                label: `${br.typeFull || br.typeTag || 'Room'} (${stayNights} night${stayNights === 1 ? '' : 's'}) · Room Tariff`,
                 amount: roomCharge,
                 date: br.checkInDate || 'Check-In',
               });

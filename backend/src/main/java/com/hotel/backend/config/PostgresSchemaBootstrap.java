@@ -1,5 +1,6 @@
 package com.hotel.backend.config;
 
+import com.hotel.backend.service.StayDurationHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
@@ -9,13 +10,17 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
 import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.Statement;
 
 /**
- * Guarantees idempotent PostgreSQL schema migrations (room_types, guest_id_types,
- * and stay/ID columns on rooms) run BEFORE Hibernate validates entities, even when
- * cloud hosts override spring.sql.init.mode=never. Skips H2 test databases.
+ * Guarantees idempotent PostgreSQL schema migrations run BEFORE Hibernate validates entities,
+ * even when cloud hosts override spring.sql.init.mode=never or start against a branch missing
+ * newer tables/columns. Skips H2 test databases.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -44,6 +49,44 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 return;
             }
             try (Statement st = conn.createStatement()) {
+                // V1 columns & departments
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_email VARCHAR(150)");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(40)");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS address VARCHAR(255)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS departments (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            name VARCHAR(100) NOT NULL,
+                            active BOOLEAN NOT NULL DEFAULT TRUE,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_departments_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_department_hotel_name UNIQUE (hotel_id, name)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_department_hotel ON departments (hotel_id)");
+
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code VARCHAR(40)");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id BIGINT");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITHOUT TIME ZONE");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version BIGINT NOT NULL DEFAULT 0");
+                st.execute("""
+                        DO $$
+                        BEGIN
+                            IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_users_department') THEN
+                                ALTER TABLE users ADD CONSTRAINT fk_users_department
+                                    FOREIGN KEY (department_id) REFERENCES departments (id) ON DELETE SET NULL;
+                            END IF;
+                        END $$
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_user_department_id ON users (department_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_user_employee_code ON users (employee_code)");
+
+                // V2 room_types
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_types (
                             id BIGSERIAL PRIMARY KEY,
@@ -72,6 +115,71 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         ON CONFLICT (hotel_id, tag) DO NOTHING
                         """);
 
+                // V2 dishes
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS dishes (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            dish_name VARCHAR(150) NOT NULL,
+                            category VARCHAR(80) NOT NULL,
+                            cuisine VARCHAR(80),
+                            price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+                            dietary_classification VARCHAR(32) NOT NULL DEFAULT 'veg',
+                            description VARCHAR(1000),
+                            image_url VARCHAR(500),
+                            ingredients VARCHAR(1000),
+                            allergens VARCHAR(500),
+                            meal_times VARCHAR(200),
+                            is_available BOOLEAN NOT NULL DEFAULT TRUE,
+                            supports_spice_level BOOLEAN NOT NULL DEFAULT FALSE,
+                            supports_portion_size BOOLEAN NOT NULL DEFAULT FALSE,
+                            prep_notes_allowed BOOLEAN NOT NULL DEFAULT TRUE,
+                            rating DOUBLE PRECISION DEFAULT 4.8,
+                            rating_count INTEGER DEFAULT 1,
+                            created_by VARCHAR(150),
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_dishes_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT chk_dish_dietary CHECK (dietary_classification IN ('veg', 'non_veg', 'vegan'))
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_id ON dishes (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_category ON dishes (hotel_id, category)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_dishes_hotel_available ON dishes (hotel_id, is_available)");
+
+                // V2 room_service_requests & events
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS room_service_requests (
+                            id UUID PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+                            department_id BIGINT NOT NULL,
+                            room_number VARCHAR(20) NOT NULL,
+                            stay_ref VARCHAR(60) NOT NULL,
+                            title VARCHAR(240) NOT NULL,
+                            description VARCHAR(4000) NOT NULL,
+                            requested_for VARCHAR(100) NOT NULL,
+                            status VARCHAR(24) NOT NULL,
+                            assignee_id BIGINT,
+                            assignee_name VARCHAR(120),
+                            created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                            version BIGINT NOT NULL
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_stay ON room_service_requests(hotel_id, room_number, stay_ref)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_department ON room_service_requests(hotel_id, department_id, created_at)");
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS room_service_events (
+                            request_id UUID NOT NULL REFERENCES room_service_requests(id) ON DELETE CASCADE,
+                            event_order INTEGER NOT NULL,
+                            event_status VARCHAR(24) NOT NULL,
+                            event_time TIMESTAMP WITH TIME ZONE NOT NULL,
+                            actor VARCHAR(120) NOT NULL,
+                            note VARCHAR(500),
+                            PRIMARY KEY (request_id, event_order)
+                        )
+                        """);
+
+                // V3 guest_id_types & rooms stay/ID/early-check-in columns
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS guest_id_types (
                             id BIGSERIAL PRIMARY KEY,
@@ -90,9 +198,96 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in BOOLEAN NOT NULL DEFAULT FALSE");
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0");
             }
-            log.info("Verified PostgreSQL schema migrations for room_types, guest_id_types, and rooms.");
+            backfillActiveStayDurationsAndFolios(conn);
+            log.info("Verified PostgreSQL schema migrations and stay folio backfill for all multi-tenant tables.");
         } catch (Exception ex) {
             log.warn("Could not apply PostgreSQL schema bootstrap automatically: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * Repairs previously stored active stays whose duration was omitted or whose
+     * folio_balance did not reflect (room_types.price * nights + early_check_in_fee).
+     */
+    private void backfillActiveStayDurationsAndFolios(Connection conn) {
+        String selectSql = """
+                SELECT r.id,
+                       r.duration,
+                       r.check_in_date,
+                       r.check_out_date,
+                       r.guests_count,
+                       r.folio_balance,
+                       r.early_check_in,
+                       r.early_check_in_fee,
+                       rt.price AS nightly_price
+                FROM rooms r
+                LEFT JOIN room_types rt
+                  ON rt.hotel_id = r.hotel_id
+                 AND UPPER(rt.tag) = UPPER(r.type_tag)
+                WHERE r.occupied = TRUE
+                   OR UPPER(COALESCE(r.badge_status, '')) = 'EXPECTED'
+                """;
+        String updateSql = "UPDATE rooms SET duration = ?, folio_balance = ? WHERE id = ?";
+
+        try (PreparedStatement psSelect = conn.prepareStatement(selectSql);
+             PreparedStatement psUpdate = conn.prepareStatement(updateSql);
+             ResultSet rs = psSelect.executeQuery()) {
+            int updatedCount = 0;
+            while (rs.next()) {
+                long roomId = rs.getLong("id");
+                String rawDuration = rs.getString("duration");
+                String checkIn = rs.getString("check_in_date");
+                String checkOut = rs.getString("check_out_date");
+                int guestsCount = rs.getInt("guests_count");
+                if (rs.wasNull() || guestsCount <= 0) guestsCount = 1;
+
+                String currentFolio = rs.getString("folio_balance");
+                boolean earlyCheckIn = rs.getBoolean("early_check_in");
+                BigDecimal earlyFee = rs.getBigDecimal("early_check_in_fee");
+                if (earlyFee == null || !earlyCheckIn) earlyFee = BigDecimal.ZERO;
+                BigDecimal nightlyPrice = rs.getBigDecimal("nightly_price");
+
+                int nights = StayDurationHelper.resolveNights(null, rawDuration, checkIn, checkOut);
+                String nextDuration = (rawDuration == null || rawDuration.isBlank()
+                        || StayDurationHelper.parseNightsFromDuration(rawDuration) == null
+                        || !StayDurationHelper.parseNightsFromDuration(rawDuration).equals(nights))
+                        ? StayDurationHelper.formatDuration(nights, guestsCount)
+                        : rawDuration;
+
+                String nextFolio = currentFolio;
+                if (nightlyPrice != null && nightlyPrice.signum() > 0) {
+                    String lowerFolio = currentFolio != null ? currentFolio.toLowerCase() : "";
+                    boolean explicitlySettled = lowerFolio.contains("settled") || lowerFolio.contains("house account");
+                    if (!explicitlySettled) {
+                        BigDecimal expectedRoomTariff = nightlyPrice.multiply(BigDecimal.valueOf(nights))
+                                .setScale(2, RoundingMode.HALF_UP);
+                        BigDecimal expectedTotal = expectedRoomTariff.add(earlyFee).setScale(2, RoundingMode.HALF_UP);
+                        BigDecimal storedAmt = StayDurationHelper.parseMoney(currentFolio);
+                        boolean partialEarlySettlement = earlyCheckIn && earlyFee.signum() > 0 && storedAmt != null
+                                && (storedAmt.compareTo(earlyFee.setScale(2, RoundingMode.HALF_UP)) == 0
+                                || storedAmt.compareTo(expectedRoomTariff) == 0);
+                        if (!partialEarlySettlement && (storedAmt == null || storedAmt.signum() <= 0 || storedAmt.compareTo(expectedTotal) != 0)) {
+                            nextFolio = StayDurationHelper.formatInr(expectedTotal);
+                        }
+                    }
+                }
+
+                boolean durationChanged = !java.util.Objects.equals(rawDuration, nextDuration);
+                boolean folioChanged = !java.util.Objects.equals(currentFolio, nextFolio);
+                if (durationChanged || folioChanged) {
+                    psUpdate.setString(1, nextDuration);
+                    psUpdate.setString(2, nextFolio);
+                    psUpdate.setLong(3, roomId);
+                    psUpdate.addBatch();
+                    updatedCount++;
+                }
+            }
+            if (updatedCount > 0) {
+                psUpdate.executeBatch();
+                log.info("Backfilled duration / multi-night folio balance on {} active PostgreSQL room record(s).", updatedCount);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not backfill active room durations/folios: {}", ex.getMessage());
         }
     }
 }

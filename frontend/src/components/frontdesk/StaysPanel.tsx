@@ -10,8 +10,10 @@ import {
   LogIn,
   LogOut,
   Mail,
+  Pencil,
   Phone,
   Plus,
+  Receipt,
   Search,
   ShieldCheck,
   Trash2,
@@ -36,6 +38,7 @@ import {
   moveHotelStay,
   syncHotelStay,
   updateHotelFolioBalance,
+  updateHotelStayContact,
   verifyHotelStayId,
 } from '@/lib/hotelStaysApi';
 import {
@@ -47,16 +50,19 @@ import {
   checkoutBlockers,
   confirmFolioLinesPayment,
   decideEarlyCheckIn,
+  effectiveTodayIso,
   inr,
   manualVerifyId,
   markRoomReady,
   moveRoom,
+  realTodayIso,
   resolveStayFolioLines,
   stayBalance,
+  updateStayContact,
   validateStayContact,
   type StayCategory,
 } from '@/lib/frontDesk';
-import { DEMO_TODAY, fmtDay, parseDemoDay } from '@/lib/bookings';
+import { addDays, DEMO_TODAY, fmtDay, nightsBetween, parseDemoDay } from '@/lib/bookings';
 import { EARLY_CHECKIN_FEE, ROOM_TYPES, roomByNo, roomTypeById } from '@/lib/hotelCatalog';
 import { useDemo } from '@/lib/store';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
@@ -65,7 +71,10 @@ import { cn } from '@/lib/utils';
 import type { RoomRecord, StayRecord } from '@/types/demo';
 
 type Filter = 'all' | 'arrivals' | 'inhouse' | 'departures';
-type Dialog = { kind: 'verify' | 'checkout' | 'move'; stayId: string } | { kind: 'add' } | null;
+type Dialog =
+  | { kind: 'verify' | 'checkout' | 'move' | 'editContact' | 'detail'; stayId: string }
+  | { kind: 'add' }
+  | null;
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: 'all', label: 'All (Booked)' },
@@ -148,7 +157,7 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
   const matches = (st: StayRecord, f: Filter) => {
     if (f === 'arrivals') return st.status === 'expected';
     if (f === 'inhouse') return st.status === 'in_house';
-    if (f === 'departures') return isDepartingToday(st);
+    if (f === 'departures') return st.status === 'checked_out' || isDepartingToday(st);
     return true;
   };
 
@@ -268,8 +277,8 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
           stay={dialogStay}
           busy={busyStayAction}
           onClose={() => setDialog(null)}
-          onConfirm={async (toRoom, reason, roomType) => {
-            if (reason.trim().length < 3 || !toRoom) return;
+          onConfirm={async (toRoom, reason, roomType, roomTypeTag) => {
+            if (!toRoom) return;
             setBusyStayAction(true);
             try {
               if (currentHotelSlug) {
@@ -278,6 +287,7 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
                   fromRoomNumber: dialogStay.room,
                   toRoomNumber: toRoom,
                   toFloor: targetRoomObj?.floor,
+                  toTypeTag: roomTypeTag,
                   toTypeFull: roomType,
                   guestName: dialogStay.guest,
                   guestEmail: dialogStay.guestEmail,
@@ -287,13 +297,26 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
                   vip: Boolean(dialogStay.vip),
                 });
               }
-              if (!fdAction((s) => moveRoom(s, dialogStay.id, toRoom, reason, roomType))) setDialog(null);
+              if (!fdAction((s) => moveRoom(s, dialogStay.id, toRoom, reason, roomType, roomTypeTag))) setDialog(null);
             } catch (err: unknown) {
               notify(err instanceof ApiError || err instanceof Error ? err.message : 'Room move failed on server.');
             } finally {
               setBusyStayAction(false);
             }
           }}
+        />
+      )}
+      {dialog?.kind === 'editContact' && dialogStay && (
+        <EditContactDialog
+          stay={dialogStay}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === 'detail' && dialogStay && (
+        <StayDetailDialog
+          stay={dialogStay}
+          onClose={() => setDialog(null)}
+          onOpenFolio={() => setDialog({ kind: 'checkout', stayId: dialogStay.id })}
         />
       )}
     </Panel>
@@ -307,7 +330,7 @@ export function StaysPanel({ initialFilter = 'all' }: { initialFilter?: Filter }
 /** Short reason shown next to a disabled Check in button. */
 function checkInHint(stay: StayRecord, room: RoomRecord | undefined, blocker: string | null): string | null {
   if (!blocker) return null;
-  if (stay.arrivalDate && stay.arrivalDate > DEMO_TODAY) return `Arrives ${fmtDay(stay.arrivalDate)}`;
+  if (stay.arrivalDate && stay.arrivalDate > effectiveTodayIso()) return `Arrives ${fmtDay(stay.arrivalDate)}`;
   if (!idIsVerified(stay)) return 'Verify ID first';
   if (!room) return `Room ${stay.room} not found`;
   if (room.occupied) return `Room ${room.no} is occupied`;
@@ -315,7 +338,13 @@ function checkInHint(stay: StayRecord, room: RoomRecord | undefined, blocker: st
   return 'Not ready yet';
 }
 
-function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verify' | 'checkout' | 'move') => void }) {
+function StayRow({
+  stay,
+  onDialog,
+}: {
+  stay: StayRecord;
+  onDialog: (kind: 'verify' | 'checkout' | 'move' | 'editContact' | 'detail') => void;
+}) {
   const { state, fdAction, currentHotelSlug, notify } = useDemo();
   const [cleanerAssigned, setCleanerAssigned] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
@@ -363,11 +392,24 @@ function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verif
   }
 
   return (
-    <li className="work-row" data-priority={stay.vip ? 'vip' : 'normal'}>
+    <li
+      className="work-row cursor-pointer transition hover:border-white/20"
+      data-priority={stay.vip ? 'vip' : 'normal'}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest('button, a')) return;
+        onDialog('detail');
+      }}
+    >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
           <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
-            {stay.guest}
+            <button
+              type="button"
+              onClick={() => onDialog('detail')}
+              className="text-left text-white transition hover:text-amber-300 cursor-pointer"
+            >
+              {stay.guest}
+            </button>
             {stay.vip && <Badge tone="accent">VIP</Badge>}
           </h3>
           <p className="mt-0.5 text-xs text-mist-400">
@@ -420,6 +462,9 @@ function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verif
         <div className="flex flex-wrap items-start gap-2 lg:justify-end">
           {arriving && (
             <>
+              <Button size="sm" variant="ghost" iconLeft={Pencil} onClick={() => onDialog('editContact')}>
+                Edit contact
+              </Button>
               {!verified && (
                 <Button size="sm" variant="ghost" iconLeft={ShieldCheck} onClick={() => onDialog('verify')}>
                   Verify ID
@@ -458,6 +503,9 @@ function StayRow({ stay, onDialog }: { stay: StayRecord; onDialog: (kind: 'verif
           )}
           {stay.status === 'in_house' && (
             <>
+              <Button size="sm" variant="ghost" iconLeft={Pencil} onClick={() => onDialog('editContact')}>
+                Edit contact
+              </Button>
               <Button size="sm" variant="ghost" iconLeft={ArrowRightLeft} onClick={() => onDialog('move')}>
                 Move room
               </Button>
@@ -582,9 +630,11 @@ function IdTypeSelector({
   onIdTypesChange: (next: GuestIdTypeDto[]) => void;
   onError: (msg: string | null) => void;
 }) {
-  const [showAdd, setShowAdd] = useState(false);
+  const [showManager, setShowManager] = useState(false);
   const [newName, setNewName] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<GuestIdTypeDto | null>(null);
   const [busy, setBusy] = useState(false);
+  const [modalError, setModalError] = useState<string | null>(null);
 
   const mergedOptions = useMemo(() => {
     if (!selectedName || idTypes.some((t) => t.name === selectedName)) {
@@ -600,6 +650,7 @@ function IdTypeSelector({
     const clean = newName.trim();
     if (!hotelSlug || clean.length < 2 || busy) return;
     setBusy(true);
+    setModalError(null);
     onError(null);
     try {
       const created = await addHotelIdType(hotelSlug, clean);
@@ -607,62 +658,62 @@ function IdTypeSelector({
       onIdTypesChange(next);
       onSelectName(created.name);
       setNewName('');
-      setShowAdd(false);
     } catch (err: unknown) {
-      onError(err instanceof ApiError || err instanceof Error ? err.message : 'Unable to add ID type.');
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Unable to add ID type.';
+      setModalError(msg);
+      onError(msg);
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleDelete() {
-    if (!hotelSlug || !selectedObj || selectedObj.id <= 0 || busy) return;
+  async function handleConfirmDelete() {
+    if (!hotelSlug || !pendingDelete || pendingDelete.id <= 0 || busy) return;
     setBusy(true);
+    setModalError(null);
     onError(null);
     try {
-      await deleteHotelIdType(hotelSlug, selectedObj.id);
-      const next = idTypes.filter((t) => t.id !== selectedObj.id);
+      await deleteHotelIdType(hotelSlug, pendingDelete.id);
+      const next = idTypes.filter((t) => t.id !== pendingDelete.id);
       onIdTypesChange(next);
-      onSelectName(next[0]?.name ?? '');
+      if (selectedName === pendingDelete.name) {
+        onSelectName(next[0]?.name ?? '');
+      }
+      setPendingDelete(null);
     } catch (err: unknown) {
-      onError(err instanceof ApiError || err instanceof Error ? err.message : 'Unable to delete ID type.');
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Unable to delete ID type.';
+      setModalError(msg);
+      onError(msg);
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between mb-1">
-        <FieldLabel htmlFor={`${idPrefix}-id-type`}>ID type</FieldLabel>
+    <div>
+      <div className="mb-1.5 flex min-h-5 items-center justify-between gap-2">
+        <label htmlFor={`${idPrefix}-id-type`} className="text-xs font-medium text-mist-300">
+          ID type
+        </label>
         {hotelSlug && (
-          <div className="flex items-center gap-2 text-[11px]">
-            <button
-              type="button"
-              onClick={() => setShowAdd((v) => !v)}
-              className="text-amber-300 hover:text-amber-200 font-semibold cursor-pointer"
-            >
-              {showAdd ? 'Cancel' : '+ Add ID type'}
-            </button>
-            {selectedObj && selectedObj.id > 0 && idTypes.length > 1 && (
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={busy}
-                title={`Delete ${selectedObj.name}`}
-                className="text-rose-400 hover:text-rose-300 cursor-pointer disabled:opacity-50"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setModalError(null);
+              setPendingDelete(null);
+              setShowManager(true);
+            }}
+            className="shrink-0 text-[11px] font-semibold text-amber-300 hover:text-amber-200 cursor-pointer"
+          >
+            + Add ID type
+          </button>
         )}
       </div>
       <select
         id={`${idPrefix}-id-type`}
         value={activeName}
         onChange={(e) => onSelectName(e.target.value)}
-        className="field w-full"
+        className="field h-10 w-full"
       >
         {mergedOptions.length === 0 && <option value="">Loading...</option>}
         {mergedOptions.map((opt) => (
@@ -671,18 +722,131 @@ function IdTypeSelector({
           </option>
         ))}
       </select>
-      {showAdd && (
-        <div className="flex items-center gap-2 pt-1">
-          <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="New ID type (e.g. PAN Card)"
-            className="field flex-1 text-xs"
-          />
-          <Button size="sm" variant="accent" onClick={handleAdd} disabled={busy || newName.trim().length < 2}>
-            {busy ? 'Saving...' : 'Save'}
-          </Button>
+
+      {showManager && (
+        <div
+          className="fixed inset-0 z-[60] grid place-items-center bg-black/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Manage ID Types"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !busy) {
+              setShowManager(false);
+              setPendingDelete(null);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-ink-900 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="text-base font-semibold text-white">Manage ID Types</h4>
+                <p className="mt-0.5 text-xs text-mist-400">
+                  Add new ID options or delete unused ones. Existing guest ID records stay saved in the database.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (busy) return;
+                  setShowManager(false);
+                  setPendingDelete(null);
+                }}
+                className="rounded-lg px-2 py-1 text-xs text-mist-400 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleAdd();
+                  }
+                }}
+                placeholder="New ID type (e.g. PAN Card)"
+                className="field flex-1 text-xs"
+                autoFocus
+              />
+              <Button size="sm" variant="accent" onClick={handleAdd} disabled={busy || newName.trim().length < 2}>
+                {busy ? 'Adding...' : 'Add ID Type'}
+              </Button>
+            </div>
+
+            {modalError && (
+              <p role="alert" className="text-xs text-rose-400">
+                {modalError}
+              </p>
+            )}
+
+            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+              {idTypes.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-mist-400">
+                  No custom or saved ID types found.
+                </p>
+              ) : (
+                idTypes.map((opt) => (
+                  <div
+                    key={opt.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectName(opt.name);
+                        setShowManager(false);
+                      }}
+                      className="flex-1 text-left font-medium text-white hover:text-amber-300 cursor-pointer"
+                    >
+                      {opt.name}
+                      {opt.name === activeName && (
+                        <span className="ml-2 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                          Selected
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || opt.id <= 0}
+                      onClick={() => setPendingDelete(opt)}
+                      title={`Delete ${opt.name}`}
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/25 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {pendingDelete && (
+              <div
+                className="rounded-xl border border-rose-500/35 bg-rose-950/50 p-3.5 space-y-2.5"
+                role="alertdialog"
+                aria-label="Confirm ID type delete"
+              >
+                <p className="text-xs font-semibold text-white">
+                  Delete ID type &ldquo;{pendingDelete.name}&rdquo;?
+                </p>
+                <p className="text-[11px] text-mist-300">
+                  This removes &ldquo;{pendingDelete.name}&rdquo; from future dropdown options. Previous guests who already submitted &ldquo;{pendingDelete.name}&rdquo; will keep their saved ID record in the database.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <Button size="sm" variant="subtle" onClick={() => setPendingDelete(null)} disabled={busy}>
+                    Cancel
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={handleConfirmDelete} disabled={busy}>
+                    {busy ? 'Deleting...' : 'Confirm Delete'}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -802,7 +966,7 @@ function VerifyIdDialog({
           </dl>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-3.5 sm:grid-cols-2">
           <IdTypeSelector
             idPrefix="verify"
             hotelSlug={currentHotelSlug}
@@ -813,13 +977,17 @@ function VerifyIdDialog({
             onError={setError}
           />
           <div>
-            <FieldLabel htmlFor="id-number">ID number</FieldLabel>
+            <div className="mb-1.5 flex min-h-5 items-center justify-between gap-2">
+              <label htmlFor="id-number" className="text-xs font-medium text-mist-300">
+                ID number
+              </label>
+            </div>
             <input
               id="id-number"
               value={docNumber}
               onChange={(e) => setDocNumber(e.target.value)}
               placeholder="Enter document number"
-              className="field w-full"
+              className="field h-10 w-full"
               aria-invalid={tried && !numberOk}
             />
             {tried && !numberOk && <p className="mt-1 text-xs text-rose-400">Enter a valid ID number (min 4 characters).</p>}
@@ -905,6 +1073,8 @@ function AddStayDialog({
   const [guest, setGuest] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestEmail, setGuestEmail] = useState('');
+  const [checkInDate, setCheckInDate] = useState(() => realTodayIso());
+  const [checkOutDate, setCheckOutDate] = useState(() => addDays(realTodayIso(), 1));
   const [typeTag, setTypeTag] = useState('');
   const [room, setRoom] = useState('');
   const [category, setCategory] = useState<StayCategory>('in_house');
@@ -933,10 +1103,13 @@ function AddStayDialog({
   const roomType = activeType?.name ?? '';
   const roomsForType = typed ? eligible.filter((r) => tagByRoom.get(r.no) === (activeType?.tag ?? '').toUpperCase()) : eligible;
   const activeRoom = roomsForType.some((r) => r.no === room) ? room : (roomsForType[0]?.no ?? '');
+  const dateRangeOk = Boolean(checkInDate && checkOutDate && checkOutDate > checkInDate);
+  const stayNights = dateRangeOk ? Math.max(1, nightsBetween(checkInDate, checkOutDate)) : 1;
   const price = typed ? (activeType?.price ?? 0) : 0;
   const priceMissing = typed && price <= 0;
+  const roomChargeForNights = price * stayNights;
   const earlyFeeAmount = earlyCheckIn ? EARLY_CHECKIN_FEE : 0;
-  const totalRoomFolioCharge = price + earlyFeeAmount;
+  const totalRoomFolioCharge = roomChargeForNights + earlyFeeAmount;
 
   const isArriving = category === 'arriving';
   const guestOk = guest.trim().length >= 2;
@@ -949,7 +1122,7 @@ function AddStayDialog({
   async function submit() {
     setTried(true);
     setError(null);
-    if (!guestOk || !contactOk || idRequiredAndMissing || idPartialMissing || !activeRoom || !activeType || priceMissing || submitting) return;
+    if (!guestOk || !contactOk || !dateRangeOk || idRequiredAndMissing || idPartialMissing || !activeRoom || !activeType || priceMissing || submitting) return;
 
     setSubmitting(true);
     try {
@@ -964,6 +1137,10 @@ function AddStayDialog({
           guestName: guest.trim(),
           guestEmail: contactValidation.email,
           guestPhone: contactValidation.phone,
+          checkInDate: fmtDay(checkInDate),
+          checkOutDate: fmtDay(checkOutDate),
+          duration: `${stayNights} Night${stayNights === 1 ? '' : 's'} · 1 Guest`,
+          nights: stayNights,
           category,
           readiness: category === 'arriving' ? roomStatus : 'ready',
           vip,
@@ -983,12 +1160,15 @@ function AddStayDialog({
           bookingRef: backendBookingRef,
           room: activeRoom,
           roomType,
+          arrivalDate: checkInDate,
+          departureDate: checkOutDate,
+          nights: stayNights,
           category,
           roomStatus,
           idDocType: activeIdTypeName || undefined,
           idDocNumber: idNumberTrimmed || undefined,
           earlyCheckIn,
-          folioBalance: price,
+          folioBalance: roomChargeForNights,
           vip,
         }),
       );
@@ -1049,10 +1229,7 @@ function AddStayDialog({
           </div>
 
           <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-white">Room QR Login Contact</span>
-              <span className="text-[11px] text-amber-300">Phone OR Email required (one or both)</span>
-            </div>
+
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <FieldLabel htmlFor="add-phone">Phone number</FieldLabel>
@@ -1136,6 +1313,51 @@ function AddStayDialog({
             </p>
           )}
 
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white">Stay Dates &amp; Duration</span>
+              <span className="text-[11px] font-semibold text-amber-300">
+                {dateRangeOk ? `${stayNights} Night${stayNights === 1 ? '' : 's'} · 1 Guest` : 'Select valid dates'}
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <FieldLabel htmlFor="add-checkin-date">Check-In Date *</FieldLabel>
+                <input
+                  id="add-checkin-date"
+                  type="date"
+                  value={checkInDate}
+                  onChange={(e) => {
+                    const nextIn = e.target.value;
+                    setCheckInDate(nextIn);
+                    if (nextIn && (!checkOutDate || checkOutDate <= nextIn)) {
+                      setCheckOutDate(addDays(nextIn, 1));
+                    }
+                  }}
+                  className="field w-full"
+                  aria-invalid={tried && !dateRangeOk}
+                />
+              </div>
+              <div>
+                <FieldLabel htmlFor="add-checkout-date">Check-Out Date *</FieldLabel>
+                <input
+                  id="add-checkout-date"
+                  type="date"
+                  value={checkOutDate}
+                  min={checkInDate ? addDays(checkInDate, 1) : undefined}
+                  onChange={(e) => setCheckOutDate(e.target.value)}
+                  className="field w-full"
+                  aria-invalid={tried && !dateRangeOk}
+                />
+              </div>
+            </div>
+            {tried && !dateRangeOk && (
+              <p role="alert" className="text-xs text-rose-400">
+                Check-Out date must be after Check-In date (at least 1 night).
+              </p>
+            )}
+          </div>
+
           <div>
             <FieldLabel>Stay category</FieldLabel>
             <Seg
@@ -1149,15 +1371,22 @@ function AddStayDialog({
           </div>
 
           {/* Guest ID Document Box */}
-          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-white">Guest ID Verification</span>
-              <span className={cn('text-[11px]', isArriving ? 'text-mist-400' : 'text-amber-300')}>
-                {isArriving ? 'Optional while arriving (shows ID Check Needed if skipped)' : 'Required for Arrived guest'}
+              <span
+                className={cn(
+                  'rounded-full border px-2 py-0.5 text-[10px] font-medium',
+                  isArriving
+                    ? 'border-white/10 bg-white/[0.04] text-mist-300'
+                    : 'border-amber-400/25 bg-amber-400/10 text-amber-300',
+                )}
+              >
+                {isArriving ? 'Optional while arriving' : 'Required for Arrived guest'}
               </span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid items-start gap-3.5 sm:grid-cols-2">
               <IdTypeSelector
                 idPrefix="add"
                 hotelSlug={currentHotelSlug}
@@ -1169,15 +1398,17 @@ function AddStayDialog({
               />
 
               <div>
-                <FieldLabel htmlFor="add-id-number">
-                  ID number {isArriving ? '(optional)' : '*'}
-                </FieldLabel>
+                <div className="mb-1.5 flex min-h-5 items-center justify-between gap-2">
+                  <label htmlFor="add-id-number" className="text-xs font-medium text-mist-300">
+                    ID number {isArriving ? '(optional)' : '*'}
+                  </label>
+                </div>
                 <input
                   id="add-id-number"
                   value={idDocNumber}
                   onChange={(e) => setIdDocNumber(e.target.value)}
                   placeholder="e.g. XXXX-XXXX-1234"
-                  className="field w-full"
+                  className="field h-10 w-full"
                   aria-invalid={tried && (idRequiredAndMissing || idPartialMissing)}
                 />
               </div>
@@ -1217,7 +1448,9 @@ function AddStayDialog({
                   {totalRoomFolioCharge > 0 ? inr(totalRoomFolioCharge) : '—'}
                 </span>
                 <span className="text-[11px] text-mist-400">
-                  {earlyCheckIn && price > 0 ? `${inr(price)} + ${inr(EARLY_CHECKIN_FEE)} early` : 'fixed by room type'}
+                  {price > 0
+                    ? `${inr(price)} × ${stayNights} night${stayNights === 1 ? '' : 's'}${earlyCheckIn ? ` + ${inr(EARLY_CHECKIN_FEE)} early` : ''}`
+                    : 'fixed by room type'}
                 </span>
               </div>
             </div>
@@ -1286,7 +1519,8 @@ function CheckoutDialog({
   const projectedPaid = Math.min(totalCharges, Math.round((paidAmount + selectedAmount) * 100) / 100);
   const projectedBalance = Math.max(0, Math.round((totalCharges - projectedPaid) * 100) / 100);
 
-  const blockers = checkoutBlockers(state, stay);
+  const isCheckedOut = stay.status === 'checked_out';
+  const blockers = isCheckedOut ? [] : checkoutBlockers(state, stay);
   const hasOutstanding = outstanding > 0 || blockers.length > 0;
 
   const toggleLine = (id: string) => {
@@ -1341,17 +1575,23 @@ function CheckoutDialog({
 
   return (
     <Modal
-      title={`Folio & checkout · Room ${stay.room}`}
-      description={`${stay.guest}. Check bills one by one or all at once, confirm payment, then confirm departure.`}
+      title={isCheckedOut ? `Settled Folio Record · Room ${stay.room}` : `Folio & checkout · Room ${stay.room}`}
+      description={
+        isCheckedOut
+          ? `${stay.guest} · Checked out (${stay.departure}). Historical folio payment summary.`
+          : `${stay.guest}. Check bills one by one or all at once, confirm payment, then confirm departure.`
+      }
       onClose={onClose}
       footer={
         <>
           <Button variant="subtle" onClick={onClose} disabled={busy}>
             Close
           </Button>
-          <Button variant="accent" iconLeft={LogOut} disabled={hasOutstanding || busy} onClick={onCheckout}>
-            {busy ? 'Checking out...' : 'Confirm Departure & Check Out'}
-          </Button>
+          {!isCheckedOut && (
+            <Button variant="accent" iconLeft={LogOut} disabled={hasOutstanding || busy} onClick={onCheckout}>
+              {busy ? 'Checking out...' : 'Confirm Departure & Check Out'}
+            </Button>
+          )}
         </>
       }
     >
@@ -1506,21 +1746,290 @@ function CheckoutDialog({
   );
 }
 
-function MoveDialog({ stay, busy = false, onClose, onConfirm }: { stay: StayRecord; busy?: boolean; onClose: () => void; onConfirm: (toRoom: string, reason: string, roomType: string) => void }) {
+function StayDetailDialog({
+  stay,
+  onClose,
+  onOpenFolio,
+}: {
+  stay: StayRecord;
+  onClose: () => void;
+  onOpenFolio: () => void;
+}) {
   const { state } = useDemo();
-  const reserved = new Set((state.frontDesk?.stays ?? []).filter((st) => st.status === 'expected').map((st) => st.room));
-  const candidates = (state.frontDesk?.rooms ?? []).filter((r) => !r.occupied && r.readiness === 'ready' && !r.dnd && r.no !== stay.room && !reserved.has(r.no));
-  const [toRoom, setToRoom] = useState(candidates[0]?.no ?? '');
-  const [roomType, setRoomType] = useState(candidates[0] ? (catalogTypeName(candidates[0].no) ?? stay.roomType) : stay.roomType);
-  const [reason, setReason] = useState(MOVE_REASONS[0]);
-  const typeNames = ROOM_TYPES.map((t) => t.name);
-  const typeOptions = typeNames.includes(roomType) ? typeNames : [roomType, ...typeNames];
+  const customRoom = (state.customRooms ?? []).find((cr) => cr.no === stay.room);
+  const phone = stay.guestPhone || customRoom?.guestPhone || '—';
+  const email = stay.guestEmail || customRoom?.guestEmail || '—';
+  const customBalance = parseFloat(String(customRoom?.folioBalance || '').replace(/[^0-9.]/g, ''));
+  const lines = resolveStayFolioLines(
+    state,
+    stay.room,
+    stay,
+    Number.isFinite(customBalance) ? customBalance : undefined,
+  );
+  const totalCharges = lines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+  const paidLines = lines.filter((l) => l.paid).reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+  const paid = Math.max(paidLines, stay.paid ?? 0);
+  const balance = Math.max(0, Math.round((totalCharges - paid) * 100) / 100);
+  const statusLabel =
+    stay.status === 'expected' ? 'Arriving' : stay.status === 'in_house' ? 'Checked-In' : 'Checked out';
 
-  function pickRoom(no: string) {
-    setToRoom(no);
-    const t = catalogTypeName(no);
-    if (t) setRoomType(t);
+  return (
+    <Modal
+      title={stay.guest}
+      description={`Room ${stay.room} · ${stay.roomType} · ${statusLabel}`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="subtle" onClick={onClose}>
+            Close
+          </Button>
+          <Button variant="accent" iconLeft={Receipt} onClick={onOpenFolio}>
+            Folio
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-xs">
+        <dl className="grid grid-cols-2 gap-2.5">
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Booking Ref</dt>
+            <dd className="mt-0.5 font-semibold text-white">{stay.bookingRef || '—'}</dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Duration &amp; Party</dt>
+            <dd className="mt-0.5 font-semibold text-white">
+              {stay.nights} Night{stay.nights === 1 ? '' : 's'} · 1 Guest
+            </dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Check-In</dt>
+            <dd className="mt-0.5 font-semibold text-emerald-300">{stay.arrival || customRoom?.checkInDate || '—'}</dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Check-Out</dt>
+            <dd className="mt-0.5 font-semibold text-rose-300">{stay.departure || customRoom?.checkOutDate || '—'}</dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Contact Phone</dt>
+            <dd className="mt-0.5 font-semibold text-white">{phone}</dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Email Address</dt>
+            <dd className="mt-0.5 truncate font-semibold text-white" title={email}>
+              {email}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">ID Document</dt>
+            <dd className="mt-0.5 font-semibold text-white">
+              {stay.idDocType
+                ? `${stay.idDocType}${stay.idDocNumber ? ` · ${stay.idDocNumber}` : ''}`
+                : 'Not submitted'}
+            </dd>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+            <dt className="text-mist-400">Folio Balance</dt>
+            <dd className={cn('mt-0.5 font-semibold tabular-nums', balance > 0 ? 'text-amber-300' : 'text-emerald-300')}>
+              {totalCharges > 0 ? `${inr(balance)} due of ${inr(totalCharges)}` : '—'}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </Modal>
+  );
+}
+
+function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () => void }) {
+  const { state, fdAction, currentHotelSlug } = useDemo();
+  const customRoom = (state.customRooms ?? []).find((cr) => cr.no === stay.room);
+  const initialPhone = stay.guestPhone || customRoom?.guestPhone || '';
+  const initialEmail = stay.guestEmail || customRoom?.guestEmail || '';
+  const [guestPhone, setGuestPhone] = useState(initialPhone);
+  const [guestEmail, setGuestEmail] = useState(initialEmail);
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGuestPhone(initialPhone);
+    setGuestEmail(initialEmail);
+  }, [stay.id, initialPhone, initialEmail]);
+
+  const contactValidation = validateStayContact(guestEmail, guestPhone);
+  const contactOk = !contactValidation.error;
+
+  async function save() {
+    setTried(true);
+    setError(null);
+    if (!contactOk || busy) return;
+    setBusy(true);
+    try {
+      if (currentHotelSlug) {
+        await updateHotelStayContact(currentHotelSlug, stay.room, {
+          guestEmail: contactValidation.email,
+          guestPhone: contactValidation.phone,
+        });
+      }
+      const err = fdAction((s) =>
+        updateStayContact(s, stay.id, contactValidation.email, contactValidation.phone),
+      );
+      if (err) setError(err);
+      else onClose();
+    } catch (err: unknown) {
+      setError(err instanceof ApiError || err instanceof Error ? err.message : 'Unable to update guest contact.');
+    } finally {
+      setBusy(false);
+    }
   }
+
+  return (
+    <Modal
+      title={`Edit Contact · ${stay.guest}`}
+      description={`Room ${stay.room}. Update phone number or email (at least one required for Guest QR login).`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="subtle" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="accent" iconLeft={CircleCheck} onClick={save} disabled={busy}>
+            {busy ? 'Saving...' : 'Save contact'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4 text-sm">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <FieldLabel htmlFor="edit-phone">Phone number</FieldLabel>
+            <input
+              id="edit-phone"
+              type="tel"
+              value={guestPhone}
+              onChange={(e) => setGuestPhone(e.target.value)}
+              placeholder="10-digit Indian mobile (e.g. 9876543210)"
+              className="field w-full"
+              aria-invalid={tried && !contactOk}
+            />
+          </div>
+          <div>
+            <FieldLabel htmlFor="edit-email">Email address</FieldLabel>
+            <input
+              id="edit-email"
+              type="email"
+              value={guestEmail}
+              onChange={(e) => setGuestEmail(e.target.value)}
+              placeholder="e.g. guest@example.com"
+              className="field w-full"
+              aria-invalid={tried && !contactOk}
+            />
+          </div>
+        </div>
+        {tried && contactValidation.error && (
+          <p role="alert" className="text-xs text-rose-400">
+            {contactValidation.error}
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-xs text-rose-400">
+            {error}
+          </p>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function MoveDialog({
+  stay,
+  busy = false,
+  onClose,
+  onConfirm,
+}: {
+  stay: StayRecord;
+  busy?: boolean;
+  onClose: () => void;
+  onConfirm: (toRoom: string, reason: string, roomType: string, roomTypeTag?: string) => void;
+}) {
+  const { state, currentHotelSlug } = useDemo();
+  const typed = Boolean(currentHotelSlug);
+  const reserved = new Set((state.frontDesk?.stays ?? []).filter((st) => st.status === 'expected').map((st) => st.room));
+  const candidates = useMemo(
+    () =>
+      (state.frontDesk?.rooms ?? [])
+        .filter((r) => !r.occupied && r.readiness === 'ready' && !r.dnd && r.no !== stay.room && !reserved.has(r.no))
+        .sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true })),
+    [state.frontDesk?.rooms, stay.room, reserved],
+  );
+
+  const computedRooms = useMemo(
+    () => getComputedRoomsAndFloors(state, undefined, currentHotelSlug).allRooms,
+    [state, currentHotelSlug],
+  );
+  const metaByRoom = useMemo(() => {
+    const m = new Map<string, { typeTag: string; typeFull: string }>();
+    computedRooms.forEach((r) => m.set(r.no, { typeTag: (r.typeTag || '').toUpperCase(), typeFull: r.typeFull || '' }));
+    return m;
+  }, [computedRooms]);
+
+  const [hotelRoomTypes, setHotelRoomTypes] = useState<RoomTypeDto[]>([]);
+  const [typesLoading, setTypesLoading] = useState(typed);
+  const [typesError, setTypesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!currentHotelSlug) return;
+    let cancelled = false;
+    fetchHotelRoomTypes(currentHotelSlug)
+      .then((t) => {
+        if (!cancelled) setHotelRoomTypes(t);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setTypesError(err instanceof Error ? err.message : 'Unable to load room types.');
+      })
+      .finally(() => {
+        if (!cancelled) setTypesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentHotelSlug]);
+
+  const typeOptions: RoomTypeDto[] = useMemo(() => {
+    if (typed) return hotelRoomTypes;
+    return ROOM_TYPES.map((t) => ({ tag: t.name, name: t.name, price: 0, roomCount: 0 }));
+  }, [typed, hotelRoomTypes]);
+
+  const [typeTag, setTypeTag] = useState('');
+  const [toRoom, setToRoom] = useState('');
+  const [includeReason, setIncludeReason] = useState(true);
+  const [reason, setReason] = useState(MOVE_REASONS[0]);
+
+  const activeType = useMemo(() => {
+    if (typeTag) {
+      return typeOptions.find((t) => t.tag === typeTag) ?? typeOptions[0];
+    }
+    if (typed) {
+      const firstWithVacant = typeOptions.find((t) =>
+        candidates.some((r) => metaByRoom.get(r.no)?.typeTag === t.tag.toUpperCase()),
+      );
+      if (firstWithVacant) return firstWithVacant;
+    }
+    return typeOptions[0];
+  }, [typeTag, typeOptions, typed, candidates, metaByRoom]);
+
+  const roomsForType = useMemo(() => {
+    if (!typed) return candidates;
+    if (!activeType) return [];
+    const targetTag = activeType.tag.toUpperCase();
+    return candidates.filter((r) => {
+      const meta = metaByRoom.get(r.no);
+      return meta?.typeTag === targetTag || meta?.typeFull.toLowerCase() === activeType.name.toLowerCase();
+    });
+  }, [typed, candidates, activeType, metaByRoom]);
+
+  const activeRoom = roomsForType.some((r) => r.no === toRoom) ? toRoom : (roomsForType[0]?.no ?? '');
+  const resolvedTypeName = activeType?.name ?? stay.roomType;
+  const resolvedTypeTag = typed ? activeType?.tag : undefined;
 
   return (
     <Modal
@@ -1532,7 +2041,12 @@ function MoveDialog({ stay, busy = false, onClose, onConfirm }: { stay: StayReco
           <Button variant="subtle" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button variant="accent" iconLeft={ArrowRightLeft} disabled={!toRoom || busy} onClick={() => onConfirm(toRoom, reason, roomType)}>
+          <Button
+            variant="accent"
+            iconLeft={ArrowRightLeft}
+            disabled={!activeRoom || busy}
+            onClick={() => onConfirm(activeRoom, includeReason ? reason : '', resolvedTypeName, resolvedTypeTag)}
+          >
             {busy ? 'Moving...' : 'Confirm move'}
           </Button>
         </>
@@ -1544,36 +2058,100 @@ function MoveDialog({ stay, busy = false, onClose, onConfirm }: { stay: StayReco
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <FieldLabel htmlFor="move-room">New room</FieldLabel>
-              <select id="move-room" value={toRoom} onChange={(e) => pickRoom(e.target.value)} className="field w-full">
-                {candidates.map((r) => (
-                  <option key={r.no} value={r.no}>
-                    Room {r.no} · Floor {r.floor}
-                    {catalogTypeName(r.no) ? ` · ${catalogTypeName(r.no)}` : ''}
+              <FieldLabel htmlFor="move-type">Room type</FieldLabel>
+              <select
+                id="move-type"
+                value={activeType?.tag ?? ''}
+                onChange={(e) => {
+                  setTypeTag(e.target.value);
+                  setToRoom('');
+                }}
+                className="field w-full"
+                disabled={typeOptions.length === 0}
+              >
+                {typeOptions.length === 0 && (
+                  <option value="">{typesLoading ? 'Loading room types...' : 'No room types'}</option>
+                )}
+                {typeOptions.map((t) => (
+                  <option key={t.tag} value={t.tag}>
+                    {t.name}
+                    {typed && t.price > 0 ? ` · ${inr(t.price)} / night` : ''}
                   </option>
                 ))}
               </select>
             </div>
             <div>
-              <FieldLabel htmlFor="move-type">Room type</FieldLabel>
-              <select id="move-type" value={roomType} onChange={(e) => setRoomType(e.target.value)} className="field w-full">
-                {typeOptions.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
+              <FieldLabel htmlFor="move-room">New room (vacant)</FieldLabel>
+              <select
+                id="move-room"
+                value={activeRoom}
+                onChange={(e) => setToRoom(e.target.value)}
+                className="field w-full"
+                disabled={roomsForType.length === 0}
+              >
+                {roomsForType.length === 0 && <option value="">No vacant room of this type</option>}
+                {roomsForType.map((r) => (
+                  <option key={r.no} value={r.no}>
+                    Room {r.no} · Floor {r.floor}
+                    {!typed && catalogTypeName(r.no) ? ` · ${catalogTypeName(r.no)}` : ''}
                   </option>
                 ))}
               </select>
             </div>
           </div>
-          <div>
-            <FieldLabel htmlFor="move-reason">Reason</FieldLabel>
-            <select id="move-reason" value={reason} onChange={(e) => setReason(e.target.value)} className="field w-full">
-              {MOVE_REASONS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+          {typesError && (
+            <p role="alert" className="text-xs text-rose-400">
+              {typesError}
+            </p>
+          )}
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <label htmlFor="move-reason" className="text-xs font-medium text-mist-300">
+                Reason
+              </label>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeReason}
+                onClick={() => setIncludeReason((v) => !v)}
+                className="inline-flex items-center gap-2 text-[11px] font-medium text-mist-300 hover:text-white cursor-pointer"
+              >
+                <span>{includeReason ? 'Remove Reason' : 'Add Reason'}</span>
+                <span
+                  className={cn(
+                    'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors',
+                    includeReason
+                      ? 'border-amber-400/50 bg-amber-400/25'
+                      : 'border-white/15 bg-white/10',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'inline-block h-3.5 w-3.5 rounded-full transition-transform',
+                      includeReason ? 'translate-x-4 bg-amber-300' : 'translate-x-0.5 bg-mist-400',
+                    )}
+                  />
+                </span>
+              </button>
+            </div>
+            {includeReason ? (
+              <select
+                id="move-reason"
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="field h-10 w-full"
+              >
+                {MOVE_REASONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-xs text-mist-400">
+                Reason removed — room move will proceed without a reason note.
+              </p>
+            )}
           </div>
           <p className="text-xs text-mist-400">
             The old room&apos;s guest QR session is revoked immediately, the folio and open requests move with the guest, and Housekeeping receives a turnover task.
