@@ -373,7 +373,7 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
       return;
     }
     setScheduleError('');
-    const orderRef = placeRoomServiceOrder(room, orderLines, fullNotesParts.join('\n\n'), requestedServiceAt);
+    const orderRef = placeRoomServiceOrder(room, orderLines, fullNotesParts.join('\n\n'), requestedServiceAt, taxGst);
 
     setConfirmedOrderId(orderRef);
     setCartSheetOpen(false);
