@@ -129,20 +129,25 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       return;
     }
     let active = true;
-    fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
-      if (active) setDrawerDbOrders(orders);
-    });
-    fetchHotelInventory(currentHotelSlug).then((inv) => {
-      if (!active || !inv) return;
-      const match = (inv.allRooms || []).find((r) => r.no === drawerRoomNo);
-      if (match?.folioBalance) {
-        setDrawerLiveFolioBalance(match.folioBalance);
-      }
-    });
+    const syncDrawerData = () => {
+      fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
+        if (active) setDrawerDbOrders(orders);
+      });
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (!active || !inv) return;
+        const match = (inv.allRooms || []).find((r) => r.no === drawerRoomNo);
+        if (match?.folioBalance !== undefined) {
+          setDrawerLiveFolioBalance(match.folioBalance || '₹0.00 (Settled)');
+        }
+      });
+    };
+    syncDrawerData();
+    const timer = window.setInterval(syncDrawerData, 5000);
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
-  }, [drawerRoomNo, currentHotelSlug]);
+  }, [drawerRoomNo, drawerTab, currentHotelSlug]);
 
   // Quick Task Modal
   const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
@@ -1087,22 +1092,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                         </div>
                         <div className="flex items-center gap-1.5 text-right">
                           <span className="font-bold text-emerald-400 text-xs">
-                            {(() => {
-                              if (drawerLiveFolioBalance) {
-                                return drawerLiveFolioBalance;
-                              }
-                              const storeLines = state.folios?.[drawerRoom.no];
-                              if (storeLines && storeLines.length > 0) {
-                                const total = storeLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                                const paidLines = storeLines.filter((l) => l.paid).reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                                const paid = Math.max(paidLines, drawerRoom.stay?.paid ?? 0);
-                                const due = Math.max(0, Math.round((total - paid) * 100) / 100);
-                                return due > 0
-                                  ? `₹${due.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                                  : '₹0.00 (Settled)';
-                              }
-                              return drawerRoom.folioBalance ?? '₹0.00 (Settled)';
-                            })()}
+                            {drawerLiveFolioBalance ?? drawerRoom.folioBalance ?? '₹0.00 (Settled)'}
                           </span>
                           {drawerRoom.stay?.cardMask && (
                             <span className="text-[10px] text-mist-400 font-mono">
@@ -1303,24 +1293,59 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               {/* TAB 2: ITEMIZED FOLIO DETAIL VIEW */}
               {drawerTab === 'folio' && (() => {
                 const effectiveBalanceStr = drawerLiveFolioBalance ?? drawerRoom.folioBalance;
-                const fallbackNumericBalance = parseFloat(
+                const parsedLiveBalance = parseFloat(
                   String(effectiveBalanceStr || '').replace(/[^0-9.]/g, ''),
                 );
-                const baseLines: FolioLine[] = resolveStayFolioLines(
-                  state,
-                  drawerRoom.no,
-                  drawerRoom.stay,
-                  Number.isFinite(fallbackNumericBalance) ? fallbackNumericBalance : undefined,
-                );
+                const liveNumericBalance = Number.isFinite(parsedLiveBalance) ? parsedLiveBalance : 0;
+
+                const existingStoreLines = state.folios?.[drawerRoom.no] ?? [];
+                const paidLineIds = new Set(existingStoreLines.filter((l) => l.paid).map((l) => l.id));
+
                 const dbOrderLines: FolioLine[] = drawerDbOrders
-                  .filter((ord) => !baseLines.some((bl) => bl.label.includes(ord.orderRef) || (bl.label.includes(ord.itemsSummary) && Math.abs(bl.amount - ord.finalAmount) < 0.01)))
-                  .map((ord) => ({
-                    id: `db-order-${ord.id}`,
-                    label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
-                    amount: Number(ord.finalAmount) || 0,
-                    date: ord.createdAt,
-                  }));
-                const lines: FolioLine[] = [...baseLines, ...dbOrderLines];
+                  .filter((ord) => ord.addedToFolio !== false && !['Rejected', 'Cancelled'].includes(ord.status))
+                  .map((ord) => {
+                    const id = `db-order-${ord.id}`;
+                    return {
+                      id,
+                      label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
+                      amount: Number(ord.finalAmount) || 0,
+                      date: ord.createdAt,
+                      paid: paidLineIds.has(id),
+                    };
+                  });
+
+                const ordersTotal = Math.round(dbOrderLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+                const stayBaseBalance = Math.max(0, Math.round((liveNumericBalance - ordersTotal) * 100) / 100);
+
+                const stayLines: FolioLine[] = [];
+                if (stayBaseBalance > 0) {
+                  const earlyFee = drawerRoom.stay?.earlyCheckIn?.fee ?? 0;
+                  const tariffAmount = Math.max(0, Math.round((stayBaseBalance - earlyFee) * 100) / 100);
+                  if (tariffAmount > 0) {
+                    const id = `be-folio-${drawerRoom.no}`;
+                    stayLines.push({
+                      id,
+                      label: `${drawerRoom.typeFull || drawerRoom.typeTag || 'Room'} · Room Stay Tariff`,
+                      amount: tariffAmount,
+                      date: drawerRoom.stay?.arrival || 'Check-In',
+                      paid: paidLineIds.has(id),
+                    });
+                  }
+                  if (earlyFee > 0 && stayBaseBalance >= earlyFee) {
+                    const id = `be-early-${drawerRoom.no}`;
+                    stayLines.push({
+                      id,
+                      label: 'Early Check-In Fee',
+                      amount: earlyFee,
+                      date: drawerRoom.stay?.arrival || 'Check-In',
+                      paid: paidLineIds.has(id),
+                    });
+                  }
+                } else if (drawerDbOrders.length === 0 && !effectiveBalanceStr && existingStoreLines.length > 0) {
+                  stayLines.push(...resolveStayFolioLines(state, drawerRoom.no, drawerRoom.stay));
+                }
+
+                const lines: FolioLine[] = [...stayLines, ...dbOrderLines];
 
                 const formatInr = (n: number) =>
                   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1363,16 +1388,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   let balanceForBackend = '';
 
                   fdAction((s) => {
-                    const currentLines = resolveStayFolioLines(
-                      s,
-                      drawerRoom.no,
-                      drawerRoom.stay,
-                      Number.isFinite(fallbackNumericBalance) ? fallbackNumericBalance : undefined,
-                    );
                     const { result, nextBalanceLabel } = confirmFolioLinesPayment(
                       s,
                       drawerRoom.no,
-                      currentLines,
+                      lines,
                       ids,
                       nowLabel,
                     );
@@ -1381,6 +1400,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   });
 
                   setSelectedFolioIds({});
+                  if (balanceForBackend) {
+                    setDrawerLiveFolioBalance(balanceForBackend);
+                  }
 
                   if (currentHotelSlug && balanceForBackend) {
                     updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch(() => {
