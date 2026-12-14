@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { cn } from '@/lib/utils';
@@ -103,7 +104,22 @@ function FulfillerAppContent() {
     else if (rawParam.includes('house')) setFallbackDeptKey('housekeeping');
   }, [dbDeptKey, fallbackDeptKey, rawParam]);
 
-  const profile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const profile: FulfillerProfile = user?.fullName
+    ? {
+        ...baseProfile,
+        employeeName: user.fullName,
+        employeeId: user.employeeCode || baseProfile.employeeId,
+        email: user.email || baseProfile.email,
+        departmentName: user.departmentName || baseProfile.departmentName,
+        avatarInitials: user.fullName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((p) => p[0]?.toUpperCase() || '')
+          .join('') || baseProfile.avatarInitials,
+      }
+    : baseProfile;
 
   // Set persona on mount
   useEffect(() => {
@@ -128,14 +144,23 @@ function FulfillerAppContent() {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeTab, activeDeptKey]);
 
+  const seedItemIds = new Set([
+    ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+  ]);
+  const seedNotifIds = new Set((seedNotifications ?? []).map((n) => n.id));
+
   const activeTaskCount = tasks.filter(
     (t) =>
+      !(activeDeptKey === 'fnb' && seedItemIds.has(t.id)) &&
       taskMatchesFulfillerDept(t, activeDeptKey) &&
       isTaskAssignedToProfile(t, profile) &&
       (t.status === 'Assigned' || t.status === 'Accepted' || t.status === 'In progress'),
   ).length;
   const notifications = (state.notifications ?? []).filter(
     (n) =>
+      !(activeDeptKey === 'fnb' && seedNotifIds.has(n.id)) &&
       n.roleId === 'task_fulfiller' &&
       (n.department
         ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)

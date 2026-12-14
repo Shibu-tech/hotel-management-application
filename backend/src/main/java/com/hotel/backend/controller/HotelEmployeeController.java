@@ -28,6 +28,7 @@ public class HotelEmployeeController {
     }
 
     @GetMapping
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
     public ResponseEntity<List<EmployeeDto>> listEmployees(@PathVariable String slug) {
         return ResponseEntity.ok(employeeService.listEmployees(slug));
     }
