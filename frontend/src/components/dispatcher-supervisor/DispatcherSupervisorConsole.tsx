@@ -93,6 +93,7 @@ export function DispatcherSupervisorConsole() {
     acknowledgeShiftHandover,
     updateStaffAvailability,
     updateStaffCapacity,
+    syncRegisteredStaffAccounts,
     markNotificationRead,
     clearAllNotifications,
   } = useDemo();
@@ -278,28 +279,39 @@ export function DispatcherSupervisorConsole() {
     return [...dbOrderTasks, ...localTasks.filter((t) => !(t.ref && dbRefs.has(t.ref)))];
   }, [state.items.department_dispatcher_supervisor, state.items.department_dispatcher, currentDept, dbOrders, seedItemIds]);
 
+  const registeredStaffList = useMemo(() => {
+    if (currentDept !== 'Food & Beverages') return null;
+    return dbEmployees
+      .filter((emp) => emp.active)
+      .map((emp): StaffAccount => ({
+        id: `emp-${emp.id}`,
+        employeeId: emp.employeeCode || `EMP-${emp.id}`,
+        name: emp.fullName,
+        email: emp.email,
+        roleId: emp.role === 'SUPERVISOR' ? 'department_dispatcher_supervisor' : 'task_fulfiller',
+        department: (emp.departmentName as DispatcherDepartment) || 'Food & Beverages',
+        floorZone: 'Dining & Kitchen',
+        shift: 'Day',
+        status: emp.active ? 'active' : 'inactive',
+        financialLimit: 0,
+        createdAt: emp.createdAt || new Date().toISOString(),
+        availability: 'on_duty',
+      }))
+      .filter(isStaffInActiveDept);
+  }, [dbEmployees, currentDept]);
+
+  useEffect(() => {
+    if (currentDept === 'Food & Beverages' && registeredStaffList) {
+      syncRegisteredStaffAccounts('Food & Beverages', registeredStaffList);
+    }
+  }, [currentDept, registeredStaffList, syncRegisteredStaffAccounts]);
+
   const staffList = useMemo(() => {
     if (currentDept === 'Food & Beverages') {
-      return dbEmployees
-        .filter((emp) => emp.active)
-        .map((emp): StaffAccount => ({
-          id: `emp-${emp.id}`,
-          employeeId: emp.employeeCode || `EMP-${emp.id}`,
-          name: emp.fullName,
-          email: emp.email,
-          roleId: emp.role === 'SUPERVISOR' ? 'department_dispatcher_supervisor' : 'task_fulfiller',
-          department: (emp.departmentName as DispatcherDepartment) || 'Food & Beverages',
-          floorZone: 'Dining & Kitchen',
-          shift: 'Day',
-          status: emp.active ? 'active' : 'inactive',
-          financialLimit: 0,
-          createdAt: emp.createdAt || new Date().toISOString(),
-          availability: 'on_duty',
-        }))
-        .filter(isStaffInActiveDept);
+      return registeredStaffList ?? [];
     }
     return (state.staffAccounts ?? []).filter(isStaffInActiveDept);
-  }, [state.staffAccounts, dbEmployees, currentDept, allTasks]);
+  }, [state.staffAccounts, registeredStaffList, currentDept]);
 
   const incidents = useMemo(
     () =>
@@ -603,7 +615,7 @@ export function DispatcherSupervisorConsole() {
 
           {currentDept === 'Housekeeping' && activeTab === 'queue' && <StaffRoomServiceRequests />}
           {currentDept === 'Housekeeping' && activeTab === 'blockers' && <StaffRoomServiceRequests escalationsOnly />}
-          {activeTab === 'queue' && <DispatcherQueueTab tasks={allTasks} activeDept={currentDept} />}
+          {activeTab === 'queue' && <DispatcherQueueTab tasks={allTasks} activeDept={currentDept} staffList={staffList} />}
 
           {activeTab === 'rooms' && (
             <SupervisorRoomsTab

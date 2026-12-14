@@ -1899,6 +1899,7 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
         <AssignTaskModal
           task={reassignModalTask}
           department={department}
+          staffList={staffAccounts}
           lockDepartment={true}
           onClose={() => setReassignModalTask(null)}
         />
