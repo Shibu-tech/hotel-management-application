@@ -495,6 +495,7 @@ interface DemoApi {
   toggleRoutingRule: (ruleId: string) => void;
   updateStaffAvailability: (staffId: string, availability: 'on_duty' | 'break' | 'off_duty') => void;
   updateStaffCapacity: (staffId: string, maxWorkload: number) => void;
+  syncRegisteredStaffAccounts: (department: DispatcherDepartment, staff: StaffAccount[]) => void;
   /** Department Manager & Duty Manager Operations APIs */
   reviewResourceRequest: (requestId: string, action: 'approve' | 'reject', reviewNotes?: string) => void;
   createResourceRequest: (request: Omit<ResourceRequest, 'id' | 'requestedAt' | 'status'>) => void;
@@ -4077,6 +4078,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [notify, recordAuditEvent],
   );
 
+  const syncRegisteredStaffAccounts = useCallback<DemoApi['syncRegisteredStaffAccounts']>(
+    (department, staff) => {
+      setState((prev) => {
+        const matchesDept = (deptStr: string) => {
+          const d = (deptStr || '').toLowerCase();
+          if (department === 'Food & Beverages') {
+            return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
+          }
+          if (department === 'Housekeeping') return d.includes('house');
+          if (department === 'Wellness') return d.includes('spa') || d.includes('wellness');
+          if (department === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
+          return false;
+        };
+        const others = (prev.staffAccounts ?? []).filter((s) => !matchesDept(s.department));
+        return {
+          ...prev,
+          staffAccounts: [...others, ...staff],
+        };
+      });
+    },
+    [],
+  );
+
   const updateStaffCapacity = useCallback<DemoApi['updateStaffCapacity']>(
     (staffId, maxWorkload) => {
       const validLoad = Math.max(1, Math.min(20, Math.round(maxWorkload)));
@@ -7542,6 +7566,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleRoutingRule,
       updateStaffAvailability,
       updateStaffCapacity,
+      syncRegisteredStaffAccounts,
       reviewResourceRequest,
       createResourceRequest,
       submitShiftHandover,
@@ -7673,6 +7698,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleRoutingRule,
       updateStaffAvailability,
       updateStaffCapacity,
+      syncRegisteredStaffAccounts,
       reviewResourceRequest,
       createResourceRequest,
       submitShiftHandover,
