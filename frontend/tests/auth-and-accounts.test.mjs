@@ -564,8 +564,10 @@ describe('8. Live QR Base URL, Clean Vacant Rooms, Room Drawer Contact Copy & Qu
     assert.doesNotMatch(roomsSrc, /\+1 \(555\) 782-1920/);
     assert.doesNotMatch(roomsSrc, /guest@voyageur\.com/);
 
-    assert.match(roomsSrc, /handleCopyContact\('phone', drawerRoom\.guestPhone\)/);
-    assert.match(roomsSrc, /handleCopyContact\('email', drawerRoom\.guestEmail\)/);
+    assert.match(roomsSrc, /const displayPhone = drawerRoom\.guestPhone \|\| drawerRoom\.stay\?\.guestPhone;/);
+    assert.match(roomsSrc, /const displayEmail = drawerRoom\.guestEmail \|\| drawerRoom\.stay\?\.guestEmail;/);
+    assert.match(roomsSrc, /handleCopyContact\('phone', displayPhone\)/);
+    assert.match(roomsSrc, /handleCopyContact\('email', displayEmail\)/);
     assert.match(roomsSrc, /Registered Guest Details/);
   });
 
@@ -645,8 +647,8 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.match(staysSrc, /label: 'Arrived'/);
     assert.doesNotMatch(staysSrc, /QR Portal Active/);
     assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
-    assert.match(staysSrc, /folioBalance:\s*price/);
-    assert.match(fdSrc, /Fixed Room Tariff/);
+    assert.match(staysSrc, /folioBalance:\s*roomChargeForNights/);
+    assert.match(fdSrc, /Room Tariff/);
     assert.match(fdSrc, /Early Check-In Fee/);
     assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
     assert.match(storeSrc, /be-folio-/);
@@ -693,5 +695,66 @@ describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hote
     assert.match(lfSrc, /isDemoHotel \? INITIAL_CLAIMS : \[\]/);
     assert.match(notifSrc, /isDemoHotel \? INITIAL_NOTIFICATIONS : \[\]/);
     assert.match(remSrc, /isDemoHotel \? \[/);
+  });
+
+  it('StaysPanel shows checked-out stays in Departures, supports Edit Contact & backend Room Types in Move Room, and RoomsPanel clears checked-out details', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const invSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+    const apiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/hotelStaysApi.ts'), 'utf8');
+
+    assert.match(staysSrc, /f === 'departures'\)\s*return st\.status === 'checked_out'/);
+    assert.match(staysSrc, /function EditContactDialog\(/);
+    assert.match(staysSrc, /updateHotelStayContact\(/);
+    assert.match(staysSrc, /function MoveDialog[\s\S]*?fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /toTypeTag:\s*roomTypeTag/);
+    assert.match(fdSrc, /export function updateStayContact\(/);
+    assert.match(fdSrc, /delete nextFolios\[stay\.room\]/);
+    assert.match(apiSrc, /export async function updateHotelStayContact\(/);
+    assert.doesNotMatch(roomsSrc, /Post-Departure Turnover Management/);
+    assert.match(invSrc, /const previousGuest = undefined;/);
+  });
+
+  it('StaysPanel includes Manage ID Types confirm-delete popup, StayDetailDialog with Folio link, check-in/out date pickers & multi-night pricing, and Room Overview email fallback', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    // 1. Manage ID types popup + confirm delete dialog
+    assert.match(staysSrc, /aria-label="Manage ID Types"/);
+    assert.match(staysSrc, /aria-label="Confirm ID type delete"/);
+    assert.match(staysSrc, /Confirm Delete/);
+
+    // 2. Clickable stay row -> StayDetailDialog with Folio button + historical folio support
+    assert.match(staysSrc, /onDialog\('detail'\)/);
+    assert.match(staysSrc, /function StayDetailDialog\(/);
+    assert.match(staysSrc, /Settled Folio Record/);
+    assert.match(fdSrc, /folioHistory\s*\}/);
+
+    // 3. Check-in / Check-out date inputs + multi-night pricing
+    assert.match(staysSrc, /id="add-checkin-date"/);
+    assert.match(staysSrc, /id="add-checkout-date"/);
+    assert.match(staysSrc, /const roomChargeForNights = price \* stayNights;/);
+
+    // 4. Email fallback in EditContactDialog & RoomsPanel Overview
+    assert.match(staysSrc, /stay\.guestEmail \|\| customRoom\?\.guestEmail/);
+    assert.match(roomsSrc, /drawerRoom\.guestEmail \|\| drawerRoom\.stay\?\.guestEmail/);
+  });
+
+  it('MoveDialog supports toggling Reason on/off, Guest ID Verification aligns controls, and bookings/store sync multi-night folios cleanly', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const invSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
+    const bookingsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/bookings.ts'), 'utf8');
+
+    assert.match(bookingsSrc, /export function parseFlexibleDateIso\(/);
+    assert.match(bookingsSrc, /export function inferStayNights\(/);
+    assert.match(staysSrc, /Remove Reason/);
+    assert.match(staysSrc, /Add Reason/);
+    assert.match(staysSrc, /role="switch"/);
+    assert.match(staysSrc, /className="field h-10 w-full"/);
+    assert.match(storeSrc, /Math\.abs\(existingUnpaidSum - numericBalance\) <= 0\.01/);
+    assert.match(invSrc, /stayCharges\.length > 0/);
   });
 });

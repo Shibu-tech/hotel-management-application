@@ -8,9 +8,15 @@ import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.User;
+import com.hotel.backend.repository.DepartmentRepository;
+import com.hotel.backend.repository.DishRepository;
+import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -39,7 +45,13 @@ class GuestOrderIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private GuestOrderRepository guestOrderRepository;
+    @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
+    @Autowired private DishRepository dishRepository;
     @Autowired private RoomRepository roomRepository;
+    @Autowired private RoomTypeRepository roomTypeRepository;
+    @Autowired private GuestIdTypeRepository guestIdTypeRepository;
+    @Autowired private FloorRepository floorRepository;
+    @Autowired private DepartmentRepository departmentRepository;
     @Autowired private HotelRepository hotelRepository;
     @Autowired private UserRepository userRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -50,8 +62,14 @@ class GuestOrderIntegrationTest {
     @BeforeEach
     void setup() {
         guestOrderRepository.deleteAll();
+        roomServiceRequestRepository.deleteAll();
+        dishRepository.deleteAll();
         roomRepository.deleteAll();
+        roomTypeRepository.deleteAll();
+        guestIdTypeRepository.deleteAll();
+        floorRepository.deleteAll();
         userRepository.deleteAll();
+        departmentRepository.deleteAll();
         hotelRepository.deleteAll();
 
         hotel = new Hotel();
@@ -156,7 +174,7 @@ class GuestOrderIntegrationTest {
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].finalAmount", is(950.00)));
 
-        Room updatedRoom = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), "101").orElseThrow();
+        Room updatedRoom = roomRepository.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
         assertEquals("₹1,950.00", updatedRoom.getFolioBalance());
 
         // 4. Guest checks out via Front Desk/GM -> guest portal loses access, order archived from guest view but kept in hotel DB

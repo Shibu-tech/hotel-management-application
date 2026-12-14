@@ -71,6 +71,57 @@ export function parseDemoDay(label?: string): string | null {
   return `${DEMO_YEAR}-${String(MO.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
 
+/** Parses ISO, "Fri 23 Oct", or "Nov 06, 2026" date labels into an ISO date string. */
+export function parseFlexibleDateIso(raw?: string): string | null {
+  if (!raw) return null;
+  const iso = /(\d{4}-\d{2}-\d{2})/.exec(raw);
+  if (iso && isIsoDate(iso[1])) return iso[1];
+
+  const mdy = /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(raw);
+  if (mdy) {
+    const monIdx = MO.findIndex((m) => m.toLowerCase() === mdy[1].toLowerCase());
+    if (monIdx >= 0) {
+      const year = mdy[3] ?? String(DEMO_YEAR);
+      const isoCand = `${year}-${String(monIdx + 1).padStart(2, '0')}-${mdy[2].padStart(2, '0')}`;
+      if (isIsoDate(isoCand)) return isoCand;
+    }
+  }
+
+  const dm = /(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+(\d{4}))?/i.exec(raw);
+  if (dm) {
+    const monIdx = MO.findIndex((m) => m.toLowerCase() === dm[2].toLowerCase());
+    if (monIdx >= 0) {
+      const year = dm[3] ?? String(new Date().getFullYear());
+      const isoCand = `${year}-${String(monIdx + 1).padStart(2, '0')}-${dm[1].padStart(2, '0')}`;
+      if (isIsoDate(isoCand)) return isoCand;
+    }
+  }
+  return null;
+}
+
+/** Resolves stay nights from date range first, then duration label, defaulting to fallbackNights. */
+export function inferStayNights(
+  duration?: string,
+  checkInDate?: string,
+  checkOutDate?: string,
+  fallbackNights = 1,
+): number {
+  const inIso = parseFlexibleDateIso(checkInDate);
+  const outIso = parseFlexibleDateIso(checkOutDate);
+  if (inIso && outIso) {
+    const diff = nightsBetween(inIso, outIso);
+    if (Number.isFinite(diff) && diff >= 1 && diff <= 365) return diff;
+  }
+  const nightMatch = /(\d+)\s*night/i.exec(String(duration || ''));
+  if (nightMatch) {
+    const parsed = parseInt(nightMatch[1], 10);
+    if (Number.isFinite(parsed) && parsed > 0 && parsed <= 365) return parsed;
+  }
+  const anyInt = parseInt(String(duration || '').replace(/\D+/g, ''), 10);
+  if (Number.isFinite(anyInt) && anyInt > 0 && anyInt <= 365) return anyInt;
+  return fallbackNights;
+}
+
 /* --------------------------------------------------------------------- */
 /* Search query (shared by the home search, explorer, detail and booking) */
 /* --------------------------------------------------------------------- */

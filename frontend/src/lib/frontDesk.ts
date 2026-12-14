@@ -22,7 +22,7 @@ import type {
   SyncIssue,
   WorkItem,
 } from '@/types/demo';
-import { DEMO_TODAY, addDays, fmtDay, settleBookingFromSync } from '@/lib/bookings';
+import { DEMO_TODAY, addDays, fmtDay, nightsBetween, settleBookingFromSync } from '@/lib/bookings';
 import { EARLY_CHECKIN_FEE, roomByNo, roomTypeById } from '@/lib/hotelCatalog';
 
 export type FdResult = { next: DemoState; message: string } | { error: string };
@@ -123,9 +123,20 @@ export function checkoutBlockers(s: DemoState, stay: StayRecord): string[] {
   return blockers;
 }
 
+export function realTodayIso(): string {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
+
+export function effectiveTodayIso(): string {
+  const real = realTodayIso();
+  return real > DEMO_TODAY ? real : DEMO_TODAY;
+}
+
 /** F21: Front Desk may only check a guest into an inspected, ready, vacant room. */
 export function checkInBlocker(s: DemoState, stay: StayRecord): string | null {
-  if (stay.arrivalDate && stay.arrivalDate > DEMO_TODAY) return `Arrives ${fmtDay(stay.arrivalDate)}. Check-in opens on the day of arrival.`;
+  if (stay.arrivalDate && stay.arrivalDate > effectiveTodayIso()) return `Arrives ${fmtDay(stay.arrivalDate)}. Check-in opens on the day of arrival.`;
   if (!stay.idChecked) return 'Verify the guest ID and pre-check-in first (F08).';
   const room = s.frontDesk.rooms.find((r) => r.no === stay.room);
   if (!room) return `Room ${stay.room} is not in the room inventory.`;
@@ -301,6 +312,9 @@ export function resolveStayFolioLines(
   stay?: StayRecord,
   fallbackNumericBalance?: number,
 ): FolioLine[] {
+  if (stay?.status === 'checked_out' && stay.folioHistory && stay.folioHistory.length > 0) {
+    return stay.folioHistory;
+  }
   const storeLines = s.folios?.[roomNo] ?? [];
   if (storeLines.length > 0) return storeLines;
   const arrivalCharges: FolioLine[] = (stay?.charges ?? []).map((c, idx) => ({
@@ -405,10 +419,24 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
   if (stay.status !== 'in_house') return { error: `${stay.guest} is not in house.` };
   const blockers = checkoutBlockers(s, stay);
   if (blockers.length > 0) return { error: blockers[0] };
+  const folioHistory = resolveStayFolioLines(s, stay.room, stay).map((l) => ({
+    ...l,
+    paid: true,
+    paidAt: l.paidAt ?? nowLabel(),
+  }));
+  const nextFolios = { ...s.folios };
+  delete nextFolios[stay.room];
+  const checkedOutFd = markCheckedOut(s.frontDesk, stay.room);
   return {
     next: {
       ...s,
-      frontDesk: markCheckedOut(s.frontDesk, stay.room),
+      folios: nextFolios,
+      frontDesk: {
+        ...checkedOutFd,
+        stays: checkedOutFd.stays.map((st) =>
+          st.id === stayId && folioHistory.length > 0 ? { ...st, folioHistory } : st,
+        ),
+      },
       customRooms: patchCustomRoom(s.customRooms, stay.room, {
         occupied: false,
         readiness: 'dirty',
@@ -421,6 +449,12 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
         checkInDate: undefined,
         checkOutDate: undefined,
         duration: undefined,
+        folioBalance: undefined,
+        idDocType: undefined,
+        idDocNumber: undefined,
+        idVerified: false,
+        earlyCheckIn: false,
+        earlyCheckInFee: 0,
         vip: false,
         vipTier: undefined,
       }),
@@ -432,21 +466,74 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
   };
 }
 
+export function updateStayContact(
+  s: DemoState,
+  stayId: string,
+  rawEmail?: string,
+  rawPhone?: string,
+): FdResult {
+  const stay = s.frontDesk.stays.find((x) => x.id === stayId);
+  if (!stay) return { error: 'Stay not found.' };
+  if (stay.status === 'checked_out') return { error: 'Cannot edit contact for a checked-out stay.' };
+  const contact = validateStayContact(rawEmail, rawPhone);
+  if (contact.error) return { error: contact.error };
+
+  const contactClash = s.frontDesk.stays.find(
+    (st) =>
+      st.id !== stayId &&
+      st.status !== 'checked_out' &&
+      ((contact.email && stayEmailsMatch(st.guestEmail, contact.email)) ||
+        (contact.phone && stayPhonesMatch(st.guestPhone, contact.phone))),
+  );
+  if (contactClash) {
+    return {
+      error: `This email or phone number is already registered to Room ${contactClash.room} (${contactClash.guest}).`,
+    };
+  }
+
+  return {
+    next: {
+      ...s,
+      frontDesk: {
+        ...s.frontDesk,
+        stays: patchStay(s.frontDesk.stays, stayId, {
+          guestEmail: contact.email,
+          guestPhone: contact.phone,
+        }),
+      },
+      customRooms: patchCustomRoom(s.customRooms, stay.room, {
+        guestEmail: contact.email,
+        guestPhone: contact.phone,
+      }),
+      feed: feedWith(s, 'Front Desk', `Updated guest contact · ${stay.guest} · Room ${stay.room}`),
+    },
+    message: `Contact details updated for ${stay.guest} (Room ${stay.room}).`,
+  };
+}
+
 /* --------------------------------------------------------------------- */
 /* Room move                                                             */
 /* --------------------------------------------------------------------- */
 
-export function moveRoom(s: DemoState, stayId: string, toRoom: string, reason: string, roomType?: string): FdResult {
+export function moveRoom(
+  s: DemoState,
+  stayId: string,
+  toRoom: string,
+  reason = '',
+  roomType?: string,
+  roomTypeTag?: string,
+): FdResult {
   const stay = s.frontDesk.stays.find((x) => x.id === stayId);
   if (!stay) return { error: 'Stay not found.' };
   if (stay.status !== 'in_house') return { error: 'Only in-house guests can be moved.' };
-  if (reason.trim().length < 3) return { error: 'Enter a reason for the room move.' };
+  const cleanReason = reason.trim();
   const target = s.frontDesk.rooms.find((r) => r.no === toRoom);
   if (!target) return { error: 'Choose a destination room.' };
   if (target.occupied || target.readiness !== 'ready' || target.dnd) {
     return { error: `Room ${toRoom} is not vacant and inspected, so it cannot be assigned.` };
   }
   const from = stay.room;
+  const fromCustom = (s.customRooms ?? []).find((cr) => cr.no === from);
 
   const items = { ...s.items };
   (Object.keys(items) as RoleId[]).forEach((roleId) => {
@@ -485,6 +572,12 @@ export function moveRoom(s: DemoState, stayId: string, toRoom: string, reason: s
           checkInDate: undefined,
           checkOutDate: undefined,
           duration: undefined,
+          folioBalance: undefined,
+          idDocType: undefined,
+          idDocNumber: undefined,
+          idVerified: false,
+          earlyCheckIn: false,
+          earlyCheckInFee: 0,
           vip: false,
           vipTier: undefined,
         }),
@@ -492,18 +585,28 @@ export function moveRoom(s: DemoState, stayId: string, toRoom: string, reason: s
         {
           occupied: true,
           badgeStatus: 'OCCUPIED',
+          ...(roomTypeTag ? { typeTag: roomTypeTag } : {}),
+          ...(roomType ? { typeFull: roomType.trim() } : {}),
           guestName: stay.guest,
           guestPhone: stay.guestPhone,
           guestEmail: stay.guestEmail,
           bookingRef: stay.bookingRef,
           checkInDate: stay.arrival,
           checkOutDate: stay.departure,
+          folioBalance: fromCustom?.folioBalance,
+          idDocType: stay.idDocType,
+          idDocNumber: stay.idDocNumber,
+          idVerified: stay.idChecked,
           vip: Boolean(stay.vip),
           vipTier: stay.vipTier,
         },
       ),
       revokedRooms: [...s.revokedRooms.filter((r) => r !== toRoom), ...(s.revokedRooms.includes(from) ? [] : [from])],
-      feed: feedWith(s, 'Front Desk', `Room move · ${stay.guest} · ${from} → ${toRoom} · ${reason.trim()} · old session revoked`),
+      feed: feedWith(
+        s,
+        'Front Desk',
+        `Room move · ${stay.guest} · ${from} → ${toRoom}${cleanReason ? ` · ${cleanReason}` : ''} · old session revoked`,
+      ),
     },
     message: `${stay.guest} moved ${from} → ${toRoom}. Room ${from} session revoked, folio carried over.`,
   };
@@ -612,6 +715,9 @@ export interface AddStayInput {
   category: StayCategory;
   /** arrivals only */
   roomStatus: 'ready' | 'inspection_pending';
+  arrivalDate?: string;
+  departureDate?: string;
+  nights?: number;
   idDocType?: string;
   idDocNumber?: string;
   earlyCheckIn: boolean;
@@ -647,9 +753,16 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
 
   const arriving = input.category === 'arriving';
   const departing = input.category === 'departing';
-  const arrivalIso = arriving ? DEMO_TODAY : addDays(DEMO_TODAY, departing ? -2 : -1);
-  const departureIso = departing ? DEMO_TODAY : addDays(DEMO_TODAY, 2);
-  const nights = arriving || departing ? 2 : 3;
+  const todayIso = realTodayIso();
+  const arrivalIso = input.arrivalDate || (arriving ? todayIso : addDays(todayIso, departing ? -2 : -1));
+  const departureIso = input.departureDate || (departing ? todayIso : addDays(arrivalIso, 2));
+  const computedNights = nightsBetween(arrivalIso, departureIso);
+  const nights =
+    input.nights && input.nights > 0
+      ? input.nights
+      : Number.isFinite(computedNights) && computedNights > 0
+        ? computedNights
+        : 1;
   const docType = (input.idDocType ?? '').trim();
   const docNumber = (input.idDocNumber ?? '').trim();
   if (!arriving && (!docType || !docNumber)) {
@@ -662,7 +775,10 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
 
   const chargeItems: Array<{ label: string; amount: number }> = [];
   if (baseBalance > 0) {
-    chargeItems.push({ label: `${input.roomType.trim()} · Fixed Room Tariff`, amount: baseBalance });
+    chargeItems.push({
+      label: `${input.roomType.trim()} (${nights} night${nights === 1 ? '' : 's'}) · Room Tariff`,
+      amount: baseBalance,
+    });
   }
   if (earlyFee > 0) {
     chargeItems.push({ label: 'Early Check-In Fee', amount: earlyFee });
@@ -720,7 +836,9 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
       customRooms: patchCustomRoom(s.customRooms, rec.no, {
         occupied: !arriving,
         readiness: arriving ? input.roomStatus : 'ready',
-        badgeStatus: arriving ? 'READY' : 'OCCUPIED',
+        badgeStatus: arriving
+          ? (input.roomStatus === 'inspection_pending' ? 'INSPECTION PENDING' : 'READY')
+          : 'OCCUPIED',
         typeFull: input.roomType.trim(),
         folioBalance: totalBalance > 0
           ? `₹${totalBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -731,7 +849,7 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
         bookingRef: stay.bookingRef,
         checkInDate: stay.arrival,
         checkOutDate: stay.departure,
-        duration: `${nights} Nights · ${stay.guests ?? 1} Guest`,
+        duration: `${nights} Night${nights === 1 ? '' : 's'} · ${stay.guests ?? 1} Guest${(stay.guests ?? 1) === 1 ? '' : 's'}`,
         guestsCount: stay.guests ?? 1,
         vip: Boolean(input.vip),
       }),

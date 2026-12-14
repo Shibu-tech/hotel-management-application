@@ -2,6 +2,7 @@ package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.RoomDto;
+import com.hotel.backend.dto.UpdateStayContactRequest;
 import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.service.HotelStayService;
@@ -64,5 +65,13 @@ public class HotelStayController {
             @PathVariable String roomNumber,
             @Valid @RequestBody VerifyStayIdRequest request) {
         return ResponseEntity.ok(hotelStayService.verifyStayId(slug, roomNumber, request));
+    }
+
+    @PatchMapping("/{roomNumber}/contact")
+    public ResponseEntity<RoomDto> updateStayContact(
+            @PathVariable String slug,
+            @PathVariable String roomNumber,
+            @RequestBody UpdateStayContactRequest request) {
+        return ResponseEntity.ok(hotelStayService.updateStayContact(slug, roomNumber, request));
     }
 }

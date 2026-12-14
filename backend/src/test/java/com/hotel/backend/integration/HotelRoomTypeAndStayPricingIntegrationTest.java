@@ -13,6 +13,7 @@ import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.DishRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
+import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
@@ -49,6 +50,7 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @Autowired private RoomTypeRepository roomTypeRepository;
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private DishRepository dishRepository;
+    @Autowired private GuestOrderRepository guestOrderRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private DepartmentRepository departmentRepository;
     @Autowired private PasswordEncoder passwordEncoder;
@@ -59,6 +61,7 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        guestOrderRepository.deleteAll();
         roomServiceRequestRepository.deleteAll();
         dishRepository.deleteAll();
         roomRepository.deleteAll();
@@ -243,7 +246,35 @@ class HotelRoomTypeAndStayPricingIntegrationTest {
                 .andExpect(jsonPath("$.occupied").value(true))
                 .andExpect(jsonPath("$.idVerified").value(true))
                 .andExpect(jsonPath("$.earlyCheckIn").value(true))
+                .andExpect(jsonPath("$.duration").value("1 Night · 1 Guest"))
                 .andExpect(jsonPath("$.folioBalance").value("\u20B99700.00"));
+
+        // 6b. Check out 201 and re-book with Check-In & Check-Out dates (3 nights, no explicit nights/duration) -> DB computes 3 Nights * 8200 = ₹24600.00
+        mockMvc.perform(post("/api/hotels/grand-meridian/stays/201/check-out")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue()))
+                .andExpect(status().isOk());
+
+        UpsertStayRequest multiNightReq = new UpsertStayRequest();
+        multiNightReq.setRoomNumber("201");
+        multiNightReq.setFloor(2);
+        multiNightReq.setTypeTag("KNG");
+        multiNightReq.setGuestName("Rohan Verma");
+        multiNightReq.setGuestPhone("+91 98111 22334");
+        multiNightReq.setCategory("in_house");
+        multiNightReq.setIdDocType("Passport");
+        multiNightReq.setIdDocNumber("P998877");
+        multiNightReq.setCheckInDate("Mon 14 Dec");
+        multiNightReq.setCheckOutDate("Thu 17 Dec");
+
+        mockMvc.perform(post("/api/hotels/grand-meridian/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(multiNightReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duration").value("3 Nights · 1 Guest"))
+                .andExpect(jsonPath("$.folioBalance").value("\u20B924600.00"));
 
         // 7. Check out, GM deletes room, then GM deletes room type cleanly
         mockMvc.perform(post("/api/hotels/grand-meridian/stays/201/check-out")

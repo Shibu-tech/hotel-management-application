@@ -25,6 +25,7 @@ public class UpsertStayRequest {
     private String checkInDate;
     private String checkOutDate;
     private String duration;
+    private Integer nights;
     private String bookingRef;
     private String folioBalance;
     private boolean vip;
@@ -70,6 +71,9 @@ public class UpsertStayRequest {
 
     public String getDuration() { return duration; }
     public void setDuration(String duration) { this.duration = duration; }
+
+    public Integer getNights() { return nights; }
+    public void setNights(Integer nights) { this.nights = nights; }
 
     public String getBookingRef() { return bookingRef; }
     public void setBookingRef(String bookingRef) { this.bookingRef = bookingRef; }

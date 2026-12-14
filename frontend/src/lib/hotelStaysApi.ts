@@ -13,6 +13,7 @@ export interface UpsertStayPayload {
   checkInDate?: string;
   checkOutDate?: string;
   duration?: string;
+  nights?: number;
   bookingRef?: string;
   folioBalance?: string;
   vip?: boolean;
@@ -94,6 +95,21 @@ export async function updateHotelFolioBalance(
     {
       method: 'PATCH',
       body: JSON.stringify({ folioBalance }),
+    },
+  );
+  return parseApiJson(res);
+}
+
+export async function updateHotelStayContact(
+  slug: string,
+  roomNumber: string,
+  payload: { guestEmail?: string; guestPhone?: string },
+): Promise<unknown> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/stays/${encodeURIComponent(roomNumber)}/contact`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     },
   );
   return parseApiJson(res);

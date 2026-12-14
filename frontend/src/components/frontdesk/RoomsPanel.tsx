@@ -945,6 +945,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                       </div>
 
                       {/* Key Registered Stay Details Grid */}
+                      {(() => {
+                        const displayPhone = drawerRoom.guestPhone || drawerRoom.stay?.guestPhone;
+                        const displayEmail = drawerRoom.guestEmail || drawerRoom.stay?.guestEmail;
+                        return (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                         {/* Phone Number with Copy Button */}
                         <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
@@ -953,10 +957,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                               <Phone className="h-3 w-3 text-cyan-400" />
                               Contact Phone
                             </span>
-                            {drawerRoom.guestPhone && (
+                            {displayPhone && (
                               <button
                                 type="button"
-                                onClick={() => handleCopyContact('phone', drawerRoom.guestPhone)}
+                                onClick={() => handleCopyContact('phone', displayPhone)}
                                 title="Copy phone number"
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
                               >
@@ -974,13 +978,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                               </button>
                             )}
                           </div>
-                          {drawerRoom.guestPhone ? (
+                          {displayPhone ? (
                             <a
-                              href={`tel:${drawerRoom.guestPhone}`}
+                              href={`tel:${displayPhone}`}
                               className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
-                              title={drawerRoom.guestPhone}
+                              title={displayPhone}
                             >
-                              {drawerRoom.guestPhone}
+                              {displayPhone}
                             </a>
                           ) : (
                             <span className="text-[11px] italic text-mist-500 block">Not provided</span>
@@ -994,10 +998,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                               <Mail className="h-3 w-3 text-cyan-400" />
                               Email Address
                             </span>
-                            {drawerRoom.guestEmail && (
+                            {displayEmail && (
                               <button
                                 type="button"
-                                onClick={() => handleCopyContact('email', drawerRoom.guestEmail)}
+                                onClick={() => handleCopyContact('email', displayEmail)}
                                 title="Copy email address"
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
                               >
@@ -1015,13 +1019,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                               </button>
                             )}
                           </div>
-                          {drawerRoom.guestEmail ? (
+                          {displayEmail ? (
                             <a
-                              href={`mailto:${drawerRoom.guestEmail}`}
+                              href={`mailto:${displayEmail}`}
                               className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
-                              title={drawerRoom.guestEmail}
+                              title={displayEmail}
                             >
-                              {drawerRoom.guestEmail}
+                              {displayEmail}
                             </a>
                           ) : (
                             <span className="text-[11px] italic text-mist-500 block">Not provided</span>
@@ -1072,6 +1076,8 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                           </span>
                         </div>
                       </div>
+                        );
+                      })()}
 
                       {/* ID Verification & Registration Flags (from Add Stay) */}
                       {drawerRoom.stay && (
@@ -1167,90 +1173,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     </div>
                   )}
 
-                  {/* Post-Departure Room Management Card (Only when vacant & actually post-departure) */}
-                  {!drawerRoom.occupied &&
-                    !drawerRoom.stay &&
-                    (drawerRoom.cleaningCategory === 'post_departure' || drawerRoom.statusKind === 'post_departure') && (
-                    <div className="p-3.5 rounded-xl border border-violet-500/30 bg-violet-500/[0.04] space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-violet-300">
-                          Post-Departure Turnover Management
-                        </span>
-                        <Badge tone={drawerRoom.readiness === 'ready' ? 'success' : 'warning'}>
-                          {drawerRoom.readiness === 'ready' ? 'Ready for New Guest' : 'Turnover Required'}
-                        </Badge>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        {drawerRoom.previousGuest && (
-                          <div>
-                            <span className="text-mist-400">Previous Guest</span>
-                            <p className="font-semibold text-white mt-0.5">{drawerRoom.previousGuest}</p>
-                          </div>
-                        )}
-                        {drawerRoom.checkoutTime && (
-                          <div>
-                            <span className="text-mist-400">Checkout Time</span>
-                            <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.checkoutTime}</p>
-                          </div>
-                        )}
-                        <div>
-                          <span className="text-mist-400">Housekeeping Status</span>
-                          <p className="font-semibold text-amber-300 capitalize mt-0.5">
-                            {drawerRoom.readiness === 'ready' ? 'Inspected & Ready' : drawerRoom.readiness === 'cleaning' ? 'Cleaning In Progress' : 'Dirty (Awaiting Turnover)'}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-mist-400">Cleaner Assigned</span>
-                          <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.cleanerAssigned || 'Unassigned'}</p>
-                        </div>
-                      </div>
-
-                      <div className="pt-2 border-t border-white/10 flex flex-col gap-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-mist-400">Front Desk Release:</span>
-                          <span className={cn('font-bold', drawerRoom.readiness === 'ready' ? 'text-emerald-400' : 'text-amber-400')}>
-                            {drawerRoom.readiness === 'ready' ? 'Released / Available' : 'Locked (Pending Turnover)'}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row gap-2 mt-1">
-                          <Button
-                            size="sm"
-                            variant="subtle"
-                            iconLeft={Sparkles}
-                            onClick={() => {
-                              setRoomOverrides((prev) => ({
-                                ...prev,
-                                [drawerRoom.no]: { readiness: 'cleaning', occupied: false, dnd: false },
-                              }));
-                            }}
-                          >
-                            Dispatch Turnover (HK)
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={drawerRoom.readiness === 'ready' ? 'accent' : 'subtle'}
-                            iconLeft={CheckCircle2}
-                            disabled={drawerRoom.readiness !== 'ready'}
-                            onClick={() => {
-                              setRoomOverrides((prev) => ({
-                                ...prev,
-                                [drawerRoom.no]: { readiness: 'ready', occupied: false, dnd: false },
-                              }));
-                            }}
-                          >
-                            Mark Room Available
-                          </Button>
-                        </div>
-                        {drawerRoom.readiness !== 'ready' && (
-                          <p className="text-[10px] text-amber-300/80 italic">
-                            * Note: Front Desk cannot release this room until Housekeeping completes turnover and supervisor inspection is approved.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {/* Clean vacant state: no post-departure guest details shown after checkout */}
 
                   {/* Routine Cleaning Cycle Card (Requirement 7.B.2) */}
                   {drawerRoom.cleaningCategory === 'cycle' && drawerRoom.cycleInfo && (
