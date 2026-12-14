@@ -236,7 +236,7 @@ function getStagesForService(
       let currentStep = 0;
       if (['delivered', 'completed', 'fulfilled'].includes(normStatus)) currentStep = 4;
       else if (['ready for delivery', 'ready', 'out for delivery', 'on the way'].includes(normStatus)) currentStep = 3;
-      else if (['preparation', 'in preparation', 'preparing', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
+      else if (['preparation', 'in preparation', 'preparing', 'preparing in kitchen', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
       else if (['chef review', 'under review', 'under kitchen review', 'price quoted', 'clarification requested', 'assigned', 'accepted'].includes(normStatus)) currentStep = 1;
       else currentStep = 0;
 
@@ -978,7 +978,7 @@ export function ActivitySection({
       });
     };
     loadActiveOrders();
-    const timer = window.setInterval(loadActiveOrders, 10000);
+    const timer = window.setInterval(loadActiveOrders, 4000);
     return () => {
       active = false;
       window.clearInterval(timer);
