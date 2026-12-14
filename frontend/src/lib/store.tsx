@@ -209,7 +209,7 @@ function seedState(normalize = true): DemoState {
     feed: seedFeed,
     integrations: seedIntegrations,
     revokedRooms: [] as string[],
-    folios: folioSeed,
+    folios: {},
     lostFound: lostFoundSeed,
     theme: 'dark',
     guestThemeOption: 'classic',
@@ -1068,14 +1068,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         );
         const nextRevoked = (prev.revokedRooms ?? []).filter((rNo) => !occupiedBackendRooms.has(rNo));
 
-        const nextFolios: Record<string, FolioLine[]> = { ...(prev.folios ?? {}) };
+        const nextFolios: Record<string, FolioLine[]> = {};
         for (const br of backendRooms) {
           const badge = String(br.badgeStatus || '');
           const hasActiveBackendStay = Boolean(br.occupied) || (badge === 'EXPECTED' && Boolean(br.guestName));
           if (!hasActiveBackendStay) continue;
-          const existingLines = nextFolios[br.no] ?? [];
           const numericBalance = parseFloat(String(br.folioBalance || '').replace(/[^0-9.]/g, ''));
-          if (existingLines.length === 0 && Number.isFinite(numericBalance) && numericBalance > 0) {
+          if (Number.isFinite(numericBalance) && numericBalance > 0) {
             const earlyFee = br.earlyCheckIn ? Number(br.earlyCheckInFee || 1500) : 0;
             const roomCharge = Math.max(0, Math.round((numericBalance - earlyFee) * 100) / 100);
             const items: FolioLine[] = [];
