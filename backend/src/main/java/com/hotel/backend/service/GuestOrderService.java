@@ -93,7 +93,7 @@ public class GuestOrderService {
         if (roomNumber != null && !roomNumber.isBlank()) {
             String cleanRoom = roomNumber.trim();
             if (activeOnly) {
-                Room room = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), cleanRoom).orElse(null);
+                Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoom).orElse(null);
                 if (room != null && room.isOccupied() && room.getBookingRef() != null && !room.getBookingRef().isBlank()) {
                     orders = guestOrderRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
                             hotel.getId(), cleanRoom, room.getBookingRef());
