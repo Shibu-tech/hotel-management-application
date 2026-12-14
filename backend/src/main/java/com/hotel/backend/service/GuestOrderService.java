@@ -119,10 +119,28 @@ public class GuestOrderService {
         GuestOrder order = guestOrderRepository.findById(orderId)
                 .filter(o -> o.getHotel() != null && hotel.getId().equals(o.getHotel().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found with id: " + orderId));
+        String updatedFolio = null;
         if (status != null && !status.isBlank()) {
-            order.setStatus(status.trim());
+            String cleanStatus = status.trim();
+            order.setStatus(cleanStatus);
+
+            boolean isRejectedOrCancelled = "Rejected".equalsIgnoreCase(cleanStatus)
+                    || "Cancelled".equalsIgnoreCase(cleanStatus);
+            if (isRejectedOrCancelled && order.isAddedToFolio()) {
+                Room room = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), order.getRoomNumber()).orElse(null);
+                if (room != null) {
+                    BigDecimal currentBalance = parseFolioBalance(room.getFolioBalance());
+                    BigDecimal nextBalance = currentBalance.subtract(order.getFinalAmount())
+                            .max(BigDecimal.ZERO)
+                            .setScale(2, RoundingMode.HALF_UP);
+                    updatedFolio = formatInr(nextBalance);
+                    room.setFolioBalance(updatedFolio);
+                    roomRepository.save(room);
+                }
+                order.setAddedToFolio(false);
+            }
         }
-        return GuestOrderDto.fromEntity(guestOrderRepository.save(order));
+        return GuestOrderDto.fromEntity(guestOrderRepository.save(order), updatedFolio);
     }
 
     @Transactional
