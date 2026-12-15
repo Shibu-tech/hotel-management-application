@@ -40,7 +40,19 @@ function downscale(file: File): Promise<string> {
   });
 }
 
-export function LostFoundManager({ title, hint, icon }: { title: string; hint?: string; icon: LucideIcon }) {
+export function LostFoundManager({
+  title,
+  hint,
+  icon,
+  embedded = false,
+  onPublished,
+}: {
+  title: string;
+  hint?: string;
+  icon: LucideIcon;
+  embedded?: boolean;
+  onPublished?: () => void;
+}) {
   const { state, addLostFoundItem } = useDemo();
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
@@ -89,13 +101,13 @@ export function LostFoundManager({ title, hint, icon }: { title: string; hint?: 
     setCategory(CATEGORIES[0]);
     setTried(false);
     if (fileRef.current) fileRef.current.value = '';
+    onPublished?.();
   }
 
   const recent = state.lostFound.slice(0, 6);
 
-  return (
-    <Panel title={title} hint={hint} icon={icon}>
-      <form onSubmit={submit} noValidate className="space-y-3">
+  const formContent = (
+    <form onSubmit={submit} noValidate className="space-y-3">
         <div>
           <label htmlFor="lf-name" className="mb-1 block text-xs font-medium text-mist-300">
             Item
@@ -191,6 +203,15 @@ export function LostFoundManager({ title, hint, icon }: { title: string; hint?: 
           Publish to guests
         </Button>
       </form>
+  );
+
+  if (embedded) {
+    return formContent;
+  }
+
+  return (
+    <Panel title={title} hint={hint} icon={icon}>
+      {formContent}
 
       <ul className="mt-5 space-y-2 border-t border-white/[0.06] pt-4" aria-label="Recently logged items">
         {recent.map((item) => (

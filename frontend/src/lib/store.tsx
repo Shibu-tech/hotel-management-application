@@ -31,6 +31,28 @@ import {
 import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
+import {
+  fetchMyGuestReminders,
+  createMyGuestReminder,
+  updateMyGuestReminderStatus,
+  deleteMyGuestReminder,
+  fetchHotelReminders,
+  createHotelReminder,
+  updateHotelReminder,
+  updateHotelReminderStatus,
+  deleteHotelReminder,
+} from '@/lib/guestRemindersApi';
+import {
+  fetchMyGuestLostFound,
+  claimMyGuestFoundItem,
+  createMyGuestLostReport,
+  fetchHotelLostFound,
+  createHotelFoundItem,
+  updateHotelFoundItemStatus,
+  deleteHotelFoundItem,
+  releaseHotelLostFoundClaim,
+  updateHotelGuestLostReport,
+} from '@/lib/lostFoundApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
 import type { EventsCelebrationsConfig } from '@/types/demo';
@@ -88,6 +110,9 @@ import type {
   WorkItem,
   IntegrationState,
   LostFoundItem,
+  LostFoundClaim,
+  LostItemLifecycleStatus,
+  LostItemStatus,
   OrderLine,
   ResourceRequest,
   RoleId,
@@ -573,11 +598,20 @@ interface DemoApi {
   /** Phase 3: Department Service Policies */
   saveDepartmentServicePolicy: (policy: DepartmentServicePolicy) => void;
   /** Phase 4: Guest Reminders (Front Desk & GM VIP) */
+  remindersBackendConnected: boolean;
+  syncGuestReminders: (mode: 'guest' | 'staff', slugOverride?: string) => Promise<void>;
   createGuestReminder: (reminder: Omit<GuestReminder, 'id' | 'createdAt'>) => void;
   updateGuestReminderStatus: (id: string, status: GuestReminder['status']) => void;
   updateGuestReminderTime: (id: string, dueTime: string, dueDateTime?: string) => void;
   updateGuestReminder: (id: string, patch: Partial<GuestReminder>) => void;
   deleteGuestReminder: (id: string) => void;
+  /** Lost & Found (Guest Portal & Front Desk synced inventory, claims & reports) */
+  lostFoundBackendConnected: boolean;
+  syncLostFound: (mode: 'guest' | 'staff', slugOverride?: string) => Promise<void>;
+  updateLostFoundItemStatus: (itemId: string, lifecycleStatus: LostItemLifecycleStatus) => void;
+  releaseLostFoundClaim: (claimId: string) => void;
+  deleteLostFoundItem: (itemId: string) => void;
+  updateGuestLostReportStatus: (reportId: string, status: LostItemStatus, staffNotes?: string) => void;
   /** Phase 4: Safety Alert Broadcast Engine */
   submitSecuritySafetyAlert: (alert: {
     title: string;
@@ -705,6 +739,12 @@ const ORDER_LIFECYCLE: LifecycleStep[] = [
 export function DemoProvider({ children }: { children: ReactNode }) {
   const [currentHotelSlug, setCurrentHotelSlugState] = useState<string>('grand-adp');
   const [currentHotelName, setCurrentHotelNameState] = useState<string>('The Grand ADP');
+  const [remindersBackendMode, setRemindersBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
+  const remindersBackendModeRef = useRef<'none' | 'guest' | 'staff'>('none');
+  const [lostFoundBackendMode, setLostFoundBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
+  const lostFoundBackendModeRef = useRef<'none' | 'guest' | 'staff'>('none');
+  const currentHotelSlugRef = useRef<string>('grand-adp');
+  currentHotelSlugRef.current = currentHotelSlug;
   const [state, setStoredState] = useState<DemoState>(() => seedState());
   const setState = useCallback((update: DemoState | ((previous: DemoState) => DemoState)) => {
     setStoredState(previous => (typeof update === 'function' ? update(previous) : update));
@@ -3853,6 +3893,27 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const claimLostItem = useCallback<DemoApi['claimLostItem']>(
     (room, itemId) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'guest') {
+        void claimMyGuestFoundItem(itemId)
+          .then(() => fetchMyGuestLostFound())
+          .then((overview) => {
+            if (overview) {
+              setState((prev) => ({
+                ...prev,
+                lostFound: overview.foundItems,
+                lostFoundRestrictedCount: overview.restrictedCount,
+              }));
+            }
+            notify('Claim sent to Front Desk for verification');
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to submit claim.';
+            notify(msg);
+          });
+        return;
+      }
+
       setState((prev) => {
         const found = (prev.lostFound ?? []).find((l) => l.id === itemId);
         if (!found || found.sensitive || found.claimed) return prev;
@@ -3882,11 +3943,51 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       });
       notify('Claim sent to Front Desk for verification');
     },
-    [notify],
+    [notify, nextRef],
   );
 
   const addLostFoundItem = useCallback<DemoApi['addLostFoundItem']>(
     (item) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'staff') {
+        void createHotelFoundItem(currentHotelSlugRef.current, {
+          name: item.name,
+          category: item.category,
+          foundLocation: item.foundLocation,
+          foundDate: item.foundDate,
+          sensitive: item.sensitive,
+          photo: item.sensitive ? undefined : item.photo,
+          loggedBy: 'Front Desk',
+        })
+          .then((saved) => {
+            setState((prev) => ({
+              ...prev,
+              lostFound: [saved, ...(prev.lostFound ?? []).filter((l) => l.id !== saved.id)],
+              feed: [
+                {
+                  id: uid(),
+                  at: nowLabel(),
+                  role: 'Front Desk',
+                  text: saved.sensitive
+                    ? `Restricted item logged · ${saved.name} · hidden from guests`
+                    : `Found item logged · ${saved.name} · now visible in Guest Lost & Found`,
+                },
+                ...prev.feed,
+              ].slice(0, 30),
+            }));
+            notify(
+              saved.sensitive
+                ? 'Logged as restricted · guests are told to ask Front Desk'
+                : 'Item published to Guest Lost & Found',
+            );
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to save found item.';
+            notify(msg);
+          });
+        return;
+      }
+
       const entry: LostFoundItem = {
         ...item,
         id: `lf-${uid()}`,
@@ -3910,6 +4011,207 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ].slice(0, 30),
       }));
       notify(item.sensitive ? 'Logged as restricted · guests are told to ask Front Desk' : 'Item published to Guest Lost & Found');
+    },
+    [notify],
+  );
+
+  const syncLostFound = useCallback<DemoApi['syncLostFound']>(
+    async (mode, slugOverride) => {
+      const targetSlug = (slugOverride || currentHotelSlugRef.current || '').trim();
+      const overview =
+        mode === 'guest'
+          ? await fetchMyGuestLostFound()
+          : targetSlug
+            ? await fetchHotelLostFound(targetSlug)
+            : null;
+      if (overview === null) {
+        return;
+      }
+      lostFoundBackendModeRef.current = mode;
+      setLostFoundBackendMode(mode);
+      setState((prev) => ({
+        ...prev,
+        lostFound: overview.foundItems ?? [],
+        lostFoundClaims: overview.claims ?? [],
+        guestLostReports: overview.lostReports ?? [],
+        lostFoundRestrictedCount: overview.restrictedCount ?? 0,
+      }));
+    },
+    [],
+  );
+
+  const updateLostFoundItemStatus = useCallback<DemoApi['updateLostFoundItemStatus']>(
+    (itemId, lifecycleStatus) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'staff') {
+        setState((prev) => ({
+          ...prev,
+          lostFound: (prev.lostFound ?? []).map((i) =>
+            i.id === itemId
+              ? {
+                  ...i,
+                  lifecycleStatus,
+                  ...(lifecycleStatus === 'Logged / Published'
+                    ? { claimed: false, claimedRoom: undefined, claimedByName: undefined }
+                    : {}),
+                }
+              : i,
+          ),
+        }));
+        void updateHotelFoundItemStatus(currentHotelSlugRef.current, itemId, lifecycleStatus)
+          .then(() => fetchHotelLostFound(currentHotelSlugRef.current))
+          .then((overview) => {
+            if (overview) {
+              setState((prev) => ({
+                ...prev,
+                lostFound: overview.foundItems ?? [],
+                lostFoundClaims: overview.claims ?? [],
+                guestLostReports: overview.lostReports ?? [],
+                lostFoundRestrictedCount: overview.restrictedCount ?? 0,
+              }));
+            }
+            notify(`Item status updated to ${lifecycleStatus}`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to update item status.';
+            notify(msg);
+          });
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        lostFound: (prev.lostFound ?? lostFoundSeed).map((i) =>
+          i.id === itemId ? { ...i, lifecycleStatus } : i,
+        ),
+      }));
+      notify(`Item status updated to ${lifecycleStatus}`);
+    },
+    [notify],
+  );
+
+  const releaseLostFoundClaim = useCallback<DemoApi['releaseLostFoundClaim']>(
+    (claimId) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'staff') {
+        void releaseHotelLostFoundClaim(currentHotelSlugRef.current, claimId)
+          .then(() => fetchHotelLostFound(currentHotelSlugRef.current))
+          .then((overview) => {
+            if (overview) {
+              setState((prev) => ({
+                ...prev,
+                lostFound: overview.foundItems ?? [],
+                lostFoundClaims: overview.claims ?? [],
+                guestLostReports: overview.lostReports ?? [],
+                lostFoundRestrictedCount: overview.restrictedCount ?? 0,
+              }));
+            }
+            notify('Item ownership verified and marked handed over');
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to release claim.';
+            notify(msg);
+          });
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        lostFoundClaims: (prev.lostFoundClaims ?? []).map((c) =>
+          c.id === claimId ? { ...c, status: 'released' as const } : c,
+        ),
+      }));
+      notify('Item ownership verified and marked handed over');
+    },
+    [notify],
+  );
+
+  const deleteLostFoundItem = useCallback<DemoApi['deleteLostFoundItem']>(
+    (itemId) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'staff') {
+        void deleteHotelFoundItem(currentHotelSlugRef.current, itemId)
+          .then(() => {
+            setState((prev) => ({
+              ...prev,
+              lostFound: (prev.lostFound ?? []).filter((i) => i.id !== itemId),
+              lostFoundClaims: (prev.lostFoundClaims ?? []).filter((c) => c.itemId !== itemId),
+            }));
+            notify('Lost & found item removed');
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to remove item.';
+            notify(msg);
+          });
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        lostFound: (prev.lostFound ?? lostFoundSeed).filter((i) => i.id !== itemId),
+      }));
+      notify('Lost & found item removed');
+    },
+    [notify],
+  );
+
+  const updateGuestLostReportStatus = useCallback<DemoApi['updateGuestLostReportStatus']>(
+    (reportId, status, staffNotes) => {
+      const mode = lostFoundBackendModeRef.current;
+      const timestamp = nowLabel();
+      const timelineStatus =
+        status === 'Item Found' || status === 'Verification Pending' || status === 'Returned to Guest'
+          ? 'Found'
+          : status === 'Not Found' || status === 'Closed'
+            ? 'Not Found'
+            : status === 'Under Investigation'
+              ? 'Searched'
+              : 'Reported';
+      if (mode === 'staff') {
+        setState((prev) => ({
+          ...prev,
+          guestLostReports: (prev.guestLostReports ?? []).map((r) =>
+            r.id === reportId
+              ? {
+                  ...r,
+                  status,
+                  staffNotes: staffNotes !== undefined ? staffNotes : r.staffNotes,
+                  history: [...(r.history ?? []), { at: timestamp, status: timelineStatus, note: staffNotes || 'Status updated by Front Desk' }],
+                }
+              : r,
+          ),
+        }));
+        void updateHotelGuestLostReport(currentHotelSlugRef.current, reportId, { status, staffNotes })
+          .then((updated) => {
+            setState((prev) => ({
+              ...prev,
+              guestLostReports: (prev.guestLostReports ?? []).map((r) =>
+                r.id === reportId ? updated : r,
+              ),
+            }));
+            notify(`Missing report ${updated.ref} updated to ${updated.status}`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to update report.';
+            notify(msg);
+          });
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        guestLostReports: (prev.guestLostReports ?? []).map((r) =>
+          r.id === reportId
+              ? {
+                  ...r,
+                  status,
+                  staffNotes: staffNotes ?? r.staffNotes,
+                  history: [...r.history, { at: timestamp, status: timelineStatus, note: staffNotes || 'Updated by Front Desk' }],
+                }
+            : r,
+        ),
+      }));
+      notify(`Missing report updated to ${status}`);
     },
     [notify],
   );
@@ -6293,8 +6595,83 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [notify],
   );
 
+  const syncGuestReminders = useCallback<DemoApi['syncGuestReminders']>(
+    async (mode, slugOverride) => {
+      const targetSlug = (slugOverride || currentHotelSlugRef.current || '').trim();
+      const fetched =
+        mode === 'guest'
+          ? await fetchMyGuestReminders()
+          : targetSlug
+            ? await fetchHotelReminders(targetSlug)
+            : null;
+      if (fetched === null) {
+        return;
+      }
+      remindersBackendModeRef.current = mode;
+      setRemindersBackendMode(mode);
+      const activeOnly = fetched.filter((r) => r.status !== 'completed');
+      setState((prev) => ({
+        ...prev,
+        guestReminders: activeOnly,
+      }));
+    },
+    [],
+  );
+
   const createGuestReminder = useCallback<DemoApi['createGuestReminder']>(
     (input) => {
+      const mode = remindersBackendModeRef.current;
+      if (mode === 'guest' || mode === 'staff') {
+        const payload = {
+          room: input.room,
+          guestName: input.guestName,
+          title: input.title?.trim() || 'Guest Reminder',
+          text: input.text,
+          notes: input.notes,
+          specialInstructions: input.specialInstructions,
+          dueDateTime: input.dueDateTime,
+          dueDate: input.dueDate,
+          dueTime: input.dueTime,
+          priority: input.priority,
+          category: input.category,
+          assignedTo: input.assignedTo,
+          leadMinutes: input.leadMinutes,
+          requestedAtMs: input.requestedAtMs,
+          alertAtMs: input.alertAtMs,
+          caseRef: input.caseRef,
+        };
+        const req =
+          mode === 'guest'
+            ? createMyGuestReminder(payload)
+            : createHotelReminder(currentHotelSlugRef.current, payload);
+
+        void req
+          .then((saved) => {
+            setState((prev) => ({
+              ...prev,
+              guestReminders: [
+                saved,
+                ...(prev.guestReminders ?? []).filter((r) => r.id !== saved.id),
+              ],
+              feed: [
+                {
+                  id: uid(),
+                  at: nowLabel(),
+                  role: mode === 'guest' ? 'Guest Portal' : 'Front Desk',
+                  text: `Guest reminder logged for ${saved.guestName} (Room ${saved.room})`,
+                },
+                ...prev.feed,
+              ],
+            }));
+            notify(`Reminder saved for ${saved.guestName} (${saved.dueDateTime || saved.dueTime || 'Scheduled'})`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to save reminder to server.';
+            notify(msg);
+          });
+        return;
+      }
+
       const id = `rem-${Date.now().toString().slice(-4)}`;
       const createdAt = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const newReminder: GuestReminder = { ...input, id, createdAt };
@@ -6318,6 +6695,56 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const updateGuestReminderStatus = useCallback<DemoApi['updateGuestReminderStatus']>(
     (id, status) => {
+      const mode = remindersBackendModeRef.current;
+      const nextStatus = status || 'pending';
+
+      // Once fulfilled/completed, erase the reminder cleanly from state and database
+      if (nextStatus === 'completed') {
+        setState((prev) => ({
+          ...prev,
+          guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
+        }));
+        if (mode === 'guest' || mode === 'staff') {
+          const req =
+            mode === 'guest'
+              ? deleteMyGuestReminder(id)
+              : deleteHotelReminder(currentHotelSlugRef.current, id);
+          void req
+            .then(() => {
+              notify('Reminder completed and removed');
+            })
+            .catch((err: unknown) => {
+              const msg = err instanceof Error && err.message ? err.message : 'Unable to remove completed reminder.';
+              notify(msg);
+            });
+          return;
+        }
+        notify('Reminder completed and removed');
+        return;
+      }
+
+      if (mode === 'guest' || mode === 'staff') {
+        const req =
+          mode === 'guest'
+            ? updateMyGuestReminderStatus(id, nextStatus)
+            : updateHotelReminderStatus(currentHotelSlugRef.current, id, nextStatus);
+        void req
+          .then((updated) => {
+            setState((prev) => ({
+              ...prev,
+              guestReminders: (prev.guestReminders ?? []).map((r) =>
+                r.id === id ? updated : r,
+              ),
+            }));
+            notify(`Reminder status updated to ${updated.status || nextStatus}`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to update reminder status.';
+            notify(msg);
+          });
+        return;
+      }
+
       setState((prev) => ({
         ...prev,
         guestReminders: (prev.guestReminders ?? seedGuestReminders).map((r) =>
@@ -6331,6 +6758,25 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const updateGuestReminderTime = useCallback<DemoApi['updateGuestReminderTime']>(
     (id, dueTime, dueDateTime) => {
+      const mode = remindersBackendModeRef.current;
+      if (mode === 'staff') {
+        void updateHotelReminder(currentHotelSlugRef.current, id, { dueTime, dueDateTime })
+          .then((updated) => {
+            setState((prev) => ({
+              ...prev,
+              guestReminders: (prev.guestReminders ?? []).map((r) =>
+                r.id === id ? updated : r,
+              ),
+            }));
+            notify(`Reminder time updated to ${dueTime}`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to update reminder time.';
+            notify(msg);
+          });
+        return;
+      }
+
       setState((prev) => ({
         ...prev,
         guestReminders: (prev.guestReminders ?? seedGuestReminders).map((r) =>
@@ -6350,12 +6796,76 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const updateGuestReminder = useCallback<DemoApi['updateGuestReminder']>(
     (id, patch) => {
-      setState((prev) => ({
-        ...prev,
-        guestReminders: (prev.guestReminders ?? seedGuestReminders).map((r) =>
-          r.id === id ? { ...r, ...patch } : r,
-        ),
-      }));
+      const mode = remindersBackendModeRef.current;
+      if (mode === 'staff') {
+        setState((prev) => ({
+          ...prev,
+          guestReminders: (prev.guestReminders ?? []).map((r) =>
+            r.id === id ? { ...r, ...patch } : r,
+          ),
+        }));
+        void updateHotelReminder(currentHotelSlugRef.current, id, {
+          title: patch.title,
+          text: patch.text,
+          room: patch.room,
+          guestName: patch.guestName,
+          assignedTo: patch.assignedTo,
+          dueTime: patch.dueTime,
+          dueDate: patch.dueDate,
+          dueDateTime: patch.dueDateTime,
+          priority: patch.priority,
+          status: patch.status,
+          leadMinutes: patch.leadMinutes,
+          requestedAtMs: patch.requestedAtMs,
+          alertAtMs: patch.alertAtMs,
+          specialInstructions: patch.specialInstructions,
+          alarmState: patch.alarm?.state,
+          alarmFiredAtMs: patch.alarm?.firedAtMs,
+          snoozeCount: patch.alarm?.snoozeCount,
+        })
+          .then((updated) => {
+            setState((prev) => ({
+              ...prev,
+              guestReminders: (prev.guestReminders ?? []).map((r) =>
+                r.id === id ? updated : r,
+              ),
+            }));
+            notify(`Reminder updated for Room ${updated.room ?? patch.room ?? ''}`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to update reminder.';
+            notify(msg);
+          });
+        return;
+      }
+
+      setState((prev) => {
+        const current = prev.guestReminders && prev.guestReminders.length > 0
+          ? prev.guestReminders
+          : seedGuestReminders;
+        const exists = current.some((r) => r.id === id);
+        const nextList: GuestReminder[] = exists
+          ? current.map((r) => (r.id === id ? { ...r, ...patch } : r))
+          : [
+              {
+                id,
+                guestName: patch.guestName || 'Guest',
+                room: patch.room || 'General',
+                title: patch.title || 'Guest Reminder',
+                text: patch.text || '',
+                dueDateTime: patch.dueDateTime || `${patch.dueDate || 'Today'}, ${patch.dueTime || ''}`,
+                status: patch.status || 'pending',
+                priority: patch.priority || 'normal',
+                createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                ...patch,
+              },
+              ...current,
+            ];
+        return {
+          ...prev,
+          guestReminders: nextList,
+        };
+      });
       notify(`Reminder updated for Room ${patch.room ?? ''}`);
     },
     [notify],
@@ -6363,6 +6873,27 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const deleteGuestReminder = useCallback<DemoApi['deleteGuestReminder']>(
     (id) => {
+      const mode = remindersBackendModeRef.current;
+      if (mode === 'guest' || mode === 'staff') {
+        const req =
+          mode === 'guest'
+            ? deleteMyGuestReminder(id)
+            : deleteHotelReminder(currentHotelSlugRef.current, id);
+        void req
+          .then(() => {
+            setState((prev) => ({
+              ...prev,
+              guestReminders: (prev.guestReminders ?? []).filter((r) => r.id !== id),
+            }));
+            notify('Guest reminder deleted');
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to delete reminder.';
+            notify(msg);
+          });
+        return;
+      }
+
       setState((prev) => ({
         ...prev,
         guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
@@ -6696,6 +7227,12 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const setCurrentHotelSlug = useCallback((slug: string, name?: string) => {
     if (!slug) return;
+    if (slug !== currentHotelSlugRef.current) {
+      remindersBackendModeRef.current = 'none';
+      setRemindersBackendMode('none');
+      lostFoundBackendModeRef.current = 'none';
+      setLostFoundBackendMode('none');
+    }
     setCurrentHotelSlugState(slug);
     const label = name || (slug === 'grand-adp' ? 'The Grand ADP' : slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
     setCurrentHotelNameState(label);
@@ -7367,6 +7904,44 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     (input) => {
       const timestamp = nowLabel();
       const ref = `LF-${input.room}-${String(Date.now()).slice(-4)}`;
+      const mode = lostFoundBackendModeRef.current;
+
+      if (mode === 'guest') {
+        void createMyGuestLostReport({
+          itemName: input.itemName,
+          category: input.category,
+          description: input.description,
+          dateLost: input.dateLost || 'Today',
+          lastLocation: input.lastLocation || 'Hotel Property',
+          photoUrl: input.photoUrl,
+          additionalInfo: input.additionalInfo,
+        })
+          .then((saved) => {
+            setState((prev) => ({
+              ...prev,
+              guestLostReports: [
+                saved,
+                ...(prev.guestLostReports ?? []).filter((r) => r.id !== saved.id),
+              ],
+              feed: [
+                {
+                  id: uid(),
+                  at: timestamp,
+                  role: 'Guest Portal',
+                  text: `Lost item report ${saved.ref} (${saved.itemName}) filed for Room ${saved.room}`,
+                },
+                ...prev.feed,
+              ].slice(0, 30),
+            }));
+            notify(`Lost item report submitted (${saved.ref})`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to submit lost item report.';
+            notify(msg);
+          });
+        return ref;
+      }
+
       const id = `lr-${uid()}`;
 
       const newRecord: GuestLostItemRecord = {
@@ -7384,8 +7959,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         status: 'Reported',
         submittedAt: `Today, ${timestamp}`,
         history: [
-          { at: timestamp, status: 'Reported', note: 'Report logged via Guest Portal' },
-          { at: timestamp, status: 'Under Investigation', note: 'Front Desk & Security cross-referencing found items inventory' },
+          { at: timestamp, status: 'Reported', note: `Last seen: ${input.lastLocation || 'Hotel Property'}` },
+          { at: timestamp, status: 'Searched', note: 'Searching property inventory' },
         ],
       };
 
@@ -7447,6 +8022,49 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     (input) => {
       const timestamp = nowLabel();
       const ref = `CLM-${input.room}-${String(Date.now()).slice(-4)}`;
+      const mode = lostFoundBackendModeRef.current;
+
+      if (mode === 'guest') {
+        setState((prev) => ({
+          ...prev,
+          lostFound: (prev.lostFound ?? []).map((item) =>
+            item.id === input.itemId
+              ? { ...item, claimed: true, claimedRoom: input.room, lifecycleStatus: 'Claim Pending Verification' }
+              : item,
+          ),
+        }));
+        void claimMyGuestFoundItem(input.itemId, input.message)
+          .then((claim) => {
+            setState((prev) => ({
+              ...prev,
+              feed: [
+                {
+                  id: uid(),
+                  at: timestamp,
+                  role: 'Guest Portal',
+                  text: `Room ${input.room} claimed found item #${input.itemId} (${input.itemName})`,
+                },
+                ...prev.feed,
+              ].slice(0, 30),
+            }));
+            notify(`Claim submitted (${claim.claimRef || ref}) to Front Desk`);
+            return fetchMyGuestLostFound();
+          })
+          .then((overview) => {
+            if (overview) {
+              setState((prev) => ({
+                ...prev,
+                lostFound: overview.foundItems ?? [],
+                lostFoundRestrictedCount: overview.restrictedCount ?? 0,
+              }));
+            }
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to submit claim.';
+            notify(msg);
+          });
+        return ref;
+      }
 
       setState((prev) => {
         const nextLostFound = (prev.lostFound ?? []).map((item) => {
@@ -7719,11 +8337,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateStaffShiftSchedule,
       createStaffShiftSchedule,
       saveDepartmentServicePolicy,
+      remindersBackendConnected: remindersBackendMode !== 'none',
+      syncGuestReminders,
       createGuestReminder,
       updateGuestReminderStatus,
       updateGuestReminderTime,
       updateGuestReminder,
       deleteGuestReminder,
+      lostFoundBackendConnected: lostFoundBackendMode !== 'none',
+      syncLostFound,
+      updateLostFoundItemStatus,
+      releaseLostFoundClaim,
+      deleteLostFoundItem,
+      updateGuestLostReportStatus,
       submitSecuritySafetyAlert,
       validateSafetyAlertByFrontDesk,
       approveSafetyAlertByManager,
@@ -7851,11 +8477,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateStaffShiftSchedule,
       createStaffShiftSchedule,
       saveDepartmentServicePolicy,
+      remindersBackendMode,
+      syncGuestReminders,
       createGuestReminder,
       updateGuestReminderStatus,
       updateGuestReminderTime,
       updateGuestReminder,
       deleteGuestReminder,
+      lostFoundBackendMode,
+      syncLostFound,
+      updateLostFoundItemStatus,
+      releaseLostFoundClaim,
+      deleteLostFoundItem,
+      updateGuestLostReportStatus,
       submitSecuritySafetyAlert,
       validateSafetyAlertByFrontDesk,
       approveSafetyAlertByManager,

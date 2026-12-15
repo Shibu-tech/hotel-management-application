@@ -538,6 +538,12 @@ export interface SupervisorInspection {
   affectedRooms?: string[];
 }
 
+export type LostItemLifecycleStatus =
+  | 'Logged / Published'
+  | 'Claim Pending Verification'
+  | 'Verified & Returned to Guest'
+  | 'Archived';
+
 export interface LostFoundItem {
   id: string;
   name: string;
@@ -549,8 +555,23 @@ export interface LostFoundItem {
   /** small data-URL photo added by Front Desk; shown to guests only when not sensitive */
   photo?: string;
   loggedBy?: string;
+  lifecycleStatus?: LostItemLifecycleStatus;
   claimed?: boolean;
   claimedRoom?: string;
+  claimedByName?: string;
+}
+
+export interface LostFoundClaim {
+  id: string;
+  itemId: string;
+  itemName: string;
+  guestName: string;
+  room: string;
+  claimRef?: string;
+  claimMessage?: string;
+  claimedDate: string;
+  status: 'pending_verification' | 'released';
+  idType: string;
 }
 
 export type ThemeMode = 'light' | 'dark';
@@ -1252,6 +1273,8 @@ export interface DemoState {
   frontDeskMessages?: GuestFrontDeskMessage[];
   guestComplaints?: GuestComplaintRecord[];
   guestLostReports?: GuestLostItemRecord[];
+  lostFoundClaims?: LostFoundClaim[];
+  lostFoundRestrictedCount?: number;
   guestNotifications?: GuestNotification[];
   hotelAlerts?: HotelAlert[];
   diningMenu?: DiningMenuItem[];
@@ -1366,7 +1389,7 @@ export interface GuestReminder {
   /** when the in-app alarm should ring (epoch ms) and the lead time used to calculate it */
   alertAtMs?: number;
   leadMinutes?: number | null;
-  alarm?: { state: 'scheduled' | 'ringing' | 'snoozed' | 'acknowledged' | 'completed'; firedAtMs?: number; snoozeCount?: number };
+  alarm?: { state: 'unscheduled' | 'scheduled' | 'ringing' | 'snoozed' | 'acknowledged' | 'completed'; firedAtMs?: number; snoozeCount?: number };
 }
 
 export type SafetyAlertStatus =
@@ -1545,6 +1568,7 @@ export type LostItemStatus =
   | 'Reported'
   | 'Under Investigation'
   | 'Item Found'
+  | 'Not Found'
   | 'Verification Pending'
   | 'Returned to Guest'
   | 'Closed';

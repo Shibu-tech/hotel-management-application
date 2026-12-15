@@ -28,7 +28,7 @@ import {
 import { useDemo } from '@/lib/store';
 import { GuestEmptyState, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps, GuestLostFoundSubtab } from '@/components/guest/types';
-import type { LostItemStatus } from '@/types/demo';
+import type { GuestLostItemRecord, LostItemStatus } from '@/types/demo';
 
 const ITEM_CATEGORIES = [
   'Electronics & Gadgets',
@@ -71,6 +71,11 @@ const STATUS_CONFIG: Record<LostItemStatus, { label: string; tone: string; desc:
     tone: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30',
     desc: 'Potential match found and safely secured in Front Desk safe',
   },
+  'Not Found': {
+    label: 'Not Found',
+    tone: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+    desc: 'Item could not be located on property at this time',
+  },
   'Verification Pending': {
     label: 'Verification Pending',
     tone: 'bg-purple-400/15 text-purple-300 border-purple-400/30',
@@ -96,8 +101,83 @@ const FOUND_ITEM_FALLBACK_IMAGES: Record<string, string> = {
   lf4: 'https://images.unsplash.com/photo-1534353436294-0dbd4bdac845?auto=format&fit=crop&w=800&q=80',
 };
 
+interface TimelineStep {
+  label: string;
+  at?: string;
+  note?: string;
+  done: boolean;
+  tone: 'reported' | 'searched' | 'found' | 'not_found' | 'pending';
+}
+
+function buildReportTimelineSteps(report: GuestLostItemRecord): TimelineStep[] {
+  const history = report.history ?? [];
+  const reportedEntry = history.find((h) => h.status === 'Reported');
+  const searchedEntry = history.find(
+    (h) => h.status === 'Searched' || h.status === 'Being Searched' || h.status === 'Under Investigation',
+  );
+  const foundEntry = [...history]
+    .reverse()
+    .find(
+      (h) =>
+        h.status === 'Found' ||
+        h.status === 'Item Found' ||
+        h.status === 'Verification Pending' ||
+        h.status === 'Returned to Guest',
+    );
+  const notFoundEntry = [...history]
+    .reverse()
+    .find((h) => h.status === 'Not Found' || h.status === 'Closed');
+
+  const isFound =
+    report.status === 'Item Found' ||
+    report.status === 'Verification Pending' ||
+    report.status === 'Returned to Guest';
+  const isNotFound = report.status === 'Not Found' || report.status === 'Closed';
+
+  const resolutionStep: TimelineStep = isFound
+    ? {
+        label: 'Found',
+        at: foundEntry?.at,
+        note: foundEntry?.note ?? report.staffNotes ?? 'Matched and secured at Front Desk',
+        done: true,
+        tone: 'found',
+      }
+    : isNotFound
+      ? {
+          label: 'Not Found',
+          at: notFoundEntry?.at,
+          note: notFoundEntry?.note ?? report.staffNotes ?? 'Not located on property at this time',
+          done: true,
+          tone: 'not_found',
+        }
+      : {
+          label: 'Found / Not Found',
+          note: 'Awaiting Front Desk search update',
+          done: false,
+          tone: 'pending',
+        };
+
+  return [
+    {
+      label: 'Reported',
+      at: reportedEntry?.at,
+      note: reportedEntry?.note ?? 'Report logged via Guest Portal',
+      done: true,
+      tone: 'reported',
+    },
+    {
+      label: 'Searched',
+      at: searchedEntry?.at ?? reportedEntry?.at,
+      note: searchedEntry?.note ?? 'Searching property inventory',
+      done: true,
+      tone: 'searched',
+    },
+    resolutionStep,
+  ];
+}
+
 export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
-  const { state, submitGuestLostItemReport, submitGuestFoundItemClaim } = useDemo();
+  const { state, lostFoundBackendConnected, submitGuestLostItemReport, submitGuestFoundItemClaim } = useDemo();
 
   const [activeTab, setActiveTab] = useState<GuestLostFoundSubtab>(
     (initialSubtab as GuestLostFoundSubtab) === 'lost' ? 'lost' : 'found',
@@ -138,7 +218,9 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
 
   // Filter out sensitive found items for privacy and security
   const visibleFoundItems = rawFoundItems.filter((i) => !i.sensitive);
-  const restrictedFoundCount = rawFoundItems.filter((i) => i.sensitive).length;
+  const restrictedFoundCount = lostFoundBackendConnected
+    ? (state.lostFoundRestrictedCount ?? 0)
+    : rawFoundItems.filter((i) => i.sensitive).length;
 
   // Search and category filter
   const filteredFoundItems = visibleFoundItems.filter((item) => {
@@ -187,7 +269,7 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
     setPhotoPreview(null);
     setIsReportModalOpen(false);
     setActiveTab('lost');
-    setExpandedReportId(ref);
+    setExpandedReportId(null);
     setSuccessToast(`Report lodged under Reference ${ref}. Duty staff notified.`);
     setTimeout(() => setSuccessToast(null), 6000);
   }
@@ -414,17 +496,12 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
       {activeTab === 'lost' && (
         <div className="space-y-5">
           {/* Hero Action Card */}
-          <div className="guest-card p-4 space-y-3">
+          <div className="guest-card p-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-bold text-white flex items-center gap-2">
-                  <HelpCircle className="h-4 w-4 text-amber-400" />
-                  <span>Report Lost Belongings</span>
-                </h2>
-                <p className="text-[11px] text-mist-400 mt-0.5">
-                  Lodge a formal lost property ticket. Security and Housekeeping will sweep the property and cross-reference inventory.
-                </p>
-              </div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-amber-400" />
+                <span>Report Lost Belongings</span>
+              </h2>
 
               <button
                 type="button"
@@ -439,21 +516,17 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
 
           {/* My Tracked Reports */}
           <div className="space-y-3">
-            <GuestSectionHeader
-              title="Your Reported Items &amp; Claims"
-              hint="Track real-time investigation stages, security notes, and collection status"
-            />
+            <GuestSectionHeader title="Your Reported Items" />
 
             {guestReports.length === 0 ? (
               <GuestEmptyState
                 icon={FileQuestion}
                 title="No lost reports registered"
-                hint="You haven't filed any lost property reports yet. If you have misplaced an item anywhere on the property, tap 'File New Lost Report' above."
+                hint="Tap 'File New Lost Report' above to report a missing item."
               />
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {guestReports.map((report) => {
-                  const statusInfo = STATUS_CONFIG[report.status] || STATUS_CONFIG.Reported;
                   const isExpanded = expandedReportId === report.ref;
 
                   return (
@@ -461,42 +534,22 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                       key={report.id}
                       className="guest-card overflow-hidden border border-white/10 hover:border-amber-400/30 transition-all"
                     >
-                      {/* Summary Row */}
+                      {/* Clean Row: Lost Item Name */}
                       <button
                         type="button"
                         onClick={() => setExpandedReportId(isExpanded ? null : report.ref)}
-                        className="w-full p-4 text-left flex items-start justify-between gap-3"
+                        className="w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 cursor-pointer"
                       >
-                        <div className="flex items-start gap-3">
-                          <span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-400/15 text-amber-300 shrink-0 mt-0.5">
-                            <PackageSearch className="h-5 w-5" />
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/15 text-amber-300 shrink-0">
+                            <PackageSearch className="h-4 w-4" />
                           </span>
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono text-xs text-amber-300 font-bold">{report.ref}</span>
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusInfo.tone}`}>
-                                {statusInfo.label}
-                              </span>
-                            </div>
-                            <h3 className="text-sm font-bold text-white">{report.itemName}</h3>
-                            <p className="text-[11px] text-mist-400 flex flex-wrap items-center gap-x-3 gap-y-1">
-                              <span className="flex items-center gap-1">
-                                <Tag className="h-3 w-3" />
-                                {report.category}
-                              </span>
-                              <span className="flex items-center gap-1">
-                                <MapPin className="h-3 w-3" />
-                                {report.lastLocation}
-                              </span>
-                              <span className="flex items-center gap-1">
-                                <Clock className="h-3 w-3" />
-                                {report.submittedAt}
-                              </span>
-                            </p>
-                          </div>
+                          <span className="text-sm font-bold text-white truncate">
+                            {report.itemName}
+                          </span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center shrink-0">
                           {isExpanded ? (
                             <ChevronDown className="h-4 w-4 text-mist-400" />
                           ) : (
@@ -505,77 +558,84 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                         </div>
                       </button>
 
-                      {/* Expanded Details & Timeline */}
+                      {/* Timeline & Essential Details (shown on clicking the item) */}
                       {isExpanded && (
-                        <div className="px-4 pb-4 pt-2 border-t border-white/5 space-y-4 text-xs">
-                          {/* Item Description */}
-                          <div className="p-3 rounded-xl bg-white/5 space-y-1">
-                            <p className="text-[10px] font-semibold uppercase tracking-wider text-mist-400">
-                              Item Description &amp; Details
-                            </p>
+                        <div className="px-4 pb-4 pt-3 border-t border-white/5 space-y-3 text-xs">
+                          <div className="p-3 rounded-xl bg-white/5 space-y-1.5">
                             <p className="text-mist-200 leading-relaxed">{report.description}</p>
                             {report.additionalInfo && (
-                              <p className="text-[11px] text-mist-400 pt-1 border-t border-white/5">
-                                <strong className="text-mist-300">Additional details:</strong> {report.additionalInfo}
+                              <p className="text-[11px] text-mist-300 pt-1 border-t border-white/5">
+                                <strong className="text-white">Notes:</strong> {report.additionalInfo}
                               </p>
                             )}
                           </div>
 
-                          {/* Photo preview if attached */}
                           {report.photoUrl && (
-                            <div className="space-y-1.5">
-                              <p className="text-[10px] font-semibold uppercase tracking-wider text-mist-400">
-                                Attached Photo
+                            <img
+                              src={report.photoUrl}
+                              alt={report.itemName}
+                              className="h-32 w-auto max-w-full rounded-xl object-cover border border-white/10"
+                            />
+                          )}
+
+                          {report.staffNotes && (
+                            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-0.5">
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">
+                                Front Desk Update
                               </p>
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={report.photoUrl}
-                                alt={report.itemName}
-                                className="h-32 w-auto max-w-full rounded-xl object-cover border border-white/10"
-                              />
+                              <p className="text-xs text-mist-100 leading-relaxed">{report.staffNotes}</p>
                             </div>
                           )}
 
-                          {/* Status Description Box */}
-                          <div className={`p-3 rounded-xl border ${statusInfo.tone} flex items-start gap-2.5`}>
-                            <Clock className="h-4 w-4 shrink-0 mt-0.5" />
-                            <div>
-                              <p className="font-semibold text-white">Current Status: {statusInfo.label}</p>
-                              <p className="text-[11px] text-mist-200 mt-0.5">{statusInfo.desc}</p>
-                            </div>
-                          </div>
+                          {(() => {
+                            const timelineSteps = buildReportTimelineSteps(report);
+                            return (
+                              <div className="space-y-2 pt-1">
+                                <p className="text-[10px] font-semibold uppercase tracking-wider text-mist-400">
+                                  Status Timeline
+                                </p>
+                                <ol className="relative border-l border-white/15 ml-2 space-y-2.5">
+                                  {timelineSteps.map((step, i) => {
+                                    const dotClass =
+                                      step.tone === 'found'
+                                        ? 'border-emerald-400 bg-emerald-400'
+                                        : step.tone === 'not_found'
+                                          ? 'border-rose-400 bg-rose-400'
+                                          : step.done
+                                            ? 'border-amber-400 bg-amber-400'
+                                            : 'border-white/30 bg-ink-950';
+                                    const labelClass =
+                                      step.tone === 'found'
+                                        ? 'text-emerald-300'
+                                        : step.tone === 'not_found'
+                                          ? 'text-rose-300'
+                                          : step.done
+                                            ? 'text-white'
+                                            : 'text-mist-400';
 
-                          {/* Verification Guidance */}
-                          <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-200 space-y-1">
-                            <p className="font-semibold flex items-center gap-1.5 text-sky-300">
-                              <ShieldCheck className="h-4 w-4 shrink-0" />
-                              <span>Ownership Verification Procedure</span>
-                            </p>
-                            <p className="text-[11px] text-mist-300 leading-relaxed">
-                              When matching property is turned in, Front Desk coordinator Meera Nambiar or Duty Manager Marcus Vance will inspect the item. Please visit the Front Desk with valid photo ID (matching your booking name <strong>{guestName}</strong>) to complete pickup.
-                            </p>
-                          </div>
-
-                          {/* Audit Timeline */}
-                          {report.history && report.history.length > 0 && (
-                            <div className="space-y-2 pt-2 border-t border-white/5">
-                              <p className="text-[10px] font-semibold uppercase tracking-wider text-mist-400">
-                                Investigation &amp; Custody Timeline
-                              </p>
-                              <ol className="relative border-l border-white/10 ml-3 space-y-3">
-                                {report.history.map((h, i) => (
-                                  <li key={i} className="mb-2 ml-4">
-                                    <div className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border border-amber-400 bg-ink-950" />
-                                    <div className="flex items-center gap-2">
-                                      <span className="font-semibold text-white text-[11px]">{h.status}</span>
-                                      <span className="text-[10px] text-mist-400 font-mono">{h.at}</span>
-                                    </div>
-                                    {h.note && <p className="text-[11px] text-mist-300 mt-0.5">{h.note}</p>}
-                                  </li>
-                                ))}
-                              </ol>
-                            </div>
-                          )}
+                                    return (
+                                      <li key={`${step.label}-${i}`} className="ml-3.5 relative">
+                                        <span className={`absolute -left-[19px] top-1.5 h-2.5 w-2.5 rounded-full border ${dotClass}`} />
+                                        <div className="flex items-center gap-2">
+                                          <span className={`font-semibold text-[11px] ${labelClass}`}>
+                                            {step.label}
+                                          </span>
+                                          {step.at && (
+                                            <span className="text-[10px] text-mist-400 font-mono">{step.at}</span>
+                                          )}
+                                        </div>
+                                        {step.note && (
+                                          <p className={`text-[11px] mt-0.5 ${step.done ? 'text-mist-300' : 'text-mist-500'}`}>
+                                            {step.note}
+                                          </p>
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ol>
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>

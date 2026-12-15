@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Keyboard, Clock, X, Bell, FileText, Check } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 
@@ -10,6 +11,7 @@ export interface ReminderConfigData {
   guestName: string;
   assignedTo: string;
   instructions: string;
+  day?: 'Today' | 'Tomorrow';
 }
 
 interface MaterialTimePickerModalProps {
@@ -65,15 +67,19 @@ export function MaterialTimePickerModal({
   const [remGuestName, setRemGuestName] = useState(initialData?.guestName || '');
   const [remAssignedStaff, setRemAssignedStaff] = useState(initialData?.assignedTo || 'Front Desk Coordinator');
   const [remInstructions, setRemInstructions] = useState(initialData?.instructions || '');
+  const [remDay, setRemDay] = useState<'Today' | 'Tomorrow'>(initialData?.day === 'Tomorrow' ? 'Tomorrow' : 'Today');
 
-  // Extract base target service time (e.g. 17:20 or time extracted from instructions like 19:30)
+  // Extract base target service time (e.g. 17:20 or time extracted from instructions like 19:30 or 07:30 PM)
   const baseTarget = useMemo(() => {
-    // If instructions mention a specific target time e.g. "prior to 19:30" or "at 20:00"
     if (remInstructions) {
-      const match = remInstructions.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+      const match = remInstructions.match(/\b([01]?\d|2[0-3]):([0-5]\d)\s*(AM|PM)?\b/i);
       if (match) {
-        const h = parseInt(match[1], 10);
+        let h = parseInt(match[1], 10);
         const m = parseInt(match[2], 10);
+        const period = match[3]?.toUpperCase();
+        if (period === 'PM' && h < 12) h += 12;
+        if (period === 'AM' && h === 12) h = 0;
+        h = Math.min(23, Math.max(0, h));
         return { h, m, totalMinutes: h * 60 + m, isExtracted: true };
       }
     }
@@ -102,9 +108,11 @@ export function MaterialTimePickerModal({
     ];
   }, [baseTarget]);
 
-  // Reset values when modal opens
+  // Initialize values ONLY when modal transitions from closed -> open
+  // (Prevents background polling re-renders from wiping out user edits while modal is open)
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       const { h, m } = parseTime(initialTime);
       setHour(h);
       setMinute(m);
@@ -119,8 +127,10 @@ export function MaterialTimePickerModal({
         setRemGuestName(initialData.guestName || '');
         setRemAssignedStaff(initialData.assignedTo || 'Front Desk Coordinator');
         setRemInstructions(initialData.instructions || '');
+        setRemDay(initialData.day === 'Tomorrow' ? 'Tomorrow' : 'Today');
       }
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, initialTime, initialData]);
 
   // Sync inputs with internal hour/minute
@@ -229,9 +239,9 @@ export function MaterialTimePickerModal({
     if (isNaN(num)) return;
 
     if (val.length === 1) {
+      setHour(num);
       if (num >= 3) {
         // An hour in 24hr clock cannot start with 3..9, so e.g. 4 -> 04
-        setHour(num);
         setHourText(String(num).padStart(2, '0'));
         setMode('minute');
         setTimeout(() => {
@@ -239,7 +249,7 @@ export function MaterialTimePickerModal({
           minuteInputRef.current?.select();
         }, 50);
       } else {
-        // For 0, 1, 2: wait for the second digit (e.g. 1 -> 13, 14, etc.)
+        // For 0, 1, 2: keep single digit in input while waiting for optional 2nd digit
         setHourText(val);
       }
     } else if (val.length === 2) {
@@ -287,12 +297,12 @@ export function MaterialTimePickerModal({
     if (isNaN(num)) return;
 
     if (val.length === 1) {
+      setMinute(num);
       if (num >= 6) {
         // Minutes only go up to 59, so 6..9 can only be 06..09
-        setMinute(num);
         setMinuteText(String(num).padStart(2, '0'));
       } else {
-        // For 0..5, wait for 2nd digit (e.g. 2 -> 20, 25, 40)
+        // For 0..5, keep single digit in input while waiting for optional 2nd digit
         setMinuteText(val);
       }
     } else if (val.length === 2) {
@@ -317,8 +327,15 @@ export function MaterialTimePickerModal({
   };
 
   const handleConfirm = () => {
-    const finalH = String(hour).padStart(2, '0');
-    const finalM = String(minute).padStart(2, '0');
+    const parsedH = hourText !== '' && !isNaN(Number(hourText))
+      ? Math.min(23, Math.max(0, parseInt(hourText, 10)))
+      : hour;
+    const parsedM = minuteText !== '' && !isNaN(Number(minuteText))
+      ? Math.min(59, Math.max(0, parseInt(minuteText, 10)))
+      : minute;
+
+    const finalH = String(parsedH).padStart(2, '0');
+    const finalM = String(parsedM).padStart(2, '0');
     const formattedTime = `${finalH}:${finalM}`;
 
     if (showReminderFields) {
@@ -328,6 +345,7 @@ export function MaterialTimePickerModal({
         guestName: remGuestName.trim() || 'Guest',
         assignedTo: remAssignedStaff,
         instructions: remInstructions.trim() || 'Attend to guest service at scheduled time.',
+        day: remDay,
       });
     } else {
       onConfirm(formattedTime);
@@ -365,14 +383,15 @@ export function MaterialTimePickerModal({
   const currentTimeFormatted = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const guestRequestedTimeFormatted = `${String(baseTarget.h).padStart(2, '0')}:${String(baseTarget.m).padStart(2, '0')}`;
 
-  return (
+  const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
+      onClick={onClose}
     >
       <div
-        className={`relative w-full rounded-3xl shadow-2xl p-5 sm:p-6 select-none transition-all border ${
+        className={`relative w-full max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-5 sm:p-6 select-none transition-all border ${
           showReminderFields ? 'max-w-2xl' : 'max-w-[360px]'
         }`}
         style={{
@@ -479,6 +498,7 @@ export function MaterialTimePickerModal({
                       setHour(nextH);
                       setHourText(String(nextH).padStart(2, '0'));
                     } else if (e.key === 'ArrowRight' || e.key === 'Tab') {
+                      e.preventDefault();
                       minuteInputRef.current?.focus();
                       minuteInputRef.current?.select();
                     } else if (e.key === 'Enter') {
@@ -823,6 +843,42 @@ export function MaterialTimePickerModal({
                 <span>Reminder Details</span>
               </div>
 
+              {/* 0. Alarm Day Selector (Today / Tomorrow) */}
+              <div>
+                <label
+                  className="text-[11px] font-semibold mb-1 block"
+                  style={{ color: isLight ? '#334155' : '#cbd5e1' }}
+                >
+                  Alarm Day
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['Today', 'Tomorrow'] as const).map((d) => {
+                    const selected = remDay === d;
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => setRemDay(d)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
+                        style={{
+                          background: selected
+                            ? (isLight ? '#0b57d0' : 'rgba(138, 180, 248, 0.22)')
+                            : (isLight ? '#ffffff' : '#16171c'),
+                          border: selected
+                            ? (isLight ? '1px solid #0b57d0' : '1px solid #8ab4f8')
+                            : (isLight ? '1px solid #cbd5e1' : '1px solid rgba(255, 255, 255, 0.12)'),
+                          color: selected
+                            ? (isLight ? '#ffffff' : '#dbeafe')
+                            : (isLight ? '#334155' : '#cbd5e1'),
+                        }}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* 1. Reminder Title */}
               <div>
                 <label
@@ -983,13 +1039,17 @@ export function MaterialTimePickerModal({
                   className="text-[11px] font-medium"
                   style={{ color: isLight ? '#475569' : '#cbd5e1' }}
                 >
-                  Scheduled Service Time:
+                  Manual Alarm Time:
                 </span>
                 <span
                   className="font-mono font-bold text-sm"
                   style={{ color: isLight ? '#1d4ed8' : '#8ab4f8' }}
                 >
-                  {currentTimeFormatted}
+                  {remDay}, {currentTimeFormatted} ({(() => {
+                    const h12 = hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
+                    const ap = hour >= 12 ? 'PM' : 'AM';
+                    return `${h12}:${String(minute).padStart(2, '0')} ${ap}`;
+                  })()})
                 </span>
               </div>
             </div>
@@ -1053,4 +1113,9 @@ export function MaterialTimePickerModal({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 }
