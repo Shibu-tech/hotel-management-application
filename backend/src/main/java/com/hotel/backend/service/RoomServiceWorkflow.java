@@ -12,9 +12,11 @@ import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomServiceRequest;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.Role;
+import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import jakarta.persistence.EntityManager;
 import org.springframework.security.access.AccessDeniedException;
@@ -33,14 +35,17 @@ public class RoomServiceWorkflow {
     private final DepartmentRepository departments;
     private final GuestAuthService guestAuth;
     private final RoomRepository rooms;
+    private final UserRepository users;
     private final EntityManager entityManager;
 
     public RoomServiceWorkflow(RoomServiceRequestRepository requests, DepartmentRepository departments,
-                               GuestAuthService guestAuth, RoomRepository rooms, EntityManager entityManager) {
+                               GuestAuthService guestAuth, RoomRepository rooms,
+                               UserRepository users, EntityManager entityManager) {
         this.requests = requests;
         this.departments = departments;
         this.guestAuth = guestAuth;
         this.rooms = rooms;
+        this.users = users;
         this.entityManager = entityManager;
     }
 
@@ -56,9 +61,7 @@ public class RoomServiceWorkflow {
             requireGuestStay(existing, guest);
             return view(existing, null);
         }
-        Department department = departments.findByHotelIdAndNameIgnoreCase(guest.getHotelId(), "Housekeeping")
-                .filter(Department::isActive)
-                .orElseThrow(() -> new IllegalStateException("Room service is unavailable. Please contact Front Desk."));
+        Department department = resolveDepartment(guest.getHotelId(), input.department());
         RoomServiceRequest request = new RoomServiceRequest(input.requestId(), guest.getHotelId(), department.getId(),
                 room.getRoomNumber(), room.getBookingRef(), input.title().strip(), input.description().strip(),
                 input.requestedFor().strip());
@@ -113,10 +116,22 @@ public class RoomServiceWorkflow {
         }
         switch (input.action()) {
             case CLAIM -> request.assign(staff.getUserId(), actor);
-            case START -> request.transition(Status.IN_PROGRESS, actor, null);
-            case COMPLETE -> request.transition(Status.COMPLETED, actor, null);
+            case ASSIGN -> {
+                if (input.assigneeId() == null) {
+                    throw new IllegalArgumentException("A registered staff member must be selected for assignment.");
+                }
+                User target = users.findById(input.assigneeId())
+                        .filter(User::isActive)
+                        .filter(u -> u.getHotel() != null && Objects.equals(u.getHotel().getId(), staff.getHotelId()))
+                        .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), request.getDepartmentId()))
+                        .filter(u -> u.getRole() == Role.FULFILLER || u.getRole() == Role.SUPERVISOR)
+                        .orElseThrow(() -> new IllegalArgumentException("Selected staff member is not active in this department."));
+                request.assign(target.getId(), target.getFullName(), actor, note);
+            }
+            case START -> request.transition(Status.IN_PROGRESS, actor, note);
+            case COMPLETE -> request.transition(Status.COMPLETED, actor, note);
             case ESCALATE -> request.transition(Status.ESCALATED, actor, note);
-            case ACKNOWLEDGE -> request.transition(Status.UNDER_REVIEW, actor, null);
+            case ACKNOWLEDGE -> request.transition(Status.UNDER_REVIEW, actor, note);
             case REQUEUE -> request.requeue(actor, note);
             case RESOLVE -> request.transition(Status.COMPLETED, actor, note);
             case CANCEL -> throw new AccessDeniedException("Only the requesting guest can cancel queued work.");
@@ -169,8 +184,11 @@ public class RoomServiceWorkflow {
         }
         if (staff.getRole() == Role.SUPERVISOR) {
             return switch (status) {
-                case ESCALATED -> List.of(Action.ACKNOWLEDGE);
-                case UNDER_REVIEW -> List.of(Action.REQUEUE, Action.RESOLVE);
+                case QUEUED -> List.of(Action.ASSIGN, Action.START, Action.COMPLETE);
+                case ASSIGNED -> List.of(Action.ASSIGN, Action.START, Action.COMPLETE, Action.REQUEUE);
+                case IN_PROGRESS -> List.of(Action.ASSIGN, Action.COMPLETE, Action.ACKNOWLEDGE);
+                case ESCALATED -> List.of(Action.ACKNOWLEDGE, Action.ASSIGN, Action.RESOLVE);
+                case UNDER_REVIEW -> List.of(Action.REQUEUE, Action.RESOLVE, Action.ASSIGN);
                 default -> List.of();
             };
         }
@@ -184,15 +202,47 @@ public class RoomServiceWorkflow {
             return List.of();
         }
         return switch (status) {
-            case ASSIGNED -> List.of(Action.START, Action.ESCALATE);
+            case ASSIGNED -> List.of(Action.START, Action.COMPLETE, Action.ESCALATE);
             case IN_PROGRESS -> List.of(Action.COMPLETE, Action.ESCALATE);
             default -> List.of();
         };
     }
 
-    private static RequestView view(RoomServiceRequest request, AuthenticatedUserPrincipal staff) {
+    private Department resolveDepartment(Long hotelId, String requestedDepartment) {
+        String clean = requestedDepartment == null ? "" : requestedDepartment.trim().toLowerCase(Locale.ROOT);
+        if (!clean.isEmpty()) {
+            List<Department> activeDepts = departments.findByHotelIdAndActiveTrueOrderByNameAsc(hotelId);
+            for (Department dept : activeDepts) {
+                String name = dept.getName() == null ? "" : dept.getName().toLowerCase(Locale.ROOT);
+                if (name.equals(clean)) {
+                    return dept;
+                }
+                if ((clean.contains("maint") || clean.contains("eng")) && (name.contains("maint") || name.contains("eng"))) {
+                    return dept;
+                }
+                if ((clean.contains("food") || clean.contains("bev") || clean.contains("dining"))
+                        && (name.contains("food") || name.contains("bev") || name.contains("dining"))) {
+                    return dept;
+                }
+                if ((clean.contains("spa") || clean.contains("well")) && (name.contains("spa") || name.contains("well"))) {
+                    return dept;
+                }
+                if (clean.contains("house") && name.contains("house")) {
+                    return dept;
+                }
+            }
+        }
+        return departments.findByHotelIdAndNameIgnoreCase(hotelId, "Housekeeping")
+                .filter(Department::isActive)
+                .orElseThrow(() -> new IllegalStateException("Requested service department is unavailable. Please contact Front Desk."));
+    }
+
+    private RequestView view(RoomServiceRequest request, AuthenticatedUserPrincipal staff) {
         boolean guest = staff == null;
         String reference = "RS-" + request.getId().toString().substring(0, 12).toUpperCase(Locale.ROOT);
+        String deptName = departments.findById(request.getDepartmentId())
+                .map(Department::getName)
+                .orElse(null);
         return new RequestView(request.getId(), reference, request.getRoomNumber(), request.getTitle(),
                 request.getDescription(), request.getRequestedFor(), request.getStatus(),
                 guest ? null : request.getAssigneeName(), request.getCreatedAt(), request.getVersion(),
@@ -200,6 +250,8 @@ public class RoomServiceWorkflow {
                         .map(event -> new Event(event.getStatus(), event.getAt(), guest ? null : event.getActor(),
                                 guest ? null : event.getNote()))
                         .toList(),
-                availableActions(request, staff));
+                availableActions(request, staff),
+                deptName,
+                guest ? null : request.getAssigneeId());
     }
 }

@@ -30,6 +30,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useAuth } from '@/lib/authContext';
+import { listRoomService, actOnRoomService, type RoomServiceRequest } from '@/lib/roomServiceApi';
 import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
 import { cn, statusTone } from '@/lib/utils';
@@ -135,8 +137,43 @@ interface FulfillerTasksTabProps {
 
 export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
+  const { user } = useAuth();
   const { state, advance, attachTaskPhoto, requestTaskReassignment, claimTask, notify, setFulfillerAvailability } = useDemo();
   const isLight = state.theme === 'light';
+
+  const [dbMaintenanceRequests, setDbMaintenanceRequests] = useState<RoomServiceRequest[]>([]);
+
+  useEffect(() => {
+    if (activeProfile.deptKey !== 'maintenance' || !user?.hotelSlug) {
+      setDbMaintenanceRequests([]);
+      return;
+    }
+    let active = true;
+    let controller = new AbortController();
+    const loadDbMaintenance = () => {
+      controller.abort();
+      controller = new AbortController();
+      listRoomService(user.hotelSlug!, controller.signal)
+        .then((reqs) => {
+          if (active) setDbMaintenanceRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore transient network or abort errors
+        });
+    };
+    loadDbMaintenance();
+    const timer = window.setInterval(loadDbMaintenance, 5000);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [activeProfile.deptKey, user?.hotelSlug]);
+
+  const dbMaintenanceById = useMemo(
+    () => new Map(dbMaintenanceRequests.map((r) => [r.id, r])),
+    [dbMaintenanceRequests],
+  );
 
   const [breakModalOpen, setBreakModalOpen] = useState(false);
   const [dutyModalInitialType, setDutyModalInitialType] = useState<DutyRequestType>('break');
@@ -146,10 +183,11 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const isOnBreak = currentAvail === 'break';
   const isOffDuty = currentAvail === 'off_duty';
 
-  // Primary view: "my_tasks" vs "all_tasks" (Dining/F&B only shows tasks assigned to this fulfiller)
+  // Primary view: "my_tasks" vs "all_tasks" (Dining & Maintenance only show tasks assigned to this fulfiller)
   const isDiningDept = activeProfile.deptKey === 'fnb';
+  const isAssignedOnlyDept = isDiningDept || activeProfile.deptKey === 'maintenance';
   const [primaryView, setPrimaryView] = useState<PrimaryView>('my_tasks');
-  const effectivePrimaryView: PrimaryView = isDiningDept ? 'my_tasks' : primaryView;
+  const effectivePrimaryView: PrimaryView = isAssignedOnlyDept ? 'my_tasks' : primaryView;
   const [myFilter, setMyFilter] = useState<MyTasksFilter>('all');
 
   const [selectedTask, setSelectedTask] = useState<WorkItem | null>(null);
@@ -207,21 +245,65 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const allDepartmentTasks = useMemo(() => {
     const rawFulfiller = state.items.task_fulfiller ?? [];
     const ddItems = state.items.department_dispatcher ?? [];
-    const combined = [...rawFulfiller, ...ddItems].filter(
+    const mapDbStatus = (st: RoomServiceRequest['status']) => {
+      if (st === 'QUEUED') return 'Unassigned';
+      if (st === 'ASSIGNED') return 'Assigned';
+      if (st === 'IN_PROGRESS') return 'In progress';
+      if (st === 'UNDER_REVIEW') return 'Awaiting inspection';
+      if (st === 'ESCALATED') return 'Escalated';
+      if (st === 'COMPLETED') return 'Completed';
+      if (st === 'CANCELLED') return 'Cancelled';
+      return 'Assigned';
+    };
+    const dbMaintItems: WorkItem[] =
+      activeProfile.deptKey === 'maintenance'
+        ? dbMaintenanceRequests
+            .filter(
+              (req) =>
+                (user?.userId && req.assigneeId === user.userId) ||
+                (req.assignee &&
+                  req.assignee.toLowerCase() === activeProfile.employeeName.toLowerCase()),
+            )
+            .map((req) => ({
+              id: req.id,
+              title: req.title,
+              meta: `Maintenance · Room ${req.roomNumber}`,
+              status: mapDbStatus(req.status),
+              chip: mapDbStatus(req.status),
+              tone: req.status === 'COMPLETED' ? 'success' : req.status === 'ESCALATED' ? 'danger' : 'info',
+              room: req.roomNumber,
+              guest: true,
+              category: 'maintenance',
+              department: 'Maintenance & Engineering',
+              description: req.description,
+              ref: req.reference,
+              assignee: req.assignee || activeProfile.employeeName,
+              assigneeId: activeProfile.employeeId,
+              createdAt: req.createdAt,
+              history: (req.history ?? []).map((h) => ({
+                at: h.at,
+                status: mapDbStatus(h.status),
+                actor: h.actor || undefined,
+                note: h.note || undefined,
+              })),
+            }))
+        : [];
+    const dbMaintIds = new Set(dbMaintItems.map((t) => t.id));
+    const combined = [...dbMaintItems, ...rawFulfiller.filter((t) => !dbMaintIds.has(t.id)), ...ddItems].filter(
       (t, i, arr) => arr.findIndex((x) => x.id === t.id) === i,
     );
 
     return combined
       .filter((t) => !t.id.startsWith('sup-'))
-      .filter((t) => !(isDiningDept && seedItemIds.has(t.id)))
+      .filter((t) => !(isAssignedOnlyDept && seedItemIds.has(t.id)))
       .filter((t) => taskMatchesFulfillerDept(t, activeProfile.deptKey))
       .filter((t) => {
-        // For Dining, strictly show only tasks assigned to this fulfiller (no open pool / dummy tasks)
-        const isUnassigned = !isDiningDept && isQueueTaskUnassigned(t);
-        const isAssignedToMe = isTaskAssignedToProfile(t, activeProfile);
+        // For Dining & Maintenance, strictly show only tasks assigned to this fulfiller
+        const isUnassigned = !isAssignedOnlyDept && isQueueTaskUnassigned(t);
+        const isAssignedToMe = dbMaintIds.has(t.id) || isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isDiningDept, seedItemIds]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceRequests, user?.userId]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -332,8 +414,48 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     handleComplete(task);
   }
 
+  function handleStartWork(task: WorkItem) {
+    const dbReq = dbMaintenanceById.get(task.id);
+    if (dbReq && user?.hotelSlug) {
+      actOnRoomService(dbReq, 'START', `Started by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${task.ref || task.title} marked In Progress.`);
+        })
+        .catch(() => {
+          notify('Unable to start task right now. Refresh and try again.');
+        });
+      return;
+    }
+    advance('task_fulfiller', task.id, {
+      label: 'Start work',
+      next: 'In progress',
+      message: 'Work commenced',
+    });
+  }
+
   function handleSubmitCompletionWithPhoto() {
     if (!photoModalTask) return;
+    const dbReq = dbMaintenanceById.get(photoModalTask.id);
+    if (dbReq && user?.hotelSlug) {
+      actOnRoomService(
+        dbReq,
+        'COMPLETE',
+        `Completed by ${activeProfile.employeeName}`,
+        user.hotelSlug,
+      )
+        .then((updated) => {
+          setDbMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
+        })
+        .catch(() => {
+          notify('Unable to complete task right now. Refresh and try again.');
+        });
+      setPhotoModalTask(null);
+      setPhotoModalPreview(null);
+      setPhotoModalError(null);
+      return;
+    }
     const finalPhoto =
       photoModalPreview ||
       SAMPLE_PROOF_PHOTOS[activeProfile.deptKey] ||
@@ -526,8 +648,8 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         }}
       />
 
-      {/* Primary Section Switcher: My Tasks vs All Tasks (Dining shows assigned My Tasks only) */}
-      {!isDiningDept && (
+      {/* Primary Section Switcher: My Tasks vs All Tasks (Dining & Maintenance show assigned My Tasks only) */}
+      {!isAssignedOnlyDept && (
         <div
           className={cn(
             'grid grid-cols-2 p-1 rounded-2xl max-w-md sm:max-w-lg mx-auto w-full transition-colors',
@@ -1263,13 +1385,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       <div className="flex items-center gap-2 w-full">
                         <button
                           type="button"
-                          onClick={() =>
-                            advance('task_fulfiller', task.id, {
-                              label: 'Start work',
-                              next: 'In progress',
-                              message: 'Work commenced',
-                            })
-                          }
+                          onClick={() => handleStartWork(task)}
                           className={cn(
                             'flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-medium border transition-colors cursor-pointer',
                             isLight

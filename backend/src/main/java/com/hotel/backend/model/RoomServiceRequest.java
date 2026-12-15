@@ -75,9 +75,13 @@ public class RoomServiceRequest {
     }
 
     public void assign(Long userId, String name) {
+        assign(userId, name, name, null);
+    }
+
+    public void assign(Long userId, String assigneeDisplayName, String actorName, String note) {
         assigneeId = userId;
-        assigneeName = name;
-        transition(Status.ASSIGNED, name, null);
+        assigneeName = assigneeDisplayName;
+        transition(Status.ASSIGNED, actorName, note);
     }
 
     public void requeue(String supervisor, String note) {
