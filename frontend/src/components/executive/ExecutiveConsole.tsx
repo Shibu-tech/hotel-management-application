@@ -112,7 +112,7 @@ export function isSafetyAlertNotification(notif: InAppNotification): boolean {
 }
 
 export function ExecutiveConsole() {
-  const { state, currentHotelSlug, markNotificationRead, clearAllNotifications } = useDemo();
+  const { state, currentHotelSlug, markNotificationRead } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
 
@@ -146,9 +146,6 @@ export function ExecutiveConsole() {
       window.clearInterval(timer);
     };
   }, [slug]);
-
-  // Permission Mode State (Viewer vs Approver)
-  const [permissionMode, setPermissionMode] = useState<'viewer' | 'approver'>('approver');
 
   // Notifications State
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
@@ -580,49 +577,6 @@ export function ExecutiveConsole() {
               </button>
             </div>
 
-            {/* Authority Mode Switcher in Drawer */}
-            <div className="p-2.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 space-y-1.5">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-mist-500">
-                  Authority Mode
-                </span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  permissionMode === 'approver' ? "bg-emerald-500/20 text-emerald-500" : "bg-sky-500/20 text-sky-400"
-                )}>
-                  {permissionMode === 'approver' ? 'Full Access' : 'Read-Only'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPermissionMode('viewer')}
-                  className={cn(
-                    "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                    permissionMode === 'viewer'
-                      ? "bg-sky-500 text-white shadow-xs"
-                      : "text-slate-500 dark:text-mist-400 hover:bg-slate-200 dark:hover:bg-white/5"
-                  )}
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>Viewer</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPermissionMode('approver')}
-                  className={cn(
-                    "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                    permissionMode === 'approver'
-                      ? "bg-emerald-500 text-white shadow-xs"
-                      : "text-slate-500 dark:text-mist-400 hover:bg-slate-200 dark:hover:bg-white/5"
-                  )}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Approval</span>
-                </button>
-              </div>
-            </div>
-
             {/* Navigation List */}
             <div className="flex-1 overflow-y-auto space-y-1 no-scrollbar pr-0.5">
               {navItems.map((item) => {
@@ -684,91 +638,6 @@ export function ExecutiveConsole() {
             )}
 
             <div className="flex items-center gap-1 ml-auto">
-              {/* Notifications Popover Trigger */}
-              <div className="relative" ref={notifPopoverRef}>
-                <button
-                  type="button"
-                  onClick={() => setNotifPopoverOpen((open) => !open)}
-                  className="relative p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                  title="Shift Notifications"
-                  aria-label="Notifications"
-                >
-                  <Bell className="h-4 w-4 text-amber-500" />
-                  {unreadNotificationsCount > 0 && (
-                    <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">
-                      {unreadNotificationsCount}
-                    </span>
-                  )}
-                </button>
-
-                {notifPopoverOpen && (
-                  <div className="absolute left-full top-0 ml-2 z-50 w-80 space-y-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-ink-900/95 p-4 text-navy-950 dark:text-white shadow-2xl backdrop-blur-2xl">
-                    <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-2">
-                      <div className="flex items-center gap-1.5">
-                        <Bell className="h-4 w-4 text-amber-500" />
-                        <span className="text-xs font-bold">Notifications</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => clearAllNotifications('general_manager')}
-                        className="text-[10px] font-bold text-amber-500 hover:underline cursor-pointer"
-                      >
-                        Mark all read
-                      </button>
-                    </div>
-
-                    {/* Category Filter Pills: All notifications vs Safety Alerts */}
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setNotifCategory('all')}
-                        className={cn(
-                          'flex-1 py-1 px-2 rounded-lg font-bold transition text-center',
-                          notifCategory === 'all'
-                            ? 'bg-amber-400 text-ink-950 shadow-sm'
-                            : 'text-slate-500 dark:text-mist-400 hover:text-white'
-                        )}
-                      >
-                        All notifications
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNotifCategory('safety')}
-                        className={cn(
-                          'flex-1 py-1 px-2 rounded-lg font-bold transition text-center flex items-center justify-center gap-1',
-                          notifCategory === 'safety'
-                            ? 'bg-rose-500 text-white shadow-sm'
-                            : 'text-slate-500 dark:text-mist-400 hover:text-rose-400'
-                        )}
-                      >
-                        <Siren className="h-3 w-3" />
-                        <span>Safety Alerts</span>
-                      </button>
-                    </div>
-
-                    <div className="max-h-64 space-y-2 overflow-y-auto text-xs no-scrollbar">
-                      {categorizedNotifications.length === 0 ? (
-                        <p className="text-slate-400 text-center py-4">No new notifications.</p>
-                      ) : (
-                        categorizedNotifications.map((n) => (
-                          <div
-                            key={n.id}
-                            onClick={() => {
-                              handleNavigateToNotificationItem(n);
-                              setNotifPopoverOpen(false);
-                            }}
-                            className="p-2.5 rounded-xl border border-slate-100 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] cursor-pointer hover:border-amber-400/30 transition text-left"
-                          >
-                            <p className="font-bold truncate text-slate-900 dark:text-white">{n.title}</p>
-                            <p className="text-[11px] text-slate-500 dark:text-mist-400 line-clamp-2">{n.message}</p>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* Collapse/Expand Toggle */}
               <button
                 type="button"
@@ -777,53 +646,6 @@ export function ExecutiveConsole() {
                 title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
                 {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Authority Mode Switcher in Sidebar (Requirement 2) */}
-          <div className="my-2.5 p-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 space-y-1.5 shrink-0">
-            {!sidebarCollapsed && (
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-mist-500">
-                  Authority Mode
-                </span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  permissionMode === 'approver' ? "bg-emerald-500/20 text-emerald-500" : "bg-sky-500/20 text-sky-400"
-                )}>
-                  {permissionMode === 'approver' ? 'Full Access' : 'Read-Only'}
-                </span>
-              </div>
-            )}
-            <div className={cn("grid gap-1", sidebarCollapsed ? "grid-cols-1" : "grid-cols-2")}>
-              <button
-                type="button"
-                onClick={() => setPermissionMode('viewer')}
-                title="Viewer Mode (Read-Only)"
-                className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                  permissionMode === 'viewer'
-                    ? "bg-sky-500 text-white shadow-xs"
-                    : "text-slate-500 dark:text-mist-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5"
-                )}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                {!sidebarCollapsed && <span>Viewer</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPermissionMode('approver')}
-                title="Approval Mode (Full Access)"
-                className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                  permissionMode === 'approver'
-                    ? "bg-emerald-500 text-white shadow-xs"
-                    : "text-slate-500 dark:text-mist-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5"
-                )}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {!sidebarCollapsed && <span>Approval</span>}
               </button>
             </div>
           </div>
@@ -913,7 +735,6 @@ export function ExecutiveConsole() {
           {/* 1. EXECUTIVE DASHBOARD */}
           {activeTab === 'overview' && (
             <ExecutiveOverviewTab
-              permissionMode={permissionMode}
               onNavigateTab={handleNavigateTab}
             />
           )}
@@ -938,12 +759,12 @@ export function ExecutiveConsole() {
 
           {/* 4. LIFE SAFETY & BROADCAST */}
           {activeTab === 'broadcast' && (
-            <GeneralManagerBroadcastTab permissionMode={permissionMode} />
+            <GeneralManagerBroadcastTab />
           )}
 
           {/* 5. ESCALATIONS (Backed by PostgreSQL Front Desk Escalations) */}
           {activeTab === 'front-desk-ops' && (
-            <ExecutiveIncidentsTab permissionMode={permissionMode} />
+            <ExecutiveIncidentsTab />
           )}
 
           {/* 6. DEPARTMENT & STAFF PERFORMANCE */}
@@ -958,9 +779,7 @@ export function ExecutiveConsole() {
           {/* 9. SETTINGS & ADMINISTRATION */}
           {activeTab === 'settings' && (
             <ExecutiveProfileTab
-              permissionMode={permissionMode}
               initialSubTab="profile"
-              onTogglePermissionMode={setPermissionMode}
               onNavigateTab={handleNavigateTab}
               onNavigateToItem={handleNavigateToNotificationItem}
             />

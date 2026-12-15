@@ -19,23 +19,7 @@ const CLEARED_KEY = 'grand_adp_frontdesk_alert_cleared';
 const ACK_KEY_PREFIX = 'grand_adp_frontdesk_alert_acknowledged_';
 const BROADCAST_EVENT = 'grand-adp-emergency-alert-change';
 
-export const DEFAULT_EMERGENCY_ALERT: FrontDeskEmergencyAlert = {
-  id: 'fd-alert-default-thermal',
-  title: 'Basement Utility Substation Thermal Fluctuation',
-  description: 'Thermal camera sensor flagged 4°C above baseline in breaker cabinet 3. Security patrol dispatched to investigate before broadcast.',
-  severity: 'Critical',
-  location: 'Basement Substation B3',
-  timestamp: 'Today, 14:15',
-  active: true,
-};
-
 export const ALERT_PRESETS = [
-  {
-    title: 'Basement Utility Substation Thermal Fluctuation',
-    severity: 'Critical' as AlertSeverity,
-    description: 'Thermal camera sensor flagged 4°C above baseline in breaker cabinet 3. Security patrol dispatched to investigate before broadcast.',
-    location: 'Basement Substation B3',
-  },
   {
     title: 'Severe Weather & Coastal Wind Advisory',
     severity: 'Warning' as AlertSeverity,
@@ -51,18 +35,14 @@ export const ALERT_PRESETS = [
 ];
 
 export function getStoredEmergencyAlert(): FrontDeskEmergencyAlert | null {
-  if (typeof window === 'undefined') return DEFAULT_EMERGENCY_ALERT;
+  if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      // If user explicitly clicked clear from Front Desk console, do not show default
-      const wasExplicitlyCleared = localStorage.getItem(CLEARED_KEY) === 'true';
-      return wasExplicitlyCleared ? null : DEFAULT_EMERGENCY_ALERT;
-    }
+    if (!raw) return null;
     const parsed = JSON.parse(raw) as FrontDeskEmergencyAlert;
     return parsed && parsed.active ? parsed : null;
   } catch {
-    return DEFAULT_EMERGENCY_ALERT;
+    return null;
   }
 }
 
