@@ -129,7 +129,7 @@ export function AssignTaskModal({ task, onClose, onAssigned, onAssignDbTask, dep
     ];
     const uniqueItems = allItems
       .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
-      .filter((t) => !((deptInfo?.key === 'food' || deptInfo?.key === 'maintenance') && seedItemIds.has(t.id)));
+      .filter((t) => !((deptInfo?.key === 'food' || deptInfo?.key === 'maintenance' || deptInfo?.key === 'housekeeping') && seedItemIds.has(t.id)));
     return uniqueItems.filter((f) => {
       if (f.status === 'Completed' || f.status === 'Cancelled') return false;
       const matchId = f.assigneeId && (f.assigneeId === staff.employeeId || f.assigneeId.toLowerCase() === staff.employeeId.toLowerCase());

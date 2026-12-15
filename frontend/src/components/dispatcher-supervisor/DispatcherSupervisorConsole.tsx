@@ -251,7 +251,10 @@ export function DispatcherSupervisorConsole() {
   );
   const seedIncidentIds = useMemo(() => new Set((seedIncidents ?? []).map((i) => i.id)), []);
 
-  const isRegisteredOnlyDept = currentDept === 'Food & Beverages' || currentDept === 'Maintenance & Engineering';
+  const isRegisteredOnlyDept =
+    currentDept === 'Food & Beverages' ||
+    currentDept === 'Maintenance & Engineering' ||
+    currentDept === 'Housekeeping';
 
   // Unified department items (Dining & Maintenance exclude dummy frontend seed data and include live DB data)
   const allTasks = useMemo(() => {
@@ -354,7 +357,11 @@ export function DispatcherSupervisorConsole() {
     if (!isRegisteredOnlyDept) return null;
     return dbEmployees
       .filter((emp) => emp.active && Boolean(emp.departmentName && emp.departmentName.trim()))
-      .filter((emp) => (currentDept === 'Maintenance & Engineering' ? emp.role === 'FULFILLER' : emp.role === 'FULFILLER' || emp.role === 'SUPERVISOR'))
+      .filter((emp) =>
+        currentDept === 'Maintenance & Engineering' || currentDept === 'Housekeeping'
+          ? emp.role === 'FULFILLER'
+          : emp.role === 'FULFILLER' || emp.role === 'SUPERVISOR',
+      )
       .map((emp): StaffAccount => ({
         id: `emp-${emp.id}`,
         employeeId: emp.employeeCode || `EMP-${emp.id}`,
@@ -362,7 +369,12 @@ export function DispatcherSupervisorConsole() {
         email: emp.email,
         roleId: emp.role === 'SUPERVISOR' ? 'department_dispatcher_supervisor' : 'task_fulfiller',
         department: emp.departmentName as DispatcherDepartment,
-        floorZone: currentDept === 'Maintenance & Engineering' ? 'All Floors & Plant Rooms' : 'Dining & Kitchen',
+        floorZone:
+          currentDept === 'Housekeeping'
+            ? 'Floors 1–5 · Rooms'
+            : currentDept === 'Maintenance & Engineering'
+            ? 'All Floors & Plant Rooms'
+            : 'Dining & Kitchen',
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
         financialLimit: 0,
