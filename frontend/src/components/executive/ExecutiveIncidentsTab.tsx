@@ -28,12 +28,11 @@ import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
 interface ExecutiveIncidentsTabProps {
-  permissionMode: 'viewer' | 'approver';
   initialView?: 'complaints' | 'escalations';
   selectedTaskIdFromParent?: string | null;
 }
 
-export function ExecutiveIncidentsTab({ permissionMode }: ExecutiveIncidentsTabProps) {
+export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
   const { currentHotelSlug, notify } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
 
@@ -122,7 +121,7 @@ export function ExecutiveIncidentsTab({ permissionMode }: ExecutiveIncidentsTabP
     successMsg: string,
     closeAfter = false,
   ) {
-    if (permissionMode === 'viewer' || busyAction) return;
+    if (busyAction) return;
     setBusyAction(true);
     try {
       const updated = await actOnFrontDeskRequest(slug, item.id, payload);
@@ -449,41 +448,39 @@ export function ExecutiveIncidentsTab({ permissionMode }: ExecutiveIncidentsTabP
                   </div>
                 )}
 
-                {permissionMode !== 'viewer' && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const text = replyText.trim();
-                      if (!text) return;
-                      void handleAction(
-                        selected,
-                        { action: 'REPLY', replyText: text },
-                        'Reply sent.',
-                      ).then(() => setReplyText(''));
-                    }}
-                    className="flex items-center gap-2 pt-1"
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const text = replyText.trim();
+                    if (!text) return;
+                    void handleAction(
+                      selected,
+                      { action: 'REPLY', replyText: text },
+                      'Reply sent.',
+                    ).then(() => setReplyText(''));
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder="Reply to guest..."
+                    className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-950/60 text-xs text-navy-950 dark:text-white"
+                    disabled={busyAction}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!replyText.trim() || busyAction}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
-                    <input
-                      type="text"
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Reply to guest..."
-                      className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-950/60 text-xs text-navy-950 dark:text-white"
-                      disabled={busyAction}
-                    />
-                    <button
-                      type="submit"
-                      disabled={!replyText.trim() || busyAction}
-                      className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Send className="h-3 w-3" /> Send
-                    </button>
-                  </form>
-                )}
+                    <Send className="h-3 w-3" /> Send
+                  </button>
+                </form>
               </div>
 
               {/* Resolution Actions */}
-              {!isFrontDeskRequestDone(selected.status) && permissionMode !== 'viewer' && (
+              {!isFrontDeskRequestDone(selected.status) && (
                 <div className="p-3.5 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 space-y-2.5">
                   <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 block">
                     GM Resolution
