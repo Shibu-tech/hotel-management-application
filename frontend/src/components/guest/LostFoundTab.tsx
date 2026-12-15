@@ -7,14 +7,16 @@ import { GuestEmptyState, GuestSectionHeader, GuestSheet } from '@/components/gu
 import type { GuestTabProps } from '@/components/guest/types';
 
 export function LostFoundTab({ room }: GuestTabProps) {
-  const { state, claimLostItem, submitGuestRequest } = useDemo();
+  const { state, lostFoundBackendConnected, claimLostItem, submitGuestRequest } = useDemo();
   const [reportOpen, setReportOpen] = useState(false);
   const [description, setDescription] = useState('');
   const [confirmed, setConfirmed] = useState<string | null>(null);
 
   const items = state.lostFound ?? [];
   const visible = items.filter((i) => !i.sensitive);
-  const restrictedCount = items.filter((i) => i.sensitive).length;
+  const restrictedCount = lostFoundBackendConnected
+    ? (state.lostFoundRestrictedCount ?? 0)
+    : items.filter((i) => i.sensitive).length;
 
   function submitReport() {
     const ref = submitGuestRequest({

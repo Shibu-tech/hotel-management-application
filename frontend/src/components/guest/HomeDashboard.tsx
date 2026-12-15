@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
+import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
 
 interface PendingTimelineItem {
   id: string;
@@ -133,6 +134,8 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
   const [remTitle, setRemTitle] = useState('Wake-up Call');
   const [remCustomDesc, setRemCustomDesc] = useState('');
   const [remTime, setRemTime] = useState('07:00 AM');
+  const [remDay, setRemDay] = useState<'Today' | 'Tomorrow'>(() => inferSmartDayForTime('07:00 AM'));
+  const [remDayPinned, setRemDayPinned] = useState(false);
   const [remNotes, setRemNotes] = useState('Please ring room telephone twice');
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -183,21 +186,26 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
       ? `${remCustomDesc.trim()} — scheduled for ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`
       : `${remTitle} scheduled for ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`;
 
+    const timers = computeReminderTimers(remDay, remTime, 0);
+
     createGuestReminder({
       guestName,
       room,
       title: finalTitle,
       text: finalDetails,
-      dueDateTime: `Tomorrow, ${remTime}`,
-      dueDate: 'Tomorrow',
+      dueDateTime: `${timers.dueDate}, ${remTime}`,
+      dueDate: timers.dueDate,
       dueTime: remTime,
+      requestedAtMs: timers.requestedAtMs,
       priority: 'normal',
       assignedTo: 'Front Desk Coordinator',
       specialInstructions: remNotes || undefined,
+      alarm: { state: 'unscheduled' },
     });
     setReminderSheetOpen(false);
     setRemCustomDesc('');
-    showToast(`Reminder "${finalTitle}" set for ${remTime}`);
+    setRemDayPinned(false);
+    showToast(`Reminder "${finalTitle}" sent for ${timers.dueDate}, ${remTime}`);
   }
 
   // Deduplicate work items
@@ -1069,14 +1077,42 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
             )}
 
             {/* Customised Alarm-Style Time Picker */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-mist-300 font-semibold">Date &amp; Time</span>
+                <div className="inline-flex rounded-lg border border-white/10 bg-ink-950 p-0.5 text-[10px]">
+                  {(['Today', 'Tomorrow'] as const).map((dayOpt) => (
+                    <button
+                      key={dayOpt}
+                      type="button"
+                      onClick={() => {
+                        setRemDayPinned(true);
+                        setRemDay(dayOpt);
+                      }}
+                      className={cn(
+                        'px-2 py-0.5 rounded-md font-semibold transition',
+                        remDay === dayOpt ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white',
+                      )}
+                    >
+                      {dayOpt}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <GuestAlarmTimePicker
                 id="qrem-time-alarm"
-                label="Time"
                 value={remTime}
-                onChange={setRemTime}
+                onChange={(newTime) => {
+                  setRemTime(newTime);
+                  if (!remDayPinned) {
+                    setRemDay(inferSmartDayForTime(newTime));
+                  }
+                }}
                 showImmediately={false}
               />
+              <p className="text-[10px] text-cyan-300/90">
+                Sent to Front Desk for {remTime}. Staff will set the alarm manually.
+              </p>
             </div>
 
             <div className="space-y-1">

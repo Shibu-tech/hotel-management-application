@@ -2,6 +2,7 @@
 
 import './frontdesk.css';
 import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Activity,
   BedDouble,
@@ -19,7 +20,6 @@ import {
   BookOpen,
   ShieldAlert,
   User,
-  ChevronDown,
   Layers,
   X,
   Check,
@@ -30,9 +30,21 @@ import {
   ArrowUpRight,
   Calendar,
   Clock,
+  CheckCircle2,
   Sparkles,
+  Volume2,
+  VolumeX,
+  ZoomIn,
+  ZoomOut,
   type LucideIcon,
 } from 'lucide-react';
+import {
+  ALARM_TONES,
+  formatTimeFromMs,
+  playAlarmTone,
+  unlockAlarmAudio,
+  type AlarmToneId,
+} from '@/lib/alarmTone';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FeedList } from '@/components/shared/FeedList';
@@ -42,7 +54,7 @@ import { StaffProfilePanel } from '@/components/frontdesk/StaffProfilePanel';
 import { RequestsPanel, isDone, needsAction, type RequestCategory, type RequestSourceTab } from '@/components/frontdesk/RequestsPanel';
 import { RoomsPanel } from '@/components/frontdesk/RoomsPanel';
 import { StaysPanel } from '@/components/frontdesk/StaysPanel';
-import { GuestRemindersPanel } from '@/components/frontdesk/GuestRemindersPanel';
+import { GuestRemindersPanel, type ReminderTab } from '@/components/frontdesk/GuestRemindersPanel';
 import { VipPreviewPanel } from '@/components/frontdesk/VipPreviewPanel';
 import { FrontDeskPoliciesPanel } from '@/components/frontdesk/FrontDeskPoliciesPanel';
 import { FrontDeskMobileDashboard } from '@/components/frontdesk/FrontDeskMobileDashboard';
@@ -79,12 +91,32 @@ const TABS: Array<{ id: TabId; label: string; icon: LucideIcon; group: 'operatio
   { id: 'reminders', label: 'Reminders', icon: Bell, group: 'services' },
 ];
 
-export function FrontDeskConsole() {
-  const { state } = useDemo();
+export function FrontDeskConsole({
+  isZoomed: controlledZoomed,
+  onToggleZoom,
+}: {
+  isZoomed?: boolean;
+  onToggleZoom?: () => void;
+} = {}) {
+  const {
+    state,
+    currentHotelSlug,
+    remindersBackendConnected,
+    lostFoundBackendConnected,
+    syncGuestReminders,
+    syncLostFound,
+    updateGuestReminder,
+    updateGuestReminderStatus,
+  } = useDemo();
+  const [localZoomed, setLocalZoomed] = useState(false);
+  const isZoomed = controlledZoomed ?? localZoomed;
+  const handleToggleZoom = onToggleZoom ?? (() => setLocalZoomed((z) => !z));
   const [tab, setTab] = useState<TabId>('stays');
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');
   const [reqSourceTab, setReqSourceTab] = useState<RequestSourceTab>('guest_requests');
+  const [reminderTab, setReminderTab] = useState<ReminderTab>('all');
+  const [reminderTabTrigger, setReminderTabTrigger] = useState(0);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [notificationsDrawerOpen, setNotificationsDrawerOpen] = useState(false);
   const [pill, setPill] = useState({ left: 0, width: 0 });
@@ -93,6 +125,22 @@ export function FrontDeskConsole() {
   const [mobileActivityCollapsed, setMobileActivityCollapsed] = useState(true);
   const refs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const prev = useRef(0);
+
+  // Global Front Desk manual alarm monitor & audio state (supports combined multi-room alerts)
+  const [ringingReminderIds, setRingingReminderIds] = useState<string[]>([]);
+  const [alarmFeedback, setAlarmFeedback] = useState<string | null>(null);
+  const [alarmTone, setAlarmTone] = useState<AlarmToneId>(() => {
+    if (typeof window === 'undefined') return 'chime';
+    const saved = window.localStorage.getItem('fd_alarm_tone_v1');
+    return ALARM_TONES.some((t) => t.id === saved) ? (saved as AlarmToneId) : 'chime';
+  });
+  const [alarmMuted, setAlarmMuted] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('fd_alarm_muted_v1') === 'true';
+  });
+  const snoozedUntilRef = useRef<Record<string, number>>({});
+  const acknowledgedIdsRef = useRef<Set<string>>(new Set());
+  const notifiedRingIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const onOpenProfile = () => setProfileDrawerOpen(true);
@@ -105,6 +153,196 @@ export function FrontDeskConsole() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!currentHotelSlug) return;
+    void syncGuestReminders('staff', currentHotelSlug);
+    void syncLostFound('staff', currentHotelSlug);
+    const onFocus = () => {
+      void syncGuestReminders('staff', currentHotelSlug);
+      void syncLostFound('staff', currentHotelSlug);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncGuestReminders('staff', currentHotelSlug);
+        void syncLostFound('staff', currentHotelSlug);
+      }
+    };
+    const interval = window.setInterval(() => {
+      void syncGuestReminders('staff', currentHotelSlug);
+      void syncLostFound('staff', currentHotelSlug);
+    }, 5_000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [currentHotelSlug, syncGuestReminders, syncLostFound]);
+
+  useEffect(() => {
+    if (tab === 'reminders' && currentHotelSlug) {
+      void syncGuestReminders('staff', currentHotelSlug);
+    }
+    if (tab === 'lostfound' && currentHotelSlug) {
+      void syncLostFound('staff', currentHotelSlug);
+    }
+  }, [tab, currentHotelSlug, syncGuestReminders, syncLostFound]);
+
+  // Unlock browser Web Audio on first Front Desk user interaction so scheduled alarms always ring
+  useEffect(() => {
+    const unlock = () => unlockAlarmAudio();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // Trigger popup & alarm tone across all Front Desk pages when manual alarm times complete
+  useEffect(() => {
+    const checkDueReminders = () => {
+      const nowMs = Date.now();
+      const list = state.guestReminders ?? [];
+      const dueIds: string[] = [];
+
+      for (const rem of list) {
+        if (rem.status !== 'pending') continue;
+        if (
+          rem.alarm?.state === 'unscheduled' ||
+          rem.alarm?.state === 'acknowledged' ||
+          rem.alarm?.state === 'completed'
+        ) {
+          continue;
+        }
+        if (acknowledgedIdsRef.current.has(rem.id)) continue;
+        const snoozeUntil = snoozedUntilRef.current[rem.id];
+        if (snoozeUntil && nowMs < snoozeUntil) continue;
+
+        const alertAtMs = rem.alertAtMs;
+        if (alertAtMs != null && Number.isFinite(alertAtMs) && nowMs >= alertAtMs) {
+          dueIds.push(rem.id);
+          if (remindersBackendConnected && !notifiedRingIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
+            notifiedRingIdsRef.current.add(rem.id);
+            updateGuestReminder(rem.id, { alarm: { state: 'ringing', firedAtMs: nowMs } });
+          }
+        }
+      }
+
+      setRingingReminderIds((prev) => {
+        if (prev.length === dueIds.length && prev.every((id, i) => id === dueIds[i])) {
+          return prev;
+        }
+        return dueIds;
+      });
+    };
+
+    checkDueReminders();
+    const interval = window.setInterval(checkDueReminders, 1_000);
+    return () => window.clearInterval(interval);
+  }, [state.guestReminders, remindersBackendConnected, updateGuestReminder]);
+
+  const ringingReminders = (state.guestReminders ?? []).filter(
+    (r) => ringingReminderIds.includes(r.id) && r.status === 'pending',
+  );
+  const ringingReminder = ringingReminders[0] ?? null;
+  const ringingReminderId = ringingReminder?.id ?? null;
+  const ringingKey = ringingReminders.map((r) => r.id).join(',');
+
+  // Ring chosen alarm tone while one or more reminder alarms are active
+  useEffect(() => {
+    if (ringingReminders.length === 0 || alarmMuted) return;
+    playAlarmTone(alarmTone);
+    const interval = window.setInterval(() => {
+      playAlarmTone(alarmTone);
+    }, 4_500);
+    return () => window.clearInterval(interval);
+  }, [ringingKey, ringingReminders.length, alarmMuted, alarmTone]);
+
+  const handleSnoozeAlarm = (id: string, minutes: number, currentSnoozeCount = 0) => {
+    const snoozeUntil = Date.now() + minutes * 60_000;
+    snoozedUntilRef.current[id] = snoozeUntil;
+    notifiedRingIdsRef.current.delete(id);
+    setRingingReminderIds((prev) => prev.filter((itemId) => itemId !== id));
+    if (remindersBackendConnected) {
+      updateGuestReminder(id, {
+        alertAtMs: snoozeUntil,
+        alarm: { state: 'snoozed', snoozeCount: currentSnoozeCount + 1 },
+      });
+    }
+    setAlarmFeedback(`Alarm snoozed for +${minutes} minutes.`);
+    window.setTimeout(() => setAlarmFeedback(null), 4_000);
+  };
+
+  const handleCompleteAlarm = (id: string) => {
+    acknowledgedIdsRef.current.add(id);
+    delete snoozedUntilRef.current[id];
+    setRingingReminderIds((prev) => prev.filter((itemId) => itemId !== id));
+    updateGuestReminderStatus(id, 'completed');
+    setAlarmFeedback('Reminder marked completed.');
+    window.setTimeout(() => setAlarmFeedback(null), 4_000);
+  };
+
+  const handleSnoozeAllAlarms = (minutes: number) => {
+    const snoozeUntil = Date.now() + minutes * 60_000;
+    ringingReminders.forEach((rem) => {
+      snoozedUntilRef.current[rem.id] = snoozeUntil;
+      notifiedRingIdsRef.current.delete(rem.id);
+      if (remindersBackendConnected) {
+        updateGuestReminder(rem.id, {
+          alertAtMs: snoozeUntil,
+          alarm: { state: 'snoozed', snoozeCount: (rem.alarm?.snoozeCount ?? 0) + 1 },
+        });
+      }
+    });
+    setRingingReminderIds([]);
+    setAlarmFeedback(`Snoozed ${ringingReminders.length} alarm(s) for +${minutes} minutes.`);
+    window.setTimeout(() => setAlarmFeedback(null), 4_000);
+  };
+
+  const handleCompleteAllAlarms = () => {
+    const ids = ringingReminders.map((r) => r.id);
+    ids.forEach((id) => {
+      acknowledgedIdsRef.current.add(id);
+      delete snoozedUntilRef.current[id];
+      updateGuestReminderStatus(id, 'completed');
+    });
+    setRingingReminderIds([]);
+    setAlarmFeedback(
+      ids.length > 1 ? `Completed ${ids.length} room reminders.` : 'Reminder marked completed.',
+    );
+    window.setTimeout(() => setAlarmFeedback(null), 4_000);
+  };
+
+  const handleToneChange = (nextTone: AlarmToneId) => {
+    setAlarmTone(nextTone);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('fd_alarm_tone_v1', nextTone);
+    }
+    if (!alarmMuted) {
+      playAlarmTone(nextTone);
+    }
+  };
+
+  const handleToggleMute = () => {
+    const nextMuted = !alarmMuted;
+    setAlarmMuted(nextMuted);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('fd_alarm_muted_v1', String(nextMuted));
+    }
+    if (!nextMuted) {
+      playAlarmTone(alarmTone);
+    }
+  };
+
+  const handleClearReminderAlarmState = (id: string) => {
+    delete snoozedUntilRef.current[id];
+    acknowledgedIdsRef.current.delete(id);
+    notifiedRingIdsRef.current.delete(id);
+    setRingingReminderIds((prev) => prev.filter((itemId) => itemId !== id));
+  };
+
   const { stays = [], rooms = [], complaints = [] } = state.frontDesk ?? {};
   const queue = state.items.front_desk_coordinator ?? [];
   const arrivals = stays.filter((st) => st.status === 'expected');
@@ -112,7 +350,12 @@ export function FrontDeskConsole() {
   const departing = inHouse.filter((st) => st.departsToday);
   const actionable = queue.filter(needsAction);
   const readyRooms = rooms.filter((r) => !r.occupied && r.readiness === 'ready');
+  const pendingLfClaims = (state.lostFoundClaims ?? []).filter((c) => c.status === 'pending_verification').length;
+  const openLfReports = (state.guestLostReports ?? []).filter(
+    (r) => r.status !== 'Returned to Guest' && r.status !== 'Closed' && r.status !== 'Not Found',
+  ).length;
   const claims = queue.filter((i) => i.category === 'lost_found' && !isDone(i));
+  const lostFoundBadgeCount = lostFoundBackendConnected ? pendingLfClaims + openLfReports : claims.length;
   const vipCount = stays.filter((s) => s.vip).length;
   const pendingReminders = (state.guestReminders ?? []).filter((r) => r.status === 'pending');
 
@@ -122,8 +365,8 @@ export function FrontDeskConsole() {
     vip: { n: vipCount, alert: false },
     rooms: { n: rooms.filter((r) => r.readiness === 'dirty').length, alert: false },
     requests: { n: actionable.length, alert: actionable.length > 0 },
-    lostfound: { n: claims.length, alert: claims.length > 0 },
-    reminders: { n: pendingReminders.length, alert: false },
+    lostfound: { n: lostFoundBadgeCount, alert: lostFoundBadgeCount > 0 },
+    reminders: { n: pendingReminders.length, alert: Boolean(ringingReminder) },
     notifications: { n: 3, alert: true },
     profile: { n: 0, alert: false },
     policies: { n: 0, alert: false },
@@ -135,7 +378,7 @@ export function FrontDeskConsole() {
     note: string;
     icon: LucideIcon;
     tab: TabId;
-    options?: { reqSourceTab?: RequestSourceTab; staysFilter?: StaysFilterType };
+    options?: { reqSourceTab?: RequestSourceTab; staysFilter?: StaysFilterType; reminderTab?: ReminderTab };
   }> = [
     {
       label: 'New Submissions',
@@ -179,10 +422,11 @@ export function FrontDeskConsole() {
     },
     {
       label: 'Upcoming Reminders',
-      value: pendingReminders.length || 2,
-      note: 'Timers & lead alarms',
+      value: remindersBackendConnected ? pendingReminders.length : (pendingReminders.length || 2),
+      note: 'Manual guest alarms',
       icon: Bell,
       tab: 'reminders',
+      options: { reminderTab: 'upcoming' },
     },
   ];
 
@@ -244,16 +488,20 @@ export function FrontDeskConsole() {
       staysFilter?: StaysFilterType;
       reqSourceTab?: RequestSourceTab;
       reqCategory?: RequestCategory;
+      reminderTab?: ReminderTab;
     }
   ) => {
     const sFilter = options?.staysFilter ?? 'all';
     const rSourceTab = options?.reqSourceTab ?? 'guest_requests';
     const rCategory = options?.reqCategory ?? 'all';
+    const nextReminderTab = options?.reminderTab ?? 'all';
 
     setTab(newTab);
     setStaysFilter(sFilter);
     setReqSourceTab(rSourceTab);
     setReqCategory(rCategory);
+    setReminderTab(nextReminderTab);
+    setReminderTabTrigger((n) => n + 1);
     setSidebarOpen(false);
 
     if (typeof window !== 'undefined') {
@@ -281,7 +529,7 @@ export function FrontDeskConsole() {
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [tab, counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
+  }, [tab, isZoomed, counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     let next = idx;
@@ -408,150 +656,214 @@ export function FrontDeskConsole() {
         </div>
       </header>
 
-      {/* 2. Numeric Overview KPI Row - Preserved 100% on Desktop (Hidden on mobile, as mobile has dedicated Dashboard overview) */}
-      <div className="hidden lg:block shrink-0 mb-2 sm:mb-2.5">
-        <div className="fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-4 xl:grid-cols-8">
-          {kpis.map((k, i) => {
-            const Icon = k.icon;
-            return (
-              <button
-                key={k.label}
-                type="button"
-                onClick={() => handleNavigate(k.tab, k.options)}
-                style={{ '--i': i } as CSSProperties}
-                className="panel fd-spot p-2 sm:px-3 sm:py-2 text-left cursor-pointer hover:border-amber-400/40 hover:bg-white/[0.06] transition-all group"
-                {...spotlight}
-              >
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-medium text-mist-300 truncate mr-1.5 group-hover:text-amber-200 transition-colors">{k.label}</p>
-                  <span className="accent-soft grid h-6 w-6 place-items-center rounded-md shrink-0 group-hover:scale-105 transition-transform">
-                    <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-cyan-300" aria-hidden />
-                  </span>
-                </div>
-                <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-white leading-tight">
-                  <CountUp value={k.value} />
-                </p>
-                <p className="mt-0.5 text-[10px] text-mist-400 truncate">{k.note}</p>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 3. Main Workspace Split: Left Content + Sticky Right Activity Sidebar */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 sm:gap-4 xl:gap-5 overflow-visible lg:overflow-hidden">
-        {/* Left Column: Section Navigation + Content Area */}
+      {/* Desktop Workspace: Left Main Column + Right Recent Activity Sidebar */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 overflow-visible lg:overflow-hidden">
+        {/* Left Column: KPI Row + Section Navigation + Active Section Content */}
         <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-visible lg:overflow-hidden">
-          {/* Horizontal Section Navigation Bar (Preserved 100% on Desktop, Hidden on Mobile only) */}
-          <div className="hidden lg:flex shrink-0 mb-2 sm:mb-2.5 items-center w-full">
-            <div
-              className="fd-tabs flex-1 min-w-0 overflow-x-auto scroll-smooth"
-              role="tablist"
-              aria-label="Front Desk sections"
-              onKeyDown={onKeyDown}
-              onWheel={(e) => {
-                // Support mouse-wheel, Shift + mouse-wheel, and trackpads for horizontal navigation
-                if (e.deltaY !== 0 && !e.shiftKey) {
-                  e.currentTarget.scrollLeft += e.deltaY * 0.85;
-                }
-              }}
-            >
-              <span className="fd-tab-pill hidden lg:block" style={{ transform: `translateX(${pill.left}px)`, width: pill.width }} aria-hidden />
-              {TABS.map((t) => {
-                const Icon = t.icon;
-                const c = counts[t.id];
-                const selected = tab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    ref={(el) => {
-                      refs.current[t.id] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`fd-tab-${t.id}`}
-                    aria-selected={selected}
-                    aria-controls={`fd-panel-${t.id}`}
-                    tabIndex={selected ? 0 : -1}
-                    onClick={() => handleNavigate(t.id)}
-                    className={cn(
-                      'fd-tab shrink-0 transition-colors',
-                      selected ? 'text-white bg-white/10 lg:bg-transparent' : 'text-mist-300'
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden />
-                    <span>{t.label}</span>
-                    {c && c.n > 0 && (
-                      <span className="fd-tab-count" data-alert={c.alert} aria-label={`${c.n} pending`}>
-                        {c.n}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+          {/* 2. Numeric Overview KPI Row (hidden when zoomed in) */}
+          {!isZoomed && (
+            <div className="hidden lg:block relative z-30 shrink-0 mb-2 sm:mb-2.5">
+              <div className="fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+                {kpis.map((k, i) => {
+                  const Icon = k.icon;
+                  return (
+                    <button
+                      key={k.label}
+                      type="button"
+                      onClick={() => handleNavigate(k.tab, k.options)}
+                      style={{ '--i': i } as CSSProperties}
+                      className="panel fd-spot p-2 sm:px-3 sm:py-2 text-left cursor-pointer hover:border-amber-400/40 hover:bg-white/[0.06] transition-all group"
+                      {...spotlight}
+                    >
+                      <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-medium text-mist-300 truncate mr-1.5 group-hover:text-amber-200 transition-colors">{k.label}</p>
+                        <span className="accent-soft grid h-6 w-6 place-items-center rounded-md shrink-0 group-hover:scale-105 transition-transform">
+                          <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-cyan-300" aria-hidden />
+                        </span>
+                      </div>
+                      <p className="mt-1 text-lg sm:text-xl font-bold tabular-nums text-white leading-tight">
+                        <CountUp value={k.value} />
+                      </p>
+                      <p className="mt-0.5 text-[10px] text-mist-400 truncate">{k.note}</p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Main Section Content Area */}
-          <div className={cn("flex-1 min-h-0 pr-0 lg:pr-1 pb-2", tab === 'rooms' ? "flex flex-col overflow-visible lg:overflow-hidden" : "overflow-visible lg:overflow-y-auto space-y-4")}>
-            <div key={tab} id={`fd-panel-${tab}`} role="tabpanel" aria-labelledby={`fd-tab-${tab}`} className={cn(swap, tab === 'rooms' && "flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden")}>
-              {/* On Mobile: Dashboard displays ONLY the complete Dashboard overview */}
-              {tab === 'dashboard' && (
-                <div className="lg:hidden">
-                  <FrontDeskMobileDashboard
-                    stays={stays}
-                    rooms={rooms}
-                    queue={queue}
-                    disputeCount={0}
-                    complaints={complaints}
-                    guestReminders={state.guestReminders ?? []}
-                    kpis={kpis}
-                    onNavigate={handleNavigate}
-                    onOpenLiveActivity={() => setMobileActivityOpen(true)}
+          {/* 3. Main Workspace */}
+          <div className="flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden">
+            {/* Horizontal Section Navigation Bar */}
+            <div className="hidden lg:flex shrink-0 mb-2 sm:mb-2.5 items-center w-full">
+              <div
+                className="fd-tabs flex-1 min-w-0 overflow-x-auto scroll-smooth"
+                role="tablist"
+                aria-label="Front Desk sections"
+                onKeyDown={onKeyDown}
+                onWheel={(e) => {
+                  // Support mouse-wheel, Shift + mouse-wheel, and trackpads for horizontal navigation
+                  if (e.deltaY !== 0 && !e.shiftKey) {
+                    e.currentTarget.scrollLeft += e.deltaY * 0.85;
+                  }
+                }}
+              >
+                <span className="fd-tab-pill hidden lg:block" style={{ transform: `translateX(${pill.left}px)`, width: pill.width }} aria-hidden />
+                {TABS.map((t) => {
+                  const Icon = t.icon;
+                  const c = counts[t.id];
+                  const selected = tab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      ref={(el) => {
+                        refs.current[t.id] = el;
+                      }}
+                      type="button"
+                      role="tab"
+                      id={`fd-tab-${t.id}`}
+                      aria-selected={selected}
+                      aria-controls={`fd-panel-${t.id}`}
+                      tabIndex={selected ? 0 : -1}
+                      onClick={() => handleNavigate(t.id)}
+                      className={cn(
+                        'fd-tab shrink-0 transition-colors',
+                        selected ? 'text-white bg-white/10 lg:bg-transparent' : 'text-mist-300'
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                      <span>{t.label}</span>
+                      {c && c.n > 0 && (
+                        <span className="fd-tab-count" data-alert={c.alert} aria-label={`${c.n} pending`}>
+                          {c.n}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Main Section Content Area */}
+            <div className={cn("flex-1 min-h-0 pr-0 lg:pr-1", isZoomed ? "pb-14" : "pb-2", tab === 'rooms' ? "flex flex-col overflow-visible lg:overflow-hidden" : "overflow-visible lg:overflow-y-auto space-y-4")}>
+              {alarmFeedback && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-2 shrink-0">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{alarmFeedback}</span>
+                </div>
+              )}
+
+              <div key={tab} id={`fd-panel-${tab}`} role="tabpanel" aria-labelledby={`fd-tab-${tab}`} className={cn(swap, tab === 'rooms' && "flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden")}>
+                {/* On Mobile: Dashboard displays ONLY the complete Dashboard overview */}
+                {tab === 'dashboard' && (
+                  <div className="lg:hidden">
+                    <FrontDeskMobileDashboard
+                      stays={stays}
+                      rooms={rooms}
+                      queue={queue}
+                      disputeCount={0}
+                      complaints={complaints}
+                      guestReminders={state.guestReminders ?? []}
+                      kpis={kpis}
+                      onNavigate={handleNavigate}
+                      onOpenLiveActivity={() => setMobileActivityOpen(true)}
+                    />
+                  </div>
+                )}
+
+                {/* Stays Section - on desktop, default/dashboard falls back to Stays */}
+                {(tab === 'stays' || tab === 'dashboard') && (
+                  <div className={tab === 'dashboard' ? 'hidden lg:block' : 'block'}>
+                    <StaysPanel initialFilter={staysFilter} />
+                  </div>
+                )}
+                {tab === 'vip' && <VipPreviewPanel onSwitchTab={(t) => handleNavigate(t as TabId)} />}
+                {tab === 'rooms' && <RoomsPanel />}
+                {tab === 'requests' && <RequestsPanel initialCategory={reqCategory} initialSourceTab={reqSourceTab} />}
+                {tab === 'lostfound' && (
+                  <FrontDeskLostFoundPanel
+                    onOpenRequests={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}
                   />
-                </div>
-              )}
-
-              {/* Stays Section - on desktop, default/dashboard falls back to Stays */}
-              {(tab === 'stays' || tab === 'dashboard') && (
-                <div className={tab === 'dashboard' ? 'hidden lg:block' : 'block'}>
-                  <StaysPanel initialFilter={staysFilter} />
-                </div>
-              )}
-              {tab === 'vip' && <VipPreviewPanel onSwitchTab={(t) => handleNavigate(t as TabId)} />}
-              {tab === 'rooms' && <RoomsPanel />}
-              {tab === 'requests' && <RequestsPanel initialCategory={reqCategory} initialSourceTab={reqSourceTab} />}
-              {tab === 'lostfound' && (
-                <FrontDeskLostFoundPanel
-                  onOpenRequests={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}
-                />
-              )}
-              {tab === 'reminders' && <GuestRemindersPanel />}
-              {tab === 'notifications' && <NotificationsPanel onNavigate={(t) => handleNavigate(t as TabId)} />}
-              {(tab === 'profile' || tab === 'policies') && <StaffProfilePanel />}
+                )}
+                {tab === 'reminders' && (
+                  <GuestRemindersPanel
+                    alarmTone={alarmTone}
+                    alarmMuted={alarmMuted}
+                    ringingReminderId={ringingReminderId}
+                    initialTab={reminderTab}
+                    initialTabTrigger={reminderTabTrigger}
+                    onToneChange={handleToneChange}
+                    onToggleMute={handleToggleMute}
+                    onClearReminderAlarmState={handleClearReminderAlarmState}
+                  />
+                )}
+                {tab === 'notifications' && <NotificationsPanel onNavigate={(t) => handleNavigate(t as TabId)} />}
+                {(tab === 'profile' || tab === 'policies') && <StaffProfilePanel />}
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Right Column: Sticky Recent Activity Sidebar (Unchanged on Desktop, hidden on mobile) */}
-        <div className="hidden lg:flex w-full lg:w-72 xl:w-[285px] shrink-0 h-full min-h-0 flex-col overflow-hidden">
-          <Panel
-            title="Recent activity"
-            hint="Property activity log"
-            icon={Activity}
-            action={
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-xs">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Live</span>
-              </span>
-            }
-            className="h-full flex flex-col min-h-0 overflow-hidden shadow-lg"
-            bodyClassName="flex-1 min-h-0 overflow-y-auto p-2 sm:p-3"
+        {/* Right Column: Persistent Recent Activity Panel (hidden when zoomed in) */}
+        {!isZoomed && (
+          <aside
+            aria-label="Recent activity"
+            className="hidden lg:flex w-[300px] xl:w-[340px] shrink-0 min-h-0 flex-col"
           >
-            <FeedList limit={25} />
-          </Panel>
-        </div>
+            <div className="panel h-full flex flex-col min-h-0 overflow-hidden">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="accent-soft grid h-8 w-8 place-items-center rounded-xl shrink-0">
+                    <Activity className="h-4 w-4 text-emerald-400" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold leading-tight text-white truncate">
+                      Recent activity
+                    </p>
+                    <p className="text-[10px] text-mist-400 truncate">
+                      Property activity log
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-500/15 text-emerald-400 border-emerald-500/30 shrink-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span>Live</span>
+                </span>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-14">
+                <FeedList limit={25} />
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
+
+      {/* Desktop Bottom-Right Corner Small Zoom In / Zoom Out Toggle (lg+) */}
+      <button
+        type="button"
+        onClick={handleToggleZoom}
+        aria-pressed={isZoomed}
+        aria-label={isZoomed ? 'Zoom out to normal view' : 'Zoom in to full screen'}
+        title={isZoomed ? 'Exit full screen view' : 'Zoom in to full screen view'}
+        className={cn(
+          'fixed bottom-4 right-4 z-40 hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold shadow-xl backdrop-blur-md transition-all cursor-pointer active:scale-95',
+          isZoomed
+            ? 'bg-amber-400 border-amber-500 text-slate-950 hover:bg-amber-300'
+            : 'bg-ink-900/95 border-amber-500/70 text-white hover:border-amber-400 ring-1 ring-amber-400/30'
+        )}
+      >
+        {isZoomed ? (
+          <>
+            <ZoomOut className="h-3.5 w-3.5 shrink-0" />
+            <span>Zoom Out</span>
+          </>
+        ) : (
+          <>
+            <ZoomIn className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+            <span>Zoom In</span>
+          </>
+        )}
+      </button>
 
       {/* 4. Mobile Floating Quick-Action Pill for Live Feed (< lg) */}
       <button
@@ -1067,6 +1379,189 @@ export function FrontDeskConsole() {
           </aside>
         </div>
       )}
+
+      {/* Global Combined Front Desk Alarm Popup (renders above every page/tab/drawer) */}
+      {ringingReminders.length > 0 &&
+        (typeof document !== 'undefined'
+          ? createPortal(
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Front Desk Reminder Alarm Popup"
+                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in"
+              >
+                <div
+                  className="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl border-2 p-4 sm:p-5 shadow-[0_24px_80px_rgba(245,158,11,0.38)]"
+                  style={{
+                    backgroundColor: '#0f172a',
+                    borderColor: '#fbbf24',
+                    color: '#ffffff',
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2.5 shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="h-9 w-9 rounded-xl flex items-center justify-center shadow-md shrink-0"
+                        style={{ backgroundColor: '#fbbf24', color: '#0f172a' }}
+                      >
+                        <BellRing className="h-5 w-5 animate-bounce" />
+                      </div>
+                      <h3
+                        className="text-base font-extrabold tracking-tight truncate"
+                        style={{ color: '#ffffff' }}
+                      >
+                        {ringingReminders.length > 1
+                          ? `${ringingReminders.length} Rooms Reminder Alert`
+                          : `Room ${ringingReminders[0].room} Reminder Alert`}
+                      </h3>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleMute}
+                      className="p-1.5 rounded-xl border transition shrink-0 cursor-pointer"
+                      style={{
+                        backgroundColor: '#1e293b',
+                        borderColor: 'rgba(255, 255, 255, 0.25)',
+                        color: alarmMuted ? '#fda4af' : '#fcd34d',
+                      }}
+                      title={alarmMuted ? 'Unmute alarm sound' : 'Mute alarm sound'}
+                      aria-label={alarmMuted ? 'Unmute alarm sound' : 'Mute alarm sound'}
+                    >
+                      {alarmMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                    </button>
+                  </div>
+
+                  <div className="mt-3 flex-1 min-h-0 max-h-[42vh] overflow-y-auto space-y-2 pr-0.5">
+                    {ringingReminders.map((rem) => {
+                      const timeLabel = formatTimeFromMs(rem.alertAtMs) || rem.dueTime || rem.dueDateTime || 'Now';
+                      const rawTitle = (rem.title || '').trim();
+                      const rawText = (rem.text || '').trim();
+                      const rawNote = (rem.specialInstructions || '').trim();
+                      const isAutoScheduledText =
+                        rawTitle && rawText.toLowerCase().startsWith(`${rawTitle.toLowerCase()} scheduled for`);
+                      const reasonDetails = [
+                        !isAutoScheduledText && rawText && rawText.toLowerCase() !== rawTitle.toLowerCase()
+                          ? rawText
+                          : '',
+                        rawNote && rawNote.toLowerCase() !== rawText.toLowerCase() ? rawNote : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' — ');
+                      const primaryReason = rawTitle || reasonDetails || 'Wake-Up / Guest Reminder';
+                      const isCompactMulti = ringingReminders.length > 1;
+
+                      return (
+                        <div
+                          key={rem.id}
+                          className={`rounded-xl border ${isCompactMulti ? 'p-3 space-y-1.5' : 'p-3.5 space-y-1.5'}`}
+                          style={{
+                            backgroundColor: '#111c33',
+                            borderColor: 'rgba(255, 255, 255, 0.22)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-extrabold" style={{ color: '#fbbf24' }}>
+                              Room {rem.room}
+                            </span>
+                            <span
+                              className="text-xs font-bold border px-2.5 py-0.5 rounded-full shrink-0"
+                              style={{
+                                color: '#ffffff',
+                                backgroundColor: 'rgba(245, 158, 11, 0.25)',
+                                borderColor: 'rgba(251, 191, 36, 0.65)',
+                              }}
+                            >
+                              {timeLabel}
+                            </span>
+                          </div>
+
+                          <p
+                            className="text-sm font-bold leading-snug"
+                            style={{ color: '#ffffff' }}
+                          >
+                            {primaryReason}
+                          </p>
+                          {rawTitle && reasonDetails && (
+                            <p
+                              className="text-xs font-medium leading-relaxed"
+                              style={{ color: '#e2e8f0' }}
+                            >
+                              {reasonDetails}
+                            </p>
+                          )}
+
+                          {isCompactMulti && (
+                            <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleSnoozeAlarm(rem.id, 5, rem.alarm?.snoozeCount)}
+                                className="px-2 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer"
+                                style={{
+                                  color: '#ffffff',
+                                  backgroundColor: '#1e293b',
+                                  borderColor: 'rgba(255, 255, 255, 0.25)',
+                                }}
+                              >
+                                Snooze +5m
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCompleteAlarm(rem.id)}
+                                className="px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                                style={{
+                                  color: '#0f172a',
+                                  backgroundColor: '#fbbf24',
+                                }}
+                              >
+                                Mark Completed
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div
+                      className="inline-flex rounded-xl border p-0.5"
+                      style={{
+                        backgroundColor: '#090f1d',
+                        borderColor: 'rgba(255, 255, 255, 0.25)',
+                      }}
+                    >
+                      {[5, 10, 15].map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => handleSnoozeAllAlarms(mins)}
+                          className="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer hover:bg-white/10"
+                          style={{ color: '#f8fafc' }}
+                        >
+                          {mins === 5 ? 'Snooze +5m' : `+${mins}m`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleCompleteAllAlarms}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-md transition cursor-pointer hover:opacity-95 ml-auto"
+                      style={{
+                        backgroundColor: '#fbbf24',
+                        color: '#0f172a',
+                      }}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" style={{ color: '#0f172a' }} />
+                      <span>{ringingReminders.length > 1 ? 'Mark All Completed' : 'Mark Completed'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>,
+              document.body,
+            )
+          : null)}
     </div>
   );
 }

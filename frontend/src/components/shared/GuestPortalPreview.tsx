@@ -87,7 +87,7 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, setCurrentHotelSlug, currentHotelName } = useDemo();
+  const { state, setTheme, setGuestThemeOption, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
@@ -160,6 +160,33 @@ export function GuestPortalPreview({
       setCurrentHotelSlug(activeSession.hotelSlug, activeSession.hotelName);
     }
   }, [activeSession?.hotelSlug, activeSession?.hotelName, setCurrentHotelSlug]);
+
+  useEffect(() => {
+    if (!isAuthenticatedGuestRoute || sessionState !== 'active') return;
+    void syncGuestReminders('guest');
+    void syncLostFound('guest');
+    const onFocus = () => {
+      void syncGuestReminders('guest');
+      void syncLostFound('guest');
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncGuestReminders('guest');
+        void syncLostFound('guest');
+      }
+    };
+    const interval = window.setInterval(() => {
+      void syncGuestReminders('guest');
+      void syncLostFound('guest');
+    }, 10_000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isAuthenticatedGuestRoute, sessionState, syncGuestReminders, syncLostFound]);
 
   const room = activeSession?.roomNumber || propRoom || (isAuthenticatedGuestRoute ? '' : '402');
 

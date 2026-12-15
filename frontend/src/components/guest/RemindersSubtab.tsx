@@ -19,6 +19,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
 import { cn } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -67,6 +68,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDateTime, setDueDateTime] = useState('Tomorrow, 07:00 AM');
+  const [dayPinnedByUser, setDayPinnedByUser] = useState(false);
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [priority, setPriority] = useState<GuestReminder['priority']>('normal');
   const [successToast, setSuccessToast] = useState<string | null>(null);
@@ -89,6 +91,11 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
     const finalTitle = reminderType === 'Others' ? customDesc.trim() : (title.trim() || reminderType);
     if (!finalTitle.trim()) return;
 
+    const commaParts = dueDateTime.split(',');
+    const parsedDueDate = commaParts.length > 1 ? commaParts[0].trim() : inferSmartDayForTime(dueDateTime);
+    const parsedDueTime = commaParts.length > 1 ? commaParts[1].trim() : dueDateTime.trim();
+    const timers = computeReminderTimers(parsedDueDate, parsedDueTime, 0);
+
     createGuestReminder({
       guestName,
       room,
@@ -96,22 +103,25 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
       text: description.trim() || (reminderType === 'Others' ? customDesc.trim() : `${finalTitle} scheduled for ${dueDateTime}`),
       notes: specialInstructions.trim() || undefined,
       specialInstructions: specialInstructions.trim() || undefined,
-      dueDateTime,
-      dueDate: dueDateTime.split(',')[0]?.trim() || 'Tomorrow',
-      dueTime: dueDateTime.split(',')[1]?.trim() || dueDateTime,
+      dueDateTime: `${timers.dueDate}, ${parsedDueTime}`,
+      dueDate: timers.dueDate,
+      dueTime: parsedDueTime || dueDateTime,
+      requestedAtMs: timers.requestedAtMs,
       status: 'pending',
       priority,
       category: 'front_desk_guest',
       createdBy: `${guestName} (Guest Portal)`,
       assignedTo: 'Front Desk Team',
+      alarm: { state: 'unscheduled' },
     });
 
     setTitle('');
     setCustomDesc('');
     setDescription('');
     setSpecialInstructions('');
+    setDayPinnedByUser(false);
     setIsModalOpen(false);
-    setSuccessToast(`Reminder "${finalTitle.trim()}" dispatched to Front Desk`);
+    setSuccessToast(`Reminder "${finalTitle.trim()}" sent to Front Desk`);
     setTimeout(() => setSuccessToast(null), 5000);
   }
 
@@ -120,6 +130,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
     setTitle(p.title);
     setDescription(p.description);
     setDueDateTime(p.dueTime);
+    setDayPinnedByUser(false);
     setPriority(p.priority);
     setIsModalOpen(true);
   }
@@ -354,14 +365,56 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
                 </div>
               )}
 
-              <div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-mist-300 font-semibold">Date &amp; Time Window *</span>
+                  <div className="inline-flex rounded-lg border border-white/10 bg-ink-950 p-0.5 text-[10px]">
+                    {(['Today', 'Tomorrow'] as const).map((dayOpt) => {
+                      const currentPrefix = dueDateTime.includes(',')
+                        ? dueDateTime.split(',')[0].trim()
+                        : 'Today';
+                      const activeDay = currentPrefix === dayOpt;
+                      return (
+                        <button
+                          key={dayOpt}
+                          type="button"
+                          onClick={() => {
+                            setDayPinnedByUser(true);
+                            const currentTime = dueDateTime.includes(',')
+                              ? dueDateTime.split(',')[1].trim()
+                              : dueDateTime.trim();
+                            setDueDateTime(`${dayOpt}, ${currentTime}`);
+                          }}
+                          className={cn(
+                            'px-2 py-0.5 rounded-md font-semibold transition',
+                            activeDay ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white',
+                          )}
+                        >
+                          {dayOpt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 <GuestAlarmTimePicker
                   id="rem-alarm-time-subtab"
-                  label="Date & Time Window *"
                   value={dueDateTime}
-                  onChange={setDueDateTime}
+                  onChange={(newTime) => {
+                    const currentPrefix = dueDateTime.includes(',')
+                      ? dueDateTime.split(',')[0].trim()
+                      : '';
+                    const dayPrefix = dayPinnedByUser && currentPrefix
+                      ? currentPrefix
+                      : currentPrefix === 'Departure Day'
+                        ? 'Departure Day'
+                        : inferSmartDayForTime(newTime);
+                    setDueDateTime(dayPrefix ? `${dayPrefix}, ${newTime}` : newTime);
+                  }}
                   showImmediately={false}
                 />
+                <p className="text-[10px] text-cyan-300/90">
+                  Sent to Front Desk. Staff will manually set the alarm time.
+                </p>
               </div>
 
               <div>

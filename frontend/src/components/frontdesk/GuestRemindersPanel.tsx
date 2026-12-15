@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Bell,
   BellRing,
@@ -24,34 +24,116 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { useDemo } from '@/lib/store';
+import {
+  ALARM_TONES,
+  computeReminderTimers,
+  formatTimeFromMs,
+  playAlarmTone,
+  type AlarmToneId,
+} from '@/lib/alarmTone';
 import type { GuestReminder } from '@/types/demo';
 import { MaterialTimePickerModal, type ReminderConfigData } from './MaterialTimePickerModal';
 
-type ReminderTab = 'all' | 'upcoming' | 'overdue' | 'completed';
+export type ReminderTab = 'all' | 'upcoming' | 'overdue';
 
-export function GuestRemindersPanel() {
+export interface GuestRemindersPanelProps {
+  alarmTone?: AlarmToneId;
+  alarmMuted?: boolean;
+  ringingReminderId?: string | null;
+  initialTab?: ReminderTab;
+  initialTabTrigger?: number;
+  onToneChange?: (tone: AlarmToneId) => void;
+  onToggleMute?: () => void;
+  onClearReminderAlarmState?: (id: string) => void;
+}
+
+function to24HourTime(raw?: string): string {
+  if (!raw) return '20:00';
+  const match = raw.match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!match) return '20:00';
+  let h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const period = match[3]?.toUpperCase();
+  if (period === 'PM' && h < 12) h += 12;
+  if (period === 'AM' && h === 12) h = 0;
+  if (isNaN(h) || isNaN(m)) return '20:00';
+  return `${String(Math.min(23, Math.max(0, h))).padStart(2, '0')}:${String(Math.min(59, Math.max(0, m))).padStart(2, '0')}`;
+}
+
+function getAlertDayAndTime24(alertAtMs?: number): { day: 'Today' | 'Tomorrow'; time24: string } | null {
+  if (alertAtMs == null || !Number.isFinite(alertAtMs)) return null;
+  const d = new Date(alertAtMs);
+  if (Number.isNaN(d.getTime())) return null;
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const targetStart = new Date(d);
+  targetStart.setHours(0, 0, 0, 0);
+  const dayDiff = Math.round((targetStart.getTime() - todayStart.getTime()) / 86_400_000);
+  return {
+    day: dayDiff >= 1 ? 'Tomorrow' : 'Today',
+    time24: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+  };
+}
+
+export function GuestRemindersPanel({
+  alarmTone: propAlarmTone,
+  alarmMuted: propAlarmMuted,
+  ringingReminderId: propRingingReminderId,
+  initialTab,
+  initialTabTrigger,
+  onToneChange: propOnToneChange,
+  onToggleMute: propOnToggleMute,
+  onClearReminderAlarmState,
+}: GuestRemindersPanelProps = {}) {
   const {
     state,
+    remindersBackendConnected,
     createGuestReminder,
     updateGuestReminderStatus,
     updateGuestReminder,
     deleteGuestReminder,
   } = useDemo();
-  const [activeTab, setActiveTab] = useState<ReminderTab>('all');
+  const isLight = state.theme === 'light';
+  const [activeTab, setActiveTab] = useState<ReminderTab>(initialTab ?? 'all');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, initialTabTrigger]);
+  const isHostedInConsole = propRingingReminderId !== undefined || Boolean(propOnToneChange);
 
   // Side-by-Side Time Picker & Minimal Details Modal state
   const [editingReminder, setEditingReminder] = useState<GuestReminder | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Simulated ringing alarm state (can be triggered by timer or test button)
-  const [ringingReminderId, setRingingReminderId] = useState<string | null>('rem-demo-1');
+  // Ringing alarm & alarm tone state (delegated to FrontDeskConsole when hosted there)
+  const [localRingingId, setLocalRingingId] = useState<string | null>(null);
   const [snoozedMessage, setSnoozedMessage] = useState<string | null>(null);
+  const [localAlarmTone, setLocalAlarmTone] = useState<AlarmToneId>(() => {
+    if (typeof window === 'undefined') return 'chime';
+    const saved = window.localStorage.getItem('fd_alarm_tone_v1');
+    return ALARM_TONES.some((t) => t.id === saved) ? (saved as AlarmToneId) : 'chime';
+  });
+  const [localAlarmMuted, setLocalAlarmMuted] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.localStorage.getItem('fd_alarm_muted_v1') === 'true';
+  });
+  const snoozedUntilRef = useRef<Record<string, number>>({});
+  const acknowledgedIdsRef = useRef<Set<string>>(new Set());
+
+  const alarmTone = propAlarmTone ?? localAlarmTone;
+  const alarmMuted = propAlarmMuted ?? localAlarmMuted;
+  const ringingReminderId = isHostedInConsole ? (propRingingReminderId ?? null) : localRingingId;
 
   const reminders = state.guestReminders ?? [];
 
-  // Seed default realistic reminders if none exist
-  const effectiveReminders: GuestReminder[] = reminders.length > 0 ? reminders : [
+  // Seed default realistic reminders only in offline demo mode (when backend is not connected)
+  const effectiveReminders: GuestReminder[] =
+    reminders.length > 0 || remindersBackendConnected
+      ? reminders
+      : [
     {
       id: 'rem-demo-1',
       title: 'Evening Turndown & Extra Pillows',
@@ -61,15 +143,14 @@ export function GuestRemindersPanel() {
       dueDateTime: 'Today, 20:00',
       dueDate: 'Today',
       dueTime: '20:00',
-      leadMinutes: 15,
-      alertAtMs: Date.now() - 60000, // triggered
+      leadMinutes: 0,
       status: 'pending',
       priority: 'vip',
       assignedTo: 'Sunita Patel (Front Desk)',
       text: 'Deliver extra hypoallergenic pillows and confirm evening dinner reservation at Azure Coastal.',
       createdAt: '09:30',
       createdBy: 'Front Desk Coordinator',
-      alarm: { state: 'ringing', firedAtMs: Date.now() - 60000 },
+      alarm: { state: 'unscheduled' },
     },
     {
       id: 'rem-demo-2',
@@ -89,23 +170,6 @@ export function GuestRemindersPanel() {
       createdAt: '09:15',
       createdBy: 'Front Desk Coordinator',
       alarm: { state: 'scheduled' },
-    },
-    {
-      id: 'rem-demo-3',
-      title: 'AC Maintenance Follow-Up Call',
-      guestName: 'Marcus Chen',
-      room: '305',
-      caseRef: 'CMP-2026-102',
-      dueDateTime: 'Today, 11:30',
-      dueDate: 'Today',
-      dueTime: '11:30',
-      leadMinutes: 10,
-      status: 'completed',
-      priority: 'urgent',
-      assignedTo: 'Wei Chen (Engineering)',
-      text: 'Verify FCU actuator vibration eliminated and room temperature at 20°C.',
-      createdAt: '08:45',
-      createdBy: 'Front Desk Coordinator',
     },
   ];
 
@@ -132,21 +196,34 @@ export function GuestRemindersPanel() {
 
   const handleSaveReminder = (newTime: string, data?: ReminderConfigData) => {
     if (editingReminder) {
-      const day = editingReminder.dueDate || 'Today';
-      const updatedDueDateTime = `${day}, ${newTime}`;
+      const rawDay = editingReminder.dueDate;
+      const fallbackDay = rawDay && !/^\d{1,2}:\d{2}/.test(rawDay.trim()) ? rawDay : 'Today';
+      const alarmDay = data?.day || (fallbackDay === 'Tomorrow' ? 'Tomorrow' : 'Today');
+      // Manual Front Desk alarm triggers at the exact date + time chosen by Front Desk (0 lead offset)
+      const timers = computeReminderTimers(alarmDay, newTime, 0);
+      delete snoozedUntilRef.current[editingReminder.id];
+      acknowledgedIdsRef.current.delete(editingReminder.id);
+      if (!isHostedInConsole && localRingingId === editingReminder.id) {
+        setLocalRingingId(null);
+      }
+      onClearReminderAlarmState?.(editingReminder.id);
       updateGuestReminder(editingReminder.id, {
-        dueTime: newTime,
-        dueDateTime: updatedDueDateTime,
+        leadMinutes: 0,
+        requestedAtMs: editingReminder.requestedAtMs ?? timers.requestedAtMs,
+        alertAtMs: timers.alertAtMs,
         title: data?.title || editingReminder.title,
         room: data?.room || editingReminder.room,
         guestName: data?.guestName || editingReminder.guestName,
         assignedTo: data?.assignedTo || editingReminder.assignedTo,
         text: data?.instructions || editingReminder.text,
+        alarm: { state: 'scheduled', snoozeCount: 0 },
       });
       setToastMessage(
-        `✓ Reminder updated for ${data?.guestName || editingReminder.guestName} (Room ${data?.room || editingReminder.room}) at ${newTime}`
+        `✓ Manual alarm set for ${data?.guestName || editingReminder.guestName} (Room ${data?.room || editingReminder.room}): ${alarmDay}, ${newTime}`
       );
     } else if (isCreatingNew && data) {
+      const alarmDay = data.day || 'Today';
+      const timers = computeReminderTimers(alarmDay, newTime, 0);
       createGuestReminder({
         title: data.title.trim() || 'Guest Service Reminder',
         room: data.room.trim() || 'General',
@@ -154,16 +231,18 @@ export function GuestRemindersPanel() {
         assignedTo: data.assignedTo || 'Front Desk Coordinator',
         text: data.instructions.trim() || 'Attend to guest service at scheduled time.',
         dueTime: newTime,
-        dueDateTime: `Today, ${newTime}`,
-        dueDate: 'Today',
-        leadMinutes: 15,
+        dueDateTime: `${alarmDay}, ${newTime}`,
+        dueDate: alarmDay,
+        leadMinutes: 0,
+        requestedAtMs: timers.requestedAtMs,
+        alertAtMs: timers.alertAtMs,
         priority: 'vip',
         status: 'pending',
         createdBy: 'Front Desk Coordinator',
         alarm: { state: 'scheduled' },
       });
       setToastMessage(
-        `✓ New reminder scheduled for ${data.guestName} (Room ${data.room}) at ${newTime}`
+        `✓ New reminder & manual alarm scheduled for ${data.guestName} (Room ${data.room}): ${alarmDay}, ${newTime}`
       );
     }
     setEditingReminder(null);
@@ -171,35 +250,149 @@ export function GuestRemindersPanel() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
-  // Alarm actions
-  const handleAcknowledgeAlarm = () => {
-    setRingingReminderId(null);
+  // Alarm actions (used when standalone or for Mark Completed button)
+  const handleAcknowledgeAlarm = (id: string) => {
+    acknowledgedIdsRef.current.add(id);
+    if (!isHostedInConsole) setLocalRingingId(null);
+    onClearReminderAlarmState?.(id);
+    if (remindersBackendConnected) {
+      updateGuestReminder(id, { alarm: { state: 'acknowledged' } });
+    }
     setSnoozedMessage('Alarm acknowledged. Front Desk coordinator attending to guest service.');
     setTimeout(() => setSnoozedMessage(null), 4000);
   };
 
-  const handleSnoozeAlarm = (minutes: number) => {
-    setRingingReminderId(null);
+  const handleSnoozeAlarm = (id: string, minutes: number, currentSnoozeCount = 0) => {
+    snoozedUntilRef.current[id] = Date.now() + minutes * 60_000;
+    if (!isHostedInConsole) setLocalRingingId(null);
+    onClearReminderAlarmState?.(id);
+    if (remindersBackendConnected) {
+      updateGuestReminder(id, { alarm: { state: 'snoozed', snoozeCount: currentSnoozeCount + 1 } });
+    }
     setSnoozedMessage(`Alarm snoozed for +${minutes} minutes.`);
     setTimeout(() => setSnoozedMessage(null), 4000);
   };
 
   const handleCompleteAlarm = (id: string) => {
-    setRingingReminderId(null);
+    acknowledgedIdsRef.current.add(id);
+    delete snoozedUntilRef.current[id];
+    if (!isHostedInConsole) setLocalRingingId(null);
+    onClearReminderAlarmState?.(id);
     updateGuestReminderStatus(id, 'completed');
     setSnoozedMessage('Reminder marked completed and closed.');
     setTimeout(() => setSnoozedMessage(null), 4000);
   };
 
+  const handleToneChange = (nextTone: AlarmToneId) => {
+    if (propOnToneChange) {
+      propOnToneChange(nextTone);
+      return;
+    }
+    setLocalAlarmTone(nextTone);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('fd_alarm_tone_v1', nextTone);
+    }
+    if (!alarmMuted) {
+      playAlarmTone(nextTone);
+    }
+  };
+
+  const handleToggleMute = () => {
+    if (propOnToggleMute) {
+      propOnToggleMute();
+      return;
+    }
+    const nextMuted = !alarmMuted;
+    setLocalAlarmMuted(nextMuted);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('fd_alarm_muted_v1', String(nextMuted));
+    }
+    if (!nextMuted) {
+      playAlarmTone(alarmTone);
+    }
+  };
+
+  // Standalone fallback alarm scheduler (only when not hosted in FrontDeskConsole)
+  useEffect(() => {
+    if (isHostedInConsole) return;
+    const checkDueReminders = () => {
+      const nowMs = Date.now();
+      for (const rem of effectiveReminders) {
+        if (rem.status !== 'pending') continue;
+        if (rem.alarm?.state === 'unscheduled' || rem.alarm?.state === 'acknowledged' || rem.alarm?.state === 'completed') continue;
+        if (acknowledgedIdsRef.current.has(rem.id)) continue;
+        const snoozeUntil = snoozedUntilRef.current[rem.id];
+        if (snoozeUntil && nowMs < snoozeUntil) continue;
+
+        const alertAtMs = rem.alertAtMs;
+        if (alertAtMs != null && Number.isFinite(alertAtMs) && nowMs >= alertAtMs) {
+          setLocalRingingId((prev) => prev ?? rem.id);
+          break;
+        }
+      }
+    };
+
+    checkDueReminders();
+    const interval = window.setInterval(checkDueReminders, 5_000);
+    return () => window.clearInterval(interval);
+  }, [isHostedInConsole, effectiveReminders]);
+
   // Filter reminders
+  const isOverdueReminder = (rem: GuestReminder) =>
+    rem.status === 'pending' && Boolean(rem.dueTime) && to24HourTime(rem.dueTime) < '12:00';
+
   const filteredReminders = effectiveReminders.filter((rem) => {
+    if (rem.status === 'completed') return false;
     if (activeTab === 'upcoming') return rem.status === 'pending';
-    if (activeTab === 'overdue') return rem.status === 'pending' && rem.dueTime && rem.dueTime < '12:00';
-    if (activeTab === 'completed') return rem.status === 'completed';
+    if (activeTab === 'overdue') return isOverdueReminder(rem);
     return true;
   });
 
-  const ringingItem = effectiveReminders.find((r) => r.id === ringingReminderId && r.status !== 'completed');
+  const ringingItem = !isHostedInConsole
+    ? effectiveReminders.find((r) => r.id === ringingReminderId && r.status !== 'completed')
+    : undefined;
+
+  // Standalone fallback sound loop
+  useEffect(() => {
+    if (isHostedInConsole || !ringingItem || alarmMuted) return;
+    playAlarmTone(alarmTone);
+    const interval = window.setInterval(() => {
+      playAlarmTone(alarmTone);
+    }, 4500);
+    return () => window.clearInterval(interval);
+  }, [isHostedInConsole, ringingItem?.id, alarmMuted, alarmTone]);
+
+  const modalInitialTime = useMemo(() => {
+    if (!editingReminder) return '20:00';
+    const scheduled = getAlertDayAndTime24(editingReminder.alertAtMs);
+    return scheduled?.time24 || to24HourTime(editingReminder.dueTime || editingReminder.dueDateTime);
+  }, [editingReminder]);
+
+  const modalInitialData = useMemo(
+    () =>
+      editingReminder
+        ? {
+            title: editingReminder.title || '',
+            room: editingReminder.room || '',
+            guestName: editingReminder.guestName || '',
+            assignedTo: editingReminder.assignedTo || 'Front Desk Coordinator',
+            instructions: editingReminder.text || '',
+            day: (
+              editingReminder.alarm?.state !== 'unscheduled'
+                ? getAlertDayAndTime24(editingReminder.alertAtMs)?.day || 'Today'
+                : 'Today'
+            ) as 'Today' | 'Tomorrow',
+          }
+        : {
+            title: '',
+            room: '',
+            guestName: '',
+            assignedTo: 'Front Desk Coordinator',
+            instructions: '',
+            day: 'Today' as const,
+          },
+    [editingReminder],
+  );
 
   return (
     <div className="space-y-5">
@@ -244,28 +437,28 @@ export function GuestRemindersPanel() {
                 size="sm"
                 variant="accent"
                 iconLeft={CheckCircle2}
-                onClick={handleAcknowledgeAlarm}
+                onClick={() => handleAcknowledgeAlarm(ringingItem.id)}
               >
                 Acknowledge
               </Button>
               <div className="inline-flex rounded-xl border border-white/10 bg-black/40 p-0.5 text-xs">
                 <button
                   type="button"
-                  onClick={() => handleSnoozeAlarm(5)}
+                  onClick={() => handleSnoozeAlarm(ringingItem.id, 5, ringingItem.alarm?.snoozeCount)}
                   className="px-2 py-1 text-[11px] text-mist-300 hover:text-white rounded-lg hover:bg-white/10 transition"
                 >
                   Snooze +5m
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSnoozeAlarm(10)}
+                  onClick={() => handleSnoozeAlarm(ringingItem.id, 10, ringingItem.alarm?.snoozeCount)}
                   className="px-2 py-1 text-[11px] text-mist-300 hover:text-white rounded-lg hover:bg-white/10 transition"
                 >
                   +10m
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSnoozeAlarm(15)}
+                  onClick={() => handleSnoozeAlarm(ringingItem.id, 15, ringingItem.alarm?.snoozeCount)}
                   className="px-2 py-1 text-[11px] text-mist-300 hover:text-white rounded-lg hover:bg-white/10 transition"
                 >
                   +15m
@@ -303,7 +496,7 @@ export function GuestRemindersPanel() {
       {/* Top Controls Row: Sub-Tabs + Action Buttons */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="inline-flex p-1 rounded-xl bg-white/[0.04] border border-white/10 text-xs">
-          {(['all', 'upcoming', 'overdue', 'completed'] as ReminderTab[]).map((t) => (
+          {(['all', 'upcoming', 'overdue'] as ReminderTab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -315,31 +508,56 @@ export function GuestRemindersPanel() {
             >
               {t} ({
                 t === 'all'
-                  ? effectiveReminders.length
+                  ? effectiveReminders.filter((r) => r.status !== 'completed').length
                   : t === 'upcoming'
                     ? effectiveReminders.filter((r) => r.status === 'pending').length
-                    : t === 'overdue'
-                      ? effectiveReminders.filter((r) => r.status === 'pending' && r.dueTime && r.dueTime < '12:00').length
-                      : effectiveReminders.filter((r) => r.status === 'completed').length
+                    : effectiveReminders.filter(isOverdueReminder).length
               })
             </button>
           ))}
         </div>
 
-        <Button
-          size="sm"
-          variant="accent"
-          iconLeft={Plus}
-          onClick={handleOpenAddModal}
-        >
-          Add Reminder
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs">
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              className={`p-1 rounded-lg transition ${alarmMuted ? 'text-rose-400 hover:bg-rose-500/10' : 'text-amber-300 hover:bg-amber-400/10'}`}
+              title={alarmMuted ? 'Unmute alarm tone' : 'Mute alarm tone'}
+              aria-label={alarmMuted ? 'Unmute alarm tone' : 'Mute alarm tone'}
+            >
+              {alarmMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            </button>
+            <span className="text-[11px] text-mist-400">Alarm Tone:</span>
+            <select
+              aria-label="Alarm tone"
+              value={alarmTone}
+              onChange={(e) => handleToneChange(e.target.value as AlarmToneId)}
+              className="bg-transparent text-xs font-semibold text-white focus:outline-none cursor-pointer"
+            >
+              {ALARM_TONES.map((t) => (
+                <option key={t.id} value={t.id} className="bg-ink-950 text-white">
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <Button
+            size="sm"
+            variant="accent"
+            iconLeft={Plus}
+            onClick={handleOpenAddModal}
+          >
+            Add Reminder
+          </Button>
+        </div>
       </div>
 
       {/* 2. Reminders Hub List */}
       <Panel
-        title={`Reminders Schedule (${effectiveReminders.filter((r) => r.status === 'pending').length} Active)`}
-        hint="Configured timers with lead alarms, stay links, and operational status."
+        title={`Reminders (${effectiveReminders.filter((r) => r.status === 'pending').length} Active)`}
+        hint="Guest reminders and manual Front Desk alarms."
         icon={Clock}
       >
         {filteredReminders.length === 0 ? (
@@ -352,6 +570,26 @@ export function GuestRemindersPanel() {
               const isPending = rem.status === 'pending';
               const isRinging = rem.id === ringingReminderId;
 
+              const rawTitle = (rem.title || '').trim();
+              const rawText = (rem.text || '').trim();
+              const rawNote = (rem.specialInstructions || '').trim();
+              const cleanTextWithoutNote = rawNote
+                ? rawText.replace(new RegExp(`\\.?\\s*Note:\\s*${rawNote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '').trim()
+                : rawText;
+              const isBoilerplateScheduled =
+                rawTitle &&
+                cleanTextWithoutNote.toLowerCase().startsWith(`${rawTitle.toLowerCase()} scheduled for`);
+              const displayDetails = [
+                !isBoilerplateScheduled &&
+                cleanTextWithoutNote &&
+                cleanTextWithoutNote.toLowerCase() !== rawTitle.toLowerCase()
+                  ? cleanTextWithoutNote
+                  : '',
+                rawNote && rawNote.toLowerCase() !== cleanTextWithoutNote.toLowerCase() ? rawNote : '',
+              ]
+                .filter(Boolean)
+                .join(' — ');
+
               return (
                 <div
                   key={rem.id}
@@ -362,44 +600,53 @@ export function GuestRemindersPanel() {
                         : 'hover:bg-white/[0.02]'
                     }`}
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-sm text-white">
                         {rem.title || rem.guestName}
                       </span>
                       <Badge tone="neutral">Room {rem.room}</Badge>
-                      <Badge tone={rem.priority === 'vip' ? 'accent' : rem.priority === 'urgent' ? 'danger' : 'neutral'}>
-                        {rem.priority.toUpperCase()}
-                      </Badge>
-                      <Badge tone={rem.status === 'completed' ? 'success' : rem.status === 'pending' ? 'warning' : 'neutral'}>
-                        {(rem.status ?? 'pending').toUpperCase()}
-                      </Badge>
-                      {rem.caseRef && (
-                        <span className="font-mono text-[10px] text-cyan-300 bg-cyan-500/10 px-1.5 py-0.5 rounded border border-cyan-400/20">
-                          {rem.caseRef}
-                        </span>
+                      {rem.priority === 'urgent' && <Badge tone="danger">URGENT</Badge>}
+                      {rem.priority === 'vip' && <Badge tone="accent">VIP</Badge>}
+                      {!isPending && (
+                        <Badge tone={rem.status === 'completed' ? 'success' : 'neutral'}>
+                          {(rem.status ?? 'completed').toUpperCase()}
+                        </Badge>
                       )}
                     </div>
 
-                    <p className="text-xs text-mist-200">{rem.text}</p>
+                    {displayDetails && (
+                      <p className={`text-xs font-medium leading-relaxed ${isLight ? 'text-slate-700' : 'text-mist-200'}`}>
+                        {displayDetails}
+                      </p>
+                    )}
 
                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-mist-400 pt-0.5">
                       <button
                         type="button"
                         onClick={() => isPending && handleOpenEditModal(rem)}
-                        className={`inline-flex items-center gap-1 text-left ${isPending ? 'hover:text-blue-300 hover:underline cursor-pointer group' : ''
+                        className={`inline-flex items-center gap-1 text-left ${isPending ? 'hover:underline cursor-pointer group' : ''
                           }`}
-                        title={isPending ? 'Click to customize reminding time and notes' : undefined}
+                        title={isPending ? 'Click to set or edit alarm time' : undefined}
                       >
-                        <Clock className="h-3 w-3 text-amber-300 group-hover:text-blue-300" />
-                        <span>Due: <strong className="text-white group-hover:text-blue-200">{rem.dueDateTime}</strong></span>
+                        <Clock className={`h-3 w-3 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
+                        <span>Due: <strong className="text-white">{rem.dueDateTime}</strong></span>
                       </button>
                       <span>·</span>
-                      <span>Lead: <strong className="text-cyan-300">{rem.leadMinutes ?? 15}m before</strong></span>
+                      {rem.alarm?.state !== 'unscheduled' && formatTimeFromMs(rem.alertAtMs) ? (
+                        <span>
+                          Alarm:{' '}
+                          <strong className={isLight ? 'text-emerald-700' : 'text-cyan-300'}>
+                            {getAlertDayAndTime24(rem.alertAtMs)?.day}, {formatTimeFromMs(rem.alertAtMs)}
+                          </strong>
+                        </span>
+                      ) : (
+                        <span className={`font-semibold ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
+                          No alarm set
+                        </span>
+                      )}
                       <span>·</span>
-                      <span>Assigned: <strong className="text-mist-200">{rem.assignedTo || 'Front Desk'}</strong></span>
-                      <span>·</span>
-                      <span>Guest: <strong>{rem.guestName}</strong></span>
+                      <span>Guest: <strong className="text-white">{rem.guestName}</strong></span>
                     </div>
                   </div>
 
@@ -409,24 +656,15 @@ export function GuestRemindersPanel() {
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(rem)}
-                        className="px-2.5 py-1 rounded-lg border border-blue-400/40 bg-blue-500/10 text-[#8ab4f8] text-[11px] font-semibold hover:bg-blue-500/20 transition flex items-center gap-1.5 shadow-sm"
-                        title="Customize reminding time and reminder details"
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition flex items-center gap-1.5 shadow-sm cursor-pointer ${
+                          isLight
+                            ? 'border-blue-600/30 bg-blue-600/10 text-blue-700 hover:bg-blue-600/15'
+                            : 'border-blue-400/40 bg-blue-500/10 text-[#8ab4f8] hover:bg-blue-500/20'
+                        }`}
+                        title="Set alarm time and reminder details"
                       >
                         <Clock className="h-3 w-3" />
-                        <span>Set Time</span>
-                      </button>
-                    )}
-
-                    {/* Ring Now Test Button */}
-                    {isPending && !isRinging && (
-                      <button
-                        type="button"
-                        onClick={() => setRingingReminderId(rem.id)}
-                        className="px-2.5 py-1 rounded-lg border border-amber-400/40 bg-amber-400/10 text-amber-300 text-[11px] font-semibold hover:bg-amber-400/20 transition flex items-center gap-1"
-                        title="Simulate alarm trigger now for demo inspection"
-                      >
-                        <BellRing className="h-3 w-3" />
-                        <span>Test Alarm</span>
+                        <span>{rem.alertAtMs && rem.alarm?.state !== 'unscheduled' ? 'Edit Alarm' : 'Set Alarm'}</span>
                       </button>
                     )}
 
@@ -469,24 +707,8 @@ export function GuestRemindersPanel() {
       <MaterialTimePickerModal
         isOpen={Boolean(editingReminder) || isCreatingNew}
         showReminderFields={true}
-        initialTime={editingReminder?.dueTime || '20:00'}
-        initialData={
-          editingReminder
-            ? {
-              title: editingReminder.title,
-              room: editingReminder.room,
-              guestName: editingReminder.guestName,
-              assignedTo: editingReminder.assignedTo || 'Front Desk Coordinator',
-              instructions: editingReminder.text,
-            }
-            : {
-              title: '',
-              room: '',
-              guestName: '',
-              assignedTo: 'Front Desk Coordinator',
-              instructions: '',
-            }
-        }
+        initialTime={modalInitialTime}
+        initialData={modalInitialData}
         title={
           editingReminder
             ? `Set Time & Details · Room ${editingReminder.room} (${editingReminder.guestName})`
