@@ -279,8 +279,10 @@ export function DispatcherSupervisorConsole() {
     return [...dbOrderTasks, ...localTasks.filter((t) => !(t.ref && dbRefs.has(t.ref)))];
   }, [state.items.department_dispatcher_supervisor, state.items.department_dispatcher, currentDept, dbOrders, seedItemIds]);
 
+  const isRegisteredOnlyDept = currentDept === 'Food & Beverages' || currentDept === 'Maintenance & Engineering';
+
   const registeredStaffList = useMemo(() => {
-    if (currentDept !== 'Food & Beverages') return null;
+    if (!isRegisteredOnlyDept) return null;
     return dbEmployees
       .filter((emp) => emp.active)
       .map((emp): StaffAccount => ({
@@ -289,8 +291,8 @@ export function DispatcherSupervisorConsole() {
         name: emp.fullName,
         email: emp.email,
         roleId: emp.role === 'SUPERVISOR' ? 'department_dispatcher_supervisor' : 'task_fulfiller',
-        department: (emp.departmentName as DispatcherDepartment) || 'Food & Beverages',
-        floorZone: 'Dining & Kitchen',
+        department: (emp.departmentName as DispatcherDepartment) || currentDept,
+        floorZone: currentDept === 'Maintenance & Engineering' ? 'All Floors & Plant Rooms' : 'Dining & Kitchen',
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
         financialLimit: 0,
@@ -298,20 +300,20 @@ export function DispatcherSupervisorConsole() {
         availability: 'on_duty',
       }))
       .filter(isStaffInActiveDept);
-  }, [dbEmployees, currentDept]);
+  }, [dbEmployees, currentDept, isRegisteredOnlyDept]);
 
   useEffect(() => {
-    if (currentDept === 'Food & Beverages' && registeredStaffList) {
-      syncRegisteredStaffAccounts('Food & Beverages', registeredStaffList);
+    if (isRegisteredOnlyDept && registeredStaffList) {
+      syncRegisteredStaffAccounts(currentDept, registeredStaffList);
     }
-  }, [currentDept, registeredStaffList, syncRegisteredStaffAccounts]);
+  }, [isRegisteredOnlyDept, currentDept, registeredStaffList, syncRegisteredStaffAccounts]);
 
   const staffList = useMemo(() => {
-    if (currentDept === 'Food & Beverages') {
+    if (isRegisteredOnlyDept) {
       return registeredStaffList ?? [];
     }
     return (state.staffAccounts ?? []).filter(isStaffInActiveDept);
-  }, [state.staffAccounts, registeredStaffList, currentDept]);
+  }, [state.staffAccounts, registeredStaffList, isRegisteredOnlyDept]);
 
   const incidents = useMemo(
     () =>
@@ -392,7 +394,7 @@ export function DispatcherSupervisorConsole() {
 
   const pendingDutyRequestsCount = useMemo(() => {
     const dutyCount = (state.dutyStatusRequests ?? []).filter((r) => {
-      if (currentDept === 'Food & Beverages' && seedDutyReqIds.has(r.id)) return false;
+      if (isRegisteredOnlyDept && seedDutyReqIds.has(r.id)) return false;
       const isPending = r.status === 'pending';
       const d1 = (r.department || '').toLowerCase();
       const d2 = currentDept.toLowerCase();
@@ -406,7 +408,7 @@ export function DispatcherSupervisorConsole() {
     }).length;
 
     const reassignCount = (state.taskReassignRequests ?? []).filter((r) => {
-      if (currentDept === 'Food & Beverages' && seedReassignReqIds.has(r.id)) return false;
+      if (isRegisteredOnlyDept && seedReassignReqIds.has(r.id)) return false;
       const isPending = r.status === 'pending';
       const d1 = (r.department || '').toLowerCase();
       const d2 = currentDept.toLowerCase();
