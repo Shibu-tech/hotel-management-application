@@ -8,6 +8,7 @@ import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
+import com.hotel.backend.repository.FrontDeskNotificationRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
@@ -45,6 +46,7 @@ class RoomServiceWorkflowIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoomServiceRequestRepository requests;
+    @Autowired FrontDeskNotificationRepository frontDeskNotifications;
     @Autowired HotelRepository hotels;
     @Autowired RoomRepository rooms;
     @Autowired DepartmentRepository departments;
@@ -147,7 +149,70 @@ class RoomServiceWorkflowIntegrationTest {
                 .andExpect(status().isOk());
         mvc.perform(get(GUEST_PATH).cookie(guest.session())).andExpect(status().isUnauthorized());
         mvc.perform(get(STAFF_PATH).cookie(frontDesk.session()))
-                .andExpect(jsonPath("$[0].status").value("CANCELLED"));
+                .andExpect(jsonPath("$[0].title").value("Check-Out Deep Cleaning"))
+                .andExpect(jsonPath("$[0].status").value("ASSIGNED"))
+                .andExpect(jsonPath("$[1].title").value("Extra towels"))
+                .andExpect(jsonPath("$[1].status").value("CANCELLED"));
+    }
+
+    @Test
+    void guestCleaningRequestMarksRoomGuestRequestCleaningAndResetsOnComplete() throws Exception {
+        JsonNode cleaning = body(mvc.perform(authenticated(post(GUEST_PATH), guest)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "requestId", UUID.randomUUID(),
+                                "title", "Full Room Clean & Refresh",
+                                "description", "Please refresh linen and vacuum",
+                                "requestedFor", "Housekeeping Cleaning"))))
+                .andExpect(status().isCreated()).andReturn());
+
+        Room duringClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
+        assertEquals("guest_request", duringClean.getCleaningCategory());
+        assertEquals("cleaning", duringClean.getReadiness());
+        assertEquals("CLEANING", duringClean.getBadgeStatus());
+
+        JsonNode assigned = action(STAFF_PATH, fulfiller, cleaning, "CLAIM", "", "ASSIGNED");
+        JsonNode started = action(STAFF_PATH, fulfiller, assigned, "START", "", "IN_PROGRESS");
+        action(STAFF_PATH, fulfiller, started, "COMPLETE", "", "COMPLETED");
+
+        Room afterClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
+        assertEquals("ready", afterClean.getReadiness());
+        assertEquals("OCCUPIED", afterClean.getBadgeStatus());
+        assertEquals(null, afterClean.getCleaningCategory());
+
+        // Another cleaning request followed by Front Desk checkout must clear guest_request and switch to checkout
+        mvc.perform(authenticated(post(GUEST_PATH), guest)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "requestId", UUID.randomUUID(),
+                                "title", "Room Cleaning · Evening Turndown",
+                                "description", "Cleaning Services:\n• 1× Room Cleaning",
+                                "requestedFor", "Housekeeping Cleaning"))))
+                .andExpect(status().isCreated());
+        assertEquals("guest_request", rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow().getCleaningCategory());
+
+        mvc.perform(authenticated(post("/api/hotels/room-service-test/stays/101/check-out"), frontDesk))
+                .andExpect(status().isOk());
+        Room checkedOut = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
+        assertEquals(false, checkedOut.isOccupied());
+        assertEquals("checkout", checkedOut.getCleaningCategory());
+
+        // Completing the auto-dispatched Check-Out Deep Cleaning task moves room 101 directly to READY
+        JsonNode deepClean = body(mvc.perform(get(STAFF_PATH).cookie(frontDesk.session()))
+                        .andExpect(status().isOk())
+                        .andReturn())
+                .get(0);
+        assertEquals("Check-Out Deep Cleaning", deepClean.get("title").asText());
+        Sessions assignedFulfiller = "Other Fulfiller".equals(deepClean.get("assignee").asText())
+                ? otherFulfiller
+                : fulfiller;
+        JsonNode deepCleanStarted = action(STAFF_PATH, assignedFulfiller, deepClean, "START", "", "IN_PROGRESS");
+        action(STAFF_PATH, assignedFulfiller, deepCleanStarted, "COMPLETE", "", "COMPLETED");
+
+        Room readyAfterDeepClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
+        assertEquals("ready", readyAfterDeepClean.getReadiness());
+        assertEquals("READY", readyAfterDeepClean.getBadgeStatus());
+        assertEquals(null, readyAfterDeepClean.getCleaningCategory());
     }
 
     private void assertEveryView(String status, int eventCount) throws Exception {
@@ -224,6 +289,7 @@ class RoomServiceWorkflowIntegrationTest {
     private void remove(Long hotelId) {
         // The other integration suites share the test database context.
         requests.deleteAll(requests.findByHotelIdOrderByCreatedAtDesc(hotelId));
+        frontDeskNotifications.deleteByHotelId(hotelId);
         rooms.deleteByHotelId(hotelId);
         users.deleteAll(users.findByHotelId(hotelId));
         departments.deleteAll(departments.findByHotelIdOrderByNameAsc(hotelId));

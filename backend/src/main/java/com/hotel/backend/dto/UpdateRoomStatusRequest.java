@@ -8,6 +8,9 @@ package com.hotel.backend.dto;
 public class UpdateRoomStatusRequest {
     private String readiness;
     private String cleanerAssigned;
+    private Boolean dnd;
+    private String dndDuration;
+    private String dndInstructions;
     private Integer floor;
     private String typeTag;
     private String typeFull;
@@ -19,6 +22,15 @@ public class UpdateRoomStatusRequest {
 
     public String getCleanerAssigned() { return cleanerAssigned; }
     public void setCleanerAssigned(String cleanerAssigned) { this.cleanerAssigned = cleanerAssigned; }
+
+    public Boolean getDnd() { return dnd; }
+    public void setDnd(Boolean dnd) { this.dnd = dnd; }
+
+    public String getDndDuration() { return dndDuration; }
+    public void setDndDuration(String dndDuration) { this.dndDuration = dndDuration; }
+
+    public String getDndInstructions() { return dndInstructions; }
+    public void setDndInstructions(String dndInstructions) { this.dndInstructions = dndInstructions; }
 
     public Integer getFloor() { return floor; }
     public void setFloor(Integer floor) { this.floor = floor; }

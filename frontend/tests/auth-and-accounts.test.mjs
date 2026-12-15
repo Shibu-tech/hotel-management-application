@@ -886,4 +886,57 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(execIncSrc, /fetchHotelFrontDeskRequests/);
     assert.match(execIncSrc, /r\.status === 'Escalated'/);
   });
+
+  it('RoomsPanel, Inventory, Guest DND, and RoomServiceWorkflow satisfy strict room status, cleaning, date, and DND rules', () => {
+    const roomsPanelSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const inventorySrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
+    const dndSubtabSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/DndSubtab.tsx'), 'utf8');
+    const useDndSyncSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/useGuestDndSync.ts'), 'utf8');
+    const homeDashSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/HomeDashboard.tsx'), 'utf8');
+    const dndServiceSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../backend/src/main/java/com/hotel/backend/service/RoomDndService.java'),
+      'utf8',
+    );
+    const staysServiceSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../backend/src/main/java/com/hotel/backend/service/HotelStayService.java'),
+      'utf8',
+    );
+    const workflowSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../backend/src/main/java/com/hotel/backend/service/RoomServiceWorkflow.java'),
+      'utf8',
+    );
+
+    const roomDtoSrc = fs.readFileSync(
+      path.resolve(__dirname, '../../backend/src/main/java/com/hotel/backend/dto/RoomDto.java'),
+      'utf8',
+    );
+
+    assert.doesNotMatch(roomsPanelSrc, /Post-Departure|post_departure|Tasks &amp; Requests|Tasks & Requests/);
+    assert.match(roomsPanelSrc, /isReadyRoom/);
+    assert.match(roomsPanelSrc, /isBookedRoom/);
+    assert.match(roomsPanelSrc, /r\.occupied\s*&&\s*r\.cleaningCategory === 'guest_request'/);
+    assert.match(roomsPanelSrc, /isCheckoutCleaningRoom/);
+    assert.match(roomsPanelSrc, /isRequiredInspectionRoom/);
+    assert.match(roomsPanelSrc, /Required Inspection/);
+    assert.match(roomsPanelSrc, /isCheckInTodayRoom/);
+    assert.match(roomsPanelSrc, /isCheckOutTodayRoom/);
+    assert.doesNotMatch(inventorySrc, /cleaningCategory:\s*'(guest_request|checkout|cycle)'/);
+    assert.match(inventorySrc, /effectiveOccupied\s*&&\s*cleaningCategory === 'guest_request'/);
+    assert.match(inventorySrc, /isScheduledForToday/);
+    assert.match(useDndSyncSrc, /fetchGuestDndState/);
+    assert.match(useDndSyncSrc, /updateGuestDndState/);
+    assert.match(dndSubtabSrc, /useGuestDndSync/);
+    assert.match(homeDashSrc, /useGuestDndSync/);
+    assert.match(dndServiceSrc, /findByHotelIdAndRoomNumber/);
+    assert.match(staysServiceSrc, /setCleaningCategory\("checkout"\)/);
+    assert.match(staysServiceSrc, /setReadiness\("inspection_pending"\)/);
+    assert.doesNotMatch(staysServiceSrc, /"post_departure"/);
+    assert.match(workflowSrc, /isGuestCleaningRequest\(.*\)\s*&&\s*room\.isOccupied\(\)/);
+    assert.match(workflowSrc, /isCheckoutDeepCleanRequest/);
+    assert.match(workflowSrc, /setCleaningCategory\("guest_request"\)/);
+    assert.match(workflowSrc, /setBadgeStatus\(.*"CLEANING"\)/);
+    assert.match(roomDtoSrc, /room\.isOccupied\(\)\s*&&\s*"guest_request"\.equalsIgnoreCase/);
+    assert.match(roomsPanelSrc, /statusOptions/);
+    assert.match(roomsPanelSrc, /drawerRoom\.occupied\s*\?\s*\[/);
+  });
 });
