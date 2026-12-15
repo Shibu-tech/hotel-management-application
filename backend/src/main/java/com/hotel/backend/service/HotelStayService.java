@@ -9,6 +9,7 @@ import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.GuestOrder;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.MaintenanceIssue;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.RoomType;
@@ -16,6 +17,7 @@ import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
@@ -44,6 +46,7 @@ public class HotelStayService {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
     private final GuestOrderRepository guestOrderRepository;
+    private final MaintenanceIssueRepository maintenanceIssueRepository;
     private final VipGuestRepository vipGuestRepository;
 
     public HotelStayService(
@@ -53,6 +56,7 @@ public class HotelStayService {
             RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
             GuestOrderRepository guestOrderRepository,
+            MaintenanceIssueRepository maintenanceIssueRepository,
             VipGuestRepository vipGuestRepository) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
@@ -60,6 +64,7 @@ public class HotelStayService {
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
         this.guestOrderRepository = guestOrderRepository;
+        this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.vipGuestRepository = vipGuestRepository;
     }
 
@@ -354,6 +359,18 @@ public class HotelStayService {
                     order.setActiveForGuest(false);
                 }
                 guestOrderRepository.saveAll(activeOrders);
+            }
+            // Archive guest portal maintenance issue visibility while preserving records in DB
+            List<MaintenanceIssue> activeIssues = (room.getBookingRef() != null && !room.getBookingRef().isBlank())
+                    ? maintenanceIssueRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+                            room.getHotel().getId(), room.getRoomNumber(), room.getBookingRef())
+                    : maintenanceIssueRepository.findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
+                            room.getHotel().getId(), room.getRoomNumber());
+            if (!activeIssues.isEmpty()) {
+                for (MaintenanceIssue issue : activeIssues) {
+                    issue.setActiveForGuest(false);
+                }
+                maintenanceIssueRepository.saveAll(activeIssues);
             }
             // Mark matching active/expected VIP guest profile as checked out while preserving history
             List<VipGuest> activeVips = findMatchingVipGuests(room.getHotel(), room.getBookingRef(), room.getRoomNumber());

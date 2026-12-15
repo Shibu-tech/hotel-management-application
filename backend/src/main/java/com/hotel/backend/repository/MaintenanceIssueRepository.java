@@ -1,0 +1,21 @@
+package com.hotel.backend.repository;
+
+import com.hotel.backend.model.MaintenanceIssue;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.stereotype.Repository;
+
+import java.util.List;
+
+@Repository
+public interface MaintenanceIssueRepository extends JpaRepository<MaintenanceIssue, Long> {
+
+    List<MaintenanceIssue> findByHotelIdOrderByCreatedAtDesc(Long hotelId);
+
+    List<MaintenanceIssue> findByHotelIdAndAssigneeIdOrderByCreatedAtDesc(Long hotelId, Long assigneeId);
+
+    List<MaintenanceIssue> findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+            Long hotelId, String roomNumber, String stayRef);
+
+    List<MaintenanceIssue> findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
+            Long hotelId, String roomNumber);
+}

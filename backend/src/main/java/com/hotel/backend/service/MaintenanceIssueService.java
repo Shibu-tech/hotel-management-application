@@ -1,0 +1,236 @@
+package com.hotel.backend.service;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hotel.backend.dto.CreateMaintenanceIssueRequest;
+import com.hotel.backend.dto.GuestSessionResponse;
+import com.hotel.backend.dto.MaintenanceIssueDto;
+import com.hotel.backend.exception.ResourceNotFoundException;
+import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.MaintenanceIssue;
+import com.hotel.backend.model.Role;
+import com.hotel.backend.model.Room;
+import com.hotel.backend.model.User;
+import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.MaintenanceIssueRepository;
+import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.security.AuthenticatedUserPrincipal;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class MaintenanceIssueService {
+
+    private final MaintenanceIssueRepository maintenanceIssueRepository;
+    private final HotelRepository hotelRepository;
+    private final RoomRepository roomRepository;
+    private final UserRepository userRepository;
+    private final GuestAuthService guestAuthService;
+    private final ObjectMapper objectMapper;
+
+    public MaintenanceIssueService(
+            MaintenanceIssueRepository maintenanceIssueRepository,
+            HotelRepository hotelRepository,
+            RoomRepository roomRepository,
+            UserRepository userRepository,
+            GuestAuthService guestAuthService,
+            ObjectMapper objectMapper) {
+        this.maintenanceIssueRepository = maintenanceIssueRepository;
+        this.hotelRepository = hotelRepository;
+        this.roomRepository = roomRepository;
+        this.userRepository = userRepository;
+        this.guestAuthService = guestAuthService;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public MaintenanceIssueDto createIssueForGuest(String guestToken, CreateMaintenanceIssueRequest request) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = hotelRepository.findById(session.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + session.getHotelId()));
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, session.getRoomNumber())
+                .orElseThrow(() -> new ResourceNotFoundException("Room " + session.getRoomNumber() + " not found."));
+        if (!room.isOccupied()) {
+            throw new IllegalStateException("Room " + room.getRoomNumber() + " does not have an active stay.");
+        }
+
+        String priority = normalizePriority(request.priority());
+        String issueRef = "MT-" + room.getRoomNumber() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+
+        MaintenanceIssue issue = new MaintenanceIssue();
+        issue.setHotel(hotel);
+        issue.setRoomNumber(room.getRoomNumber());
+        issue.setStayRef(room.getBookingRef());
+        issue.setGuestName(room.getGuestName());
+        issue.setGuestEmail(room.getGuestEmail());
+        issue.setGuestPhone(room.getGuestPhone());
+        issue.setIssueRef(issueRef);
+        issue.setCategory(request.category().trim());
+        issue.setSubcategory(request.subcategory() != null ? request.subcategory().trim() : null);
+        issue.setTitle(request.title().trim());
+        issue.setDescription(request.description().trim());
+        issue.setPriority(priority);
+        issue.setPhotoUrl(request.photoUrl());
+        issue.setStatus("Unassigned");
+        issue.setActiveForGuest(true);
+        issue.setTimelineJson(appendTimelineEntry("[]", "Submitted", room.getGuestName() != null ? room.getGuestName() : "Guest",
+                "Maintenance issue raised by guest (" + priority.toUpperCase(Locale.ROOT) + ")"));
+
+        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+    }
+
+    @Transactional(readOnly = true)
+    public List<MaintenanceIssueDto> getActiveIssuesForGuest(String guestToken) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        String stayRef = session.getBookingRef();
+        List<MaintenanceIssue> issues = (stayRef != null && !stayRef.isBlank())
+                ? maintenanceIssueRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+                        session.getHotelId(), session.getRoomNumber(), stayRef)
+                : maintenanceIssueRepository.findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
+                        session.getHotelId(), session.getRoomNumber());
+
+        return issues.stream().map(MaintenanceIssueDto::fromEntity).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<MaintenanceIssueDto> getIssuesForHotel(String slug, boolean assignedOnly, AuthenticatedUserPrincipal principal) {
+        Hotel hotel = resolveHotel(slug);
+        List<MaintenanceIssue> issues;
+        if (assignedOnly && principal != null) {
+            issues = maintenanceIssueRepository.findByHotelIdAndAssigneeIdOrderByCreatedAtDesc(
+                    hotel.getId(), principal.getUserId());
+        } else {
+            issues = maintenanceIssueRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId());
+        }
+        return issues.stream().map(MaintenanceIssueDto::fromEntity).toList();
+    }
+
+    @Transactional
+    public MaintenanceIssueDto assignIssue(
+            String slug, Long issueId, Long assigneeUserId, String note, AuthenticatedUserPrincipal actor) {
+        Hotel hotel = resolveHotel(slug);
+        MaintenanceIssue issue = maintenanceIssueRepository.findById(issueId)
+                .filter(i -> i.getHotel() != null && hotel.getId().equals(i.getHotel().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Maintenance issue not found with id: " + issueId));
+
+        if (assigneeUserId == null) {
+            throw new IllegalArgumentException("A registered staff member must be selected.");
+        }
+
+        User assignee = userRepository.findById(assigneeUserId)
+                .filter(User::isActive)
+                .filter(u -> u.getHotel() != null && Objects.equals(u.getHotel().getId(), hotel.getId()))
+                .filter(u -> u.getRole() == Role.FULFILLER || u.getRole() == Role.SUPERVISOR)
+                .orElseThrow(() -> new IllegalArgumentException("Selected staff member is not active in this hotel."));
+
+        if (assignee.getDepartment() == null || !isMaintenanceDepartment(assignee.getDepartment().getName())) {
+            throw new IllegalArgumentException("Selected staff member does not belong to Maintenance & Engineering.");
+        }
+
+        issue.setAssigneeId(assignee.getId());
+        issue.setAssigneeEmployeeCode(assignee.getEmployeeCode());
+        issue.setAssigneeName(assignee.getFullName());
+        issue.setStatus("Assigned");
+
+        String actorName = actor != null ? actor.getFullName() : "Maintenance Supervisor";
+        String entryNote = (note != null && !note.isBlank())
+                ? note.trim()
+                : "Assigned to " + assignee.getFullName();
+        issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), "Assigned", actorName, entryNote));
+
+        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+    }
+
+    @Transactional
+    public MaintenanceIssueDto updateIssueStatus(
+            String slug, Long issueId, String status, String note, AuthenticatedUserPrincipal actor) {
+        Hotel hotel = resolveHotel(slug);
+        MaintenanceIssue issue = maintenanceIssueRepository.findById(issueId)
+                .filter(i -> i.getHotel() != null && hotel.getId().equals(i.getHotel().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Maintenance issue not found with id: " + issueId));
+
+        String nextStatus = (status != null && !status.isBlank()) ? status.trim() : issue.getStatus();
+        if ("Unassigned".equalsIgnoreCase(nextStatus)) {
+            issue.setAssigneeId(null);
+            issue.setAssigneeEmployeeCode(null);
+            issue.setAssigneeName(null);
+        }
+        issue.setStatus(nextStatus);
+
+        String actorName = actor != null ? actor.getFullName() : "Staff";
+        String entryNote = (note != null && !note.isBlank()) ? note.trim() : "Status updated to " + nextStatus;
+        issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), nextStatus, actorName, entryNote));
+
+        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+    }
+
+    @Transactional
+    public void archiveIssuesForStay(Long hotelId, String roomNumber, String stayRef) {
+        if (hotelId == null || roomNumber == null || roomNumber.isBlank()) {
+            return;
+        }
+        List<MaintenanceIssue> activeIssues = (stayRef != null && !stayRef.isBlank())
+                ? maintenanceIssueRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+                        hotelId, roomNumber, stayRef)
+                : maintenanceIssueRepository.findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
+                        hotelId, roomNumber);
+        if (activeIssues.isEmpty()) {
+            return;
+        }
+        for (MaintenanceIssue issue : activeIssues) {
+            issue.setActiveForGuest(false);
+        }
+        maintenanceIssueRepository.saveAll(activeIssues);
+    }
+
+    private Hotel resolveHotel(String slug) {
+        String normalizedSlug = slug != null ? slug.trim().toLowerCase(Locale.ROOT) : "";
+        return hotelRepository.findBySlug(normalizedSlug)
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found for slug: " + slug));
+    }
+
+    private static boolean isMaintenanceDepartment(String name) {
+        if (name == null) return false;
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.contains("maint") || lower.contains("eng");
+    }
+
+    private static String normalizePriority(String raw) {
+        if (raw == null || raw.isBlank()) return "normal";
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        if (lower.equals("urgent") || lower.equals("safety")) return lower;
+        return "normal";
+    }
+
+    private String appendTimelineEntry(String existingJson, String status, String actor, String note) {
+        List<Map<String, Object>> entries = new ArrayList<>();
+        if (existingJson != null && !existingJson.isBlank()) {
+            try {
+                entries = objectMapper.readValue(existingJson, new TypeReference<>() {});
+            } catch (Exception ignored) {
+                entries = new ArrayList<>();
+            }
+        }
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("at", Instant.now().toString());
+        entry.put("status", status);
+        entry.put("actor", actor);
+        entry.put("note", note);
+        entries.add(entry);
+        try {
+            return objectMapper.writeValueAsString(entries);
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+}

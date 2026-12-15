@@ -40,6 +40,11 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import {
+  fetchMyActiveMaintenanceIssues,
+  mapMaintenanceIssueToWorkItem,
+  type BackendMaintenanceIssueDto,
+} from '@/lib/maintenanceIssuesApi';
 import { cn, money, statusTone } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -969,12 +974,16 @@ export function ActivitySection({
   }
 
   const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
 
   useEffect(() => {
     let active = true;
     const loadActiveOrders = () => {
       fetchMyActiveGuestOrders().then((orders) => {
         if (active) setDbActiveOrders(orders);
+      });
+      fetchMyActiveMaintenanceIssues().then((issues) => {
+        if (active) setDbMaintenanceIssues(issues);
       });
     };
     loadActiveOrders();
@@ -987,6 +996,9 @@ export function ActivitySection({
 
   const myWorkItems = useMemo(() => {
     const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+    const maintTitleKeys = new Set(
+      dbMaintenanceIssues.map((iss) => `${iss.roomNumber}::${iss.title}`),
+    );
     const roomServiceTitleKeys = new Set(
       (roomService.requests ?? []).map((r) => `${r.roomNumber}::${r.title}`),
     );
@@ -998,9 +1010,10 @@ export function ActivitySection({
           !i.customDiningId &&
           !i.compensationRefundId &&
           !(i.ref && dbRefs.has(i.ref)) &&
+          !maintTitleKeys.has(`${i.room || ''}::${i.title}`) &&
           !roomServiceTitleKeys.has(`${i.room || ''}::${i.title}`)
       );
-    const fromDb: WorkItem[] = dbActiveOrders.map((ord) => ({
+    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => ({
       id: `db-ord-${ord.id}`,
       title: `Dining order ${ord.orderRef}`,
       meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
@@ -1021,8 +1034,11 @@ export function ActivitySection({
       orderedAt: ord.createdAt,
       amount: Number(ord.finalAmount) || 0,
     }));
-    return [...fromDb, ...local].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  }, [uniqueItems, room, dbActiveOrders]);
+    const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
+    return [...fromDbOrders, ...fromDbMaint, ...local].sort((a, b) =>
+      (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
+    );
+  }, [uniqueItems, room, dbActiveOrders, dbMaintenanceIssues, roomService.requests]);
 
   // 4. Reminders
   const myReminders = useMemo(() => {
