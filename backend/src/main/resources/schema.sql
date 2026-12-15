@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS rooms (
     vip BOOLEAN NOT NULL DEFAULT FALSE,
     vip_tier VARCHAR(60),
     dnd BOOLEAN NOT NULL DEFAULT FALSE,
+    dnd_duration VARCHAR(120),
+    dnd_instructions VARCHAR(1000),
     cleaner_assigned VARCHAR(120),
     cleaning_category VARCHAR(60),
     duration VARCHAR(60),
@@ -413,3 +415,19 @@ CREATE TABLE IF NOT EXISTS guest_lost_reports (
 
 CREATE INDEX IF NOT EXISTS idx_lost_reports_hotel ON guest_lost_reports (hotel_id);
 CREATE INDEX IF NOT EXISTS idx_lost_reports_hotel_room ON guest_lost_reports (hotel_id, room_number);
+
+CREATE TABLE IF NOT EXISTS room_dnd_logs (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    room_number VARCHAR(40) NOT NULL,
+    stay_ref VARCHAR(80),
+    guest_name VARCHAR(120),
+    active BOOLEAN NOT NULL,
+    duration VARCHAR(120),
+    instructions VARCHAR(1000),
+    updated_by VARCHAR(120) NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_room_dnd_log_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_room_dnd_log_hotel_room ON room_dnd_logs (hotel_id, room_number, created_at);

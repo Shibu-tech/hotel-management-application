@@ -6,11 +6,13 @@ export interface RoomTileData {
   readiness: Readiness;
   occupied: boolean;
   dnd: boolean;
+  dndDuration?: string;
+  dndInstructions?: string;
   typeTag: string;
   typeFull: string;
   statusLabel: string;
-  statusKind: 'ready' | 'occupied' | 'dirty' | 'cleaning' | 'dnd' | 'checkin' | 'checkout' | 'post_departure';
-  badgeStatus: 'READY' | 'OCCUPIED' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER';
+  statusKind: 'ready' | 'occupied' | 'dirty' | 'cleaning' | 'dnd' | 'checkin' | 'checkout' | 'inspection_pending' | 'out_of_order';
+  badgeStatus: 'READY' | 'OCCUPIED' | 'BOOKED' | 'REQUIRED INSPECTION' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER' | 'DND';
   guestName?: string;
   guestPhone?: string;
   guestEmail?: string;
@@ -25,7 +27,7 @@ export interface RoomTileData {
   previousGuest?: string;
   checkoutTime?: string;
   cleanerAssigned?: string;
-  cleaningCategory?: 'guest_request' | 'cycle' | 'post_departure';
+  cleaningCategory?: 'guest_request' | 'cycle' | 'checkout';
   cycleInfo?: { dueDay: string; cycleDays: number; isOverdue: boolean; nextScheduled: string };
   vip?: boolean;
   stay?: StayRecord;
@@ -45,7 +47,9 @@ export interface RoomInventorySeed {
   readiness: Readiness;
   occupied: boolean;
   dnd?: boolean;
-  badgeStatus: 'READY' | 'OCCUPIED' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER';
+  dndDuration?: string;
+  dndInstructions?: string;
+  badgeStatus: 'READY' | 'OCCUPIED' | 'BOOKED' | 'REQUIRED INSPECTION' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER' | 'DND';
   guestName?: string;
   guestPhone?: string;
   guestEmail?: string;
@@ -58,8 +62,37 @@ export interface RoomInventorySeed {
   folioBalance?: string;
   preferences?: string;
   cleanerAssigned?: string;
-  cleaningCategory?: 'guest_request' | 'cycle' | 'post_departure';
+  cleaningCategory?: 'guest_request' | 'cycle' | 'checkout';
   vip?: boolean;
+}
+
+/**
+ * Checks whether a stay date string (e.g. "2026-12-15", "Dec 15, 2026 · 14:00", or "Today")
+ * falls on today's local calendar date.
+ */
+export function isScheduledForToday(raw?: string | null): boolean {
+  if (!raw) return false;
+  const clean = raw.trim();
+  if (!clean) return false;
+  if (/^today\b/i.test(clean)) return true;
+  if (/^(tomorrow|yesterday)\b/i.test(clean)) return false;
+
+  const now = new Date();
+  const isoMatch = clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  let parsed: Date | null = null;
+  if (isoMatch) {
+    parsed = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  } else {
+    const normalized = clean.split('·')[0].trim();
+    const d = new Date(normalized);
+    if (!Number.isNaN(d.getTime())) parsed = d;
+  }
+  if (!parsed || Number.isNaN(parsed.getTime())) return false;
+  return (
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate()
+  );
 }
 
 export const DEFAULT_FLOOR_INFO: Record<number, { name: string; wing: string }> = {
@@ -140,11 +173,9 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     floor: 3,
     typeTag: 'STE',
     typeFull: 'Executive Suite',
-    readiness: 'dirty',
+    readiness: 'ready',
     occupied: false,
-    badgeStatus: 'CLEANING',
-    cleanerAssigned: 'Vikram Singh (Housekeeping)',
-    cleaningCategory: 'post_departure',
+    badgeStatus: 'READY',
   },
   {
     no: '303',
@@ -189,9 +220,9 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     floor: 3,
     typeTag: 'STE',
     typeFull: 'Executive Suite',
-    readiness: 'dirty',
+    readiness: 'ready',
     occupied: true,
-    badgeStatus: 'CLEANING',
+    badgeStatus: 'OCCUPIED',
     guestName: 'Marcus Vance',
     guestPhone: '+1 (415) 890-2341',
     guestEmail: 'm.vance@solaris-capital.com',
@@ -203,8 +234,6 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     vipTier: 'Diamond Elite VIP',
     vip: true,
     folioBalance: '₹28,900.00',
-    cleanerAssigned: 'Meera Nambiar (Housekeeping)',
-    cleaningCategory: 'guest_request',
     preferences: 'Fresh linen daily at 11 AM, green tea sachets',
   },
   {
@@ -273,9 +302,9 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     floor: 4,
     typeTag: 'STE',
     typeFull: 'Executive Suite',
-    readiness: 'dirty',
+    readiness: 'ready',
     occupied: true,
-    badgeStatus: 'CLEANING',
+    badgeStatus: 'OCCUPIED',
     guestName: 'Rohan Deshmukh',
     guestPhone: '+91 99887 66554',
     guestEmail: 'r.deshmukh@mumbai-law.in',
@@ -286,8 +315,6 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     guestsCount: 1,
     vipTier: 'Silver Member',
     folioBalance: '₹8,700.00',
-    cleanerAssigned: 'Sunita Rao (Housekeeping)',
-    cleaningCategory: 'cycle',
     preferences: 'Quiet room away from ice machine',
   },
   {
@@ -304,11 +331,9 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     floor: 4,
     typeTag: 'STE',
     typeFull: 'Executive Suite',
-    readiness: 'dirty',
+    readiness: 'ready',
     occupied: false,
-    badgeStatus: 'CLEANING',
-    cleanerAssigned: 'Vikram Singh (Housekeeping)',
-    cleaningCategory: 'post_departure',
+    badgeStatus: 'READY',
   },
   {
     no: '406',
@@ -365,9 +390,9 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     floor: 5,
     typeTag: 'STE',
     typeFull: 'Executive Suite',
-    readiness: 'dirty',
+    readiness: 'ready',
     occupied: true,
-    badgeStatus: 'CLEANING',
+    badgeStatus: 'OCCUPIED',
     guestName: 'Ananya Roy',
     guestPhone: '+91 98300 22119',
     guestEmail: 'ananya.roy@calcutta-arts.org',
@@ -378,8 +403,6 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     guestsCount: 1,
     vipTier: 'Gold Member',
     folioBalance: '₹14,500.00',
-    cleanerAssigned: 'Meera Nambiar (Housekeeping)',
-    cleaningCategory: 'guest_request',
     preferences: 'Hypoallergenic bedding, herbal tea selection',
   },
   {
@@ -405,11 +428,9 @@ export const BASE_ROOM_INVENTORY_27: RoomInventorySeed[] = [
     floor: 5,
     typeTag: 'STE',
     typeFull: 'Executive Suite',
-    readiness: 'dirty',
+    readiness: 'ready',
     occupied: false,
-    badgeStatus: 'CLEANING',
-    cleanerAssigned: 'Sunita Rao (Housekeeping)',
-    cleaningCategory: 'post_departure',
+    badgeStatus: 'READY',
   },
   {
     no: '506',
@@ -528,6 +549,8 @@ export function getComputedRoomsAndFloors(
         readiness: cr.readiness || 'ready',
         occupied: cr.occupied || false,
         dnd: cr.dnd || false,
+        dndDuration: cr.dndDuration,
+        dndInstructions: cr.dndInstructions,
         badgeStatus: cr.badgeStatus || (cr.occupied ? 'OCCUPIED' : 'READY'),
         guestName: cr.guestName,
         guestPhone: cr.guestPhone,
@@ -540,23 +563,33 @@ export function getComputedRoomsAndFloors(
         vip: cr.vip,
         vipTier: cr.vipTier,
         preferences: cr.preferences,
+        cleanerAssigned: cr.cleanerAssigned,
+        cleaningCategory: (cr.cleaningCategory as string) === 'post_departure' ? 'checkout' : cr.cleaningCategory,
       };
       if (idx >= 0) {
         const prevSpec = combinedSpecs[idx];
         combinedSpecs[idx] = {
           ...prevSpec,
           ...mapped,
+          // Never inherit stale demo cleaner/category when room comes from PostgreSQL
+          cleanerAssigned: cr.cleanerAssigned,
+          cleaningCategory: (cr.cleaningCategory as string) === 'post_departure' ? 'checkout' : cr.cleaningCategory,
+          dnd: Boolean(cr.dnd),
+          dndDuration: cr.dndDuration,
+          dndInstructions: cr.dndInstructions,
           // Clear previous seed contact if backend room is vacant or updated with a new stay
-          guestName: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? (cr.guestName ?? prevSpec.guestName) : undefined,
-          guestPhone: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? cr.guestPhone : undefined,
-          guestEmail: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? cr.guestEmail : undefined,
-          bookingRef: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' ? cr.bookingRef : undefined,
+          guestName: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? (cr.guestName ?? prevSpec.guestName) : undefined,
+          guestPhone: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? cr.guestPhone : undefined,
+          guestEmail: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? cr.guestEmail : undefined,
+          bookingRef: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? cr.bookingRef : undefined,
         };
       } else {
         combinedSpecs.push(mapped);
       }
     }
   });
+
+  const backendRoomNoSet = new Set((state.customRooms ?? []).map((cr) => cr.no));
 
   // 3. Map into full RoomTileData objects with live state
   const allRooms: RoomTileData[] = combinedSpecs.map((spec) => {
@@ -567,12 +600,13 @@ export function getComputedRoomsAndFloors(
     const override = roomOverrides ? roomOverrides[no] : undefined;
     const stay = stays.find((s) => s.room === no && s.status === 'in_house');
     const expectedStay = stays.find((s) => s.room === no && s.status === 'expected');
-    const checkedOutStay = stays.find((s) => s.room === no && s.status === 'checked_out');
     const activeStay = stay ?? expectedStay;
 
     let readiness: Readiness = existingStateRoom?.readiness ?? spec.readiness;
     let occupied = existingStateRoom !== undefined ? existingStateRoom.occupied : spec.occupied;
-    let dnd = Boolean(state.guestPreferences?.[no]?.dnd ?? existingStateRoom?.dnd ?? spec.dnd);
+    let dnd = backendRoomNoSet.has(no)
+      ? Boolean(spec.dnd ?? existingStateRoom?.dnd)
+      : Boolean(state.guestPreferences?.[no]?.dnd ?? existingStateRoom?.dnd ?? spec.dnd);
     let badgeStatus = spec.badgeStatus;
 
     if (override) {
@@ -586,8 +620,16 @@ export function getComputedRoomsAndFloors(
     const previousGuest = undefined;
     const checkoutTime = undefined;
     const cleanerAssigned = spec.cleanerAssigned;
-    const cleaningCategory: RoomTileData['cleaningCategory'] = spec.cleaningCategory;
-    const cycleInfo: RoomTileData['cycleInfo'] = spec.cleaningCategory === 'cycle' ? {
+    const normalizedCategory =
+      (spec.cleaningCategory as string) === 'post_departure' ? 'checkout' : spec.cleaningCategory;
+    const effectiveOccupied = Boolean(occupied || stay?.status === 'in_house');
+    const cleaningCategory: RoomTileData['cleaningCategory'] =
+      normalizedCategory === 'guest_request' && !effectiveOccupied
+        ? undefined
+        : readiness === 'ready' && !dnd && normalizedCategory !== 'guest_request'
+          ? undefined
+          : normalizedCategory;
+    const cycleInfo: RoomTileData['cycleInfo'] = cleaningCategory === 'cycle' ? {
       dueDay: 'Due Today',
       cycleDays: 3,
       isOverdue: false,
@@ -597,11 +639,19 @@ export function getComputedRoomsAndFloors(
     if (dnd) {
       statusKind = 'dnd';
       statusLabel = 'DND';
-      badgeStatus = 'OCCUPIED';
+      badgeStatus = 'DND';
+    } else if (effectiveOccupied && cleaningCategory === 'guest_request') {
+      statusKind = 'cleaning';
+      statusLabel = 'Cleaning';
+      badgeStatus = 'CLEANING';
+    } else if (readiness === 'cleaning' || readiness === 'dirty' || (!effectiveOccupied && cleaningCategory === 'checkout')) {
+      statusKind = readiness === 'cleaning' ? 'cleaning' : 'dirty';
+      statusLabel = readiness === 'cleaning' ? 'Cleaning' : 'Dirty';
+      badgeStatus = 'CLEANING';
     } else if (stay && stay.status === 'in_house') {
       occupied = true;
       badgeStatus = 'OCCUPIED';
-      if (stay.departsToday) {
+      if (isScheduledForToday(stay.departureDate ?? stay.departure ?? spec.checkOutDate)) {
         statusKind = 'checkout';
         statusLabel = `Check-Out · ${stay.guest.split(' ')[0]}`;
       } else {
@@ -610,25 +660,26 @@ export function getComputedRoomsAndFloors(
       }
     } else if (expectedStay) {
       occupied = false;
-      statusKind = 'checkin';
-      statusLabel = `Check-In · ${expectedStay.guest.split(' ')[0]}`;
-      badgeStatus = 'READY';
+      badgeStatus = 'BOOKED';
+      if (isScheduledForToday(expectedStay.arrivalDate ?? expectedStay.arrival ?? spec.checkInDate)) {
+        statusKind = 'checkin';
+        statusLabel = `Check-In · ${expectedStay.guest.split(' ')[0]}`;
+      } else {
+        statusKind = 'occupied';
+        statusLabel = `Booked · ${expectedStay.guest.split(' ')[0]}`;
+      }
     } else if (occupied) {
       statusKind = 'occupied';
       statusLabel = spec.guestName ? spec.guestName.split(' ')[0] : 'Occupied';
       badgeStatus = 'OCCUPIED';
-    } else if (cleaningCategory === 'post_departure' || (checkedOutStay && readiness !== 'ready')) {
-      statusKind = 'dirty';
-      statusLabel = readiness === 'cleaning' ? 'Cleaning' : 'Dirty';
-      badgeStatus = 'CLEANING';
-    } else if (readiness === 'cleaning' || readiness === 'inspection_pending') {
-      statusKind = 'cleaning';
-      statusLabel = readiness === 'inspection_pending' ? 'Inspection' : 'Cleaning';
-      badgeStatus = readiness === 'inspection_pending' ? 'INSPECTION PENDING' : 'CLEANING';
-    } else if (readiness === 'dirty' || readiness === 'out_of_order') {
-      statusKind = 'dirty';
-      statusLabel = readiness === 'out_of_order' ? 'Out of Order' : 'Dirty';
-      badgeStatus = readiness === 'out_of_order' ? 'OUT_OF_ORDER' : 'CLEANING';
+    } else if (readiness === 'out_of_order') {
+      statusKind = 'out_of_order';
+      statusLabel = 'Out of Order';
+      badgeStatus = 'OUT_OF_ORDER';
+    } else if (readiness === 'inspection_pending' || readiness === 'inspection_failed') {
+      statusKind = 'inspection_pending';
+      statusLabel = 'Required Inspection';
+      badgeStatus = 'REQUIRED INSPECTION';
     } else {
       statusKind = 'ready';
       statusLabel = 'Ready';
@@ -668,6 +719,8 @@ export function getComputedRoomsAndFloors(
       readiness,
       occupied,
       dnd,
+      dndDuration: spec.dndDuration,
+      dndInstructions: spec.dndInstructions,
       typeTag: spec.typeTag,
       typeFull: spec.typeFull,
       statusLabel,

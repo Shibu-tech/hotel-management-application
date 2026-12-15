@@ -17,6 +17,7 @@ import com.hotel.backend.repository.FrontDeskRequestCategoryRepository;
 import com.hotel.backend.repository.FrontDeskRequestRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
@@ -49,6 +50,7 @@ public class AdminHotelService {
     private final FrontDeskRequestRepository frontDeskRequestRepository;
     private final FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository;
     private final FrontDeskNotificationRepository frontDeskNotificationRepository;
+    private final RoomDndLogRepository roomDndLogRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -64,6 +66,7 @@ public class AdminHotelService {
             FrontDeskRequestRepository frontDeskRequestRepository,
             FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository,
             FrontDeskNotificationRepository frontDeskNotificationRepository,
+            RoomDndLogRepository roomDndLogRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
@@ -77,6 +80,7 @@ public class AdminHotelService {
         this.frontDeskRequestRepository = frontDeskRequestRepository;
         this.frontDeskRequestCategoryRepository = frontDeskRequestCategoryRepository;
         this.frontDeskNotificationRepository = frontDeskNotificationRepository;
+        this.roomDndLogRepository = roomDndLogRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -159,6 +163,7 @@ public class AdminHotelService {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
         roomServiceRequests.deleteByHotelId(hotelId);
+        roomDndLogRepository.deleteByHotelId(hotelId);
         frontDeskNotificationRepository.deleteByHotelId(hotelId);
         frontDeskRequestRepository.deleteByHotelId(hotelId);
         frontDeskRequestCategoryRepository.deleteByHotelId(hotelId);
