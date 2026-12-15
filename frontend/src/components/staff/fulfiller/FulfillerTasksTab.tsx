@@ -373,6 +373,34 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     handleComplete(task);
   }
 
+  function handleAcceptTask(task: WorkItem) {
+    const dbIssue = dbMaintenanceById.get(task.id);
+    if (dbIssue && user?.hotelSlug) {
+      updateHotelMaintenanceIssueStatus(
+        user.hotelSlug,
+        dbIssue.id,
+        'In progress',
+        `Accepted & work in progress by ${activeProfile.employeeName}`,
+      ).then((updated) => {
+        if (!updated) {
+          notify('Unable to accept task right now. Refresh and try again.');
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        if (selectedTask?.id === task.id) {
+          setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
+        }
+        notify(`${task.ref || task.title} accepted · Work in progress.`);
+      });
+      return;
+    }
+    advance('task_fulfiller', task.id, {
+      label: 'Accept',
+      next: 'Accepted',
+      message: 'Task accepted',
+    });
+  }
+
   function handleStartWork(task: WorkItem) {
     const dbIssue = dbMaintenanceById.get(task.id);
     if (dbIssue && user?.hotelSlug) {
@@ -413,6 +441,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           return;
         }
         setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        if (selectedTask?.id === photoModalTask.id) {
+          setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
+        }
         notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
       });
       setPhotoModalTask(null);
@@ -998,7 +1029,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             const isAwaitingInspection = task.status === 'Awaiting inspection';
             const isReassignPending = task.status === 'Reassignment requested' || task.reassignPending;
             const isUnassigned = isQueueTaskUnassigned(task);
-            const isAssignedToMe = isTaskAssignedToProfile(task, activeProfile);
+            const isAssignedToMe = dbMaintenanceById.has(task.id) || isTaskAssignedToProfile(task, activeProfile);
             const isUrgent = task.priority === 'urgent' && !isCompleted && !isAwaitingInspection && !isReassignPending;
 
             return (
@@ -1301,18 +1332,12 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       </button>
                     )}
 
-                    {/* Assigned to Me: Accept Task ONLY */}
+                    {/* Assigned to Me: Accept Task -> transitions to Work In Progress with Mark Completed button */}
                     {!isUnassigned && isAssignedToMe && isAssigned && (
                       <button
                         type="button"
                         style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
-                        onClick={() =>
-                          advance('task_fulfiller', task.id, {
-                            label: 'Accept',
-                            next: 'Accepted',
-                            message: 'Task accepted',
-                          })
-                        }
+                        onClick={() => handleAcceptTask(task)}
                         className={cn(
                           'w-full flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer btn-dark',
                           isLight
