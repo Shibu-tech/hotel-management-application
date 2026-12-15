@@ -41,7 +41,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { createGuestMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
+import { createGuestMaintenanceIssue, createHotelMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 
@@ -145,7 +145,8 @@ const MAINTENANCE_TIME_SLOTS = [
 ];
 
 export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
-  const { submitGuestRequest } = useDemo();
+  const { currentHotelSlug, submitGuestRequest, notify } = useDemo();
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileInputId = useId();
 
@@ -271,8 +272,9 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       : 'Not specified';
 
   // Submit Handler
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    setSubmitError(null);
     if (!canSubmit || !selectedCategory) {
       setDescTouched(true);
       setRoomAccessTouched(true);
@@ -295,6 +297,36 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       photos.length > 0 ? `Attached Evidence: ${photos.length} photo(s) attached` : '',
     ].filter(Boolean);
 
+    // Guard against oversized base64 images exceeding proxy payload limits
+    const firstPhoto = photos[0];
+    const safePhotoUrl = firstPhoto && firstPhoto.length <= 1_500_000 ? firstPhoto : undefined;
+
+    const payload = {
+      roomNumber: room,
+      category: selectedCategory.name,
+      subcategory: selectedSubcategory || undefined,
+      title: fullTitle,
+      description: descriptionSections.join('\n\n'),
+      priority,
+      photoUrl: safePhotoUrl,
+    };
+
+    let result = await createGuestMaintenanceIssue(payload);
+    if (!result.issue && result.status === 401 && currentHotelSlug) {
+      const staffFallback = await createHotelMaintenanceIssue(currentHotelSlug, payload);
+      if (staffFallback.issue) {
+        result = staffFallback;
+      }
+    }
+
+    if (!result.issue) {
+      const msg = result.error || 'Unable to submit maintenance issue to the database. Please ensure you are logged in to your active room stay.';
+      setSubmitError(msg);
+      notify(`Failed to submit maintenance issue: ${msg}`);
+      setIsSubmitting(false);
+      return;
+    }
+
     const ref = submitGuestRequest({
       room,
       title: fullTitle,
@@ -303,26 +335,11 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       description: descriptionSections.join('\n\n'),
       priority,
       photoAttached: photos.length > 0,
-      photoUrl: photos[0],
+      photoUrl: safePhotoUrl,
       tone: priority === 'safety' ? 'danger' : priority === 'urgent' ? 'warning' : 'info',
     });
 
-    createGuestMaintenanceIssue({
-      category: selectedCategory.name,
-      subcategory: selectedSubcategory || undefined,
-      title: fullTitle,
-      description: descriptionSections.join('\n\n'),
-      priority,
-      photoUrl: photos[0] || undefined,
-    }).then((res) => {
-      if (res.issue?.issueRef) {
-        setConfirmedRef(res.issue.issueRef);
-      } else if (res.error) {
-        console.error('[MaintenanceTab] Failed to persist maintenance issue to DB:', res.status, res.error);
-      }
-    });
-
-    setConfirmedRef(ref);
+    setConfirmedRef(result.issue.issueRef || ref);
     setIsSubmitting(false);
 
     // Reset form
@@ -388,6 +405,15 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6 sm:space-y-7">
+        {submitError && (
+          <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200 flex items-start gap-2.5">
+            <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-rose-300">Could not save maintenance request</p>
+              <p className="mt-0.5">{submitError}</p>
+            </div>
+          </div>
+        )}
         {/* 2. VISUAL ISSUE CATEGORY GRID */}
         <div className="space-y-2.5 sm:space-y-3">
           <GuestSectionHeader

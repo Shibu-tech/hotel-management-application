@@ -2,6 +2,7 @@ import { apiFetch } from '@/lib/authApi';
 import type { GuestHistoryEntry, WorkItem } from '@/types/demo';
 
 export interface CreateMaintenanceIssuePayload {
+  roomNumber?: string;
   category: string;
   subcategory?: string;
   title: string;
@@ -40,6 +41,34 @@ export async function createGuestMaintenanceIssue(
 ): Promise<{ issue: BackendMaintenanceIssueDto | null; status?: number; error?: string }> {
   try {
     const res = await apiFetch('/guest-auth/maintenance-issues', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const parsed = (await res.json()) as { message?: string; error?: string };
+        msg = parsed.message || parsed.error || msg;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      return { issue: null, status: res.status, error: msg };
+    }
+    return { issue: await res.json(), status: res.status };
+  } catch (err) {
+    return {
+      issue: null,
+      error: err instanceof Error ? err.message : 'Network error submitting maintenance issue',
+    };
+  }
+}
+
+export async function createHotelMaintenanceIssue(
+  slug: string,
+  payload: CreateMaintenanceIssuePayload,
+): Promise<{ issue: BackendMaintenanceIssueDto | null; status?: number; error?: string }> {
+  try {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/maintenance-issues`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
