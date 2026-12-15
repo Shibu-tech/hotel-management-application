@@ -76,6 +76,18 @@ export function DispatcherQueueTab({
   const effectiveDept = activeDept || state.activeDispatcherDept || 'Housekeeping';
   const isDiningDept = effectiveDept === 'Food & Beverages';
 
+  const handleQuickStatusChange = (taskId: string, nextStatus: string) => {
+    if (onUpdateDbTaskStatus) {
+      void onUpdateDbTaskStatus(taskId, nextStatus).then((handled) => {
+        if (!handled) {
+          updateDispatcherTaskStatus(taskId, nextStatus);
+        }
+      });
+      return;
+    }
+    updateDispatcherTaskStatus(taskId, nextStatus);
+  };
+
   const seedItemIds = useMemo(
     () =>
       new Set([
@@ -575,7 +587,7 @@ export function DispatcherQueueTab({
                           {!isCompleted && !isInProgress && (
                             <button
                               type="button"
-                              onClick={() => updateDispatcherTaskStatus(task.id, 'In progress')}
+                              onClick={() => handleQuickStatusChange(task.id, 'In progress')}
                               className="p-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white transition"
                               title="Start Task / Mark In Progress"
                             >
@@ -586,7 +598,7 @@ export function DispatcherQueueTab({
                           {!isCompleted && (
                             <button
                               type="button"
-                              onClick={() => updateDispatcherTaskStatus(task.id, 'Completed')}
+                              onClick={() => handleQuickStatusChange(task.id, 'Completed')}
                               className="p-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white transition"
                               title="Mark Task Completed"
                             >
@@ -599,20 +611,21 @@ export function DispatcherQueueTab({
                             <>
                               <button
                                 type="button"
+                                onClick={() => setAssignModalTask(task)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 hover:bg-amber-300 font-bold text-xs shadow-sm transition cursor-pointer"
+                                title="Assign Task to Registered Staff"
+                              >
+                                <UserCheck className="h-3.5 w-3.5" />
+                                <span>Assign</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => autoAssignTask(task.id)}
-                                className="p-1.5 rounded-xl bg-amber-400/20 text-amber-300 hover:bg-amber-400 hover:text-ink-950 font-bold text-[11px] transition flex items-center gap-1 px-2.5"
+                                className="p-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 hover:bg-amber-400 hover:text-ink-950 font-bold text-[11px] transition flex items-center gap-1 px-2.5"
                                 title="1-Click Auto Assign"
                               >
                                 <Sparkles className="h-3.5 w-3.5" />
                                 <span className="hidden sm:inline">Auto</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setAssignModalTask(task)}
-                                className="p-1.5 rounded-xl border border-white/10 text-mist-300 hover:text-white hover:bg-white/[0.06] text-[11px] font-semibold transition px-2"
-                                title="Manual Assign Staff"
-                              >
-                                <UserCheck className="h-3.5 w-3.5" />
                               </button>
                             </>
                           ) : (
@@ -748,7 +761,7 @@ export function DispatcherQueueTab({
                     {task.status !== 'Completed' && task.status !== 'In progress' && (
                       <button
                         type="button"
-                        onClick={() => updateDispatcherTaskStatus(task.id, 'In progress')}
+                        onClick={() => handleQuickStatusChange(task.id, 'In progress')}
                         className="p-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white transition"
                         title="Start Task / Mark In Progress"
                       >
@@ -759,7 +772,7 @@ export function DispatcherQueueTab({
                     {task.status !== 'Completed' && (
                       <button
                         type="button"
-                        onClick={() => updateDispatcherTaskStatus(task.id, 'Completed')}
+                        onClick={() => handleQuickStatusChange(task.id, 'Completed')}
                         className="p-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white transition"
                         title="Mark Task Completed"
                       >
@@ -780,14 +793,25 @@ export function DispatcherQueueTab({
 
                   <div className="flex items-center gap-1.5">
                     {isUnassigned ? (
-                      <button
-                        type="button"
-                        onClick={() => autoAssignTask(task.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Auto</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setAssignModalTask(task)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 shadow-sm transition cursor-pointer"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          <span>Assign</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => autoAssignTask(task.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 font-bold text-xs hover:bg-amber-400 hover:text-ink-950 transition"
+                          title="1-Click Auto Assign"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>Auto</span>
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
