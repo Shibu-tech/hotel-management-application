@@ -31,7 +31,12 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
-import { listRoomService, actOnRoomService, type RoomServiceRequest } from '@/lib/roomServiceApi';
+import {
+  fetchHotelMaintenanceIssues,
+  updateHotelMaintenanceIssueStatus,
+  mapMaintenanceIssueToWorkItem,
+  type BackendMaintenanceIssueDto,
+} from '@/lib/maintenanceIssuesApi';
 import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
 import { cn, statusTone } from '@/lib/utils';
@@ -141,38 +146,30 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const { state, advance, attachTaskPhoto, requestTaskReassignment, claimTask, notify, setFulfillerAvailability } = useDemo();
   const isLight = state.theme === 'light';
 
-  const [dbMaintenanceRequests, setDbMaintenanceRequests] = useState<RoomServiceRequest[]>([]);
+  const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
 
   useEffect(() => {
     if (activeProfile.deptKey !== 'maintenance' || !user?.hotelSlug) {
-      setDbMaintenanceRequests([]);
+      setDbMaintenanceIssues([]);
       return;
     }
     let active = true;
-    let controller = new AbortController();
     const loadDbMaintenance = () => {
-      controller.abort();
-      controller = new AbortController();
-      listRoomService(user.hotelSlug!, controller.signal)
-        .then((reqs) => {
-          if (active) setDbMaintenanceRequests(reqs);
-        })
-        .catch(() => {
-          // Ignore transient network or abort errors
-        });
+      fetchHotelMaintenanceIssues(user.hotelSlug!, true).then((issues) => {
+        if (active) setDbMaintenanceIssues(issues);
+      });
     };
     loadDbMaintenance();
     const timer = window.setInterval(loadDbMaintenance, 5000);
     return () => {
       active = false;
-      controller.abort();
       window.clearInterval(timer);
     };
   }, [activeProfile.deptKey, user?.hotelSlug]);
 
   const dbMaintenanceById = useMemo(
-    () => new Map(dbMaintenanceRequests.map((r) => [r.id, r])),
-    [dbMaintenanceRequests],
+    () => new Map(dbMaintenanceIssues.map((r) => [`db-maint-${r.id}`, r])),
+    [dbMaintenanceIssues],
   );
 
   const [breakModalOpen, setBreakModalOpen] = useState(false);
@@ -245,48 +242,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const allDepartmentTasks = useMemo(() => {
     const rawFulfiller = state.items.task_fulfiller ?? [];
     const ddItems = state.items.department_dispatcher ?? [];
-    const mapDbStatus = (st: RoomServiceRequest['status']) => {
-      if (st === 'QUEUED') return 'Unassigned';
-      if (st === 'ASSIGNED') return 'Assigned';
-      if (st === 'IN_PROGRESS') return 'In progress';
-      if (st === 'UNDER_REVIEW') return 'Awaiting inspection';
-      if (st === 'ESCALATED') return 'Escalated';
-      if (st === 'COMPLETED') return 'Completed';
-      if (st === 'CANCELLED') return 'Cancelled';
-      return 'Assigned';
-    };
     const dbMaintItems: WorkItem[] =
       activeProfile.deptKey === 'maintenance'
-        ? dbMaintenanceRequests
-            .filter(
-              (req) =>
-                (user?.userId && req.assigneeId === user.userId) ||
-                (req.assignee &&
-                  req.assignee.toLowerCase() === activeProfile.employeeName.toLowerCase()),
-            )
-            .map((req) => ({
-              id: req.id,
-              title: req.title,
-              meta: `Maintenance · Room ${req.roomNumber}`,
-              status: mapDbStatus(req.status),
-              chip: mapDbStatus(req.status),
-              tone: req.status === 'COMPLETED' ? 'success' : req.status === 'ESCALATED' ? 'danger' : 'info',
-              room: req.roomNumber,
-              guest: true,
-              category: 'maintenance',
-              department: 'Maintenance & Engineering',
-              description: req.description,
-              ref: req.reference,
-              assignee: req.assignee || activeProfile.employeeName,
-              assigneeId: activeProfile.employeeId,
-              createdAt: req.createdAt,
-              history: (req.history ?? []).map((h) => ({
-                at: h.at,
-                status: mapDbStatus(h.status),
-                actor: h.actor || undefined,
-                note: h.note || undefined,
-              })),
-            }))
+        ? dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem)
         : [];
     const dbMaintIds = new Set(dbMaintItems.map((t) => t.id));
     const combined = [...dbMaintItems, ...rawFulfiller.filter((t) => !dbMaintIds.has(t.id)), ...ddItems].filter(
@@ -303,7 +261,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         const isAssignedToMe = dbMaintIds.has(t.id) || isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceRequests, user?.userId]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -415,16 +373,21 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   }
 
   function handleStartWork(task: WorkItem) {
-    const dbReq = dbMaintenanceById.get(task.id);
-    if (dbReq && user?.hotelSlug) {
-      actOnRoomService(dbReq, 'START', `Started by ${activeProfile.employeeName}`, user.hotelSlug)
-        .then((updated) => {
-          setDbMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-          notify(`${task.ref || task.title} marked In Progress.`);
-        })
-        .catch(() => {
+    const dbIssue = dbMaintenanceById.get(task.id);
+    if (dbIssue && user?.hotelSlug) {
+      updateHotelMaintenanceIssueStatus(
+        user.hotelSlug,
+        dbIssue.id,
+        'In progress',
+        `Started by ${activeProfile.employeeName}`,
+      ).then((updated) => {
+        if (!updated) {
           notify('Unable to start task right now. Refresh and try again.');
-        });
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        notify(`${task.ref || task.title} marked In Progress.`);
+      });
       return;
     }
     advance('task_fulfiller', task.id, {
@@ -436,21 +399,21 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
 
   function handleSubmitCompletionWithPhoto() {
     if (!photoModalTask) return;
-    const dbReq = dbMaintenanceById.get(photoModalTask.id);
-    if (dbReq && user?.hotelSlug) {
-      actOnRoomService(
-        dbReq,
-        'COMPLETE',
-        `Completed by ${activeProfile.employeeName}`,
+    const dbIssue = dbMaintenanceById.get(photoModalTask.id);
+    if (dbIssue && user?.hotelSlug) {
+      updateHotelMaintenanceIssueStatus(
         user.hotelSlug,
-      )
-        .then((updated) => {
-          setDbMaintenanceRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-          notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
-        })
-        .catch(() => {
+        dbIssue.id,
+        'Completed',
+        `Completed by ${activeProfile.employeeName}`,
+      ).then((updated) => {
+        if (!updated) {
           notify('Unable to complete task right now. Refresh and try again.');
-        });
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
+      });
       setPhotoModalTask(null);
       setPhotoModalPreview(null);
       setPhotoModalError(null);

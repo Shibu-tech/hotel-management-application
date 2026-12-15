@@ -41,7 +41,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { submitRoomService } from '@/lib/roomServiceApi';
+import { createGuestMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 
@@ -307,20 +307,19 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       tone: priority === 'safety' ? 'danger' : priority === 'urgent' ? 'warning' : 'info',
     });
 
-    submitRoomService({
-      requestId: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `${Date.now()}-0000-4000-8000-000000000000`,
+    createGuestMaintenanceIssue({
+      category: selectedCategory.name,
+      subcategory: selectedSubcategory || undefined,
       title: fullTitle,
       description: descriptionSections.join('\n\n'),
-      requestedFor: guestName || 'Guest',
-      department: 'Maintenance & Engineering',
-    }).then((saved) => {
-      if (saved?.reference) {
-        setConfirmedRef(saved.reference);
+      priority,
+      photoUrl: photos[0] || undefined,
+    }).then((res) => {
+      if (res.issue?.issueRef) {
+        setConfirmedRef(res.issue.issueRef);
+      } else if (res.error) {
+        console.error('[MaintenanceTab] Failed to persist maintenance issue to DB:', res.status, res.error);
       }
-    }).catch(() => {
-      // Local request ref remains active if guest session is in preview mode
     });
 
     setConfirmedRef(ref);
