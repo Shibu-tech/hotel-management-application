@@ -3,8 +3,10 @@ package com.hotel.backend.service;
 import com.hotel.backend.dto.CreateEmployeeRequest;
 import com.hotel.backend.dto.EmployeeCredentialResponse;
 import com.hotel.backend.dto.EmployeeDto;
+import com.hotel.backend.dto.HotelRoleOptionDto;
 import com.hotel.backend.dto.ResetPasswordRequest;
 import com.hotel.backend.dto.UpdateEmployeeRequest;
+import com.hotel.backend.dto.UpdateHotelRolesRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Department;
 import com.hotel.backend.model.Hotel;
@@ -29,6 +31,8 @@ public class HotelEmployeeService {
 
     private static final Set<Role> PERMITTED_GM_ASSIGNABLE_ROLES =
             EnumSet.of(Role.SUPERVISOR, Role.FRONT_DESK, Role.FULFILLER);
+    private static final List<Role> ORDERED_ASSIGNABLE_ROLES =
+            List.of(Role.FRONT_DESK, Role.SUPERVISOR, Role.FULFILLER);
 
     private static final String TEMP_PASS_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -66,10 +70,45 @@ public class HotelEmployeeService {
         return EmployeeDto.fromEntity(user);
     }
 
+    @Transactional(readOnly = true)
+    public List<HotelRoleOptionDto> getHotelRoleOptions(String slug) {
+        Hotel hotel = resolveHotel(slug);
+        Set<Role> enabled = resolveEnabledRoles(hotel);
+        return ORDERED_ASSIGNABLE_ROLES.stream()
+                .map(r -> new HotelRoleOptionDto(
+                        r.name(),
+                        roleLabel(r),
+                        r == Role.SUPERVISOR || r == Role.FULFILLER,
+                        enabled.contains(r)))
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public List<HotelRoleOptionDto> updateHotelRoleOptions(String slug, UpdateHotelRolesRequest request) {
+        Hotel hotel = resolveHotel(slug);
+        if (request == null || request.getEnabledRoles() == null || request.getEnabledRoles().isEmpty()) {
+            throw new IllegalArgumentException("At least one staff role must be enabled.");
+        }
+        Set<Role> nextEnabled = EnumSet.noneOf(Role.class);
+        for (Role r : request.getEnabledRoles()) {
+            if (r == null || !PERMITTED_GM_ASSIGNABLE_ROLES.contains(r)) {
+                throw new AccessDeniedException("Only FRONT_DESK, SUPERVISOR, and FULFILLER roles can be configured.");
+            }
+            nextEnabled.add(r);
+        }
+        String serialized = ORDERED_ASSIGNABLE_ROLES.stream()
+                .filter(nextEnabled::contains)
+                .map(Role::name)
+                .collect(Collectors.joining(","));
+        hotel.setEnabledStaffRoles(serialized);
+        hotelRepository.save(hotel);
+        return getHotelRoleOptions(slug);
+    }
+
     @Transactional
     public EmployeeCredentialResponse createEmployee(String slug, CreateEmployeeRequest request) {
         Hotel hotel = resolveHotel(slug);
-        validateAssignableRole(request.getRole());
+        validateAssignableRole(hotel, request.getRole());
 
         String cleanEmail = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmailIgnoreCase(cleanEmail)) {
@@ -119,7 +158,7 @@ public class HotelEmployeeService {
             throw new AccessDeniedException("You cannot modify your own role assignment.");
         }
 
-        validateAssignableRole(request.getRole());
+        validateAssignableRole(hotel, request.getRole());
         Department department = resolveAndValidateDepartment(hotel, request.getRole(), request.getDepartmentId());
 
         boolean roleOrDeptChanged = target.getRole() != request.getRole()
@@ -182,11 +221,48 @@ public class HotelEmployeeService {
         return new EmployeeCredentialResponse(EmployeeDto.fromEntity(saved), rawTempPassword);
     }
 
-    private void validateAssignableRole(Role role) {
+    private void validateAssignableRole(Hotel hotel, Role role) {
         if (role == null || !PERMITTED_GM_ASSIGNABLE_ROLES.contains(role)) {
             throw new AccessDeniedException(
                     "Permitted employee roles are SUPERVISOR, FRONT_DESK, and FULFILLER only. Cannot assign " + role + ".");
         }
+        Set<Role> enabled = resolveEnabledRoles(hotel);
+        if (!enabled.contains(role)) {
+            throw new IllegalArgumentException(
+                    "Role " + roleLabel(role) + " is not currently enabled in this hotel's RBAC settings.");
+        }
+    }
+
+    private Set<Role> resolveEnabledRoles(Hotel hotel) {
+        String raw = hotel != null ? hotel.getEnabledStaffRoles() : null;
+        if (raw == null || raw.isBlank()) {
+            return EnumSet.copyOf(PERMITTED_GM_ASSIGNABLE_ROLES);
+        }
+        Set<Role> parsed = EnumSet.noneOf(Role.class);
+        for (String token : raw.split(",")) {
+            String trimmed = token.trim();
+            if (trimmed.isEmpty()) continue;
+            try {
+                Role r = Role.valueOf(trimmed);
+                if (PERMITTED_GM_ASSIGNABLE_ROLES.contains(r)) {
+                    parsed.add(r);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Ignore unknown legacy token
+            }
+        }
+        return parsed.isEmpty() ? EnumSet.copyOf(PERMITTED_GM_ASSIGNABLE_ROLES) : parsed;
+    }
+
+    private static String roleLabel(Role role) {
+        return switch (role) {
+            case FRONT_DESK -> "Front Desk";
+            case SUPERVISOR -> "Supervisor";
+            case FULFILLER -> "Task Fulfiller";
+            case GENERAL_MANAGER -> "General Manager";
+            case ADMIN -> "Platform Admin";
+            case GUEST -> "Guest";
+        };
     }
 
     private Department resolveAndValidateDepartment(Hotel hotel, Role role, Long departmentId) {

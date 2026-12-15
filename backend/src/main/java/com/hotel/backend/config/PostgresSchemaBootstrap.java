@@ -56,6 +56,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(40)");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS address VARCHAR(255)");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS fd_categories_seeded BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS enabled_staff_roles VARCHAR(120) DEFAULT 'FRONT_DESK,SUPERVISOR,FULFILLER'");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS departments (

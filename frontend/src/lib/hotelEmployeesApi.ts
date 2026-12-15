@@ -28,6 +28,13 @@ export interface EmployeeCredentialResult {
   temporaryPassword: string;
 }
 
+export interface HotelRoleOption {
+  value: 'FRONT_DESK' | 'SUPERVISOR' | 'FULFILLER';
+  label: string;
+  needsDept: boolean;
+  enabled: boolean;
+}
+
 export interface CreateEmployeePayload {
   fullName: string;
   email: string;
@@ -76,6 +83,22 @@ export async function toggleHotelDepartmentStatus(
     method: 'PATCH',
   });
   return parseApiJson<DepartmentRecord>(res);
+}
+
+export async function fetchHotelEmployeeRoles(slug: string): Promise<HotelRoleOption[]> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/employees/roles`);
+  return parseApiJson<HotelRoleOption[]>(res);
+}
+
+export async function updateHotelEmployeeRoles(
+  slug: string,
+  enabledRoles: Array<'FRONT_DESK' | 'SUPERVISOR' | 'FULFILLER'>,
+): Promise<HotelRoleOption[]> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/employees/roles`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabledRoles }),
+  });
+  return parseApiJson<HotelRoleOption[]>(res);
 }
 
 export async function fetchHotelEmployees(slug: string): Promise<EmployeeRecord[]> {

@@ -424,9 +424,6 @@ export function GuestPortalPreview({
                     <span className="block truncate text-xs sm:text-sm lg:text-base font-black tracking-tight text-white hover:text-amber-300 transition-colors">
                       {activeSession?.hotelName || currentHotelName || 'The Grand ADP'}
                     </span>
-                    <span className="hidden sm:inline-block text-[10px] sm:text-xs text-amber-400 font-mono font-semibold uppercase tracking-wider">
-                      {isAuthenticatedGuestRoute ? 'Room Guest Portal' : 'Resort & Suites'}
-                    </span>
                   </div>
                   <span className="guest-muted flex items-center gap-1.5 text-[10px] sm:text-xs">
                     <BedDouble className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-400" aria-hidden /> Room {room} · {guest.name}

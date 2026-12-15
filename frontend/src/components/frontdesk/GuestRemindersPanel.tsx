@@ -22,7 +22,6 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Panel } from '@/components/ui/Panel';
 import { useDemo } from '@/lib/store';
 import {
   ALARM_TONES,
@@ -556,52 +555,48 @@ export function GuestRemindersPanel({
         </div>
       </div>
 
-      {/* 2. Reminders Hub List */}
-      <Panel
-        title={`Reminders (${effectiveReminders.filter((r) => r.status === 'pending').length} Active)`}
-        hint="Guest reminders and manual Front Desk alarms."
-        icon={Clock}
-      >
-        {filteredReminders.length === 0 ? (
-          <div className="p-8 text-center text-sm text-mist-400">
-            No reminders match this filter view.
-          </div>
-        ) : (
-          <div className="divide-y divide-white/[0.08] rounded-2xl border border-white/10 bg-white/[0.02]">
-            {filteredReminders.map((rem) => {
-              const isPending = rem.status === 'pending';
-              const isRinging = rem.id === ringingReminderId;
+      {/* 2. Reminders List (separate dynamically spaced cards, no panel header wrapper) */}
+      {filteredReminders.length === 0 ? (
+        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-8 text-center text-sm text-mist-400">
+          No reminders match this filter view.
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filteredReminders.map((rem) => {
+            const isPending = rem.status === 'pending';
+            const isRinging = rem.id === ringingReminderId;
 
-              const rawTitle = (rem.title || '').trim();
-              const rawText = (rem.text || '').trim();
-              const rawNote = (rem.specialInstructions || '').trim();
-              const cleanTextWithoutNote = rawNote
-                ? rawText.replace(new RegExp(`\\.?\\s*Note:\\s*${rawNote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '').trim()
-                : rawText;
-              const isBoilerplateScheduled =
-                rawTitle &&
-                cleanTextWithoutNote.toLowerCase().startsWith(`${rawTitle.toLowerCase()} scheduled for`);
-              const displayDetails = [
-                !isBoilerplateScheduled &&
-                cleanTextWithoutNote &&
-                cleanTextWithoutNote.toLowerCase() !== rawTitle.toLowerCase()
-                  ? cleanTextWithoutNote
-                  : '',
-                rawNote && rawNote.toLowerCase() !== cleanTextWithoutNote.toLowerCase() ? rawNote : '',
-              ]
-                .filter(Boolean)
-                .join(' — ');
+            const rawTitle = (rem.title || '').trim();
+            const rawText = (rem.text || '').trim();
+            const rawNote = (rem.specialInstructions || '').trim();
+            const cleanTextWithoutNote = rawNote
+              ? rawText.replace(new RegExp(`\\.?\\s*Note:\\s*${rawNote.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'), '').trim()
+              : rawText;
+            const isBoilerplateScheduled =
+              rawTitle &&
+              cleanTextWithoutNote.toLowerCase().startsWith(`${rawTitle.toLowerCase()} scheduled for`);
+            const displayDetails = [
+              !isBoilerplateScheduled &&
+              cleanTextWithoutNote &&
+              cleanTextWithoutNote.toLowerCase() !== rawTitle.toLowerCase()
+                ? cleanTextWithoutNote
+                : '',
+              rawNote && rawNote.toLowerCase() !== cleanTextWithoutNote.toLowerCase() ? rawNote : '',
+            ]
+              .filter(Boolean)
+              .join(' — ');
 
-              return (
-                <div
-                  key={rem.id}
-                  className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${isRinging
-                      ? 'bg-amber-400/10 border-l-4 border-l-amber-400'
-                      : !isPending
-                        ? 'opacity-60 bg-white/[0.01]'
-                        : 'hover:bg-white/[0.02]'
-                    }`}
-                >
+            return (
+              <div
+                key={rem.id}
+                className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition shadow-sm ${
+                  isRinging
+                    ? 'border-amber-400 bg-amber-400/10 ring-1 ring-amber-400/40'
+                    : !isPending
+                      ? 'border-white/10 opacity-60 bg-white/[0.01]'
+                      : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.05] hover:border-white/20'
+                }`}
+              >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-sm text-white">
@@ -703,7 +698,6 @@ export function GuestRemindersPanel({
             })}
           </div>
         )}
-      </Panel>
 
       {/* 3. Material 3 Side-by-Side Time Picker & Minimal Details Modal */}
       <MaterialTimePickerModal

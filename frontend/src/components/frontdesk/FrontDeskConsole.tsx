@@ -887,11 +887,8 @@ export function FrontDeskConsole({
                     <Activity className="h-4 w-4 text-emerald-400" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-xs font-bold leading-tight text-white truncate">
+                    <p className="text-sm sm:text-base font-bold leading-tight text-white truncate">
                       Recent activity
-                    </p>
-                    <p className="text-[10px] text-mist-400 truncate">
-                      Property activity log
                     </p>
                   </div>
                 </div>

@@ -5,14 +5,10 @@ import {
   PackageSearch,
   EyeOff,
   CheckCircle2,
+  Clock,
   Search,
   Plus,
-  ShieldCheck,
   UserCheck,
-  Clock,
-  Archive,
-  ArrowRight,
-  Filter,
   HelpCircle,
   Trash2,
   ChevronDown,
@@ -58,9 +54,20 @@ const INITIAL_CLAIMS: LostFoundClaim[] = [
 ];
 
 const INITIAL_STATUS_MAP: Record<string, LostItemLifecycleStatus> = {
-  lf1: 'Claim Pending Verification',
-  lf2: 'Claim Pending Verification',
-  lf3: 'Logged / Published',
+  lf1: 'Unclaimed',
+  lf2: 'Unclaimed',
+  lf3: 'Unclaimed',
+};
+
+const getEffectiveItemStatus = (
+  item: LostFoundItem,
+  statusMap: Record<string, LostItemLifecycleStatus>,
+): 'Claimed' | 'Unclaimed' => {
+  const raw = statusMap[item.id] ?? item.lifecycleStatus;
+  if (raw === 'Claimed' || raw === 'Verified & Returned to Guest') {
+    return 'Claimed';
+  }
+  return 'Unclaimed';
 };
 
 export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: () => void }) {
@@ -75,15 +82,14 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
   } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [activeTab, setActiveTab] = useState<'claims' | 'reports' | 'all_items'>('claims');
+  const [claimView, setClaimView] = useState<'action' | 'done' | 'all'>('action');
+  const [itemView, setItemView] = useState<'all' | 'active' | 'completed'>('all');
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [sensitivityFilter, setSensitivityFilter] = useState<'all' | 'non_sensitive' | 'sensitive'>('all');
-  const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [localClaims, setLocalClaims] = useState<LostFoundClaim[]>(() => (isDemoHotel ? INITIAL_CLAIMS : []));
   const [itemStatuses, setItemStatuses] = useState<Record<string, LostItemLifecycleStatus>>(() =>
     isDemoHotel ? INITIAL_STATUS_MAP : {},
   );
-  const [releaseClaimId, setReleaseClaimId] = useState<string | null>(null);
   const [reportNoteDrafts, setReportNoteDrafts] = useState<Record<string, string>>({});
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [statusPickerReportId, setStatusPickerReportId] = useState<string | null>(null);
@@ -103,17 +109,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
     : localClaims;
   const lostReports: GuestLostItemRecord[] = state.guestLostReports ?? [];
 
-  const categories = ['All', 'Electronics', 'Accessories', 'Valuables', 'Other'];
-
-  const filteredItems = rawItems.filter((item) => {
-    // Sensitivity filter
-    if (sensitivityFilter === 'non_sensitive' && item.sensitive) return false;
-    if (sensitivityFilter === 'sensitive' && !item.sensitive) return false;
-
-    // Category filter
-    if (selectedCategory !== 'All' && item.category !== selectedCategory) return false;
-
-    // Search query
+  const searchFilteredItems = rawItems.filter((item) => {
     if (search.trim()) {
       const q = search.toLowerCase();
       return (
@@ -125,7 +121,21 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
     return true;
   });
 
-  const handleStatusChange = (itemId: string, newStatus: LostItemLifecycleStatus) => {
+  const activeItemsCount = searchFilteredItems.filter(
+    (item) => getEffectiveItemStatus(item, itemStatuses) === 'Unclaimed',
+  ).length;
+  const completedItemsCount = searchFilteredItems.filter(
+    (item) => getEffectiveItemStatus(item, itemStatuses) === 'Claimed',
+  ).length;
+
+  const filteredItems = searchFilteredItems.filter((item) => {
+    const status = getEffectiveItemStatus(item, itemStatuses);
+    if (itemView === 'active') return status === 'Unclaimed';
+    if (itemView === 'completed') return status === 'Claimed';
+    return true;
+  });
+
+  const handleStatusChange = (itemId: string, newStatus: 'Unclaimed' | 'Claimed') => {
     if (lostFoundBackendConnected) {
       updateLostFoundItemStatus(itemId, newStatus);
       return;
@@ -134,44 +144,43 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       ...prev,
       [itemId]: newStatus,
     }));
+    if (newStatus === 'Claimed') {
+      setLocalClaims((prev) =>
+        prev.map((c) => (c.itemId === itemId ? { ...c, status: 'released' as const } : c)),
+      );
+    }
   };
 
-  const handleRelease = (id: string) => {
+  const handleApproveClaim = (id: string) => {
     if (lostFoundBackendConnected) {
       releaseLostFoundClaim(id);
-      setReleaseClaimId(null);
       return;
     }
     const claim = localClaims.find((c) => c.id === id);
     if (claim) {
       setItemStatuses((prev) => ({
         ...prev,
-        [claim.itemId]: 'Verified & Returned to Guest',
+        [claim.itemId]: 'Claimed',
       }));
     }
     setLocalClaims((prev) =>
       prev.map((c) => (c.id === id ? { ...c, status: 'released' as const } : c)),
     );
-    setReleaseClaimId(null);
   };
 
-  const releasingClaim = claims.find((c) => c.id === releaseClaimId);
   const pendingClaimsCount = claims.filter((c) => c.status === 'pending_verification').length;
+  const doneClaimsCount = claims.filter((c) => c.status === 'released').length;
+  const visibleClaims = claims.filter((c) => {
+    if (claimView === 'action') return c.status === 'pending_verification';
+    if (claimView === 'done') return c.status === 'released';
+    return true;
+  });
   const openReportsCount = lostReports.filter(
     (r) => r.status !== 'Returned to Guest' && r.status !== 'Closed' && r.status !== 'Not Found',
   ).length;
 
-  const getStatusBadgeTone = (st: LostItemLifecycleStatus) => {
-    switch (st) {
-      case 'Logged / Published':
-        return 'info';
-      case 'Claim Pending Verification':
-        return 'warning';
-      case 'Verified & Returned to Guest':
-        return 'success';
-      case 'Archived':
-        return 'neutral';
-    }
+  const getStatusBadgeTone = (st: 'Claimed' | 'Unclaimed') => {
+    return st === 'Claimed' ? 'success' : 'info';
   };
 
   return (
@@ -244,62 +253,97 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
 
       {/* Sub-tab 1: Claim Requests */}
       {activeTab === 'claims' && (
-        <Panel
-          title="Guest Claim Inquiries"
-          hint="Verify guest identity documents before handing over lost property"
-          icon={UserCheck}
-        >
-          <div className="space-y-3">
-            {claims.length === 0 ? (
-              <p className="py-8 text-center text-xs text-mist-400">
-                No guest claim requests logged yet. Claims submitted from the Guest Portal appear here for ID verification.
-              </p>
-            ) : claims.map((claim) => (
-              <div
-                key={claim.id}
-                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+        <div className="space-y-3">
+          <div
+            role="group"
+            aria-label="Filter claim requests by status"
+            className="flex rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+          >
+            {(
+              [
+                { id: 'action', label: 'Needs action', count: pendingClaimsCount },
+                { id: 'done', label: 'Done', count: doneClaimsCount },
+                { id: 'all', label: 'All', count: claims.length },
+              ] as const
+            ).map((sec) => (
+              <button
+                key={sec.id}
+                type="button"
+                aria-pressed={claimView === sec.id}
+                onClick={() => setClaimView(sec.id)}
+                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                  claimView === sec.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                }`}
               >
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-white text-sm">{claim.guestName}</span>
-                    <Badge tone="neutral">Room {claim.room}</Badge>
-                    <Badge tone={claim.status === 'released' ? 'success' : 'warning'}>
-                      {claim.status === 'released' ? 'Handed Over' : 'Pending ID Check'}
-                    </Badge>
-                  </div>
-                  <p className="text-mist-200">
-                    Claiming item: <strong className="text-white">{claim.itemName}</strong>
-                  </p>
-                  {claim.claimMessage && (
-                    <p className="text-[11px] text-mist-300">
-                      Ownership proof: {claim.claimMessage}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-mist-400">
-                    {claim.claimedDate} · Protocol: {claim.idType}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {claim.status === 'pending_verification' ? (
-                    <Button
-                      size="sm"
-                      variant="accent"
-                      iconLeft={ShieldCheck}
-                      onClick={() => setReleaseClaimId(claim.id)}
-                    >
-                      Verify ID &amp; Release
-                    </Button>
-                  ) : (
-                    <span className="text-xs text-emerald-400 font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="h-4 w-4" /> Item Handed Over
-                    </span>
-                  )}
-                </div>
-              </div>
+                {sec.label} <span className="tabular-nums opacity-70">{sec.count}</span>
+              </button>
             ))}
           </div>
-        </Panel>
+
+          <Panel
+            title="Guest Claim Inquiries"
+            hint="Approve guest item claims after verifying ownership details"
+            icon={UserCheck}
+          >
+            <div className="space-y-3">
+              {visibleClaims.length === 0 ? (
+                <p className="py-8 text-center text-xs text-mist-400">
+                  {claimView === 'action'
+                    ? 'No pending claims needing action.'
+                    : claimView === 'done'
+                      ? 'No approved claims yet.'
+                      : 'No guest claim requests logged yet.'}
+                </p>
+              ) : (
+                visibleClaims.map((claim) => (
+                  <div
+                    key={claim.id}
+                    className="p-4 rounded-xl border border-white/10 bg-white/[0.02] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold text-white text-sm">{claim.itemName}</span>
+                        <Badge tone="neutral">Room {claim.room}</Badge>
+                        <Badge tone={claim.status === 'released' ? 'success' : 'warning'}>
+                          {claim.status === 'released' ? 'Approved' : 'Needs Action'}
+                        </Badge>
+                      </div>
+                      <p className="text-mist-200">
+                        Guest: <strong className="text-white">{claim.guestName}</strong>
+                      </p>
+                      {claim.claimMessage && (
+                        <p className="text-[11px] text-mist-300">
+                          Ownership proof: {claim.claimMessage}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-mist-400">
+                        {claim.claimedDate} · {claim.idType}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {claim.status === 'pending_verification' ? (
+                        <Button
+                          size="sm"
+                          variant="accent"
+                          iconLeft={CheckCircle2}
+                          onClick={() => handleApproveClaim(claim.id)}
+                        >
+                          Approve
+                        </Button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Approved</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </Panel>
+        </div>
       )}
 
       {/* Sub-tab 1b: Guest Missing Item Reports */}
@@ -452,161 +496,142 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
         </Panel>
       )}
 
-      {/* Sub-tab 2: All Items (with filter toggle for Non-Sensitive vs. Sensitive & Lifecycle Status changer) */}
+      {/* Sub-tab 2: All Items (visible cards + All / Active / Completed filter, no Turned-In header or category/visibility filters) */}
       {activeTab === 'all_items' && (
-        <Panel
-          title="Turned-In Property Inventory"
-          hint="Items stored in Front Desk Safe or Linen Room. Sensitive items require Duty Manager approval."
-          icon={PackageSearch}
-        >
-          {/* Controls: Sensitivity toggle pills & category pills */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-white/10">
-            {/* Filter Toggle: Non-Sensitive vs. Sensitive */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-mist-400">Visibility:</span>
-              <div className="inline-flex p-0.5 rounded-lg bg-black/30 border border-white/10 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setSensitivityFilter('all')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition ${
-                    sensitivityFilter === 'all' ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  All ({rawItems.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSensitivityFilter('non_sensitive')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition ${
-                    sensitivityFilter === 'non_sensitive' ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  Non-Sensitive ({rawItems.filter((i) => !i.sensitive).length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSensitivityFilter('sensitive')}
-                  className={`px-2.5 py-1 rounded-md font-medium transition ${
-                    sensitivityFilter === 'sensitive' ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  Sensitive Vault ({rawItems.filter((i) => i.sensitive).length})
-                </button>
-              </div>
-            </div>
-
-            {/* Category Filter Chips */}
-            <div className="flex flex-wrap gap-1">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setSelectedCategory(cat)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
-                    selectedCategory === cat
-                      ? 'chip-accent'
-                      : 'border border-white/10 text-mist-300 hover:bg-white/5'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
+        <div className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
+          <div
+            role="group"
+            aria-label="Filter items by status"
+            className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+          >
+            {(
+              [
+                { id: 'all', label: 'All', count: searchFilteredItems.length },
+                { id: 'active', label: 'Active', count: activeItemsCount },
+                { id: 'completed', label: 'Completed', count: completedItemsCount },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={itemView === tab.id}
+                onClick={() => setItemView(tab.id)}
+                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                  itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                }`}
+              >
+                {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+              </button>
+            ))}
           </div>
 
-          {/* Items Grid with Lifecycle Status Dropdown Selector */}
           {filteredItems.length === 0 ? (
             <p className="py-8 text-center text-xs text-mist-400">
-              No found items logged in inventory matching your filters. Use &quot;Publish Item&quot; to log turned-in property.
+              {itemView === 'active'
+                ? 'No active unclaimed items.'
+                : itemView === 'completed'
+                  ? 'No claimed items yet.'
+                  : 'No found items logged at Front Desk. Use "Publish Item" to log turned-in property.'}
             </p>
           ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredItems.map((item) => {
-              const currentStatus =
-                item.lifecycleStatus ||
-                itemStatuses[item.id] ||
-                (item.claimed ? 'Claim Pending Verification' : 'Logged / Published');
-              return (
-                <div
-                  key={item.id}
-                  className="p-3.5 rounded-xl border border-white/10 bg-white/[0.02] flex flex-col justify-between gap-3 text-xs hover:border-white/20 transition-all shadow-sm"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="h-16 w-16 shrink-0 rounded-lg overflow-hidden border border-white/10 bg-white/5 relative flex items-center justify-center">
-                      {item.photo ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={item.photo} alt={item.name} className="h-full w-full object-cover" />
-                      ) : item.sensitive ? (
-                        <EyeOff className="h-6 w-6 text-amber-300" />
-                      ) : (
-                        <PackageSearch className="h-6 w-6 text-mist-400" />
-                      )}
-                    </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {filteredItems.map((item) => {
+                const currentStatus = getEffectiveItemStatus(item, itemStatuses);
+                const isClaimed = currentStatus === 'Claimed';
 
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-bold text-white text-xs truncate">{item.name}</span>
-                        <Badge tone={item.sensitive ? 'warning' : 'success'}>
-                          {item.sensitive ? 'Restricted' : 'Visible'}
-                        </Badge>
+                return (
+                  <div
+                    key={item.id}
+                    className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 flex flex-col justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="h-14 w-16 shrink-0 rounded-lg overflow-hidden border border-white/10 bg-white/5 flex items-center justify-center">
+                        {item.photo ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.photo} alt={item.name} className="h-full w-full object-cover" />
+                        ) : item.sensitive ? (
+                          <EyeOff className="h-5 w-5 text-amber-300" />
+                        ) : (
+                          <PackageSearch className="h-5 w-5 text-mist-400" />
+                        )}
                       </div>
-                      <p className="text-[11px] text-mist-300 truncate">Found: {item.foundLocation}</p>
-                      <p className="text-[10px] text-mist-400">
-                        {item.foundDate} · {item.category}
-                      </p>
-                      {item.claimedRoom && (
-                        <p className="text-[10px] text-amber-300 font-semibold">
-                          Claimed by Room {item.claimedRoom}
-                        </p>
-                      )}
-                    </div>
-                  </div>
 
-                  {/* Status row: Current Badge + Status changer selector */}
-                  <div className="pt-2 border-t border-white/5 flex flex-col gap-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-mist-400 font-medium">Status:</span>
-                      <div className="flex items-center gap-1.5">
-                        <Badge tone={getStatusBadgeTone(currentStatus)}>
-                          {currentStatus}
-                        </Badge>
-                        {lostFoundBackendConnected && (
-                          <button
-                            type="button"
-                            aria-label={`Delete ${item.name}`}
-                            onClick={() => deleteLostFoundItem(item.id)}
-                            className="p-1 text-mist-400 hover:text-rose-400 rounded transition cursor-pointer"
-                            title="Remove item"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <h4 className="font-bold text-white text-sm leading-snug truncate">
+                            {item.name}
+                          </h4>
+                          <Badge tone={item.sensitive ? 'warning' : 'success'}>
+                            {item.sensitive ? 'Restricted' : 'Visible'}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-mist-300 truncate">
+                          Found: {item.foundLocation}
+                        </p>
+                        <p className="text-[11px] text-mist-400 truncate">
+                          {item.foundDate} · {item.category}
+                        </p>
+                        {item.claimedRoom && (
+                          <p className="text-[11px] font-semibold text-amber-300 truncate">
+                            Room {item.claimedRoom}
+                            {item.claimedByName ? ` · ${item.claimedByName}` : ''}
+                          </p>
                         )}
                       </div>
                     </div>
 
-                    {/* Change Status Dropdown: Logged / Published -> Claim Pending Verification -> Verified & Returned -> Archived */}
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[10px] text-mist-400 shrink-0">Set status:</span>
-                      <select
-                        value={currentStatus}
-                        onChange={(e) =>
-                          handleStatusChange(item.id, e.target.value as LostItemLifecycleStatus)
-                        }
-                        className="field text-[11px] py-1 px-2 w-full rounded-lg bg-black/40 border-white/10 text-mist-200"
-                      >
-                        <option value="Logged / Published">Logged / Published</option>
-                        <option value="Claim Pending Verification">Claim Pending Verification</option>
-                        <option value="Verified & Returned to Guest">Verified &amp; Returned to Guest</option>
-                        <option value="Archived">Archived</option>
-                      </select>
+                    <div className="pt-2.5 border-t border-white/10 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-mist-400 font-medium">Status:</span>
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={getStatusBadgeTone(currentStatus)}>
+                            <span className="inline-flex items-center gap-1">
+                              {isClaimed ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <Clock className="h-3 w-3" />
+                              )}
+                              <span>{currentStatus}</span>
+                            </span>
+                          </Badge>
+
+                          {lostFoundBackendConnected && (
+                            <button
+                              type="button"
+                              aria-label={`Delete ${item.name}`}
+                              onClick={() => deleteLostFoundItem(item.id)}
+                              className="p-1 text-mist-400 hover:text-rose-400 rounded-lg hover:bg-white/5 transition cursor-pointer"
+                              title="Remove item"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-mist-400 font-medium shrink-0">
+                          Set status:
+                        </span>
+                        <select
+                          aria-label={`Set status for ${item.name}`}
+                          value={currentStatus}
+                          onChange={(e) =>
+                            handleStatusChange(item.id, e.target.value as 'Unclaimed' | 'Claimed')
+                          }
+                          className="field text-[11px] py-1 px-2.5 rounded-lg bg-black/40 border-white/10 text-mist-200 flex-1 min-w-0"
+                        >
+                          <option value="Unclaimed">Unclaimed</option>
+                          <option value="Claimed">Claimed</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
           )}
-        </Panel>
+        </div>
       )}
 
       {/* Publish Item Modal (opened from right-side Publish Item button) */}
@@ -622,44 +647,6 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
             embedded
             onPublished={() => setIsPublishModalOpen(false)}
           />
-        </Modal>
-      )}
-
-      {/* ID Verification & Release Modal */}
-      {releasingClaim && (
-        <Modal
-          title={`Confirm Release · ${releasingClaim.itemName}`}
-          description={`Recipient: ${releasingClaim.guestName} · Room ${releasingClaim.room}`}
-          onClose={() => setReleaseClaimId(null)}
-          footer={
-            <div className="flex items-center justify-end gap-2">
-              <Button variant="subtle" onClick={() => setReleaseClaimId(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant="accent"
-                iconLeft={ShieldCheck}
-                onClick={() => handleRelease(releasingClaim.id)}
-              >
-                Confirm ID Checked &amp; Hand Over
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-3 text-xs">
-            <p className="text-mist-200">
-              Front Desk staff has physically inspected the guest&apos;s government-issued ID matching the registered name <strong>{releasingClaim.guestName}</strong>.
-            </p>
-            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">
-              <p className="font-semibold">Release Sign-off Check:</p>
-              <ul className="list-disc pl-4 mt-1 space-y-1 text-[11px]">
-                <li>Physical identity verified against room registration</li>
-                <li>Item description acknowledged by the guest</li>
-                <li>Lifecycle status transitioned to Verified &amp; Returned to Guest</li>
-                <li>Audit entry logged into Front Desk handover register</li>
-              </ul>
-            </div>
-          </div>
         </Modal>
       )}
     </div>

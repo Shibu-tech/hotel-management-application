@@ -437,7 +437,7 @@ export function ExecutiveConsole() {
   const activeItem = navItems.find((item) => item.id === activeTab);
 
   return (
-    <div className="w-full pb-16">
+    <div className="w-full pb-16 overflow-x-clip">
       {/* ============================================================== */}
       {/* MOBILE TOP CONTROLS BAR (< 1024px)                             */}
       {/* ============================================================== */}
@@ -624,8 +624,9 @@ export function ExecutiveConsole() {
       <div className="flex flex-col items-start gap-6 lg:flex-row">
         {/* DESKTOP STICKY SIDEBAR */}
         <aside
+          aria-label="Executive Menu"
           className={cn(
-            "hidden lg:flex flex-col shrink-0 sticky top-4 self-start max-h-[calc(100vh-2rem)] rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-ink-900/90 shadow-2xl backdrop-blur-xl p-3 z-30 transition-all duration-300",
+            "hidden lg:flex flex-col shrink-0 sticky top-[4.75rem] self-start max-h-[calc(100vh-5.75rem)] rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-ink-900/90 shadow-2xl backdrop-blur-xl p-3 z-30 transition-all duration-300",
             sidebarCollapsed ? "w-20" : "w-68"
           )}
         >
