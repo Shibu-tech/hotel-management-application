@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS hotels (
     contact_phone VARCHAR(40),
     address VARCHAR(255),
     active BOOLEAN NOT NULL DEFAULT TRUE,
+    fd_categories_seeded BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -97,6 +98,11 @@ CREATE TABLE IF NOT EXISTS rooms (
     guest_name VARCHAR(120),
     guest_email VARCHAR(160),
     guest_phone VARCHAR(60),
+    id_doc_type VARCHAR(80),
+    id_doc_number VARCHAR(100),
+    id_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    early_check_in BOOLEAN NOT NULL DEFAULT FALSE,
+    early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
     guests_count INTEGER DEFAULT 1,
     check_in_date VARCHAR(60),
     check_out_date VARCHAR(60),
@@ -110,7 +116,193 @@ CREATE TABLE IF NOT EXISTS rooms (
 
 CREATE INDEX IF NOT EXISTS idx_room_hotel_floor ON rooms (hotel_id, floor);
 
--- 6. GUEST REMINDERS (Guest Portal & Front Desk Scheduled Reminders)
+-- 6. ROOM TYPES (Hotel-Scoped Room Types with Fixed Nightly Price)
+CREATE TABLE IF NOT EXISTS room_types (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    tag VARCHAR(20) NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_room_types_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_room_type_hotel_tag UNIQUE (hotel_id, tag)
+);
+
+CREATE INDEX IF NOT EXISTS idx_room_type_hotel ON room_types (hotel_id);
+
+-- 7. GUEST ID TYPES (Configurable ID Document Types for Stays)
+CREATE TABLE IF NOT EXISTS guest_id_types (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    name VARCHAR(80) NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_guest_id_types_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_guest_id_type_hotel_name UNIQUE (hotel_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_id_type_hotel ON guest_id_types (hotel_id);
+
+-- 8. Durable guest room service requests and their ordered workflow events.
+CREATE TABLE IF NOT EXISTS room_service_requests (
+    id UUID PRIMARY KEY,
+    hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+    department_id BIGINT NOT NULL,
+    room_number VARCHAR(20) NOT NULL,
+    stay_ref VARCHAR(60) NOT NULL,
+    title VARCHAR(240) NOT NULL,
+    description VARCHAR(4000) NOT NULL,
+    requested_for VARCHAR(100) NOT NULL,
+    status VARCHAR(24) NOT NULL,
+    assignee_id BIGINT,
+    assignee_name VARCHAR(120),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    version BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_room_service_stay
+    ON room_service_requests(hotel_id, room_number, stay_ref);
+CREATE INDEX IF NOT EXISTS idx_room_service_department
+    ON room_service_requests(hotel_id, department_id, created_at);
+
+CREATE TABLE IF NOT EXISTS room_service_events (
+    request_id UUID NOT NULL REFERENCES room_service_requests(id) ON DELETE CASCADE,
+    event_order INTEGER NOT NULL,
+    event_status VARCHAR(24) NOT NULL,
+    event_time TIMESTAMP WITH TIME ZONE NOT NULL,
+    actor VARCHAR(120) NOT NULL,
+    note VARCHAR(500),
+    PRIMARY KEY (request_id, event_order)
+);
+
+-- 9. GUEST ORDERS (Persisted Guest Portal Orders & Folio Billing)
+CREATE TABLE IF NOT EXISTS guest_orders (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    room_number VARCHAR(40) NOT NULL,
+    stay_ref VARCHAR(80),
+    guest_name VARCHAR(120),
+    guest_email VARCHAR(160),
+    guest_phone VARCHAR(60),
+    order_ref VARCHAR(60) NOT NULL,
+    items_summary VARCHAR(1000) NOT NULL,
+    items_json TEXT,
+    subtotal_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    tax_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    final_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    status VARCHAR(40) NOT NULL DEFAULT 'Order Placed',
+    notes VARCHAR(1000),
+    requested_service_at VARCHAR(80),
+    active_for_guest BOOLEAN NOT NULL DEFAULT TRUE,
+    added_to_folio BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_guest_orders_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_guest_orders_hotel_room ON guest_orders (hotel_id, room_number);
+CREATE INDEX IF NOT EXISTS idx_guest_orders_stay_active ON guest_orders (hotel_id, room_number, stay_ref, active_for_guest);
+CREATE INDEX IF NOT EXISTS idx_guest_orders_ref ON guest_orders (hotel_id, order_ref);
+
+-- 10. VIP GUESTS (Persisted VIP Registry, Room/Food Preferences, & Stay Links)
+CREATE TABLE IF NOT EXISTS vip_guests (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    member_code VARCHAR(40) NOT NULL,
+    guest_name VARCHAR(120) NOT NULL,
+    guest_email VARCHAR(160),
+    guest_phone VARCHAR(60),
+    room_number VARCHAR(40),
+    type_tag VARCHAR(40),
+    type_full VARCHAR(100),
+    stay_ref VARCHAR(80),
+    vip_tag VARCHAR(60) NOT NULL DEFAULT 'VIP',
+    room_preferences VARCHAR(1000),
+    food_preferences VARCHAR(1000),
+    notes VARCHAR(2000),
+    verified_by VARCHAR(120),
+    gm_protocol VARCHAR(255),
+    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
+    check_in_date VARCHAR(60),
+    check_out_date VARCHAR(60),
+    duration VARCHAR(60),
+    folio_balance VARCHAR(60),
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_vip_guests_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_vip_guests_hotel_status ON vip_guests (hotel_id, status);
+CREATE INDEX IF NOT EXISTS idx_vip_guests_hotel_room ON vip_guests (hotel_id, room_number);
+CREATE INDEX IF NOT EXISTS idx_vip_guests_stay_ref ON vip_guests (hotel_id, stay_ref);
+
+-- 11. FRONT DESK REQUEST CATEGORIES & REQUESTS
+CREATE TABLE IF NOT EXISTS front_desk_request_categories (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fd_req_cat_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_fd_req_cat_hotel_name UNIQUE (hotel_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fd_req_cat_hotel ON front_desk_request_categories (hotel_id);
+
+CREATE TABLE IF NOT EXISTS front_desk_requests (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    request_ref VARCHAR(40) NOT NULL,
+    room_number VARCHAR(40),
+    stay_ref VARCHAR(80),
+    guest_name VARCHAR(120) NOT NULL,
+    guest_phone VARCHAR(60),
+    guest_email VARCHAR(160),
+    source VARCHAR(32) NOT NULL DEFAULT 'GUEST_PORTAL',
+    category VARCHAR(100) NOT NULL,
+    preferred_date_time VARCHAR(120),
+    description VARCHAR(4000) NOT NULL,
+    additional_instructions VARCHAR(1000),
+    attachments_json TEXT,
+    status VARCHAR(32) NOT NULL DEFAULT 'Submitted',
+    routed_to VARCHAR(100),
+    assignee_name VARCHAR(120),
+    sla_window VARCHAR(80),
+    routing_instructions VARCHAR(1000),
+    resolution_notes VARCHAR(2000),
+    escalation_reason VARCHAR(1000),
+    history_json TEXT,
+    replies_json TEXT,
+    last_reply_sender VARCHAR(24),
+    fd_unread BOOLEAN NOT NULL DEFAULT TRUE,
+    guest_unread BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fd_req_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_fd_req_hotel_created ON front_desk_requests (hotel_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_fd_req_stay ON front_desk_requests (hotel_id, room_number, stay_ref);
+CREATE INDEX IF NOT EXISTS idx_fd_req_ref ON front_desk_requests (hotel_id, request_ref);
+
+CREATE TABLE IF NOT EXISTS front_desk_notifications (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    request_id BIGINT,
+    category VARCHAR(48) NOT NULL DEFAULT 'GENERAL',
+    title VARCHAR(200) NOT NULL,
+    message VARCHAR(2000) NOT NULL,
+    room_number VARCHAR(40),
+    guest_name VARCHAR(120),
+    action_tab VARCHAR(40) NOT NULL DEFAULT 'requests',
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fd_notif_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_fd_notif_hotel_unread ON front_desk_notifications (hotel_id, is_read, created_at);
+CREATE INDEX IF NOT EXISTS idx_fd_notif_req ON front_desk_notifications (hotel_id, request_id);
+
+-- 12. GUEST REMINDERS (Guest Portal & Front Desk Scheduled Reminders)
 CREATE TABLE IF NOT EXISTS guest_reminders (
     id BIGSERIAL PRIMARY KEY,
     hotel_id BIGINT NOT NULL,
@@ -148,7 +340,7 @@ CREATE INDEX IF NOT EXISTS idx_guest_reminder_hotel ON guest_reminders (hotel_id
 CREATE INDEX IF NOT EXISTS idx_guest_reminder_hotel_room ON guest_reminders (hotel_id, room_number);
 CREATE INDEX IF NOT EXISTS idx_guest_reminder_status ON guest_reminders (hotel_id, status);
 
--- 7. LOST & FOUND (Inventory Items, Guest Claims, and Missing Item Reports)
+-- 13. LOST & FOUND (Inventory Items, Guest Claims, and Missing Item Reports)
 CREATE TABLE IF NOT EXISTS lost_found_items (
     id BIGSERIAL PRIMARY KEY,
     hotel_id BIGINT NOT NULL,

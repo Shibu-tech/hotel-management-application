@@ -118,7 +118,7 @@ export function EscalateIssueModal({
         {/* Header */}
         <div className="flex items-start justify-between border-b border-white/[0.08] pb-3">
           <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-rose-500/10 text-rose-300 border border-rose-500/20">
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
               <Flame className="h-5 w-5" />
             </span>
             <div>

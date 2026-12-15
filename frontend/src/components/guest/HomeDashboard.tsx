@@ -1,6 +1,9 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { isActiveRoomService, roomServiceStatusLabels, useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
+import type { RoomServiceRequest } from '@/lib/roomServiceApi';
+
+import { useState, useMemo, useEffect } from 'react';
 import {
   BedDouble,
   Bell,
@@ -27,6 +30,8 @@ import {
   PartyPopper,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
@@ -41,7 +46,7 @@ interface PendingTimelineItem {
   category?: string;
   serviceName: string;
   description?: string;
-  status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress';
+  status: string;
   rawDate: string;
   timestamp: string;
 }
@@ -75,7 +80,7 @@ function getItemIcon(type: string, category?: string) {
   return Sparkles;
 }
 
-function getStatusStyle(status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress') {
+function getStatusStyle(status: string) {
   switch (status) {
     case 'In Progress':
       return {
@@ -101,12 +106,14 @@ function getStatusStyle(status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progre
   }
 }
 
-export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
+export function HomeDashboard({
+  room, guestName, onNavigate, roomServiceRequests,
+}: GuestTabProps & { roomServiceRequests?: RoomServiceRequest[] | null }) {
+  const roomServiceSubmission = useRoomServiceSubmission();
   const { t, formatMoney } = useI18n();
   const {
     state,
     updateDndStatus,
-    submitGuestRequest,
     submitGuestMessageToFrontDesk,
     createGuestReminder,
   } = useDemo();
@@ -160,18 +167,17 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
     showToast('Message sent to Front Desk');
   }
 
-  function handleSendHkRequest(e: React.FormEvent) {
+  async function handleSendHkRequest(e: React.SyntheticEvent) {
     e.preventDefault();
-    submitGuestRequest({
-      room,
+    const request = await roomServiceSubmission.send({
       title: hkService,
-      category: 'housekeeping',
-      description: hkInstructions || 'Requested via Quick Services',
-      meta: 'Room Service · Room ' + room,
+      description: hkInstructions.trim() || 'Requested via Quick Services',
+      requestedFor: 'As soon as possible',
     });
+    if (!request) return;
     setHkSheetOpen(false);
     setHkInstructions('');
-    showToast(`Room Service request submitted (${hkService})`);
+    showToast(`Room Service request submitted (${request.reference})`);
   }
 
   function handleSendReminder(e: React.FormEvent) {
@@ -219,13 +225,76 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
     }
   }
 
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbFrontDeskRequests, setDbFrontDeskRequests] = useState<FrontDeskRequestDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const syncOrders = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) setDbActiveOrders(orders);
+      });
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbFrontDeskRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore when offline preview without guest session
+        });
+    };
+    syncOrders();
+    const timer = window.setInterval(syncOrders, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
-    const list: PendingTimelineItem[] = [];
+    const list: PendingTimelineItem[] = (roomServiceRequests ?? []).filter(isActiveRoomService).map((request) => ({
+      id: request.id,
+      type: 'service',
+      category: 'housekeeping',
+      serviceName: request.title,
+      description: request.description,
+      status: roomServiceStatusLabels[request.status],
+      rawDate: request.createdAt,
+      timestamp: formatTimestamp(request.createdAt),
+    }));
 
-    // 1. Service requests & Dining orders
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+
+    // 0. Live DB guest dining orders (authoritative status from supervisor updates)
+    for (const ord of dbActiveOrders) {
+      if (['Completed', 'Delivered', 'Cancelled', 'Closed', 'Rejected', 'Resolved'].includes(ord.status)) {
+        continue;
+      }
+      let status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress' = 'Pending';
+      if (ord.status === 'Accepted') status = 'Accepted';
+      else if (ord.status === 'Assigned') status = 'Assigned';
+      else if (
+        ['In Progress', 'Preparing', 'Preparing in Kitchen', 'Ready', 'Out for Delivery', 'On the way'].includes(ord.status)
+      ) {
+        status = 'In Progress';
+      }
+
+      list.push({
+        id: `db-ord-${ord.id}`,
+        type: 'dining',
+        category: 'room_service',
+        serviceName: `Dining order ${ord.orderRef}`,
+        description: ord.itemsSummary,
+        status,
+        rawDate: ord.createdAt || '',
+        timestamp: formatTimestamp(ord.createdAt),
+      });
+    }
+
+    // 1. Service requests & Dining orders (skip local dining orders already backed by DB)
     for (const item of uniqueItems) {
       if (!item.guest || item.room !== room) continue;
+      if (item.ref && dbRefs.has(item.ref)) continue;
       // AUTOMATIC REMOVAL: Exclude completed, delivered, cancelled, closed, rejected, resolved
       if (['Completed', 'Delivered', 'Cancelled', 'Closed', 'Rejected', 'Resolved'].includes(item.status)) {
         continue;
@@ -234,7 +303,11 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
       let status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress' = 'Pending';
       if (item.status === 'Accepted') status = 'Accepted';
       else if (item.status === 'Assigned') status = 'Assigned';
-      else if (['In Progress', 'Preparing', 'Ready', 'Out for Delivery', 'On the way'].includes(item.status)) status = 'In Progress';
+      else if (
+        ['In Progress', 'Preparing', 'Preparing in Kitchen', 'Ready', 'Out for Delivery', 'On the way'].includes(item.status)
+      ) {
+        status = 'In Progress';
+      }
 
       list.push({
         id: item.id,
@@ -264,20 +337,17 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
       });
     }
 
-    // 3. Pending Front Desk Messages
-    for (const msg of state.frontDeskMessages ?? []) {
-      if (msg.room !== room) continue;
-      if (msg.status === 'Closed') continue;
-
-      const hasReplies = msg.replies && msg.replies.length > 0;
+    // 3. Pending Front Desk Requests (live PostgreSQL records)
+    for (const req of dbFrontDeskRequests) {
+      if (isFrontDeskRequestDone(req.status)) continue;
       list.push({
-        id: msg.id,
+        id: `fd-db-${req.id}`,
         type: 'message',
-        serviceName: msg.subject ? `Front Desk: ${msg.subject}` : 'Front Desk Inquiry',
-        description: msg.message,
-        status: hasReplies ? 'In Progress' : 'Pending',
-        rawDate: msg.createdAt || new Date().toISOString(),
-        timestamp: formatTimestamp(msg.createdAt),
+        serviceName: `Front Desk: ${req.category}`,
+        description: req.description,
+        status: req.replies && req.replies.length > 0 ? 'In Progress' : req.status || 'Submitted',
+        rawDate: req.createdAt || new Date().toISOString(),
+        timestamp: formatTimestamp(req.createdAt),
       });
     }
 
@@ -320,8 +390,9 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
     return list.sort((a, b) => b.rawDate.localeCompare(a.rawDate));
   }, [
     uniqueItems,
+    roomServiceRequests,
     state.guestReminders,
-    state.frontDeskMessages,
+    dbFrontDeskRequests,
     state.guestComplaints,
     state.guestLostReports,
     room,
@@ -949,15 +1020,17 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
               <button
                 type="button"
                 onClick={handleSendHkRequest}
+                disabled={roomServiceSubmission.submitting}
                 className="flex-2 py-2.5 px-3 rounded-xl bg-cyan-400 text-ink-950 text-xs font-bold hover:bg-cyan-300 shadow-md flex items-center justify-center gap-1.5"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Submit Request</span>
+                <span>{roomServiceSubmission.submitting ? 'Sending…' : 'Submit Request'}</span>
               </button>
             </div>
           }
         >
           <form onSubmit={handleSendHkRequest} className="space-y-3.5 text-xs">
+            {roomServiceSubmission.error && <p role="alert" className="text-red-400">{roomServiceSubmission.error}</p>}
             <div className="space-y-1">
               <label htmlFor="qhk-srv" className="text-mist-300 font-semibold block">
                 Service / Supplies
@@ -993,6 +1066,7 @@ export function HomeDashboard({ room, guestName, onNavigate }: GuestTabProps) {
               <textarea
                 id="qhk-note"
                 rows={2}
+                maxLength={500}
                 value={hkInstructions}
                 onChange={(e) => setHkInstructions(e.target.value)}
                 placeholder="e.g. Leave package by vanity table, please knock softly..."

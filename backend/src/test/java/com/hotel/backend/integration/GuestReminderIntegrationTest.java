@@ -11,12 +11,7 @@ import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
-import com.hotel.backend.repository.DepartmentRepository;
-import com.hotel.backend.repository.FloorRepository;
-import com.hotel.backend.repository.GuestReminderRepository;
-import com.hotel.backend.repository.HotelRepository;
-import com.hotel.backend.repository.RoomRepository;
-import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.repository.*;
 import com.hotel.backend.security.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -42,6 +37,19 @@ class GuestReminderIntegrationTest {
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private GuestReminderRepository guestReminderRepository;
+    @Autowired private LostFoundClaimRepository claimRepository;
+    @Autowired private LostFoundItemRepository itemRepository;
+    @Autowired private GuestLostReportRepository reportRepository;
+    @Autowired private FrontDeskNotificationRepository frontDeskNotificationRepository;
+    @Autowired private FrontDeskRequestRepository frontDeskRequestRepository;
+    @Autowired private FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository;
+    @Autowired private MaintenanceIssueRepository maintenanceIssueRepository;
+    @Autowired private VipGuestRepository vipGuestRepository;
+    @Autowired private GuestOrderRepository guestOrderRepository;
+    @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
+    @Autowired private DishRepository dishRepository;
+    @Autowired private RoomTypeRepository roomTypeRepository;
+    @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private RoomRepository roomRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private UserRepository userRepository;
@@ -58,8 +66,21 @@ class GuestReminderIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        claimRepository.deleteAll();
+        reportRepository.deleteAll();
+        itemRepository.deleteAll();
         guestReminderRepository.deleteAll();
+        frontDeskNotificationRepository.deleteAll();
+        frontDeskRequestRepository.deleteAll();
+        frontDeskRequestCategoryRepository.deleteAll();
+        maintenanceIssueRepository.deleteAll();
+        vipGuestRepository.deleteAll();
+        guestOrderRepository.deleteAll();
+        roomServiceRequestRepository.deleteAll();
+        dishRepository.deleteAll();
         roomRepository.deleteAll();
+        roomTypeRepository.deleteAll();
+        guestIdTypeRepository.deleteAll();
         floorRepository.deleteAll();
         userRepository.deleteAll();
         departmentRepository.deleteAll();
@@ -128,6 +149,8 @@ class GuestReminderIntegrationTest {
         req.setGuestName(guestName);
         req.setGuestEmail(email);
         req.setCategory("in_house");
+        req.setIdDocType("Passport");
+        req.setIdDocNumber("P9876543");
 
         mockMvc.perform(post("/api/hotels/" + slug + "/stays")
                         .cookie(staff.authCookie(), staff.xsrfCookie())

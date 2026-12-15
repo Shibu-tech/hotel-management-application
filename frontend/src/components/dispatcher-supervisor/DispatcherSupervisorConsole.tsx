@@ -1,5 +1,7 @@
 'use client';
 
+import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
 import { useState, useMemo, useEffect } from 'react';
 import {
   LayoutDashboard,
@@ -26,6 +28,16 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
+import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import {
+  fetchHotelMaintenanceIssues,
+  assignHotelMaintenanceIssue,
+  updateHotelMaintenanceIssueStatus,
+  mapMaintenanceIssueToWorkItem,
+  type BackendMaintenanceIssueDto,
+} from '@/lib/maintenanceIssuesApi';
+import { seedItems, seedIncidents, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
 import type { SupervisorInspection, RoleId, DispatcherDepartment, WorkItem, StaffAccount } from '@/types/demo';
 
 // Dispatcher Tabs
@@ -78,6 +90,7 @@ interface NavItem {
 export function DispatcherSupervisorConsole() {
   const {
     state,
+    currentHotelSlug,
     setActiveDispatcherDept,
     approveInspection,
     reopenInspection,
@@ -87,6 +100,7 @@ export function DispatcherSupervisorConsole() {
     acknowledgeShiftHandover,
     updateStaffAvailability,
     updateStaffCapacity,
+    syncRegisteredStaffAccounts,
     markNotificationRead,
     clearAllNotifications,
   } = useDemo();
@@ -190,38 +204,200 @@ export function DispatcherSupervisorConsole() {
     if (currentDept === 'Housekeeping') return d.includes('house');
     if (currentDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
     if (currentDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
-    if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev');
+    if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     return true;
   };
 
-  // Unified department items
-  const allTasks = useMemo(
-    () =>
-      [
-        ...(state.items.department_dispatcher_supervisor ?? []),
-        ...(state.items.department_dispatcher ?? []),
-      ]
-        .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
-        .filter(isTaskInActiveDept),
-    [state.items.department_dispatcher_supervisor, state.items.department_dispatcher, currentDept],
-  );
+  const [dbEmployees, setDbEmployees] = useState<EmployeeRecord[]>([]);
+  const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
 
-  const staffList = useMemo(
-    () => (state.staffAccounts ?? []).filter(isStaffInActiveDept),
-    [state.staffAccounts, currentDept],
+  useEffect(() => {
+    if (!currentHotelSlug) return;
+    let active = true;
+    const loadSupervisorBackendData = () => {
+      fetchHotelEmployees(currentHotelSlug)
+        .then((rows) => {
+          if (active) setDbEmployees(rows);
+        })
+        .catch(() => {
+          // Ignore transient fetch errors
+        });
+      fetchAllHotelOrders(currentHotelSlug).then((orders) => {
+        if (active) setDbOrders(orders);
+      });
+      if (currentDept === 'Maintenance & Engineering') {
+        fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
+          if (active) setDbMaintenanceIssues(issues);
+        });
+      }
+    };
+    loadSupervisorBackendData();
+    const timer = window.setInterval(loadSupervisorBackendData, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [currentHotelSlug, currentDept]);
+
+  const seedItemIds = useMemo(
+    () =>
+      new Set([
+        ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+      ]),
+    [],
   );
+  const seedIncidentIds = useMemo(() => new Set((seedIncidents ?? []).map((i) => i.id)), []);
+
+  const isRegisteredOnlyDept = currentDept === 'Food & Beverages' || currentDept === 'Maintenance & Engineering';
+
+  // Unified department items (Dining & Maintenance exclude dummy frontend seed data and include live DB data)
+  const allTasks = useMemo(() => {
+    const localTasks = [
+      ...(state.items.department_dispatcher_supervisor ?? []),
+      ...(state.items.department_dispatcher ?? []),
+    ]
+      .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
+      .filter((t) => !(isRegisteredOnlyDept && seedItemIds.has(t.id)))
+      .filter(isTaskInActiveDept);
+
+    if (currentDept === 'Maintenance & Engineering') {
+      const dbMaintenanceTasks: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
+      const dbTitlesAndRooms = new Set(dbMaintenanceIssues.map((r) => `${r.roomNumber}::${r.title}`));
+      return [
+        ...dbMaintenanceTasks,
+        ...localTasks.filter((t) => !dbTitlesAndRooms.has(`${t.room || ''}::${t.title}`)),
+      ];
+    }
+
+    if (currentDept !== 'Food & Beverages') {
+      return localTasks;
+    }
+
+    const dbOrderTasks: WorkItem[] = dbOrders.map((ord) => ({
+      id: `db-order-${ord.id}`,
+      title: `Dining order ${ord.orderRef}`,
+      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+      status: ord.status || 'Order Placed',
+      chip: ord.status || 'Order Placed',
+      tone:
+        ord.status === 'Rejected' || ord.status === 'Cancelled'
+          ? 'danger'
+          : ord.status === 'Delivered'
+          ? 'success'
+          : 'info',
+      room: ord.roomNumber,
+      guest: true,
+      category: 'room_service',
+      department: 'Food & Beverages',
+      description: ord.notes || undefined,
+      ref: ord.orderRef,
+      createdAt: ord.createdAt,
+      orderedAt: ord.createdAt,
+      amount: Number(ord.finalAmount) || 0,
+    }));
+
+    const dbRefs = new Set(dbOrders.map((o) => o.orderRef));
+    return [...dbOrderTasks, ...localTasks.filter((t) => !(t.ref && dbRefs.has(t.ref)))];
+  }, [
+    state.items.department_dispatcher_supervisor,
+    state.items.department_dispatcher,
+    currentDept,
+    isRegisteredOnlyDept,
+    dbOrders,
+    dbMaintenanceIssues,
+    seedItemIds,
+  ]);
+
+  const handleAssignDbMaintenanceTask = async (
+    taskId: string,
+    staff: StaffAccount,
+    note?: string,
+  ): Promise<boolean> => {
+    if (!taskId.startsWith('db-maint-') || !currentHotelSlug) return false;
+    const issueId = Number(taskId.replace('db-maint-', ''));
+    const numericUserId = Number(String(staff.id).replace(/^emp-/, ''));
+    if (!Number.isFinite(issueId) || !Number.isFinite(numericUserId)) return false;
+    const updated = await assignHotelMaintenanceIssue(
+      currentHotelSlug,
+      issueId,
+      numericUserId,
+      note || `Assigned to ${staff.name}`,
+    );
+    if (!updated) return false;
+    setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    return true;
+  };
+
+  const handleUpdateDbMaintenanceStatus = async (
+    taskId: string,
+    nextStatus: string,
+    note?: string,
+  ): Promise<boolean> => {
+    if (!taskId.startsWith('db-maint-') || !currentHotelSlug) return false;
+    const issueId = Number(taskId.replace('db-maint-', ''));
+    if (!Number.isFinite(issueId)) return false;
+    const updated = await updateHotelMaintenanceIssueStatus(
+      currentHotelSlug,
+      issueId,
+      nextStatus,
+      note || `Status updated to ${nextStatus} by Supervisor`,
+    );
+    if (!updated) return false;
+    setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    return true;
+  };
+
+  const registeredStaffList = useMemo(() => {
+    if (!isRegisteredOnlyDept) return null;
+    return dbEmployees
+      .filter((emp) => emp.active && Boolean(emp.departmentName && emp.departmentName.trim()))
+      .filter((emp) => (currentDept === 'Maintenance & Engineering' ? emp.role === 'FULFILLER' : emp.role === 'FULFILLER' || emp.role === 'SUPERVISOR'))
+      .map((emp): StaffAccount => ({
+        id: `emp-${emp.id}`,
+        employeeId: emp.employeeCode || `EMP-${emp.id}`,
+        name: emp.fullName,
+        email: emp.email,
+        roleId: emp.role === 'SUPERVISOR' ? 'department_dispatcher_supervisor' : 'task_fulfiller',
+        department: emp.departmentName as DispatcherDepartment,
+        floorZone: currentDept === 'Maintenance & Engineering' ? 'All Floors & Plant Rooms' : 'Dining & Kitchen',
+        shift: 'Day',
+        status: emp.active ? 'active' : 'inactive',
+        financialLimit: 0,
+        createdAt: emp.createdAt || new Date().toISOString(),
+        availability: 'on_duty',
+      }))
+      .filter(isStaffInActiveDept);
+  }, [dbEmployees, currentDept, isRegisteredOnlyDept]);
+
+  useEffect(() => {
+    if (isRegisteredOnlyDept && registeredStaffList) {
+      syncRegisteredStaffAccounts(currentDept, registeredStaffList);
+    }
+  }, [isRegisteredOnlyDept, currentDept, registeredStaffList, syncRegisteredStaffAccounts]);
+
+  const staffList = useMemo(() => {
+    if (isRegisteredOnlyDept) {
+      return registeredStaffList ?? [];
+    }
+    return (state.staffAccounts ?? []).filter(isStaffInActiveDept);
+  }, [state.staffAccounts, registeredStaffList, isRegisteredOnlyDept]);
 
   const incidents = useMemo(
     () =>
-      (state.incidents ?? []).filter((inc) => {
-        const d = (inc.department || inc.title || '').toLowerCase();
-        if (currentDept === 'Housekeeping') return d.includes('house');
-        if (currentDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
-        if (currentDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng') || d.includes('safety');
-        if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining');
-        return true;
-      }),
-    [state.incidents, currentDept],
+      (state.incidents ?? [])
+        .filter((inc) => !(currentDept === 'Food & Beverages' && seedIncidentIds.has(inc.id)))
+        .filter((inc) => {
+          const d = (inc.department || inc.title || '').toLowerCase();
+          if (currentDept === 'Housekeeping') return d.includes('house');
+          if (currentDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
+          if (currentDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng') || d.includes('safety');
+          if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining');
+          return true;
+        }),
+    [state.incidents, currentDept, seedIncidentIds],
   );
 
   const departmentRooms = useMemo(() => {
@@ -283,8 +459,12 @@ export function DispatcherSupervisorConsole() {
     }).length;
   }, [allTasks, currentDept]);
 
+  const seedDutyReqIds = useMemo(() => new Set((seedDutyStatusRequests ?? []).map((r) => r.id)), []);
+  const seedReassignReqIds = useMemo(() => new Set((seedTaskReassignRequests ?? []).map((r) => r.id)), []);
+
   const pendingDutyRequestsCount = useMemo(() => {
     const dutyCount = (state.dutyStatusRequests ?? []).filter((r) => {
+      if (isRegisteredOnlyDept && seedDutyReqIds.has(r.id)) return false;
       const isPending = r.status === 'pending';
       const d1 = (r.department || '').toLowerCase();
       const d2 = currentDept.toLowerCase();
@@ -293,11 +473,12 @@ export function DispatcherSupervisorConsole() {
         (d2.includes('house') && d1.includes('house')) ||
         ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
         ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev')));
+        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
       return isPending && inDept;
     }).length;
 
     const reassignCount = (state.taskReassignRequests ?? []).filter((r) => {
+      if (isRegisteredOnlyDept && seedReassignReqIds.has(r.id)) return false;
       const isPending = r.status === 'pending';
       const d1 = (r.department || '').toLowerCase();
       const d2 = currentDept.toLowerCase();
@@ -306,12 +487,12 @@ export function DispatcherSupervisorConsole() {
         (d2.includes('house') && d1.includes('house')) ||
         ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
         ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev')));
+        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
       return isPending && inDept;
     }).length;
 
     return dutyCount + reassignCount;
-  }, [state.dutyStatusRequests, state.taskReassignRequests, currentDept]);
+  }, [state.dutyStatusRequests, state.taskReassignRequests, currentDept, seedDutyReqIds, seedReassignReqIds]);
 
   const navItems: NavItem[] = [
     {
@@ -504,7 +685,17 @@ export function DispatcherSupervisorConsole() {
             />
           )}
 
-          {activeTab === 'queue' && <DispatcherQueueTab tasks={allTasks} activeDept={currentDept} />}
+          {currentDept === 'Housekeeping' && activeTab === 'queue' && <StaffRoomServiceRequests />}
+          {currentDept === 'Housekeeping' && activeTab === 'blockers' && <StaffRoomServiceRequests escalationsOnly />}
+          {activeTab === 'queue' && (
+            <DispatcherQueueTab
+              tasks={allTasks}
+              activeDept={currentDept}
+              staffList={staffList}
+              onAssignDbTask={handleAssignDbMaintenanceTask}
+              onUpdateDbTaskStatus={handleUpdateDbMaintenanceStatus}
+            />
+          )}
 
           {activeTab === 'rooms' && (
             <SupervisorRoomsTab
@@ -526,7 +717,7 @@ export function DispatcherSupervisorConsole() {
 
           {activeTab === 'menu_orders' && <DispatcherMenuOrdersTab />}
 
-          {activeTab === 'workload' && <DispatcherWorkloadTab staffList={staffList} department={currentDept} />}
+          {activeTab === 'workload' && <DispatcherWorkloadTab staffList={staffList} department={currentDept} tasks={allTasks} />}
 
           {activeTab === 'blockers' && (
             <DispatcherEscalationsTab

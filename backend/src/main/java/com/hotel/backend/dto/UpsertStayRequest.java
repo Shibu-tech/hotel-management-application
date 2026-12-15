@@ -3,6 +3,8 @@ package com.hotel.backend.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+import java.math.BigDecimal;
+
 public class UpsertStayRequest {
 
     @NotBlank(message = "Room number is required.")
@@ -23,9 +25,15 @@ public class UpsertStayRequest {
     private String checkInDate;
     private String checkOutDate;
     private String duration;
+    private Integer nights;
     private String bookingRef;
     private String folioBalance;
     private boolean vip;
+    private String vipTier;
+    private String idDocType;
+    private String idDocNumber;
+    private boolean earlyCheckIn;
+    private BigDecimal earlyCheckInFee;
 
     public UpsertStayRequest() {}
 
@@ -65,6 +73,9 @@ public class UpsertStayRequest {
     public String getDuration() { return duration; }
     public void setDuration(String duration) { this.duration = duration; }
 
+    public Integer getNights() { return nights; }
+    public void setNights(Integer nights) { this.nights = nights; }
+
     public String getBookingRef() { return bookingRef; }
     public void setBookingRef(String bookingRef) { this.bookingRef = bookingRef; }
 
@@ -73,4 +84,19 @@ public class UpsertStayRequest {
 
     public boolean isVip() { return vip; }
     public void setVip(boolean vip) { this.vip = vip; }
+
+    public String getVipTier() { return vipTier; }
+    public void setVipTier(String vipTier) { this.vipTier = vipTier; }
+
+    public String getIdDocType() { return idDocType; }
+    public void setIdDocType(String idDocType) { this.idDocType = idDocType; }
+
+    public String getIdDocNumber() { return idDocNumber; }
+    public void setIdDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; }
+
+    public boolean isEarlyCheckIn() { return earlyCheckIn; }
+    public void setEarlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; }
+
+    public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
+    public void setEarlyCheckInFee(BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; }
 }

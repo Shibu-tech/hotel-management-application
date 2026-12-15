@@ -30,6 +30,11 @@ export interface RoomTileData {
   vip?: boolean;
   stay?: StayRecord;
   pin: string;
+  idDocType?: string;
+  idDocNumber?: string;
+  idVerified?: boolean;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
 }
 
 export interface RoomInventorySeed {
@@ -578,8 +583,8 @@ export function getComputedRoomsAndFloors(
 
     let statusKind: RoomTileData['statusKind'] = 'ready';
     let statusLabel = 'Ready';
-    const previousGuest = checkedOutStay?.guest;
-    const checkoutTime = checkedOutStay?.departure;
+    const previousGuest = undefined;
+    const checkoutTime = undefined;
     const cleanerAssigned = spec.cleanerAssigned;
     const cleaningCategory: RoomTileData['cleaningCategory'] = spec.cleaningCategory;
     const cycleInfo: RoomTileData['cycleInfo'] = spec.cleaningCategory === 'cycle' ? {
@@ -613,9 +618,9 @@ export function getComputedRoomsAndFloors(
       statusLabel = spec.guestName ? spec.guestName.split(' ')[0] : 'Occupied';
       badgeStatus = 'OCCUPIED';
     } else if (cleaningCategory === 'post_departure' || (checkedOutStay && readiness !== 'ready')) {
-      statusKind = 'post_departure';
-      statusLabel = readiness === 'ready' ? 'Turnover Ready' : 'Post-Departure';
-      badgeStatus = readiness === 'ready' ? 'READY' : 'CLEANING';
+      statusKind = 'dirty';
+      statusLabel = readiness === 'cleaning' ? 'Cleaning' : 'Dirty';
+      badgeStatus = 'CLEANING';
     } else if (readiness === 'cleaning' || readiness === 'inspection_pending') {
       statusKind = 'cleaning';
       statusLabel = readiness === 'inspection_pending' ? 'Inspection' : 'Cleaning';
@@ -632,16 +637,30 @@ export function getComputedRoomsAndFloors(
 
     const hasRegisteredGuest = Boolean(activeStay || occupied);
     const folioLines = state.folios?.[no] ?? [];
-    const folioCharges = folioLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-    const liveFolioBalance =
-      hasRegisteredGuest && (folioLines.length > 0 || activeStay)
-        ? (() => {
-            const outstanding = Math.max(0, Math.round((folioCharges - (activeStay?.paid ?? 0)) * 100) / 100);
+    const stayCharges = activeStay?.charges ?? [];
+    const specNumeric = parseFloat(String(spec.folioBalance || '').replace(/[^0-9.]/g, ''));
+    const liveFolioBalance = hasRegisteredGuest
+      ? (() => {
+          if (folioLines.length > 0) {
+            const paidFromLines = folioLines.filter((l) => l.paid).reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+            const total = folioLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+            const paid = Math.max(paidFromLines, activeStay?.paid ?? 0);
+            const outstanding = Math.max(0, Math.round((total - paid) * 100) / 100);
             return outstanding === 0 ? '₹0.00 (Settled)' : `₹${outstanding.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-          })()
-        : occupied
-          ? spec.folioBalance
-          : undefined;
+          }
+          if (stayCharges.length > 0) {
+            const total = stayCharges.reduce((s, c) => s + (Number.isFinite(c.amount) ? c.amount : 0), 0);
+            const outstanding = Math.max(0, Math.round((total - (activeStay?.paid ?? 0)) * 100) / 100);
+            return outstanding === 0 ? '₹0.00 (Settled)' : `₹${outstanding.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          }
+          if (spec.folioBalance) return spec.folioBalance;
+          if (Number.isFinite(specNumeric) && specNumeric > 0) {
+            const outstanding = Math.max(0, Math.round((specNumeric - (activeStay?.paid ?? 0)) * 100) / 100);
+            return outstanding === 0 ? '₹0.00 (Settled)' : `₹${outstanding.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          }
+          return undefined;
+        })()
+      : undefined;
 
     return {
       no,

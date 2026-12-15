@@ -41,6 +41,11 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
+import {
+  fetchHotelFrontDeskRequests,
+  isFrontDeskRequestDone,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
 import type { WorkItem, IncidentRecord, ComplaintCase, StaffAccount } from '@/types/demo';
 
 
@@ -77,9 +82,32 @@ export function ExecutiveOverviewTab({
   permissionMode,
   onNavigateTab,
 }: ExecutiveOverviewTabProps) {
-  const { state } = useDemo();
+  const { state, currentHotelSlug } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'ytd'>('today');
   const [selectedDeptPerformance, setSelectedDeptPerformance] = useState<DepartmentPerformanceMetric | null>(null);
+  const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
+
+  useEffect(() => {
+    const slug = currentHotelSlug || 'grand-adp';
+    let active = true;
+    const syncEsc = () => {
+      fetchHotelFrontDeskRequests(slug)
+        .then((reqs) => {
+          if (!active) return;
+          setGmEscalationsCount(
+            reqs.filter((r) => r.status === 'Escalated' && !isFrontDeskRequestDone(r.status)).length,
+          );
+        })
+        .catch(() => {});
+    };
+    syncEsc();
+    const unsub = subscribeHotelFrontDeskStream(slug, syncEsc);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [currentHotelSlug]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -130,13 +158,14 @@ export function ExecutiveOverviewTab({
     (t) => t.priority === 'critical' || t.priority === 'vip' || t.priority === 'urgent',
   );
 
-  // Department health dataset with rich operational details
+  // Department health dataset with rich operational details (demo fallback only on grand-adp)
   const departmentMetrics: DepartmentPerformanceMetric[] = useMemo(() => {
     const allStaff = state.staffAccounts ?? [];
 
     const getStaffForDept = (deptQuery: string, fallback: StaffAccount[]) => {
       const matched = allStaff.filter((s) => s.department?.toLowerCase().includes(deptQuery.toLowerCase()));
-      return matched.length > 0 ? matched : fallback;
+      if (matched.length > 0) return matched;
+      return isDemoHotel ? fallback : [];
     };
 
     const getTasksForDept = (deptQuery: string, fallback: WorkItem[]) => {
@@ -145,8 +174,55 @@ export function ExecutiveOverviewTab({
           t.department?.toLowerCase().includes(deptQuery.toLowerCase()) ||
           t.category?.toLowerCase().includes(deptQuery.toLowerCase())
       );
-      return matched.length > 0 ? matched : fallback;
+      if (matched.length > 0) return matched;
+      return isDemoHotel ? fallback : [];
     };
+
+    if (!isDemoHotel) {
+      const buildBlankMetric = (
+        id: string,
+        name: string,
+        icon: any,
+        deptQuery: string,
+        keyFocusAreas: string[],
+      ): DepartmentPerformanceMetric => {
+        const staffMembers = getStaffForDept(deptQuery, []);
+        const tasks = getTasksForDept(deptQuery, []);
+        const deptEsc = incidents.filter((i) => i.department?.toLowerCase().includes(deptQuery.toLowerCase())).length;
+        const onDuty = staffMembers.filter((s) => s.availability === 'on_duty').length;
+        const lead = staffMembers.find((s) => s.roleId?.includes('supervisor')) ?? staffMembers[0];
+        return {
+          id,
+          name,
+          icon,
+          head: lead?.name ?? 'Unassigned',
+          leadEmpId: lead?.employeeId ?? '—',
+          slaPercent: tasks.length > 0 ? 100 : 0,
+          avgResolutionMinutes: 0,
+          guestSatisfactionScore: 0,
+          staffOnDutyCount: onDuty,
+          totalStaffCount: staffMembers.length,
+          activeTasks: tasks.length,
+          overdueTasksCount: 0,
+          openEscalations: deptEsc,
+          status: 'optimal',
+          trend: '0%',
+          spending: '₹0',
+          weeklyTrend: [0, 0, 0, 0, 0, 0, 0],
+          keyFocusAreas,
+          staffMembers,
+          tasks,
+        };
+      };
+
+      return [
+        buildBlankMetric('maintenance', 'Maintenance & Engineering', Wrench, 'maintenance', ['HVAC & Chillers', 'Service Elevators', 'Plumbing & Pressure Lines']),
+        buildBlankMetric('housekeeping', 'Housekeeping & Rooms', Layers, 'housekeeping', ['VIP Room Turn-Down', 'Linen Inventory Audit', 'Sanitization Protocol']),
+        buildBlankMetric('front_office', 'Front Office & Stays', Building2, 'front', ['Express Check-Ins', 'Guest Stays', 'Billing Accuracy']),
+        buildBlankMetric('food_beverage', 'Food & Beverage', Sparkles, 'beverage', ['In-Room Dining Speed', 'Kitchen HACCP Standards']),
+        buildBlankMetric('spa_wellness', 'Wellness', Star, 'wellness', ['Treatment Suites', 'Sanitation']),
+      ];
+    }
 
     return [
       {
@@ -672,7 +748,7 @@ export function ExecutiveOverviewTab({
         ]),
       },
     ];
-  }, [allTasks, incidents, state.frontDesk?.stays, unresolvedComplaints.length, state.staffAccounts]);
+  }, [allTasks, incidents, state.frontDesk?.stays, unresolvedComplaints.length, state.staffAccounts, isDemoHotel]);
 
   return (
     <div className="space-y-6">
@@ -866,21 +942,21 @@ export function ExecutiveOverviewTab({
           </div>
         </button>
 
-        {/* KPI 6: Unresolved Guest Complaints */}
+        {/* KPI 6: Escalations */}
         <button
           type="button"
-          onClick={() => onNavigateTab('complaints')}
+          onClick={() => onNavigateTab('escalations')}
           className="text-left p-4 rounded-3xl border border-white/10 bg-white/70 dark:bg-ink-900/80 backdrop-blur-xl shadow-md hover:shadow-xl hover:border-amber-500/40 transition group"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-mist-400 mb-2">
-            <span className="text-xs font-medium">Guest Recovery</span>
+            <span className="text-xs font-medium">Escalations</span>
             <MessageSquareWarning className="h-4 w-4 text-amber-500 group-hover:scale-110 transition" />
           </div>
           <div className="text-2xl font-black text-navy-950 dark:text-white">
-            {unresolvedComplaints.length}
+            {gmEscalationsCount}
           </div>
           <div className="mt-1 flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-            {unresolvedComplaints.length > 0 ? 'VIP 518 Noise comp pending' : 'Zero outstanding'}
+            {gmEscalationsCount > 0 ? 'Pending GM review' : 'Zero outstanding'}
           </div>
         </button>
       </div>

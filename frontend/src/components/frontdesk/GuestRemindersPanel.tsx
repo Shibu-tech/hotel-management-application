@@ -87,12 +87,14 @@ export function GuestRemindersPanel({
 }: GuestRemindersPanelProps = {}) {
   const {
     state,
+    currentHotelSlug,
     remindersBackendConnected,
     createGuestReminder,
     updateGuestReminderStatus,
     updateGuestReminder,
     deleteGuestReminder,
   } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const isLight = state.theme === 'light';
   const [activeTab, setActiveTab] = useState<ReminderTab>(initialTab ?? 'all');
 
@@ -129,11 +131,11 @@ export function GuestRemindersPanel({
 
   const reminders = state.guestReminders ?? [];
 
-  // Seed default realistic reminders only in offline demo mode (when backend is not connected)
+  // Seed default realistic reminders only in offline demo mode (when backend is not connected and on default demo hotel)
   const effectiveReminders: GuestReminder[] =
     reminders.length > 0 || remindersBackendConnected
       ? reminders
-      : [
+      : isDemoHotel ? [
     {
       id: 'rem-demo-1',
       title: 'Evening Turndown & Extra Pillows',
@@ -171,7 +173,7 @@ export function GuestRemindersPanel({
       createdBy: 'Front Desk Coordinator',
       alarm: { state: 'scheduled' },
     },
-  ];
+  ] : [];
 
   // Calculate alert time display string
   const calculateAlertTimeString = (timeStr: string, leadMins: number) => {

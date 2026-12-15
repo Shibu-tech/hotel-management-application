@@ -285,7 +285,7 @@ describe('5. Production API URL Normalization & Same-Origin Vercel Rewrite Proxy
     assert.equal(normalizeApiBaseUrl(''), 'http://localhost:8080/api');
   });
 
-  it('uses same-origin /api proxy on HTTPS cross-origin deployments (Vercel -> Render) and normalized direct URL on localhost', async () => {
+  it('uses same-origin /api proxy for cross-origin API URLs (Vercel -> Render and localhost -> Render) and keeps direct same-origin URL', async () => {
     const { getApiBaseUrl } = await import('../src/lib/authApi.ts');
 
     process.env.NEXT_PUBLIC_API_URL = 'https://hotel-management-application-4v49.onrender.com';
@@ -303,13 +303,15 @@ describe('5. Production API URL Normalization & Same-Origin Vercel Rewrite Proxy
         origin: 'http://localhost:3000',
       },
     };
-    assert.equal(getApiBaseUrl(), 'https://hotel-management-application-4v49.onrender.com/api');
+    assert.equal(getApiBaseUrl(), '/api');
+
+    process.env.NEXT_PUBLIC_API_URL = 'http://localhost:3000/api';
+    assert.equal(getApiBaseUrl(), 'http://localhost:3000/api');
   });
 
-  it('next.config.mjs defines /api/:path* rewrite for production cookie & CSRF compatibility', () => {
-    const nextConfigSrc = fs.readFileSync(path.resolve(__dirname, '../next.config.mjs'), 'utf8');
-    assert.match(nextConfigSrc, /async rewrites\(\)/);
-    assert.match(nextConfigSrc, /source:\s*['"]\/api\/:path\*['"]/);
+  it('defines Next.js /api/[...path]/route.ts proxy for production cookie & CSRF compatibility', () => {
+    const routePath = path.join(FRONTEND_SRC, 'app/api/[...path]/route.ts');
+    assert.ok(fs.existsSync(routePath));
   });
 });
 
@@ -562,8 +564,10 @@ describe('8. Live QR Base URL, Clean Vacant Rooms, Room Drawer Contact Copy & Qu
     assert.doesNotMatch(roomsSrc, /\+1 \(555\) 782-1920/);
     assert.doesNotMatch(roomsSrc, /guest@voyageur\.com/);
 
-    assert.match(roomsSrc, /handleCopyContact\('phone', drawerRoom\.guestPhone\)/);
-    assert.match(roomsSrc, /handleCopyContact\('email', drawerRoom\.guestEmail\)/);
+    assert.match(roomsSrc, /const displayPhone = drawerRoom\.guestPhone \|\| drawerRoom\.stay\?\.guestPhone;/);
+    assert.match(roomsSrc, /const displayEmail = drawerRoom\.guestEmail \|\| drawerRoom\.stay\?\.guestEmail;/);
+    assert.match(roomsSrc, /handleCopyContact\('phone', displayPhone\)/);
+    assert.match(roomsSrc, /handleCopyContact\('email', displayEmail\)/);
     assert.match(roomsSrc, /Registered Guest Details/);
   });
 
@@ -605,6 +609,281 @@ describe('9. Admin Portal QR Scanners, Centered Modal, Itemized Folio & Unified 
     assert.match(roomsSrc, /Back to Overview/);
 
     assert.match(gmRoomsSrc, /from '@\/components\/frontdesk\/RoomsPanel'/);
-    assert.match(gmRoomsSrc, /return <RoomsPanel \/>;/);
+    assert.match(gmRoomsSrc, /return <RoomsPanel canManageInventory \/>;/);
+  });
+});
+
+
+describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-Pricing', () => {
+  it('ManageRoomsModal manages backend room types with prices and removes Occupancy selector', () => {
+    const modalSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/ManageRoomsModal.tsx'), 'utf8');
+    const typesApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/hotelRoomTypesApi.ts'), 'utf8');
+
+    assert.match(typesApiSrc, /export async function fetchHotelRoomTypes/);
+    assert.match(typesApiSrc, /export async function addHotelRoomType/);
+    assert.match(typesApiSrc, /export async function updateHotelRoomTypePrice/);
+    assert.match(typesApiSrc, /export async function deleteHotelRoomType/);
+
+    assert.doesNotMatch(modalSrc, /newRoomOccupied/);
+    assert.doesNotMatch(modalSrc, /Occupancy/i);
+    assert.match(modalSrc, /Room Types/);
+    assert.match(modalSrc, /addHotelRoomType/);
+    assert.match(modalSrc, /deleteHotelRoomType/);
+    assert.match(modalSrc, /updateHotelRoomTypePrice/);
+    assert.match(modalSrc, /Price \/ Night/);
+  });
+
+  it('StaysPanel selects room type then vacant room, enforces ID, Early Check-In folio fee, 10-digit Indian phone & removes QR Portal Active badge', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(staysSrc, /fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /fetchHotelIdTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /verifyHotelStayId\(/);
+    assert.match(staysSrc, /Room number \(vacant\)/);
+    assert.match(staysSrc, /label: 'Arrived'/);
+    assert.doesNotMatch(staysSrc, /QR Portal Active/);
+    assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
+    assert.match(staysSrc, /folioBalance:\s*roomChargeForNights/);
+    assert.match(fdSrc, /Room Tariff/);
+    assert.match(fdSrc, /Early Check-In Fee/);
+    assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
+    assert.match(storeSrc, /be-folio-/);
+    assert.match(roomsSrc, /canManageInventory = false/);
+    assert.match(gmRoomsSrc, /canManageInventory/);
+  });
+});
+
+
+describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hotel State', () => {
+  it('CheckoutDialog supports one-by-one & Select All itemized folio settlement and blocks unpaid checkout', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    assert.match(fdSrc, /export function confirmFolioLinesPayment\(/);
+    assert.match(fdSrc, /export function resolveStayFolioLines\(/);
+    assert.match(staysSrc, /confirmFolioLinesPayment\(/);
+    assert.match(staysSrc, /Unpaid Bills \(Check to Collect\)/);
+    assert.match(staysSrc, /Select All/);
+    assert.match(staysSrc, /Confirm Payment/);
+    assert.match(staysSrc, /disabled=\{hasOutstanding \|\| busy\}/);
+    assert.match(staysSrc, /updateHotelFolioBalance\(currentHotelSlug/);
+    assert.doesNotMatch(roomsSrc, /QR Login Active/);
+    assert.doesNotMatch(staysSrc, /QR Portal Active/);
+  });
+
+  it('StaysPanel shares hotel ID types between AddStayDialog and VerifyIdDialog', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    assert.match(staysSrc, /function IdTypeSelector\(/);
+    assert.match(staysSrc, /<IdTypeSelector[\s\S]*?idPrefix="verify"/);
+    assert.match(staysSrc, /<IdTypeSelector[\s\S]*?idPrefix="add"/);
+  });
+
+  it('store.tsx initializes fresh new hotel tenants cleanly without mockData leaks', () => {
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const lfSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskLostFoundPanel.tsx'), 'utf8');
+    const notifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/NotificationsPanel.tsx'), 'utf8');
+    const remSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/GuestRemindersPanel.tsx'), 'utf8');
+
+    assert.match(storeSrc, /else if \(initialSlug !== 'grand-adp'\) \{\s*setStoredState\(seedFreshTenantState\(initialSlug, initialName\)\);/);
+    assert.match(storeSrc, /staffAccounts:\s*\[\]/);
+    assert.match(storeSrc, /auditTrail:\s*\[\]/);
+    assert.match(lfSrc, /isDemoHotel \? INITIAL_CLAIMS : \[\]/);
+    assert.doesNotMatch(notifSrc, /INITIAL_NOTIFICATIONS|Marcus Chen|Elena Rostova|Soren Lindqvist/);
+    assert.match(remSrc, /isDemoHotel \? \[/);
+  });
+
+  it('StaysPanel shows checked-out stays in Departures, supports Edit Contact & backend Room Types in Move Room, and RoomsPanel clears checked-out details', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const invSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+    const apiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/hotelStaysApi.ts'), 'utf8');
+
+    assert.match(staysSrc, /f === 'departures'\)\s*return st\.status === 'checked_out'/);
+    assert.match(staysSrc, /function EditContactDialog\(/);
+    assert.match(staysSrc, /updateHotelStayContact\(/);
+    assert.match(staysSrc, /function MoveDialog[\s\S]*?fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(staysSrc, /toTypeTag:\s*roomTypeTag/);
+    assert.match(fdSrc, /export function updateStayContact\(/);
+    assert.match(fdSrc, /delete nextFolios\[stay\.room\]/);
+    assert.match(apiSrc, /export async function updateHotelStayContact\(/);
+    assert.doesNotMatch(roomsSrc, /Post-Departure Turnover Management/);
+    assert.match(invSrc, /const previousGuest = undefined;/);
+  });
+
+  it('StaysPanel includes Manage ID Types confirm-delete popup, StayDetailDialog with Folio link, check-in/out date pickers & multi-night pricing, and Room Overview email fallback', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDesk.ts'), 'utf8');
+
+    // 1. Manage ID types popup + confirm delete dialog
+    assert.match(staysSrc, /aria-label="Manage ID Types"/);
+    assert.match(staysSrc, /aria-label="Confirm ID type delete"/);
+    assert.match(staysSrc, /Confirm Delete/);
+
+    // 2. Clickable stay row -> StayDetailDialog with Folio button + historical folio support
+    assert.match(staysSrc, /onDialog\('detail'\)/);
+    assert.match(staysSrc, /function StayDetailDialog\(/);
+    assert.match(staysSrc, /Settled Folio Record/);
+    assert.match(fdSrc, /folioHistory\s*\}/);
+
+    // 3. Check-in / Check-out date inputs + multi-night pricing
+    assert.match(staysSrc, /id="add-checkin-date"/);
+    assert.match(staysSrc, /id="add-checkout-date"/);
+    assert.match(staysSrc, /const roomChargeForNights = price \* stayNights;/);
+
+    // 4. Email fallback in EditContactDialog & RoomsPanel Overview
+    assert.match(staysSrc, /stay\.guestEmail \|\| customRoom\?\.guestEmail/);
+    assert.match(roomsSrc, /drawerRoom\.guestEmail \|\| drawerRoom\.stay\?\.guestEmail/);
+  });
+
+  it('MoveDialog supports toggling Reason on/off, Guest ID Verification aligns controls, and bookings/store sync multi-night folios cleanly', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+    const invSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
+    const bookingsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/bookings.ts'), 'utf8');
+
+    assert.match(bookingsSrc, /export function parseFlexibleDateIso\(/);
+    assert.match(bookingsSrc, /export function inferStayNights\(/);
+    assert.match(staysSrc, /Remove Reason/);
+    assert.match(staysSrc, /Add Reason/);
+    assert.match(staysSrc, /role="switch"/);
+    assert.match(staysSrc, /className="field h-10 w-full"/);
+    assert.match(storeSrc, /Math\.abs\(existingUnpaidSum - numericBalance\) <= 0\.01/);
+    assert.match(invSrc, /stayCharges\.length > 0/);
+  });
+});
+
+describe('12. Full-Stack VIP Guest Registry, Stay Prefill, Folio Checkout & Theme Polish', () => {
+  it('vipGuestsApi.ts talks to /api/hotels/{slug}/vip-guests backend endpoints', () => {
+    const apiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/vipGuestsApi.ts'), 'utf8');
+    const storeSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/store.tsx'), 'utf8');
+
+    assert.match(apiSrc, /export async function fetchHotelVipGuests\(/);
+    assert.match(apiSrc, /export async function registerHotelVipGuest\(/);
+    assert.match(apiSrc, /\/hotels\/\$\{encodeURIComponent\(slug\)\}\/vip-guests/);
+    assert.match(storeSrc, /fetchHotelVipGuests\(currentHotelSlug\)/);
+  });
+
+  it('RegisterVipMemberModal removes VIP Membership Category, reuses room-type & vacant-room selection + contact validation, and fixes padding/theme tokens', () => {
+    const vipModalsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestModals.tsx'), 'utf8');
+    const vipBoardSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestsBoard.tsx'), 'utf8');
+    const vipPreviewSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/VipPreviewPanel.tsx'), 'utf8');
+    const gmVipSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerVipTab.tsx'), 'utf8');
+
+    // No VIP Membership Category selector
+    assert.doesNotMatch(vipModalsSrc, /VIP Membership Category/);
+    assert.doesNotMatch(vipBoardSrc, /VIP Membership Category/);
+    // Same Room Type + Vacant Room + contact + multi-night pricing
+    assert.match(vipModalsSrc, /fetchHotelRoomTypes\(currentHotelSlug\)/);
+    assert.match(vipModalsSrc, /Room number \(vacant\)/);
+    assert.match(vipModalsSrc, /validateStayContact\(contactEmail, contactPhone\)/);
+    assert.match(vipModalsSrc, /registerHotelVipGuest\(currentHotelSlug/);
+    assert.match(vipModalsSrc, /roomChargeForNights = price \* stayNights/);
+    // Reuses standard CheckoutDialog for folio & departures checkout
+    assert.match(vipBoardSrc, /<CheckoutDialog/);
+    assert.match(vipBoardSrc, /checkOutHotelStay\(currentHotelSlug, liveCheckoutStay\.room\)/);
+    // Uses valid Tailwind v3 padding/gap classes and light/dark-safe tokens
+    assert.doesNotMatch(vipBoardSrc, /p-4\.5|gap-4\.5|py-0\.2|text-ink-950/);
+    assert.match(vipPreviewSrc, /<VipGuestsBoard/);
+    assert.match(gmVipSrc, /<VipGuestsBoard/);
+  });
+
+  it('StaysPanel and FrontDeskConsole link AddStay VIP guest prefill and VIP banner to VIP Member Profile', () => {
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const fdConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskConsole.tsx'), 'utf8');
+
+    assert.match(staysSrc, /onOpenVipProfile/);
+    assert.match(staysSrc, /title="Open VIP Member Profile"/);
+    assert.match(staysSrc, /setShowVipModal\(true\)/);
+    assert.match(staysSrc, /<RegisterVipMemberModal/);
+    assert.match(fdConsoleSrc, /initialFocusedVip=\{focusedVip\}/);
+  });
+
+  it('Stays and VIP Guests UI use minimal modals, compact stay dates, and View Profile action', () => {
+    const bookingsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/bookings.ts'), 'utf8');
+    const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
+    const vipBoardSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestsBoard.tsx'), 'utf8');
+    const vipModalsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/vip/VipGuestModals.tsx'), 'utf8');
+
+    assert.match(bookingsSrc, /export function formatCompactStayRange/);
+    assert.match(staysSrc, /formatCompactStayRange\(/);
+    assert.doesNotMatch(staysSrc, /<Modal[\s\S]*?description=/);
+    assert.doesNotMatch(staysSrc, /Arrivals, in-house guests and departures/);
+
+    assert.match(vipBoardSrc, /formatCompactStayRange\(/);
+    assert.match(vipBoardSrc, /View Profile/);
+    assert.doesNotMatch(vipBoardSrc, /Folio Balance/);
+    assert.doesNotMatch(vipBoardSrc, /Guest Contact/);
+    assert.doesNotMatch(vipBoardSrc, /Direct Message/);
+    assert.doesNotMatch(vipBoardSrc, /<Modal[\s\S]*?description=/);
+    assert.doesNotMatch(vipModalsSrc, /<Modal[\s\S]*?description=/);
+  });
+});
+
+describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Workflow', () => {
+  it('frontDeskRequestsApi.ts wires both Guest QR endpoints and Staff hotel-scoped endpoints', () => {
+    const apiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDeskRequestsApi.ts'), 'utf8');
+    assert.match(apiSrc, /\/guest-auth\/request-categories/);
+    assert.match(apiSrc, /\/guest-auth\/front-desk-requests/);
+    assert.match(apiSrc, /\/hotels\/\$\{encodeURIComponent\(slug\)\}\/request-categories/);
+    assert.match(apiSrc, /\/hotels\/\$\{encodeURIComponent\(slug\)\}\/front-desk-requests/);
+  });
+
+  it('ToFrontDeskSubtab removes Complaints/Financial Issues/Incidents and opens Requests directly with all 5 inputs', () => {
+    const guestFdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ToFrontDeskSubtab.tsx'), 'utf8');
+    const sharedFieldsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/shared/RequestFormFields.tsx'), 'utf8');
+
+    assert.doesNotMatch(guestFdSrc, /Complaints|Financial Issues|Incidents|BK-402-992|Marcus Vance|Track in My Activity|Hide Form|Additional Instructions/);
+    assert.match(guestFdSrc, /fetchGuestRequestCategories/);
+    assert.match(guestFdSrc, /fetchPublicHotelRequestCategories/);
+    assert.match(guestFdSrc, /fetchGuestFrontDeskRequests/);
+    assert.match(guestFdSrc, /createGuestFrontDeskRequest/);
+    assert.match(guestFdSrc, /markGuestFrontDeskRequestRead/);
+    assert.match(guestFdSrc, /handleOpenDetail/);
+    assert.match(guestFdSrc, /Request Category \*/);
+    assert.match(sharedFieldsSrc, /Preferred Date &amp; Time/);
+    assert.match(guestFdSrc, /Description \*/);
+    assert.match(sharedFieldsSrc, /Photo &amp; Document Attachments/);
+  });
+
+  it('Front Desk RequestsPanel, NotificationsPanel, Guest Details split, and GM Escalations work end-to-end', () => {
+    const reqPanelSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RequestsPanel.tsx'), 'utf8');
+    const fdConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskConsole.tsx'), 'utf8');
+    const fdNotifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/NotificationsPanel.tsx'), 'utf8');
+    const guestNotifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/NotificationsSection.tsx'), 'utf8');
+    const guestFdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ToFrontDeskSubtab.tsx'), 'utf8');
+    const execConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/ExecutiveConsole.tsx'), 'utf8');
+    const execIncSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/ExecutiveIncidentsTab.tsx'), 'utf8');
+
+    assert.doesNotMatch(fdConsoleSrc, /StaffRoomServiceRequests/);
+    assert.doesNotMatch(reqPanelSrc, /Elena Rostova|BK-7740-EL|\+91 98201 44021|AttachmentArtRenderer|plush_towels_spec|Additional Instructions|Contact Guest|\+ Add \/ Remove Category|formatSourceLabel/);
+    assert.match(reqPanelSrc, /fetchHotelFrontDeskRequests/);
+    assert.match(reqPanelSrc, /fetchHotelRequestCategories/);
+    assert.match(reqPanelSrc, /addHotelRequestCategory/);
+    assert.match(reqPanelSrc, /deleteHotelRequestCategory/);
+    assert.match(reqPanelSrc, /createStaffFrontDeskCase/);
+    assert.match(reqPanelSrc, /ManageCategoriesModal/);
+    assert.match(reqPanelSrc, /fd-circular-glow/);
+    assert.match(reqPanelSrc, /fd-msg-btn-glow/);
+    assert.match(reqPanelSrc, /function MessageModal\(/);
+    assert.match(reqPanelSrc, /Escalate GM/);
+    assert.match(reqPanelSrc, /subscribeHotelFrontDeskStream/);
+    assert.doesNotMatch(reqPanelSrc, /lastReply\s*&&|No messages yet\. Send a message to the guest below\./);
+    assert.doesNotMatch(fdNotifSrc, /All Notifications \(|Safety Alerts \(|INITIAL_NOTIFICATIONS/);
+    assert.match(fdNotifSrc, /fetchHotelNotifications/);
+    assert.match(fdNotifSrc, /markHotelNotificationRead/);
+    assert.match(guestNotifSrc, /fetchGuestFrontDeskRequests/);
+    assert.match(guestFdSrc, /UPPER SECTION: Request Details/);
+    assert.match(guestFdSrc, /LOWER SECTION: Separated Messages Thread/);
+    assert.doesNotMatch(execConsoleSrc, /Escalated Guest Tasks/);
+    assert.match(execConsoleSrc, /label:\s*'Escalations'/);
+    assert.match(execIncSrc, /fetchHotelFrontDeskRequests/);
+    assert.match(execIncSrc, /r\.status === 'Escalated'/);
   });
 });

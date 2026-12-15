@@ -23,9 +23,10 @@ import { seedRoutingRules } from '@/lib/mockData';
 import type { RoutingRule } from '@/types/demo';
 
 export function DispatcherRoutingTab() {
-  const { state, toggleRoutingRule, simulateTestTask } = useDemo();
+  const { state, currentHotelSlug, toggleRoutingRule, simulateTestTask } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
 
-  const rules: RoutingRule[] = state.routingRules ?? seedRoutingRules;
+  const rules: RoutingRule[] = isDemoHotel ? (state.routingRules ?? seedRoutingRules) : (state.routingRules ?? []);
 
   // Simulator State
   const [simCategory, setSimCategory] = useState<string>('maintenance');

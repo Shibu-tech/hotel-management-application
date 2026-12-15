@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { isActiveRoomService, RoomServiceRequestList, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
+import { useState, useMemo, useEffect } from 'react';
 import {
   ListChecks,
   Clock,
@@ -37,6 +39,13 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import {
+  fetchMyActiveMaintenanceIssues,
+  mapMaintenanceIssueToWorkItem,
+  type BackendMaintenanceIssueDto,
+} from '@/lib/maintenanceIssuesApi';
 import { cn, money, statusTone } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -233,7 +242,7 @@ function getStagesForService(
       let currentStep = 0;
       if (['delivered', 'completed', 'fulfilled'].includes(normStatus)) currentStep = 4;
       else if (['ready for delivery', 'ready', 'out for delivery', 'on the way'].includes(normStatus)) currentStep = 3;
-      else if (['preparation', 'in preparation', 'preparing', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
+      else if (['preparation', 'in preparation', 'preparing', 'preparing in kitchen', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
       else if (['chef review', 'under review', 'under kitchen review', 'price quoted', 'clarification requested', 'assigned', 'accepted'].includes(normStatus)) currentStep = 1;
       else currentStep = 0;
 
@@ -898,7 +907,9 @@ function TaskRatingAndFeedback({
 /* Main ActivitySection Component                                      */
 /* ------------------------------------------------------------------ */
 
-export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) {
+export function ActivitySection({
+  room, guestName, onNavigate, roomService,
+}: GuestTabProps & { roomService: ReturnType<typeof useRoomServiceRequests> }) {
   const {
     state,
     cancelGuestItem,
@@ -963,17 +974,80 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
     }
   }
 
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbFrontDeskRequests, setDbFrontDeskRequests] = useState<FrontDeskRequestDto[]>([]);
+  const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadActiveOrders = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) setDbActiveOrders(orders);
+      });
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbFrontDeskRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore when offline demo preview without guest cookie
+        });
+      fetchMyActiveMaintenanceIssues().then((issues) => {
+        if (active) setDbMaintenanceIssues(issues);
+      });
+    };
+    loadActiveOrders();
+    const timer = window.setInterval(loadActiveOrders, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
   const myWorkItems = useMemo(() => {
-    return uniqueItems
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+    const maintTitleKeys = new Set(
+      dbMaintenanceIssues.map((iss) => `${iss.roomNumber}::${iss.title}`),
+    );
+    const roomServiceTitleKeys = new Set(
+      (roomService.requests ?? []).map((r) => `${r.roomNumber}::${r.title}`),
+    );
+    const local = uniqueItems
       .filter(
         (i) =>
           i.guest &&
           i.room === room &&
           !i.customDiningId &&
-          !i.compensationRefundId
-      )
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  }, [uniqueItems, room]);
+          !i.compensationRefundId &&
+          !(i.ref && dbRefs.has(i.ref)) &&
+          !maintTitleKeys.has(`${i.room || ''}::${i.title}`) &&
+          !roomServiceTitleKeys.has(`${i.room || ''}::${i.title}`)
+      );
+    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => ({
+      id: `db-ord-${ord.id}`,
+      title: `Dining order ${ord.orderRef}`,
+      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+      status: ord.status,
+      chip: ord.status,
+      tone:
+        ord.status === 'Rejected' || ord.status === 'Cancelled'
+          ? 'danger'
+          : ord.status === 'Delivered'
+          ? 'success'
+          : 'info',
+      room: ord.roomNumber,
+      guest: true,
+      category: 'room_service',
+      description: ord.notes || undefined,
+      ref: ord.orderRef,
+      createdAt: ord.createdAt,
+      orderedAt: ord.createdAt,
+      amount: Number(ord.finalAmount) || 0,
+    }));
+    const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
+    return [...fromDbOrders, ...fromDbMaint, ...local].sort((a, b) =>
+      (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
+    );
+  }, [uniqueItems, room, dbActiveOrders, dbMaintenanceIssues, roomService.requests]);
 
   // 4. Reminders
   const myReminders = useMemo(() => {
@@ -992,10 +1066,23 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''));
   }, [state.guestIncidents, room]);
 
-  // 7. Front Desk Messages
+  // 7. Front Desk Requests / Messages (synced from PostgreSQL)
   const myMessages = useMemo(() => {
-    return (state.frontDeskMessages ?? []).filter((m) => m.room === room);
-  }, [state.frontDeskMessages, room]);
+    return dbFrontDeskRequests.map((req) => ({
+      id: String(req.id),
+      dbId: req.id,
+      ref: req.ref,
+      room: req.roomNumber || room,
+      guestName: req.guestName,
+      bookingRef: req.stayRef || undefined,
+      subject: `${req.category}`,
+      message: `${req.description}${req.preferredDateTime ? `\nPreferred: ${req.preferredDateTime}` : ''}`,
+      status: req.status as GuestFrontDeskMessage['status'],
+      createdAt: req.createdAt ? new Date(req.createdAt).toLocaleString() : 'Recently',
+      replies: req.replies ?? [],
+      feedback: undefined,
+    }));
+  }, [dbFrontDeskRequests, room]);
 
   // 8. Lost & Found reports
   const myLostReports = useMemo(() => {
@@ -1020,6 +1107,7 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
   const activeIncidentsCount = myIncidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Closed').length;
 
   const totalActiveCount =
+    (roomService.requests?.filter(isActiveRoomService).length ?? 0) +
     activeWorkCount +
     activeCustomDiningCount +
     activeRefundsCount +
@@ -1086,8 +1174,21 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
     showToast(`Request "${title}" cancelled`);
   }
 
-  function handleSendReply(messageId: string) {
+  async function handleSendReply(messageId: string) {
     if (!replyText.trim()) return;
+    const numId = Number(messageId);
+    if (Number.isFinite(numId) && numId > 0) {
+      try {
+        const updated = await replyToGuestFrontDeskRequest(numId, replyText.trim());
+        setDbFrontDeskRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        setReplyMessageId(null);
+        setReplyText('');
+        showToast('Reply dispatched to Front Desk');
+        return;
+      } catch {
+        // fallback below if non-DB
+      }
+    }
     replyGuestMessage(messageId, replyText.trim(), 'guest');
     setReplyMessageId(null);
     setReplyText('');
@@ -1117,6 +1218,7 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
   }
 
   const totalSubmittedTasksCount =
+    (roomService.requests?.length ?? 0) +
     myWorkItems.length +
     myCustomDining.length +
     myCompensationRefunds.length +
@@ -1211,7 +1313,7 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
                 : 'bg-white/5 text-mist-300 hover:text-white'
             }`}
           >
-            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length})
+            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length + (roomService.requests?.length ?? 0)})
           </button>
 
           <button
@@ -1290,8 +1392,12 @@ export function ActivitySection({ room, guestName, onNavigate }: GuestTabProps) 
         </div>
       </div>
 
+      {showServices && (roomService.requests?.length !== 0 || roomService.error) && (
+        <RoomServiceRequestList workflow={roomService} activeOnly={activeFilter === 'active'} />
+      )}
+
       {/* Zero State if guest has submitted no activities at all */}
-      {totalSubmittedTasksCount === 0 && (
+      {totalSubmittedTasksCount === 0 && !roomService.error && (
         <div className="guest-card p-12 text-center space-y-3">
           <div className="mx-auto w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-mist-400">
             <ListChecks className="h-6 w-6 text-amber-400/80" />

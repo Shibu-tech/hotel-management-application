@@ -35,6 +35,16 @@ class LostFoundIntegrationTest {
     @Autowired private LostFoundItemRepository itemRepository;
     @Autowired private GuestLostReportRepository reportRepository;
     @Autowired private GuestReminderRepository guestReminderRepository;
+    @Autowired private FrontDeskNotificationRepository frontDeskNotificationRepository;
+    @Autowired private FrontDeskRequestRepository frontDeskRequestRepository;
+    @Autowired private FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository;
+    @Autowired private MaintenanceIssueRepository maintenanceIssueRepository;
+    @Autowired private VipGuestRepository vipGuestRepository;
+    @Autowired private GuestOrderRepository guestOrderRepository;
+    @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
+    @Autowired private DishRepository dishRepository;
+    @Autowired private RoomTypeRepository roomTypeRepository;
+    @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private RoomRepository roomRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private UserRepository userRepository;
@@ -55,7 +65,17 @@ class LostFoundIntegrationTest {
         reportRepository.deleteAll();
         itemRepository.deleteAll();
         guestReminderRepository.deleteAll();
+        frontDeskNotificationRepository.deleteAll();
+        frontDeskRequestRepository.deleteAll();
+        frontDeskRequestCategoryRepository.deleteAll();
+        maintenanceIssueRepository.deleteAll();
+        vipGuestRepository.deleteAll();
+        guestOrderRepository.deleteAll();
+        roomServiceRequestRepository.deleteAll();
+        dishRepository.deleteAll();
         roomRepository.deleteAll();
+        roomTypeRepository.deleteAll();
+        guestIdTypeRepository.deleteAll();
         floorRepository.deleteAll();
         userRepository.deleteAll();
         departmentRepository.deleteAll();
@@ -126,6 +146,8 @@ class LostFoundIntegrationTest {
         req.setGuestName(guestName);
         req.setGuestEmail(email);
         req.setCategory("in_house");
+        req.setIdDocType("Passport");
+        req.setIdDocNumber("P9876543");
 
         mockMvc.perform(post("/api/hotels/" + slug + "/stays")
                         .cookie(staff.authCookie(), staff.xsrfCookie())

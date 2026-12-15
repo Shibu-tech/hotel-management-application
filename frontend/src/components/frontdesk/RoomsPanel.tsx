@@ -42,7 +42,11 @@ import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
+import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
+import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
+import { ApiError } from '@/lib/authApi';
 import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
@@ -65,6 +69,14 @@ export type StatusFilterId =
   | 'dnd';
 
 export type CleaningSubfilter = 'all' | 'guest_request' | 'cycle' | 'post_departure';
+
+/** Room status choices in the Room Details dropdown that are saved to the database. */
+const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
+  Ready: 'ready',
+  'Dirty / Cleaning': 'cleaning',
+  'Awaiting Inspection': 'inspection_pending',
+  'Out of Order': 'out_of_order',
+};
 
 export interface RoomTileData {
   no: string;
@@ -98,15 +110,15 @@ export interface RoomTileData {
   pin: string;
 }
 
-export function RoomsPanel() {
+export function RoomsPanel({ canManageInventory = false }: { canManageInventory?: boolean } = {}) {
   const { state, currentHotelSlug, fdAction, notify } = useDemo();
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
-  const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<number | 'all'>('all');
   const [isManageModalOpen, setIsManageModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedFloors, setCollapsedFloors] = useState<Record<number, boolean>>({});
+  const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
 
   // Selected room highlight state (defaults to '303' per specification)
   const [selectedRoomNo, setSelectedRoomNo] = useState<string>('303');
@@ -116,6 +128,50 @@ export function RoomsPanel() {
   const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'tasks' | 'timeline'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
+  const [drawerDbOrders, setDrawerDbOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [drawerDbOrdersLoaded, setDrawerDbOrdersLoaded] = useState(false);
+  const [drawerLiveFolioBalance, setDrawerLiveFolioBalance] = useState<string | null>(null);
+  const [drawerEarlyCheckInFee, setDrawerEarlyCheckInFee] = useState<number>(0);
+
+  useEffect(() => {
+    if (!drawerRoomNo || !currentHotelSlug) {
+      setDrawerDbOrders([]);
+      setDrawerDbOrdersLoaded(false);
+      setDrawerLiveFolioBalance(null);
+      setDrawerEarlyCheckInFee(0);
+      return;
+    }
+    let active = true;
+    setDrawerDbOrdersLoaded(false);
+    const syncDrawerData = () => {
+      fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
+        if (active) {
+          setDrawerDbOrders(orders);
+          setDrawerDbOrdersLoaded(true);
+        }
+      });
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (!active || !inv) return;
+        const match = (inv.allRooms || []).find((r) => r.no === drawerRoomNo) as
+          | (typeof inv.allRooms[number] & { earlyCheckIn?: boolean; earlyCheckInFee?: number })
+          | undefined;
+        if (match?.folioBalance !== undefined) {
+          setDrawerLiveFolioBalance(match.folioBalance || '₹0.00 (Settled)');
+        }
+        if (match?.earlyCheckIn) {
+          setDrawerEarlyCheckInFee(Number(match.earlyCheckInFee || 0));
+        } else {
+          setDrawerEarlyCheckInFee(0);
+        }
+      });
+    };
+    syncDrawerData();
+    const timer = window.setInterval(syncDrawerData, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [drawerRoomNo, drawerTab, currentHotelSlug]);
 
   // Quick Task Modal
   const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
@@ -167,18 +223,10 @@ export function RoomsPanel() {
       if (activeStatusFilter === 'ready' && r.statusKind !== 'ready') return false;
       if (activeStatusFilter === 'occupied' && !(r.statusKind === 'occupied' || r.occupied)) return false;
       if (activeStatusFilter === 'post_departure' && !(r.statusKind === 'post_departure' || r.cleaningCategory === 'post_departure' || stays.some((s) => s.room === r.no && s.status === 'checked_out'))) return false;
-      if (activeStatusFilter === 'dirty_cleaning') {
-        if (cleaningSubfilter === 'guest_request') {
-          return r.cleaningCategory === 'guest_request';
-        }
-        if (cleaningSubfilter === 'cycle') {
-          return r.cleaningCategory === 'cycle';
-        }
-        if (cleaningSubfilter === 'post_departure') {
-          return r.statusKind === 'post_departure' || r.cleaningCategory === 'post_departure' || stays.some((s) => s.room === r.no && s.status === 'checked_out');
-        }
-        return r.statusKind === 'dirty' || r.statusKind === 'cleaning' || r.cleaningCategory !== undefined;
-      }
+      if (activeStatusFilter === 'dirty_cleaning' && !(r.statusKind === 'dirty' || r.statusKind === 'cleaning' || r.cleaningCategory !== undefined)) return false;
+      if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'guest_request' && r.cleaningCategory !== 'guest_request') return false;
+      if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'cycle' && r.cleaningCategory !== 'cycle') return false;
+      if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'post_departure' && !(r.statusKind === 'post_departure' || r.cleaningCategory === 'post_departure' || stays.some((s) => s.room === r.no && s.status === 'checked_out'))) return false;
       if (activeStatusFilter === 'checkin' && !(r.statusKind === 'checkin' || stays.some((s) => s.room === r.no && s.status === 'expected'))) return false;
       if (activeStatusFilter === 'checkout' && !(r.statusKind === 'checkout' || stays.some((s) => s.room === r.no && s.status === 'in_house' && s.departsToday))) return false;
       if (activeStatusFilter === 'dnd' && !r.dnd) return false;
@@ -191,7 +239,7 @@ export function RoomsPanel() {
 
       return true;
     });
-  }, [allRooms, activeStatusFilter, selectedFloorFilter, searchQuery, stays]);
+  }, [allRooms, activeStatusFilter, cleaningSubfilter, selectedFloorFilter, searchQuery, stays]);
 
   const toggleFloorCollapse = (fl: number) => {
     setCollapsedFloors((prev) => ({ ...prev, [fl]: !prev[fl] }));
@@ -245,38 +293,42 @@ export function RoomsPanel() {
     }
   };
 
-  const handleDrawerStatusChange = (newStatus: string) => {
+  const handleDrawerStatusChange = async (newStatus: string, cleanerAssigned?: string) => {
     if (!drawerRoomNo) return;
-    if (newStatus === 'Ready') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'ready', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Dirty / Cleaning') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'cleaning', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Awaiting Inspection') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'inspection_pending', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Out of Order') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'out_of_order', occupied: false, dnd: false },
-      }));
-    } else if (newStatus === 'Occupied') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { readiness: 'ready', occupied: true, dnd: false },
-      }));
-    } else if (newStatus === 'DND') {
-      setRoomOverrides((prev) => ({
-        ...prev,
-        [drawerRoomNo]: { dnd: true },
-      }));
+    const roomNo = drawerRoomNo;
+
+    // DND is handled separately (not saved here).
+    if (newStatus === 'DND') {
+      setRoomOverrides((prev) => ({ ...prev, [roomNo]: { dnd: true } }));
+      return;
+    }
+
+    // "Occupied" is never set from this dropdown: a room becomes occupied only through Stays (Add stay / Check in).
+    const readiness = DRAWER_STATUS_TO_READINESS[newStatus];
+    if (!readiness) return;
+
+    const room = allRooms.find((r) => r.no === roomNo);
+    const previous = roomOverrides[roomNo];
+    setRoomOverrides((prev) => ({ ...prev, [roomNo]: { readiness, dnd: false } }));
+
+    if (!currentHotelSlug) return;
+    try {
+      await updateHotelRoomStatus(currentHotelSlug, roomNo, {
+        readiness,
+        cleanerAssigned,
+        floor: room?.floor,
+        typeTag: room?.typeTag,
+        typeFull: room?.typeFull,
+      });
+    } catch (err: unknown) {
+      // Not saved: undo the on-screen change so the screen never disagrees with the database.
+      setRoomOverrides((prev) => {
+        const next = { ...prev };
+        if (previous) next[roomNo] = previous;
+        else delete next[roomNo];
+        return next;
+      });
+      notify(err instanceof Error ? err.message : 'Could not save the room status. Please try again.');
     }
   };
 
@@ -446,10 +498,7 @@ export function RoomsPanel() {
                 <div key={item.id} className="space-y-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setActiveStatusFilter(item.id as StatusFilterId);
-                      if (item.id === 'dirty_cleaning') setCleaningSubfilter('all');
-                    }}
+                    onClick={() => setActiveStatusFilter(item.id as StatusFilterId)}
                     className={cn(
                       'w-full flex items-center justify-between p-2.5 rounded-xl border text-xs font-semibold transition-all duration-150',
                       isSelected
@@ -471,58 +520,6 @@ export function RoomsPanel() {
                     </span>
                   </button>
 
-                  {item.id === 'dirty_cleaning' && isSelected && (
-                    <div className="ml-4 pl-2.5 py-1.5 space-y-1 border-l-2 border-amber-400/40 bg-white/[0.02] rounded-r-lg">
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('all')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'all'
-                            ? 'text-cyan-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • All Cleaning
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('guest_request')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'guest_request'
-                            ? 'text-amber-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • On Guest Request
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('cycle')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'cycle'
-                            ? 'text-sky-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • Cleaning Cycle (3d)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCleaningSubfilter('post_departure')}
-                        className={cn(
-                          'w-full text-left px-2 py-1 rounded text-[11px] font-medium transition',
-                          cleaningSubfilter === 'post_departure'
-                            ? 'text-violet-300 font-bold bg-white/5'
-                            : 'text-mist-400 hover:text-white'
-                        )}
-                      >
-                        • Post-Departure
-                      </button>
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -575,8 +572,8 @@ export function RoomsPanel() {
                 type="button"
                 onClick={() => {
                   setActiveStatusFilter('all');
-                  setCleaningSubfilter('all');
                   setSelectedFloorFilter('all');
+                  setCleaningSubfilter('all');
                   setSearchQuery('');
                 }}
                 className="text-xs text-amber-500 hover:text-amber-400 flex items-center gap-1 font-semibold shrink-0 cursor-pointer pl-1 whitespace-nowrap"
@@ -586,42 +583,46 @@ export function RoomsPanel() {
             )}
           </div>
 
-          {/* Minimal Manage Rooms & Floors button - Always visible on right side */}
-          <div className="shrink-0 pl-1">
-            <button
-              type="button"
-              onClick={() => setIsManageModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 active:scale-95 transition-all cursor-pointer shadow-xs whitespace-nowrap"
-              title="Add or remove rooms and floors"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-amber-500" />
-              <span>Manage Rooms</span>
-            </button>
-          </div>
+          {/* Manage Rooms button — strictly for General Manager */}
+          {canManageInventory && (
+            <div className="shrink-0 pl-1">
+              <button
+                type="button"
+                onClick={() => setIsManageModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold border border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 active:scale-95 transition-all cursor-pointer shadow-xs whitespace-nowrap"
+                title="Add or remove rooms and floors"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-amber-500" />
+                <span>Manage Rooms</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Subfilter Bar for Dirty / Cleaning if active */}
+
+        {/* Cleaning Subfilters (only while Dirty / Cleaning is selected in the sidebar) */}
         {activeStatusFilter === 'dirty_cleaning' && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-3 pb-1 shrink-0">
-            <span className="text-[11px] font-bold text-mist-400 mr-1 uppercase tracking-wider">Cleaning Subfilters:</span>
-            {[
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3 shrink-0" role="group" aria-label="Cleaning subfilters">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">Cleaning Subfilters:</span>
+            {([
               { id: 'all', label: 'All Cleaning' },
               { id: 'guest_request', label: 'On Guest Request' },
               { id: 'cycle', label: 'Cleaning Cycle (Every 3 Days)' },
               { id: 'post_departure', label: 'Post-Departure Turnover' },
-            ].map((sub) => (
+            ] as { id: CleaningSubfilter; label: string }[]).map((sf) => (
               <button
-                key={sub.id}
+                key={sf.id}
                 type="button"
-                onClick={() => setCleaningSubfilter(sub.id as CleaningSubfilter)}
+                aria-pressed={cleaningSubfilter === sf.id}
+                onClick={() => setCleaningSubfilter(sf.id)}
                 className={cn(
-                  'px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer',
-                  cleaningSubfilter === sub.id
-                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
-                    : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5'
+                  'rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition shrink-0 cursor-pointer whitespace-nowrap',
+                  cleaningSubfilter === sf.id
+                    ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5',
                 )}
               >
-                {sub.label}
+                {sf.label}
               </button>
             ))}
           </div>
@@ -778,14 +779,14 @@ export function RoomsPanel() {
                   value={
                     drawerRoom.dnd
                       ? 'DND'
-                      : drawerRoom.occupied
-                        ? 'Occupied'
-                        : drawerRoom.readiness === 'out_of_order'
-                          ? 'Out of Order'
-                          : drawerRoom.readiness === 'inspection_pending'
-                            ? 'Awaiting Inspection'
-                            : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty'
-                              ? 'Dirty / Cleaning'
+                      : drawerRoom.readiness === 'out_of_order'
+                        ? 'Out of Order'
+                        : drawerRoom.readiness === 'inspection_pending'
+                          ? 'Awaiting Inspection'
+                          : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty'
+                            ? 'Dirty / Cleaning'
+                            : drawerRoom.occupied
+                              ? 'Occupied'
                               : 'Ready'
                   }
                   onChange={(e) => handleDrawerStatusChange(e.target.value)}
@@ -795,7 +796,7 @@ export function RoomsPanel() {
                   <option value="Dirty / Cleaning">Dirty / Cleaning (Turnover)</option>
                   <option value="Awaiting Inspection">Awaiting Inspection</option>
                   <option value="Out of Order">Out of Order (Maintenance)</option>
-                  <option value="Occupied">Occupied (Guest In-House)</option>
+                  <option value="Occupied" disabled={!drawerRoom.occupied}>Occupied (Guest In-House)</option>
                   <option value="DND">DND (Do Not Disturb)</option>
                 </select>
               </div>
@@ -896,6 +897,10 @@ export function RoomsPanel() {
                       </div>
 
                       {/* Key Registered Stay Details Grid */}
+                      {(() => {
+                        const displayPhone = drawerRoom.guestPhone || drawerRoom.stay?.guestPhone;
+                        const displayEmail = drawerRoom.guestEmail || drawerRoom.stay?.guestEmail;
+                        return (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                         {/* Phone Number with Copy Button */}
                         <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
@@ -904,10 +909,10 @@ export function RoomsPanel() {
                               <Phone className="h-3 w-3 text-cyan-400" />
                               Contact Phone
                             </span>
-                            {drawerRoom.guestPhone && (
+                            {displayPhone && (
                               <button
                                 type="button"
-                                onClick={() => handleCopyContact('phone', drawerRoom.guestPhone)}
+                                onClick={() => handleCopyContact('phone', displayPhone)}
                                 title="Copy phone number"
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
                               >
@@ -925,13 +930,13 @@ export function RoomsPanel() {
                               </button>
                             )}
                           </div>
-                          {drawerRoom.guestPhone ? (
+                          {displayPhone ? (
                             <a
-                              href={`tel:${drawerRoom.guestPhone}`}
+                              href={`tel:${displayPhone}`}
                               className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
-                              title={drawerRoom.guestPhone}
+                              title={displayPhone}
                             >
-                              {drawerRoom.guestPhone}
+                              {displayPhone}
                             </a>
                           ) : (
                             <span className="text-[11px] italic text-mist-500 block">Not provided</span>
@@ -945,10 +950,10 @@ export function RoomsPanel() {
                               <Mail className="h-3 w-3 text-cyan-400" />
                               Email Address
                             </span>
-                            {drawerRoom.guestEmail && (
+                            {displayEmail && (
                               <button
                                 type="button"
-                                onClick={() => handleCopyContact('email', drawerRoom.guestEmail)}
+                                onClick={() => handleCopyContact('email', displayEmail)}
                                 title="Copy email address"
                                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
                               >
@@ -966,13 +971,13 @@ export function RoomsPanel() {
                               </button>
                             )}
                           </div>
-                          {drawerRoom.guestEmail ? (
+                          {displayEmail ? (
                             <a
-                              href={`mailto:${drawerRoom.guestEmail}`}
+                              href={`mailto:${displayEmail}`}
                               className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
-                              title={drawerRoom.guestEmail}
+                              title={displayEmail}
                             >
-                              {drawerRoom.guestEmail}
+                              {displayEmail}
                             </a>
                           ) : (
                             <span className="text-[11px] italic text-mist-500 block">Not provided</span>
@@ -1023,6 +1028,8 @@ export function RoomsPanel() {
                           </span>
                         </div>
                       </div>
+                        );
+                      })()}
 
                       {/* ID Verification & Registration Flags (from Add Stay) */}
                       {drawerRoom.stay && (
@@ -1032,9 +1039,6 @@ export function RoomsPanel() {
                               ? `ID Verified${drawerRoom.stay.idDocType ? ` · ${drawerRoom.stay.idDocType}` : ''}`
                               : 'ID Check Pending'}
                           </Badge>
-                          {(drawerRoom.guestPhone || drawerRoom.guestEmail) && drawerRoom.stay.status === 'in_house' && (
-                            <Badge tone="success">QR Login Active</Badge>
-                          )}
                           {drawerRoom.stay.earlyCheckIn && drawerRoom.stay.earlyCheckIn.status !== 'declined' && (
                             <Badge tone={drawerRoom.stay.earlyCheckIn.status === 'approved' ? 'success' : 'warning'}>
                               Early Check-In {drawerRoom.stay.earlyCheckIn.status === 'approved' ? 'Approved' : 'Requested'}
@@ -1061,19 +1065,7 @@ export function RoomsPanel() {
                         </div>
                         <div className="flex items-center gap-1.5 text-right">
                           <span className="font-bold text-emerald-400 text-xs">
-                            {(() => {
-                              const storeLines = state.folios?.[drawerRoom.no];
-                              if (storeLines && storeLines.length > 0) {
-                                const total = storeLines.reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                                const paidLines = storeLines.filter((l) => l.paid).reduce((s, l) => s + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                                const paid = Math.max(paidLines, drawerRoom.stay?.paid ?? 0);
-                                const due = Math.max(0, Math.round((total - paid) * 100) / 100);
-                                return due > 0
-                                  ? `₹${due.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-                                  : '₹0.00 (Settled)';
-                              }
-                              return drawerRoom.folioBalance ?? '₹0.00 (Settled)';
-                            })()}
+                            {drawerLiveFolioBalance ?? drawerRoom.folioBalance ?? '₹0.00 (Settled)'}
                           </span>
                           {drawerRoom.stay?.cardMask && (
                             <span className="text-[10px] text-mist-400 font-mono">
@@ -1133,90 +1125,7 @@ export function RoomsPanel() {
                     </div>
                   )}
 
-                  {/* Post-Departure Room Management Card (Only when vacant & actually post-departure) */}
-                  {!drawerRoom.occupied &&
-                    !drawerRoom.stay &&
-                    (drawerRoom.cleaningCategory === 'post_departure' || drawerRoom.statusKind === 'post_departure') && (
-                    <div className="p-3.5 rounded-xl border border-violet-500/30 bg-violet-500/[0.04] space-y-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-violet-300">
-                          Post-Departure Turnover Management
-                        </span>
-                        <Badge tone={drawerRoom.readiness === 'ready' ? 'success' : 'warning'}>
-                          {drawerRoom.readiness === 'ready' ? 'Ready for New Guest' : 'Turnover Required'}
-                        </Badge>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        {drawerRoom.previousGuest && (
-                          <div>
-                            <span className="text-mist-400">Previous Guest</span>
-                            <p className="font-semibold text-white mt-0.5">{drawerRoom.previousGuest}</p>
-                          </div>
-                        )}
-                        {drawerRoom.checkoutTime && (
-                          <div>
-                            <span className="text-mist-400">Checkout Time</span>
-                            <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.checkoutTime}</p>
-                          </div>
-                        )}
-                        <div>
-                          <span className="text-mist-400">Housekeeping Status</span>
-                          <p className="font-semibold text-amber-300 capitalize mt-0.5">
-                            {drawerRoom.readiness === 'ready' ? 'Inspected & Ready' : drawerRoom.readiness === 'cleaning' ? 'Cleaning In Progress' : 'Dirty (Awaiting Turnover)'}
-                          </p>
-                        </div>
-                        <div>
-                          <span className="text-mist-400">Cleaner Assigned</span>
-                          <p className="font-semibold text-mist-200 mt-0.5">{drawerRoom.cleanerAssigned || 'Unassigned'}</p>
-                        </div>
-                      </div>
-
-                      <div className="pt-2 border-t border-white/10 flex flex-col gap-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-mist-400">Front Desk Release:</span>
-                          <span className={cn('font-bold', drawerRoom.readiness === 'ready' ? 'text-emerald-400' : 'text-amber-400')}>
-                            {drawerRoom.readiness === 'ready' ? 'Released / Available' : 'Locked (Pending Turnover)'}
-                          </span>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row gap-2 mt-1">
-                          <Button
-                            size="sm"
-                            variant="subtle"
-                            iconLeft={Sparkles}
-                            onClick={() => {
-                              setRoomOverrides((prev) => ({
-                                ...prev,
-                                [drawerRoom.no]: { readiness: 'cleaning', occupied: false, dnd: false },
-                              }));
-                            }}
-                          >
-                            Dispatch Turnover (HK)
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant={drawerRoom.readiness === 'ready' ? 'accent' : 'subtle'}
-                            iconLeft={CheckCircle2}
-                            disabled={drawerRoom.readiness !== 'ready'}
-                            onClick={() => {
-                              setRoomOverrides((prev) => ({
-                                ...prev,
-                                [drawerRoom.no]: { readiness: 'ready', occupied: false, dnd: false },
-                              }));
-                            }}
-                          >
-                            Mark Room Available
-                          </Button>
-                        </div>
-                        {drawerRoom.readiness !== 'ready' && (
-                          <p className="text-[10px] text-amber-300/80 italic">
-                            * Note: Front Desk cannot release this room until Housekeeping completes turnover and supervisor inspection is approved.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
+                  {/* Clean vacant state: no post-departure guest details shown after checkout */}
 
                   {/* Routine Cleaning Cycle Card (Requirement 7.B.2) */}
                   {drawerRoom.cleaningCategory === 'cycle' && drawerRoom.cycleInfo && (
@@ -1273,36 +1182,63 @@ export function RoomsPanel() {
 
               {/* TAB 2: ITEMIZED FOLIO DETAIL VIEW */}
               {drawerTab === 'folio' && (() => {
-                const rawStoreLines: FolioLine[] = state.folios?.[drawerRoom.no] ?? [];
-                const arrivalCharges: FolioLine[] =
-                  rawStoreLines.length === 0 && drawerRoom.stay?.charges?.length
-                    ? drawerRoom.stay.charges.map((c, idx) => ({
-                        id: `pending-${idx}`,
-                        label: c.label,
-                        amount: c.amount,
-                        date: drawerRoom.stay?.arrival || 'At Check-In',
-                        disputed: false,
-                      }))
-                    : [];
-                const fallbackNumericBalance = parseFloat(
-                  String(drawerRoom.folioBalance || '').replace(/[^0-9.]/g, ''),
+                const effectiveBalanceStr = drawerLiveFolioBalance ?? drawerRoom.folioBalance;
+                const parsedLiveBalance = parseFloat(
+                  String(effectiveBalanceStr || '').replace(/[^0-9.]/g, ''),
                 );
-                const lines: FolioLine[] =
-                  rawStoreLines.length > 0
-                    ? rawStoreLines
-                    : arrivalCharges.length > 0
-                      ? arrivalCharges
-                      : Number.isFinite(fallbackNumericBalance) && fallbackNumericBalance > 0
-                        ? [
-                            {
-                              id: `summary-${drawerRoom.no}`,
-                              label: `Room Stay & Suite Folio · ${drawerRoom.duration || drawerRoom.typeFull}`,
-                              amount: fallbackNumericBalance,
-                              date: drawerRoom.checkInDate || 'Current Stay',
-                              disputed: false,
-                            },
-                          ]
-                        : [];
+                const liveNumericBalance = Number.isFinite(parsedLiveBalance) ? parsedLiveBalance : 0;
+
+                const existingStoreLines = state.folios?.[drawerRoom.no] ?? [];
+                const paidLineIds = new Set(existingStoreLines.filter((l) => l.paid).map((l) => l.id));
+
+                const dbOrderLines: FolioLine[] = drawerDbOrders
+                  .filter((ord) => ord.addedToFolio !== false && !['Rejected', 'Cancelled'].includes(ord.status))
+                  .map((ord) => {
+                    const id = `db-order-${ord.id}`;
+                    return {
+                      id,
+                      label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
+                      amount: Number(ord.finalAmount) || 0,
+                      date: ord.createdAt,
+                      paid: paidLineIds.has(id),
+                    };
+                  });
+
+                const ordersTotal = Math.round(dbOrderLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+                const stayBaseBalance = Math.max(0, Math.round((liveNumericBalance - ordersTotal) * 100) / 100);
+
+                const stayLines: FolioLine[] = [];
+                if (drawerDbOrdersLoaded && stayBaseBalance > 0) {
+                  const earlyFee = drawerEarlyCheckInFee > 0
+                    ? drawerEarlyCheckInFee
+                    : (drawerRoom.stay?.earlyCheckIn?.fee ?? 0);
+                  const tariffAmount = Math.max(0, Math.round((stayBaseBalance - earlyFee) * 100) / 100);
+                  if (tariffAmount > 0) {
+                    const id = `be-folio-${drawerRoom.no}`;
+                    stayLines.push({
+                      id,
+                      label: `${drawerRoom.typeFull || drawerRoom.typeTag || 'Room'} · Room Stay Tariff`,
+                      amount: tariffAmount,
+                      date: drawerRoom.stay?.arrival || 'Check-In',
+                      paid: paidLineIds.has(id),
+                    });
+                  }
+                  if (earlyFee > 0 && stayBaseBalance >= earlyFee) {
+                    const id = `be-early-${drawerRoom.no}`;
+                    stayLines.push({
+                      id,
+                      label: 'Early Check-In Fee',
+                      amount: earlyFee,
+                      date: drawerRoom.stay?.arrival || 'Check-In',
+                      paid: paidLineIds.has(id),
+                    });
+                  }
+                } else if (drawerDbOrdersLoaded && drawerDbOrders.length === 0 && !effectiveBalanceStr && existingStoreLines.length > 0) {
+                  stayLines.push(...resolveStayFolioLines(state, drawerRoom.no, drawerRoom.stay));
+                }
+
+                const lines: FolioLine[] = [...stayLines, ...dbOrderLines];
+                const dbOrderLineIds = new Set(dbOrderLines.map((l) => l.id));
 
                 const formatInr = (n: number) =>
                   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -1340,60 +1276,34 @@ export function RoomsPanel() {
 
                 const handleConfirmFolioPayment = () => {
                   if (selectedLines.length === 0) return;
-                  const paidIds = new Set(selectedLines.map((l) => l.id));
+                  const ids = selectedLines.map((l) => l.id);
                   const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                  const nextPaidTotal = Math.round((paidAmount + selectedAmount) * 100) / 100;
-                  const nextOutstanding = Math.max(0, Math.round((totalCharges - nextPaidTotal) * 100) / 100);
-                  const nextBalanceLabel = nextOutstanding > 0 ? formatInr(nextOutstanding) : '₹0.00 (Settled)';
+                  let balanceForBackend = '';
 
                   fdAction((s) => {
-                    const nextFolios = {
-                      ...(s.folios ?? {}),
-                      [drawerRoom.no]: lines.map((l) =>
-                        paidIds.has(l.id) ? { ...l, paid: true, paidAt: nowLabel } : l,
-                      ),
-                    };
-                    const nextStays = (s.frontDesk?.stays ?? []).map((st) => {
-                      if (
-                        st.room === drawerRoom.no &&
-                        (st.status === 'in_house' || st.status === 'expected')
-                      ) {
-                        return { ...st, paid: nextPaidTotal };
-                      }
-                      return st;
-                    });
-                    const hasCustom = (s.customRooms ?? []).some((cr) => cr.no === drawerRoom.no);
-                    const nextCustomRooms = hasCustom
-                      ? (s.customRooms ?? []).map((cr) =>
-                          cr.no === drawerRoom.no ? { ...cr, folioBalance: nextBalanceLabel } : cr,
-                        )
-                      : s.customRooms;
-
-                    return {
-                      next: {
-                        ...s,
-                        folios: nextFolios,
-                        frontDesk: { ...s.frontDesk, stays: nextStays },
-                        customRooms: nextCustomRooms,
-                        feed: [
-                          {
-                            id: `folio-pay-${Date.now()}`,
-                            at: nowLabel,
-                            role: 'Front Desk',
-                            text: `Folio payment confirmed · Room ${drawerRoom.no} · ${formatInr(selectedAmount)} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
-                          },
-                          ...(s.feed ?? []),
-                        ].slice(0, 30),
-                      },
-                      message: `Confirmed ${formatInr(selectedAmount)} payment for Room ${drawerRoom.no}.`,
-                    };
+                    const { result, nextBalanceLabel } = confirmFolioLinesPayment(
+                      s,
+                      drawerRoom.no,
+                      lines,
+                      ids,
+                      nowLabel,
+                    );
+                    balanceForBackend = nextBalanceLabel;
+                    return result;
                   });
 
                   setSelectedFolioIds({});
+                  if (balanceForBackend) {
+                    setDrawerLiveFolioBalance(balanceForBackend);
+                  }
 
-                  if (currentHotelSlug) {
-                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, nextBalanceLabel).catch(() => {
-                      // Local state already updated; backend sync is best-effort for demo/seed rooms
+                  if (currentHotelSlug && balanceForBackend) {
+                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch((err: unknown) => {
+                      // Seeded demo rooms that were never saved in the database return 404: nothing to sync.
+                      if (err instanceof ApiError && err.status === 404) return;
+                      notify(
+                        `Payment is shown here but could not be saved to the server: ${err instanceof Error ? err.message : 'please try again.'}`,
+                      );
                     });
                   }
                 };
@@ -1487,7 +1397,11 @@ export function RoomsPanel() {
                         )}
                       </div>
 
-                      {lines.length === 0 ? (
+                      {!drawerDbOrdersLoaded ? (
+                        <div className="p-5 text-center text-mist-400 text-xs">
+                          Loading itemized folio charges for Room {drawerRoom.no}...
+                        </div>
+                      ) : lines.length === 0 ? (
                         <div className="p-5 text-center text-mist-400 text-xs">
                           No itemized folio charges posted for Room {drawerRoom.no} yet.
                         </div>
@@ -1495,42 +1409,66 @@ export function RoomsPanel() {
                         <div className="p-4 text-center text-emerald-400 text-xs font-semibold">
                           All folio items are paid and settled.
                         </div>
-                      ) : (
-                        <ul className="divide-y divide-white/[0.07]">
-                          {unpaidLines.map((line) => {
-                            const isChecked = Boolean(selectedFolioIds[line.id]);
-                            return (
-                              <li key={line.id}>
-                                <label
-                                  className={cn(
-                                    'px-3.5 py-3 flex items-start justify-between gap-3 cursor-pointer transition',
-                                    isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
-                                  )}
-                                >
-                                  <div className="flex items-start gap-2.5 min-w-0">
-                                    <input
-                                      type="checkbox"
-                                      checked={isChecked}
-                                      onChange={() => toggleLine(line.id)}
-                                      className="mt-0.5 h-4 w-4 rounded border-white/25 bg-white/5 text-emerald-500 focus:ring-emerald-400 cursor-pointer accent-emerald-500"
-                                    />
-                                    <div className="min-w-0">
-                                      <div className="font-semibold text-white text-xs flex flex-wrap items-center gap-1.5">
-                                        <span>{line.label}</span>
-                                        {line.disputed && <Badge tone="warning">Disputed</Badge>}
-                                      </div>
-                                      <div className="text-[11px] text-mist-400 mt-0.5">{line.date}</div>
+                      ) : (() => {
+                        const unpaidStayLines = unpaidLines.filter((l) => !dbOrderLineIds.has(l.id));
+                        const unpaidOrderLines = unpaidLines.filter((l) => dbOrderLineIds.has(l.id));
+                        const renderFolioRow = (line: FolioLine) => {
+                          const isChecked = Boolean(selectedFolioIds[line.id]);
+                          return (
+                            <li key={line.id}>
+                              <label
+                                className={cn(
+                                  'px-3.5 py-3 flex items-start justify-between gap-3 cursor-pointer transition',
+                                  isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
+                                )}
+                              >
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={() => toggleLine(line.id)}
+                                    className="mt-0.5 h-4 w-4 rounded border-white/25 bg-white/5 text-emerald-500 focus:ring-emerald-400 cursor-pointer accent-emerald-500"
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-white text-xs flex flex-wrap items-center gap-1.5">
+                                      <span>{line.label}</span>
+                                      {line.disputed && <Badge tone="warning">Disputed</Badge>}
                                     </div>
+                                    <div className="text-[11px] text-mist-400 mt-0.5">{line.date}</div>
                                   </div>
-                                  <span className="font-bold tabular-nums text-xs text-mist-100 shrink-0">
-                                    {line.amount === 0 ? 'Complimentary (₹0.00)' : formatInr(line.amount)}
-                                  </span>
-                                </label>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
+                                </div>
+                                <span className="font-bold tabular-nums text-xs text-mist-100 shrink-0">
+                                  {line.amount === 0 ? 'Complimentary (₹0.00)' : formatInr(line.amount)}
+                                </span>
+                              </label>
+                            </li>
+                          );
+                        };
+                        return (
+                          <div className="divide-y divide-white/[0.08]">
+                            {unpaidStayLines.length > 0 && (
+                              <div>
+                                <div className="px-3.5 py-1.5 bg-white/[0.03] text-[10px] font-bold uppercase tracking-wider text-mist-400">
+                                  Room Stay &amp; Check-In Tariff
+                                </div>
+                                <ul className="divide-y divide-white/[0.07]">
+                                  {unpaidStayLines.map(renderFolioRow)}
+                                </ul>
+                              </div>
+                            )}
+                            {unpaidOrderLines.length > 0 && (
+                              <div>
+                                <div className="px-3.5 py-1.5 bg-amber-500/[0.06] text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                                  Dining &amp; Service Orders ({unpaidOrderLines.length})
+                                </div>
+                                <ul className="divide-y divide-white/[0.07]">
+                                  {unpaidOrderLines.map(renderFolioRow)}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     {/* Paid Section & Confirm Payment */}
@@ -1757,7 +1695,7 @@ export function RoomsPanel() {
                 iconLeft={Send}
                 onClick={() => {
                   setShowAssignTaskModal(false);
-                  handleDrawerStatusChange('Dirty / Cleaning');
+                  handleDrawerStatusChange('Dirty / Cleaning', taskAssignee);
                 }}
               >
                 Dispatch Task
@@ -1767,11 +1705,13 @@ export function RoomsPanel() {
         </Modal>
       )}
 
-      {/* Dynamic Floor & Room Management Modal */}
-      <ManageRoomsModal
-        isOpen={isManageModalOpen}
-        onClose={() => setIsManageModalOpen(false)}
-      />
+      {/* Dynamic Floor & Room Management Modal (GM Only) */}
+      {canManageInventory && (
+        <ManageRoomsModal
+          isOpen={isManageModalOpen}
+          onClose={() => setIsManageModalOpen(false)}
+        />
+      )}
     </div>
   );
 }

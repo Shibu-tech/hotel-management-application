@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Users,
   Layers,
@@ -36,6 +36,7 @@ import {
   BadgeAlert,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { seedItems, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
 import { AssignTaskModal } from '@/components/dispatcher/AssignTaskModal';
 import type {
   StaffAccount,
@@ -49,9 +50,10 @@ import type {
 interface DispatcherWorkloadTabProps {
   staffList?: StaffAccount[];
   department?: DispatcherDepartment;
+  tasks?: WorkItem[];
 }
 
-export function DispatcherWorkloadTab({ staffList, department }: DispatcherWorkloadTabProps = {}) {
+export function DispatcherWorkloadTab({ staffList, department, tasks }: DispatcherWorkloadTabProps = {}) {
   const {
     state,
     redistributeUnstartedTasks,
@@ -62,8 +64,12 @@ export function DispatcherWorkloadTab({ staffList, department }: DispatcherWorkl
     rejectTaskReassignRequest,
   } = useDemo();
 
-  // Top Section Switcher: 'requests' vs 'workload'
-  const [activeSubTab, setActiveSubTab] = useState<'requests' | 'workload'>('requests');
+  const isRegisteredOnlyDept = department === 'Food & Beverages' || department === 'Maintenance & Engineering';
+
+  // Top Section Switcher: 'requests' vs 'workload' (default to 'workload' for Dining & Maintenance to show registered team)
+  const [activeSubTab, setActiveSubTab] = useState<'requests' | 'workload'>(
+    isRegisteredOnlyDept ? 'workload' : 'requests',
+  );
 
   // Workload states
   const [reassignModalTask, setReassignModalTask] = useState<WorkItem | null>(null);
@@ -101,24 +107,39 @@ export function DispatcherWorkloadTab({ staffList, department }: DispatcherWorkl
     if (department === 'Housekeeping') return d.includes('house');
     if (department === 'Wellness') return d.includes('spa') || d.includes('wellness');
     if (department === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
-    if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev');
+    if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     return true;
   });
   const fulfillers = staffAccounts.filter((s) => s.roleId === 'task_fulfiller');
   const filteredFulfillers = fulfillers;
 
+  const seedItemIds = useMemo(
+    () =>
+      new Set([
+        ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+      ]),
+    [],
+  );
+  const seedDutyReqIds = useMemo(() => new Set((seedDutyStatusRequests ?? []).map((r) => r.id)), []);
+  const seedReassignReqIds = useMemo(() => new Set((seedTaskReassignRequests ?? []).map((r) => r.id)), []);
+
   // Calculate active workload and find tasks assigned to each fulfiller
   const getFulfillerTasks = (employeeId: string, staffName?: string) => {
     const allItems = [
+      ...(tasks ?? []),
       ...(state.items.task_fulfiller ?? []),
       ...(state.items.department_dispatcher_supervisor ?? []),
       ...(state.items.department_dispatcher ?? []),
     ];
-    // Deduplicate by task ID
-    const uniqueItems = allItems.filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
+    // Deduplicate by task ID and exclude dummy seed items for Dining & Maintenance
+    const uniqueItems = allItems
+      .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
+      .filter((t) => !(isRegisteredOnlyDept && seedItemIds.has(t.id)));
 
     return uniqueItems.filter((t) => {
-      if (t.status === 'Completed' || t.status === 'Cancelled') return false;
+      if (['Completed', 'Delivered', 'Cancelled', 'Rejected', 'Closed'].includes(t.status)) return false;
       const matchId = t.assigneeId && (t.assigneeId === employeeId || t.assigneeId.toLowerCase() === employeeId.toLowerCase());
       const matchName = staffName && t.assignee && (
         t.assignee.toLowerCase() === staffName.toLowerCase() ||
@@ -145,27 +166,29 @@ export function DispatcherWorkloadTab({ staffList, department }: DispatcherWorkl
     setEditingCapacityStaff(null);
   };
 
-  // Filter Duty Requests for this department
+  // Filter Duty Requests for this department (exclude dummy seed requests for Dining & Maintenance)
   const allDutyRequests = state.dutyStatusRequests ?? [];
   const deptDutyRequests = allDutyRequests.filter((req) => {
+    if (isRegisteredOnlyDept && seedDutyReqIds.has(req.id)) return false;
     if (!department) return true;
     const d = req.department.toLowerCase();
     if (department === 'Housekeeping') return d.includes('house');
     if (department === 'Wellness') return d.includes('spa') || d.includes('wellness');
     if (department === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
-    if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev');
+    if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     return true;
   });
 
-  // Filter Task Reassign Requests for this department
+  // Filter Task Reassign Requests for this department (exclude dummy seed requests for Dining & Maintenance)
   const allTaskReassignRequests = state.taskReassignRequests ?? [];
   const deptTaskReassignRequests = allTaskReassignRequests.filter((req) => {
+    if (isRegisteredOnlyDept && seedReassignReqIds.has(req.id)) return false;
     if (!department) return true;
     const d = req.department.toLowerCase();
     if (department === 'Housekeeping') return d.includes('house');
     if (department === 'Wellness') return d.includes('spa') || d.includes('wellness');
     if (department === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
-    if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev');
+    if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     return true;
   });
 
@@ -1876,6 +1899,7 @@ export function DispatcherWorkloadTab({ staffList, department }: DispatcherWorkl
         <AssignTaskModal
           task={reassignModalTask}
           department={department}
+          staffList={staffAccounts}
           lockDepartment={true}
           onClose={() => setReassignModalTask(null)}
         />

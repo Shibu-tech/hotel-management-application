@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   PackageSearch,
   EyeOff,
@@ -66,27 +66,38 @@ const INITIAL_STATUS_MAP: Record<string, LostItemLifecycleStatus> = {
 export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: () => void }) {
   const {
     state,
+    currentHotelSlug,
     lostFoundBackendConnected,
     updateLostFoundItemStatus,
     releaseLostFoundClaim,
     deleteLostFoundItem,
     updateGuestLostReportStatus,
   } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [activeTab, setActiveTab] = useState<'claims' | 'reports' | 'all_items'>('claims');
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [sensitivityFilter, setSensitivityFilter] = useState<'all' | 'non_sensitive' | 'sensitive'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
-  const [localClaims, setLocalClaims] = useState<LostFoundClaim[]>(INITIAL_CLAIMS);
-  const [itemStatuses, setItemStatuses] = useState<Record<string, LostItemLifecycleStatus>>(INITIAL_STATUS_MAP);
+  const [localClaims, setLocalClaims] = useState<LostFoundClaim[]>(() => (isDemoHotel ? INITIAL_CLAIMS : []));
+  const [itemStatuses, setItemStatuses] = useState<Record<string, LostItemLifecycleStatus>>(() =>
+    isDemoHotel ? INITIAL_STATUS_MAP : {},
+  );
   const [releaseClaimId, setReleaseClaimId] = useState<string | null>(null);
   const [reportNoteDrafts, setReportNoteDrafts] = useState<Record<string, string>>({});
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [statusPickerReportId, setStatusPickerReportId] = useState<string | null>(null);
 
+  useEffect(() => {
+    setLocalClaims(isDemoHotel ? INITIAL_CLAIMS : []);
+    setItemStatuses(isDemoHotel ? INITIAL_STATUS_MAP : {});
+  }, [isDemoHotel]);
+
   const rawItems: LostFoundItem[] = lostFoundBackendConnected
     ? (state.lostFound ?? [])
-    : (state.lostFound ?? lostFoundSeed);
+    : isDemoHotel
+      ? (state.lostFound ?? lostFoundSeed)
+      : (state.lostFound ?? []);
   const claims: LostFoundClaim[] = lostFoundBackendConnected
     ? (state.lostFoundClaims ?? [])
     : localClaims;

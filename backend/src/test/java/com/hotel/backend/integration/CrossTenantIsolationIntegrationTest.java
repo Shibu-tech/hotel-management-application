@@ -153,9 +153,10 @@ class CrossTenantIsolationIntegrationTest {
         mockMvc.perform(get("/api/hotels/hotel-beta/rooms"))
                 .andExpect(status().isUnauthorized());
 
+        AuthCookies gmA = login("gm@alpha.test", "AlphaGm#2026");
         AuthCookies fdA = login("fd@alpha.test", "AlphaFd#2026");
 
-        // Hotel A Front Desk CAN read and add rooms in Hotel A
+        // Hotel A Front Desk CAN read rooms in Hotel A, but CANNOT add inventory rooms (GM only -> 403)
         mockMvc.perform(get("/api/hotels/hotel-alpha/rooms").cookie(fdA.auth()))
                 .andExpect(status().isOk());
 
@@ -167,7 +168,22 @@ class CrossTenantIsolationIntegrationTest {
                         .header("X-XSRF-TOKEN", fdA.xsrf().getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(roomReq)))
+                .andExpect(status().isForbidden());
+
+        // Hotel A GM CAN add rooms in Hotel A, CANNOT add rooms in Hotel B
+        mockMvc.perform(post("/api/hotels/hotel-alpha/rooms")
+                        .cookie(gmA.auth(), gmA.xsrf())
+                        .header("X-XSRF-TOKEN", gmA.xsrf().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(roomReq)))
                 .andExpect(status().isCreated());
+
+        mockMvc.perform(post("/api/hotels/hotel-beta/rooms")
+                        .cookie(gmA.auth(), gmA.xsrf())
+                        .header("X-XSRF-TOKEN", gmA.xsrf().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(roomReq)))
+                .andExpect(status().isForbidden());
 
         // Hotel A Front Desk CANNOT read or add rooms in Hotel B
         mockMvc.perform(get("/api/hotels/hotel-beta/rooms").cookie(fdA.auth()))

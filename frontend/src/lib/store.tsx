@@ -16,11 +16,20 @@ import {
 import { CircleCheck } from 'lucide-react';
 import {
   fetchHotelInventory,
-  addHotelRoom,
+  addHotelRoomWithResult,
   deleteHotelRoom,
   addHotelFloor,
   deleteHotelFloor,
 } from '@/lib/hotelRoomsApi';
+import {
+  fetchHotelDishes,
+  createHotelDish,
+  updateHotelDish,
+  toggleHotelDishAvailability,
+  deleteHotelDish,
+} from '@/lib/hotelDishesApi';
+import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
+import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
 import {
   fetchMyGuestReminders,
@@ -44,7 +53,7 @@ import {
   releaseHotelLostFoundClaim,
   updateHotelGuestLostReport,
 } from '@/lib/lostFoundApi';
-import { INITIAL_DINING_CATEGORIES, INITIAL_DINING_MENU } from '@/components/guest/diningData';
+import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
 import type { EventsCelebrationsConfig } from '@/types/demo';
 import type { DiningMenuItem, DietaryType, AllergenType, PortionOption, MenuItemAddon } from '@/types/demo';
@@ -85,11 +94,13 @@ import {
   MANAGER_COMPENSATION_THRESHOLD,
 } from '@/lib/mockData';
 import { afterAdvance, markCheckedOut, type FdResult } from '@/lib/frontDesk';
+import { inferStayNights } from '@/lib/bookings';
 import { seedFrontDeskClaims } from '@/lib/financialClaims';
 import { roleById } from '@/lib/roles';
 import type {
   AuditEvent,
   DemoState,
+  FolioLine,
   Readiness,
   GuestHistoryEntry,
   InAppNotification,
@@ -225,7 +236,7 @@ function seedState(normalize = true): DemoState {
     feed: seedFeed,
     integrations: seedIntegrations,
     revokedRooms: [] as string[],
-    folios: folioSeed,
+    folios: {},
     lostFound: lostFoundSeed,
     theme: 'dark',
     guestThemeOption: 'classic',
@@ -255,7 +266,7 @@ function seedState(normalize = true): DemoState {
     departmentPolicies: seedDepartmentPolicies,
     guestReminders: seedGuestReminders,
     safetyAlerts: seedSafetyAlerts,
-    diningMenu: INITIAL_DINING_MENU,
+    diningMenu: [],
     diningCategories: INITIAL_DINING_CATEGORIES,
     activeDispatcherDept: 'Housekeeping' as DispatcherDepartment,
     customDiningRequests: seedCustomDiningRequests,
@@ -278,7 +289,6 @@ export function getTenantStorageKey(slug?: string): string {
 
 export function seedFreshTenantState(slug: string, name?: string): DemoState {
   const base = seedState(false);
-  const hotelLabel = name || slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   return {
     ...base,
     persona: null,
@@ -292,19 +302,11 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
       executive_viewer: [],
     },
     feed: [],
+    integrations: {},
+    revokedRooms: [],
     notifications: [],
-    auditTrail: [
-      {
-        id: `tenant-init-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        actor: 'Platform Administrator',
-        actorRole: 'Platform Administrator',
-        action: `Fresh Hotel Tenant '${hotelLabel}' initialized with clean operational state.`,
-        category: 'Access',
-        resource: 'Tenant Initialization',
-        outcome: 'success',
-      },
-    ],
+    staffAccounts: [],
+    auditTrail: [],
     bookings: [],
     folios: {},
     lostFound: [],
@@ -313,10 +315,16 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     transactions: [],
     refundRequests: [],
     inspections: [],
+    hotelServices: [],
+    guestPreferences: {},
     guestMessages: [],
     compensationRequests: [],
+    shiftSchedules: [],
+    departmentPolicies: [],
     guestReminders: [],
     safetyAlerts: [],
+    diningMenu: [],
+    diningCategories: [],
     customDiningRequests: [],
     guestCompensationRefundRequests: [],
     guestIncidents: [],
@@ -324,12 +332,14 @@ export function seedFreshTenantState(slug: string, name?: string): DemoState {
     dutyStatusRequests: [],
     guestComplaints: [],
     taskReassignRequests: [],
+    routingRules: [],
     resourceRequests: [],
     shiftHandovers: [],
     customRooms: [],
     customFloors: [],
     removedRoomNos: [],
     removedFloors: [],
+    vipGuests: [],
     frontDesk: {
       rooms: [],
       stays: [],
@@ -380,8 +390,8 @@ interface DemoApi {
   resetTenantToFreshState: (slug: string) => void;
   addFloor: (floor: number, name?: string, wing?: string) => void;
   removeFloor: (floor: number) => void;
-  addRoom: (room: CustomRoomSpec) => void;
-  removeRoom: (roomNo: string) => void;
+  addRoom: (room: CustomRoomSpec) => Promise<{ ok: boolean; error?: string }>;
+  removeRoom: (roomNo: string) => Promise<void>;
   setPersona: (id: RoleId) => void;
   advance: (roleId: RoleId, itemId: string, t: Transition, reason?: string) => void;
   cycleIntegration: (id: string) => void;
@@ -392,12 +402,13 @@ interface DemoApi {
   setGuestThemeOption: (option: GuestThemeOption) => void;
   setActiveDispatcherDept: (dept: DispatcherDepartment) => void;
   submitGuestRequest: (input: GuestRequestInput) => string;
-  placeRoomServiceOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string) => string;
-  placeDiningOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string) => string;
+  placeRoomServiceOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string, taxAmount?: number) => string;
+  placeDiningOrder: (room: string, lines: OrderLine[], note?: string, requestedServiceAt?: string, taxAmount?: number) => string;
   addDiningMenuItem: (item: Omit<DiningMenuItem, 'id'>) => string;
   updateDiningMenuItem: (id: string, updates: Partial<DiningMenuItem>) => void;
   deleteDiningMenuItem: (id: string) => void;
   toggleDiningMenuItemAvailability: (id: string) => void;
+  refreshDiningMenu: () => Promise<void>;
   updateOrderStatus: (orderId: string, status: string, tone?: 'info' | 'warning' | 'success' | 'danger') => void;
   acknowledgeSupervisorTask: (taskId: string) => void;
   rejectFulfillerTask: (taskId: string, reason: string) => void;
@@ -512,6 +523,7 @@ interface DemoApi {
   toggleRoutingRule: (ruleId: string) => void;
   updateStaffAvailability: (staffId: string, availability: 'on_duty' | 'break' | 'off_duty') => void;
   updateStaffCapacity: (staffId: string, maxWorkload: number) => void;
+  syncRegisteredStaffAccounts: (department: DispatcherDepartment, staff: StaffAccount[]) => void;
   /** Department Manager & Duty Manager Operations APIs */
   reviewResourceRequest: (requestId: string, action: 'approve' | 'reject', reviewNotes?: string) => void;
   createResourceRequest: (request: Omit<ResourceRequest, 'id' | 'requestedAt' | 'status'>) => void;
@@ -886,17 +898,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             )),
           ],
           safetyAlerts: saved.safetyAlerts ?? base.safetyAlerts,
-          diningMenu: saved.diningMenu
-            ? [
-                ...saved.diningMenu.map((sd) => {
-                  const baseDish = (base.diningMenu ?? []).find((b) => b.id === sd.id);
-                  return baseDish ? { ...baseDish, ...sd, image: sd.image || baseDish.image } : sd;
-                }),
-                ...((base.diningMenu ?? []).filter(
-                  (bd) => !saved.diningMenu?.some((sd) => sd.id === bd.id),
-                )),
-              ]
-            : base.diningMenu,
+          diningMenu: [],
           diningCategories: saved.diningCategories ?? base.diningCategories,
           activeDispatcherDept: saved.activeDispatcherDept ?? base.activeDispatcherDept ?? 'Housekeeping',
           customDiningRequests: saved.customDiningRequests ?? base.customDiningRequests,
@@ -929,6 +931,8 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         };
         const migratedState = migrateOperationalReferences(mergedState);
         setStoredState(migratedState);
+      } else if (initialSlug !== 'grand-adp') {
+        setStoredState(seedFreshTenantState(initialSlug, initialName));
       }
     } catch {
       /* corrupted or unavailable storage: fall back to seed data */
@@ -976,6 +980,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           cleaningCategory: r.cleaningCategory,
           vip: r.vip,
           pin: r.pin,
+          idDocType: r.idDocType,
+          idDocNumber: r.idDocNumber,
+          idVerified: r.idVerified,
+          earlyCheckIn: r.earlyCheckIn,
+          earlyCheckInFee: r.earlyCheckInFee,
         }));
 
         const backendFloors: CustomFloorInfo[] = Object.values(inv.floorInfo || {}).map((f) => ({
@@ -1025,25 +1034,31 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             );
 
             if (hasActiveBackendStay) {
-              const parsedNights = parseInt(String(br.duration || '').replace(/\D+/g, ''), 10);
+              const parsedNights = inferStayNights(br.duration, br.checkInDate, br.checkOutDate, 1);
               const nextStatus = br.occupied ? ('in_house' as const) : ('expected' as const);
               if (activeIdx >= 0) {
                 const existing = staysCopy[activeIdx];
                 staysCopy[activeIdx] = {
                   ...existing,
                   guest: br.guestName?.trim() || existing.guest,
-                  guestPhone: br.guestPhone ?? existing.guestPhone,
-                  guestEmail: br.guestEmail ?? existing.guestEmail,
+                  guestPhone: (br.guestPhone && br.guestPhone.trim()) || existing.guestPhone,
+                  guestEmail: (br.guestEmail && br.guestEmail.trim()) || existing.guestEmail,
                   bookingRef: br.bookingRef ?? existing.bookingRef,
                   roomType: br.typeFull || br.typeTag || existing.roomType,
                   arrival: br.checkInDate || existing.arrival,
                   departure: br.checkOutDate || existing.departure,
+                  nights: parsedNights,
                   vip: br.vip ?? existing.vip,
                   vipTier: br.vipTier ?? existing.vipTier,
                   accessPin: br.pin ?? existing.accessPin,
+                  idDocType: br.idDocType ?? existing.idDocType,
+                  idDocNumber: br.idDocNumber ?? existing.idDocNumber,
+                  earlyCheckIn: br.earlyCheckIn
+                    ? { fee: br.earlyCheckInFee || 1500, status: 'approved' }
+                    : existing.earlyCheckIn,
                   status: nextStatus,
-                  preCheckIn: br.occupied ? 'verified' : existing.preCheckIn,
-                  idChecked: br.occupied ? true : existing.idChecked,
+                  preCheckIn: br.idVerified || br.occupied ? 'verified' : existing.preCheckIn,
+                  idChecked: Boolean(br.idVerified || br.occupied || existing.idChecked),
                 };
               } else {
                 staysCopy.unshift({
@@ -1056,13 +1071,18 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   roomType: br.typeFull || br.typeTag || 'Deluxe King',
                   arrival: br.checkInDate || 'Today',
                   departure: br.checkOutDate || 'Tomorrow',
-                  nights: Number.isFinite(parsedNights) && parsedNights > 0 ? parsedNights : 2,
+                  nights: parsedNights,
                   status: nextStatus,
                   vip: Boolean(br.vip),
                   vipTier: br.vipTier,
-                  guests: br.guestsCount ?? 2,
-                  preCheckIn: br.occupied ? 'verified' : 'none',
-                  idChecked: Boolean(br.occupied),
+                  guests: br.guestsCount ?? 1,
+                  preCheckIn: br.idVerified || br.occupied ? 'verified' : 'none',
+                  idChecked: Boolean(br.idVerified || br.occupied),
+                  idDocType: br.idDocType,
+                  idDocNumber: br.idDocNumber,
+                  earlyCheckIn: br.earlyCheckIn
+                    ? { fee: br.earlyCheckInFee || 1500, status: 'approved' }
+                    : undefined,
                   paid: 0,
                   cardMask: '****',
                   accessPin: br.pin,
@@ -1070,12 +1090,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               }
             } else if (!br.guestName && !br.guestPhone && !br.guestEmail && activeIdx >= 0) {
               // Backend room is vacant and contact cleared -> mark stale local active stay checked out
+              const prevStay = staysCopy[activeIdx];
+              const existingFolio = prev.folios?.[br.no] ?? [];
               staysCopy[activeIdx] = {
-                ...staysCopy[activeIdx],
+                ...prevStay,
                 status: 'checked_out',
                 guestEmail: undefined,
                 guestPhone: undefined,
                 accessPin: undefined,
+                ...(existingFolio.length > 0 && !prevStay.folioHistory
+                  ? { folioHistory: existingFolio.map((l) => ({ ...l, paid: true })) }
+                  : {}),
               };
             }
           }
@@ -1093,10 +1118,59 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         );
         const nextRevoked = (prev.revokedRooms ?? []).filter((rNo) => !occupiedBackendRooms.has(rNo));
 
+        const nextFolios: Record<string, FolioLine[]> = {};
+        for (const br of backendRooms) {
+          const badge = String(br.badgeStatus || '');
+          const hasActiveBackendStay = Boolean(br.occupied) || (badge === 'EXPECTED' && Boolean(br.guestName));
+          if (!hasActiveBackendStay) continue;
+          const existingLines = prev.folios?.[br.no] ?? [];
+          const numericBalance = parseFloat(String(br.folioBalance || '').replace(/[^0-9.]/g, ''));
+          const existingUnpaidSum =
+            Math.round(
+              existingLines
+                .filter((l) => !l.paid)
+                .reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0) * 100,
+            ) / 100;
+          const keepPartialPaid =
+            existingLines.some((l) => l.paid) &&
+            Number.isFinite(numericBalance) &&
+            Math.abs(existingUnpaidSum - numericBalance) <= 0.01;
+
+          if (keepPartialPaid) {
+            nextFolios[br.no] = existingLines;
+            continue;
+          }
+
+          if (Number.isFinite(numericBalance) && numericBalance > 0) {
+            const stayNights = inferStayNights(br.duration, br.checkInDate, br.checkOutDate, 1);
+            const earlyFee = br.earlyCheckIn ? Number(br.earlyCheckInFee || 1500) : 0;
+            const roomCharge = Math.max(0, Math.round((numericBalance - earlyFee) * 100) / 100);
+            const items: FolioLine[] = [];
+            if (roomCharge > 0) {
+              items.push({
+                id: `be-folio-${br.no}`,
+                label: `${br.typeFull || br.typeTag || 'Room'} (${stayNights} night${stayNights === 1 ? '' : 's'}) · Room Tariff`,
+                amount: roomCharge,
+                date: br.checkInDate || 'Check-In',
+              });
+            }
+            if (earlyFee > 0) {
+              items.push({
+                id: `be-early-${br.no}`,
+                label: 'Early Check-In Fee',
+                amount: earlyFee,
+                date: br.checkInDate || 'Check-In',
+              });
+            }
+            nextFolios[br.no] = items;
+          }
+        }
+
         if (currentHotelSlug !== 'grand-adp') {
           return {
             ...prev,
             revokedRooms: nextRevoked,
+            folios: nextFolios,
             customRooms: backendRooms,
             customFloors: backendFloors,
             frontDesk: reconcileFrontDesk(prev.frontDesk, false),
@@ -1106,12 +1180,126 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         return {
           ...prev,
           revokedRooms: nextRevoked,
+          folios: nextFolios,
           customRooms: backendRooms.length > 0 ? backendRooms : prev.customRooms,
           customFloors: backendFloors.length > 0 ? backendFloors : prev.customFloors,
           frontDesk: backendRooms.length > 0 ? reconcileFrontDesk(prev.frontDesk, true) : prev.frontDesk,
         };
       });
     });
+  }, [hydrated, currentHotelSlug, setState]);
+
+  // Synchronize dining dishes from PostgreSQL backend for current hotel tenant
+  useEffect(() => {
+    if (!hydrated || !currentHotelSlug) return;
+    let isMounted = true;
+    fetchHotelDishes(currentHotelSlug).then((dishes) => {
+      if (!isMounted || !dishes) return;
+      setState((prev) => ({
+        ...prev,
+        diningMenu: dishes,
+      }));
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [hydrated, currentHotelSlug, setState]);
+
+  // Synchronize VIP guest registry & preferences from PostgreSQL backend
+  useEffect(() => {
+    if (!hydrated || !currentHotelSlug) return;
+    let isMounted = true;
+    fetchHotelVipGuests(currentHotelSlug)
+      .then((vips) => {
+        if (!isMounted || !Array.isArray(vips)) return;
+        setState((prev) => {
+          const stays = [...(prev.frontDesk?.stays ?? [])];
+          for (const v of vips) {
+            const matchIdx = stays.findIndex(
+              (st) =>
+                (v.stayRef && st.bookingRef === v.stayRef) ||
+                (v.roomNumber && st.room === v.roomNumber && st.status !== 'checked_out'),
+            );
+            if (matchIdx >= 0) {
+              const cur = stays[matchIdx];
+              stays[matchIdx] = {
+                ...cur,
+                vip: true,
+                vipTier: v.vipTag || 'VIP',
+                memberCode: v.memberCode || cur.memberCode,
+                preferencesSummary: v.roomPreferences || cur.preferencesSummary,
+                dietarySummary: v.foodPreferences || cur.dietarySummary,
+                milestone: v.notes || cur.milestone,
+                gmStatus: v.gmProtocol || cur.gmStatus,
+                verifiedBy: v.verifiedBy || cur.verifiedBy,
+              };
+            } else if (v.status === 'CHECKED_OUT' && v.roomNumber) {
+              const alreadyHistory = stays.some(
+                (st) =>
+                  st.status === 'checked_out' &&
+                  ((v.stayRef && st.bookingRef === v.stayRef) ||
+                    (st.room === v.roomNumber && st.guest.toLowerCase() === v.guestName.toLowerCase())),
+              );
+              if (!alreadyHistory) {
+                const parsedNights = inferStayNights(v.duration, v.checkInDate, v.checkOutDate, 1);
+                const amt = parseFloat(String(v.folioBalance || '').replace(/[^0-9.]/g, ''));
+                stays.push({
+                  id: `be-vip-out-${v.id ?? v.memberCode}`,
+                  room: v.roomNumber,
+                  guest: v.guestName,
+                  guestPhone: v.guestPhone,
+                  guestEmail: v.guestEmail,
+                  bookingRef: v.stayRef || v.memberCode,
+                  roomType: v.typeFull || v.typeTag || 'Room',
+                  arrival: v.checkInDate || 'Check-In',
+                  departure: v.checkOutDate || 'Checked Out',
+                  nights: parsedNights,
+                  status: 'checked_out',
+                  vip: true,
+                  vipTier: v.vipTag || 'VIP',
+                  memberCode: v.memberCode,
+                  preferencesSummary: v.roomPreferences,
+                  dietarySummary: v.foodPreferences,
+                  milestone: v.notes,
+                  verifiedBy: v.verifiedBy,
+                  preCheckIn: 'verified',
+                  idChecked: true,
+                  paid: Number.isFinite(amt) ? amt : 0,
+                  cardMask: '••••',
+                  ...(Number.isFinite(amt) && amt > 0
+                    ? {
+                        folioHistory: [
+                          {
+                            id: `be-vip-fo-${v.id ?? v.memberCode}`,
+                            label: `${v.typeFull || 'VIP Stay'} (${parsedNights} night${parsedNights === 1 ? '' : 's'}) · Settled`,
+                            amount: amt,
+                            date: v.checkOutDate || 'Checked Out',
+                            paid: true,
+                            paidAt: v.checkOutDate || 'Checked Out',
+                          },
+                        ],
+                      }
+                    : {}),
+                });
+              }
+            }
+          }
+          return {
+            ...prev,
+            vipGuests: vips,
+            frontDesk: {
+              ...prev.frontDesk,
+              stays,
+            },
+          };
+        });
+      })
+      .catch(() => {
+        // Offline / unauthenticated state skips VIP sync cleanly
+      });
+    return () => {
+      isMounted = false;
+    };
   }, [hydrated, currentHotelSlug, setState]);
 
   // Keep the whole site on one theme: mirror it onto <html data-theme> and class.
@@ -2316,8 +2504,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   );
 
   const placeRoomServiceOrder = useCallback<DemoApi['placeRoomServiceOrder']>(
-    (room, lines, note, requestedServiceAt) => {
-      const total = Math.round(lines.reduce((sum, l) => sum + l.price * l.qty, 0) * 100) / 100;
+    (room, lines, note, requestedServiceAt, taxAmount = 0) => {
+      const normalizedTax = Math.round(Math.max(0, taxAmount) * 100) / 100;
+      const total = Math.round((lines.reduce((sum, l) => sum + l.price * l.qty, 0) + normalizedTax) * 100) / 100;
       const ref = nextRef('FB', room);
       const id = uid();
       const createdAt = new Date().toISOString();
@@ -2360,18 +2549,64 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }));
 
       notify(`Dining order placed · Reference ${ref}`);
-      scheduleLifecycle('department_dispatcher', id, ref, `Dining ${ref}`, ORDER_LIFECYCLE);
+
+      // Persist order to PostgreSQL guest_orders and add finalAmount to room folio_balance
+      const orderPayload = {
+        roomNumber: room,
+        orderRef: ref,
+        items: lines.map((l) => ({
+          dishId: l.itemId,
+          name: l.name,
+          qty: l.qty,
+          price: l.price,
+        })),
+        taxAmount: normalizedTax,
+        notes: note,
+        requestedServiceAt,
+      };
+      placeGuestDiningOrderWithResult(orderPayload)
+        .then(async (guestResult) => {
+          if (guestResult.order) return guestResult;
+          if (currentHotelSlug) {
+            const staffResult = await placeHotelRoomOrderWithResult(currentHotelSlug, orderPayload);
+            if (staffResult.order) return staffResult;
+            return guestResult.status && guestResult.status !== 401 ? guestResult : staffResult;
+          }
+          return guestResult;
+        })
+        .then((result) => {
+          const savedOrder = result.order;
+          if (!savedOrder) {
+            const detail = result.error
+              ? `${result.status ? `HTTP ${result.status}: ` : ''}${result.error}`
+              : 'backend /orders endpoint unreachable or unauthenticated';
+            console.error('[placeRoomServiceOrder] Failed to persist order to DB:', detail, orderPayload);
+            notify(`Order ${ref} kept locally — failed to save to database (${detail}).`);
+            return;
+          }
+          if (savedOrder.updatedRoomFolioBalance) {
+            setState((prev) => ({
+              ...prev,
+              customRooms: (prev.customRooms ?? []).map((cr) =>
+                cr.no === room
+                  ? { ...cr, folioBalance: savedOrder.updatedRoomFolioBalance ?? cr.folioBalance }
+                  : cr,
+              ),
+            }));
+          }
+        });
+
       return ref;
     },
-    [notify, scheduleLifecycle, state.diningMenu],
+    [currentHotelSlug, notify, state.diningMenu],
   );
 
   const placeDiningOrder = placeRoomServiceOrder;
 
   const addDiningMenuItem = useCallback<DemoApi['addDiningMenuItem']>(
     (item) => {
-      const id = `din-${Date.now().toString().slice(-6)}`;
-      const newItem: DiningMenuItem = { ...item, id };
+      const tempId = `din-${Date.now().toString().slice(-6)}`;
+      const newItem: DiningMenuItem = { ...item, id: tempId };
       setState((prev) => ({
         ...prev,
         diningMenu: [newItem, ...(prev.diningMenu ?? [])],
@@ -2385,10 +2620,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ...prev.feed,
         ].slice(0, 30),
       }));
-      notify(`Dish "${newItem.name}" added to Dining menu`);
-      return id;
+
+      createHotelDish(currentHotelSlug, item).then((saved) => {
+        if (saved) {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).map((d) => (d.id === tempId ? saved : d)),
+          }));
+          notify(`Dish "${saved.name}" saved to database`);
+        } else {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).filter((d) => d.id !== tempId),
+          }));
+          notify(`Failed to save "${item.name}" to database`);
+        }
+      });
+
+      return tempId;
     },
-    [notify],
+    [currentHotelSlug, notify],
   );
 
   const updateDiningMenuItem = useCallback<DemoApi['updateDiningMenuItem']>(
@@ -2399,9 +2650,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           item.id === id ? { ...item, ...updates } : item,
         ),
       }));
-      notify('Dish details updated');
+      updateHotelDish(currentHotelSlug, id, updates).then((saved) => {
+        if (saved) {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).map((d) => (d.id === id ? saved : d)),
+          }));
+          notify('Dish details updated in database');
+        } else {
+          notify('Failed to update dish in database');
+        }
+      });
     },
-    [notify],
+    [currentHotelSlug, notify],
   );
 
   const deleteDiningMenuItem = useCallback<DemoApi['deleteDiningMenuItem']>(
@@ -2410,9 +2671,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ...prev,
         diningMenu: (prev.diningMenu ?? []).filter((item) => item.id !== id),
       }));
-      notify('Dish removed from menu');
+      deleteHotelDish(currentHotelSlug, id).then((ok) => {
+        if (ok) {
+          notify('Dish removed from database');
+        } else {
+          fetchHotelDishes(currentHotelSlug).then((dishes) => {
+            if (dishes) {
+              setState((prev) => ({ ...prev, diningMenu: dishes }));
+            }
+          });
+          notify('Failed to remove dish from database');
+        }
+      });
     },
-    [notify],
+    [currentHotelSlug, notify],
   );
 
   const toggleDiningMenuItemAvailability = useCallback<DemoApi['toggleDiningMenuItemAvailability']>(
@@ -2423,9 +2695,28 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           item.id === id ? { ...item, isAvailable: !item.isAvailable } : item,
         ),
       }));
+      toggleHotelDishAvailability(currentHotelSlug, id).then((saved) => {
+        if (saved) {
+          setState((prev) => ({
+            ...prev,
+            diningMenu: (prev.diningMenu ?? []).map((d) => (d.id === id ? saved : d)),
+          }));
+        }
+      });
     },
-    [],
+    [currentHotelSlug],
   );
+
+  const refreshDiningMenu = useCallback(async () => {
+    if (!currentHotelSlug) return;
+    const dishes = await fetchHotelDishes(currentHotelSlug);
+    if (dishes) {
+      setState((prev) => ({
+        ...prev,
+        diningMenu: dishes,
+      }));
+    }
+  }, [currentHotelSlug]);
 
   const updateOrderStatus = useCallback<DemoApi['updateOrderStatus']>(
     (orderId, status, tone) => {
@@ -4211,6 +4502,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       notify(`Test task injected into ${department} queue (${testRef})`);
     },
     [notify, recordAuditEvent],
+  );
+
+  const syncRegisteredStaffAccounts = useCallback<DemoApi['syncRegisteredStaffAccounts']>(
+    (department, staff) => {
+      setState((prev) => {
+        const matchesDept = (deptStr: string) => {
+          const d = (deptStr || '').toLowerCase();
+          if (department === 'Food & Beverages') {
+            return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
+          }
+          if (department === 'Housekeeping') return d.includes('house');
+          if (department === 'Wellness') return d.includes('spa') || d.includes('wellness');
+          if (department === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
+          return false;
+        };
+        const others = (prev.staffAccounts ?? []).filter((s) => !matchesDept(s.department));
+        return {
+          ...prev,
+          staffAccounts: [...others, ...staff],
+        };
+      });
+    },
+    [],
   );
 
   const updateStaffCapacity = useCallback<DemoApi['updateStaffCapacity']>(
@@ -6927,7 +7241,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const key = getTenantStorageKey(slug);
       const raw = window.localStorage.getItem(key);
       if (raw) {
-        setStoredState(JSON.parse(raw));
+        const parsed = JSON.parse(raw) as Partial<DemoState>;
+        if (slug !== 'grand-adp') {
+          const freshBase = seedFreshTenantState(slug, label);
+          setStoredState({ ...freshBase, ...parsed });
+        } else {
+          setStoredState(parsed as DemoState);
+        }
       } else if (slug !== 'grand-adp') {
         const fresh = seedFreshTenantState(slug, label);
         setStoredState(fresh);
@@ -7006,19 +7326,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     notify(`Floor ${floor} removed from inventory`);
   }, [notify, setState, currentHotelSlug]);
 
-  const addRoom = useCallback((room: CustomRoomSpec) => {
-    addHotelRoom(currentHotelSlug, {
-      roomNumber: room.no,
-      floor: room.floor,
-      typeTag: room.typeTag,
-      typeFull: room.typeFull,
-      readiness: room.readiness,
-      occupied: room.occupied,
-      guestName: room.guestName,
-      guestPhone: room.guestPhone,
-      guestEmail: room.guestEmail,
-      pin: room.pin,
-    });
+  const addRoom = useCallback(async (room: CustomRoomSpec): Promise<{ ok: boolean; error?: string }> => {
+    if (currentHotelSlug) {
+      const res = await addHotelRoomWithResult(currentHotelSlug, {
+        roomNumber: room.no,
+        floor: room.floor,
+        typeTag: room.typeTag,
+        typeFull: room.typeFull,
+        readiness: room.readiness,
+        occupied: room.occupied,
+        guestName: room.guestName,
+        guestPhone: room.guestPhone,
+        guestEmail: room.guestEmail,
+        pin: room.pin,
+      });
+      if (!res.ok) {
+        return res;
+      }
+    }
     setState((prev) => {
       const existingCustom = prev.customRooms ?? [];
       const updatedCustom = existingCustom.some((r) => r.no === room.no)
@@ -7061,10 +7386,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       };
     });
     notify(`Room ${room.no} (${room.typeFull}) added on Floor ${room.floor}`);
+    return { ok: true };
   }, [notify, setState, currentHotelSlug]);
 
-  const removeRoom = useCallback((roomNo: string) => {
-    deleteHotelRoom(currentHotelSlug, roomNo);
+  const removeRoom = useCallback(async (roomNo: string): Promise<void> => {
+    if (currentHotelSlug) {
+      await deleteHotelRoom(currentHotelSlug, roomNo);
+    }
     setState((prev) => {
       const updatedRemoved = Array.from(new Set([...(prev.removedRoomNos ?? []), roomNo]));
       const updatedCustom = (prev.customRooms ?? []).filter((r) => r.no !== roomNo);
@@ -7921,6 +8249,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateDiningMenuItem,
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
+      refreshDiningMenu,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,
@@ -7979,6 +8308,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleRoutingRule,
       updateStaffAvailability,
       updateStaffCapacity,
+      syncRegisteredStaffAccounts,
       reviewResourceRequest,
       createResourceRequest,
       submitShiftHandover,
@@ -8059,6 +8389,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       updateDiningMenuItem,
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
+      refreshDiningMenu,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,
@@ -8117,6 +8448,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleRoutingRule,
       updateStaffAvailability,
       updateStaffCapacity,
+      syncRegisteredStaffAccounts,
       reviewResourceRequest,
       createResourceRequest,
       submitShiftHandover,

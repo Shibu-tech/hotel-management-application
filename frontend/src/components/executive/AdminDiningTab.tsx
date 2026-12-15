@@ -23,7 +23,6 @@ import {
 import { useDemo } from '@/lib/store';
 import {
   INITIAL_DINING_CATEGORIES,
-  INITIAL_DINING_MENU,
   COMMON_ALLERGENS,
 } from '@/components/guest/diningData';
 import type {
@@ -78,9 +77,7 @@ export function AdminDiningTab() {
     ? state.diningCategories
     : INITIAL_DINING_CATEGORIES;
 
-  const menu: DiningMenuItem[] = state.diningMenu && state.diningMenu.length > 0
-    ? state.diningMenu
-    : INITIAL_DINING_MENU;
+  const menu: DiningMenuItem[] = state.diningMenu ?? [];
 
   // Filtered menu
   const filteredMenu = useMemo(() => {

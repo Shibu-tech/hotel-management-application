@@ -56,9 +56,16 @@ import { RoomsPanel } from '@/components/frontdesk/RoomsPanel';
 import { StaysPanel } from '@/components/frontdesk/StaysPanel';
 import { GuestRemindersPanel, type ReminderTab } from '@/components/frontdesk/GuestRemindersPanel';
 import { VipPreviewPanel } from '@/components/frontdesk/VipPreviewPanel';
+import type { FocusedVipTarget } from '@/components/vip/VipGuestsBoard';
 import { FrontDeskPoliciesPanel } from '@/components/frontdesk/FrontDeskPoliciesPanel';
 import { FrontDeskMobileDashboard } from '@/components/frontdesk/FrontDeskMobileDashboard';
 import { CountUp, spotlight } from '@/lib/gestures';
+import {
+  fetchHotelFrontDeskRequests,
+  fetchHotelNotifications,
+  isFrontDeskRequestDone,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -108,6 +115,7 @@ export function FrontDeskConsole({
     updateGuestReminder,
     updateGuestReminderStatus,
   } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [localZoomed, setLocalZoomed] = useState(false);
   const isZoomed = controlledZoomed ?? localZoomed;
   const handleToggleZoom = onToggleZoom ?? (() => setLocalZoomed((z) => !z));
@@ -119,10 +127,13 @@ export function FrontDeskConsole({
   const [reminderTabTrigger, setReminderTabTrigger] = useState(0);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
   const [notificationsDrawerOpen, setNotificationsDrawerOpen] = useState(false);
+  const [focusedVip, setFocusedVip] = useState<FocusedVipTarget | null>(null);
   const [pill, setPill] = useState({ left: 0, width: 0 });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileActivityOpen, setMobileActivityOpen] = useState(false);
   const [mobileActivityCollapsed, setMobileActivityCollapsed] = useState(true);
+  const [dbRequestsCount, setDbRequestsCount] = useState<number>(0);
+  const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState<number>(0);
   const refs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const prev = useRef(0);
 
@@ -343,6 +354,45 @@ export function FrontDeskConsole({
     setRingingReminderIds((prev) => prev.filter((itemId) => itemId !== id));
   };
 
+  useEffect(() => {
+    const slug = currentHotelSlug || 'grand-adp';
+    let active = true;
+    const syncCount = async () => {
+      const [reqsResult, notifsResult] = await Promise.allSettled([
+        fetchHotelFrontDeskRequests(slug),
+        fetchHotelNotifications(slug),
+      ]);
+      if (!active) return;
+
+      const reqs = reqsResult.status === 'fulfilled' ? reqsResult.value : null;
+      if (reqs) {
+        setDbRequestsCount(reqs.filter((r) => !isFrontDeskRequestDone(r.status)).length);
+      }
+
+      let notifCount = 0;
+      if (notifsResult.status === 'fulfilled') {
+        notifCount = notifsResult.value.length;
+      } else if (reqs) {
+        notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
+      }
+      setDbUnreadNotifCount(notifCount);
+      window.dispatchEvent(new CustomEvent('fd-unread-count', { detail: notifCount }));
+    };
+    void syncCount();
+    const onNotifSync = () => {
+      void syncCount();
+    };
+    window.addEventListener('fd-notifications-updated', onNotifSync);
+    const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onNotifSync);
+    const timer = window.setInterval(onNotifSync, 3000);
+    return () => {
+      active = false;
+      window.removeEventListener('fd-notifications-updated', onNotifSync);
+      unsubscribeStream();
+      window.clearInterval(timer);
+    };
+  }, [currentHotelSlug]);
+
   const { stays = [], rooms = [], complaints = [] } = state.frontDesk ?? {};
   const queue = state.items.front_desk_coordinator ?? [];
   const arrivals = stays.filter((st) => st.status === 'expected');
@@ -356,18 +406,20 @@ export function FrontDeskConsole({
   ).length;
   const claims = queue.filter((i) => i.category === 'lost_found' && !isDone(i));
   const lostFoundBadgeCount = lostFoundBackendConnected ? pendingLfClaims + openLfReports : claims.length;
-  const vipCount = stays.filter((s) => s.vip).length;
+  const vipCount = stays.filter((s) => s.vip && s.status !== 'checked_out').length;
   const pendingReminders = (state.guestReminders ?? []).filter((r) => r.status === 'pending');
+
+  const notifBadgeCount = dbUnreadNotifCount;
 
   const counts: Record<TabId, { n: number; alert: boolean }> = {
     dashboard: { n: 0, alert: false },
     stays: { n: arrivals.length, alert: arrivals.some((a) => !a.idChecked) },
     vip: { n: vipCount, alert: false },
     rooms: { n: rooms.filter((r) => r.readiness === 'dirty').length, alert: false },
-    requests: { n: actionable.length, alert: actionable.length > 0 },
+    requests: { n: dbRequestsCount, alert: dbRequestsCount > 0 },
     lostfound: { n: lostFoundBadgeCount, alert: lostFoundBadgeCount > 0 },
     reminders: { n: pendingReminders.length, alert: Boolean(ringingReminder) },
-    notifications: { n: 3, alert: true },
+    notifications: { n: notifBadgeCount, alert: notifBadgeCount > 0 },
     profile: { n: 0, alert: false },
     policies: { n: 0, alert: false },
   };
@@ -382,7 +434,7 @@ export function FrontDeskConsole({
   }> = [
     {
       label: 'New Submissions',
-      value: queue.filter((i) => i.status === 'Received' || i.status === 'New').length || 2,
+      value: dbRequestsCount,
       note: 'Awaiting review',
       icon: Inbox,
       tab: 'requests',
@@ -390,7 +442,7 @@ export function FrontDeskConsole({
     },
     {
       label: 'Pending Requests',
-      value: queue.filter((i) => !isDone(i) && !i.complaintId && !i.isEventRequest).length || 3,
+      value: dbRequestsCount,
       note: 'Active service tickets',
       icon: Layers,
       tab: 'requests',
@@ -398,7 +450,7 @@ export function FrontDeskConsole({
     },
     {
       label: 'Open Complaints',
-      value: queue.filter((i) => (i.complaintId || /^(?:GC|CMP)-/.test(i.ref ?? '')) && !isDone(i)).length || 1,
+      value: queue.filter((i) => (i.complaintId || /^(?:GC|CMP)-/.test(i.ref ?? '')) && !isDone(i)).length,
       note: 'Service recovery queue',
       icon: CircleAlert,
       tab: 'requests',
@@ -406,7 +458,7 @@ export function FrontDeskConsole({
     },
     {
       label: 'Upcoming Events',
-      value: queue.filter((i) => i.isEventRequest && !isDone(i)).length || 1,
+      value: queue.filter((i) => i.isEventRequest && !isDone(i)).length,
       note: 'Banquet & celebrations',
       icon: Calendar,
       tab: 'requests',
@@ -414,7 +466,7 @@ export function FrontDeskConsole({
     },
     {
       label: 'Overdue Cases',
-      value: queue.filter((i) => !isDone(i) && (i.chip?.toLowerCase().includes('overdue') || i.meta?.toLowerCase().includes('overdue'))).length || 1,
+      value: queue.filter((i) => !isDone(i) && (i.chip?.toLowerCase().includes('overdue') || i.meta?.toLowerCase().includes('overdue'))).length,
       note: 'Breached SLA response',
       icon: Clock,
       tab: 'requests',
@@ -422,7 +474,7 @@ export function FrontDeskConsole({
     },
     {
       label: 'Upcoming Reminders',
-      value: remindersBackendConnected ? pendingReminders.length : (pendingReminders.length || 2),
+      value: remindersBackendConnected ? pendingReminders.length : isDemoHotel ? (pendingReminders.length || 2) : pendingReminders.length,
       note: 'Manual guest alarms',
       icon: Bell,
       tab: 'reminders',
@@ -774,12 +826,30 @@ export function FrontDeskConsole({
                 {/* Stays Section - on desktop, default/dashboard falls back to Stays */}
                 {(tab === 'stays' || tab === 'dashboard') && (
                   <div className={tab === 'dashboard' ? 'hidden lg:block' : 'block'}>
-                    <StaysPanel initialFilter={staysFilter} />
+                    <StaysPanel
+                      initialFilter={staysFilter}
+                      onOpenVipProfile={(stay) => {
+                        setFocusedVip({ stayId: stay.id, room: stay.room, guest: stay.guest });
+                        handleNavigate('vip');
+                      }}
+                    />
                   </div>
                 )}
-                {tab === 'vip' && <VipPreviewPanel onSwitchTab={(t) => handleNavigate(t as TabId)} />}
+                {tab === 'vip' && (
+                  <VipPreviewPanel
+                    onSwitchTab={(t) => handleNavigate(t as TabId)}
+                    initialFocusedVip={focusedVip}
+                    onClearFocusedVip={() => setFocusedVip(null)}
+                  />
+                )}
                 {tab === 'rooms' && <RoomsPanel />}
-                {tab === 'requests' && <RequestsPanel initialCategory={reqCategory} initialSourceTab={reqSourceTab} />}
+                {tab === 'requests' && (
+                  <RequestsPanel
+                    initialCategory={reqCategory}
+                    initialSourceTab={reqSourceTab}
+                    onRequestsCountChange={setDbRequestsCount}
+                  />
+                )}
                 {tab === 'lostfound' && (
                   <FrontDeskLostFoundPanel
                     onOpenRequests={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}

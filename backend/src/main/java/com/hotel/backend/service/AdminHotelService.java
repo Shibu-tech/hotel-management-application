@@ -12,9 +12,16 @@ import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.FrontDeskNotificationRepository;
+import com.hotel.backend.repository.FrontDeskRequestCategoryRepository;
+import com.hotel.backend.repository.FrontDeskRequestRepository;
+import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.repository.VipGuestRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +41,14 @@ public class AdminHotelService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final RoomRepository roomRepository;
+    private final RoomTypeRepository roomTypeRepository;
+    private final GuestIdTypeRepository guestIdTypeRepository;
+    private final RoomServiceRequestRepository roomServiceRequests;
     private final FloorRepository floorRepository;
+    private final VipGuestRepository vipGuestRepository;
+    private final FrontDeskRequestRepository frontDeskRequestRepository;
+    private final FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository;
+    private final FrontDeskNotificationRepository frontDeskNotificationRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -42,13 +56,27 @@ public class AdminHotelService {
             UserRepository userRepository,
             DepartmentRepository departmentRepository,
             RoomRepository roomRepository,
+            RoomTypeRepository roomTypeRepository,
+            GuestIdTypeRepository guestIdTypeRepository,
+            RoomServiceRequestRepository roomServiceRequests,
             FloorRepository floorRepository,
+            VipGuestRepository vipGuestRepository,
+            FrontDeskRequestRepository frontDeskRequestRepository,
+            FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository,
+            FrontDeskNotificationRepository frontDeskNotificationRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.roomRepository = roomRepository;
+        this.roomTypeRepository = roomTypeRepository;
+        this.guestIdTypeRepository = guestIdTypeRepository;
+        this.roomServiceRequests = roomServiceRequests;
         this.floorRepository = floorRepository;
+        this.vipGuestRepository = vipGuestRepository;
+        this.frontDeskRequestRepository = frontDeskRequestRepository;
+        this.frontDeskRequestCategoryRepository = frontDeskRequestCategoryRepository;
+        this.frontDeskNotificationRepository = frontDeskNotificationRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -60,7 +88,8 @@ public class AdminHotelService {
     }
 
     /**
-     * Dynamically creates a new hotel tenant AND provisions its initial GENERAL_MANAGER
+     * Dynamically creates a new hotel tenant AND provisions its initial
+     * GENERAL_MANAGER
      * atomically in a single @Transactional operation.
      */
     @Transactional
@@ -129,7 +158,14 @@ public class AdminHotelService {
     public void deleteHotel(Long hotelId) {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
+        roomServiceRequests.deleteByHotelId(hotelId);
+        frontDeskNotificationRepository.deleteByHotelId(hotelId);
+        frontDeskRequestRepository.deleteByHotelId(hotelId);
+        frontDeskRequestCategoryRepository.deleteByHotelId(hotelId);
+        vipGuestRepository.deleteByHotelId(hotelId);
         roomRepository.deleteByHotelId(hotelId);
+        roomTypeRepository.deleteByHotelId(hotelId);
+        guestIdTypeRepository.deleteByHotelId(hotelId);
         floorRepository.deleteByHotelId(hotelId);
         userRepository.deleteByHotelId(hotelId);
         departmentRepository.deleteByHotelId(hotelId);
@@ -145,7 +181,8 @@ public class AdminHotelService {
         hotel.setActive(nextActive);
         Hotel updated = hotelRepository.save(hotel);
 
-        // If suspending hotel, immediately invalidate active sessions of all staff belonging to this hotel
+        // If suspending hotel, immediately invalidate active sessions of all staff
+        // belonging to this hotel
         if (!nextActive) {
             List<User> hotelUsers = userRepository.findByHotelId(hotelId);
             for (User u : hotelUsers) {
@@ -164,9 +201,10 @@ public class AdminHotelService {
         User gm = userRepository.findFirstByHotelIdAndRole(hotel.getId(), Role.GENERAL_MANAGER)
                 .orElseThrow(() -> new ResourceNotFoundException("General Manager not found for hotel id: " + hotelId));
 
-        String tempPass = (request != null && request.getTemporaryPassword() != null && !request.getTemporaryPassword().isBlank())
-                ? request.getTemporaryPassword()
-                : generateSecureTempPassword(12);
+        String tempPass = (request != null && request.getTemporaryPassword() != null
+                && !request.getTemporaryPassword().isBlank())
+                        ? request.getTemporaryPassword()
+                        : generateSecureTempPassword(12);
 
         gm.setPassword(passwordEncoder.encode(tempPass));
         gm.setMustChangePassword(true);

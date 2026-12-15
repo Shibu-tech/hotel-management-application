@@ -1,5 +1,7 @@
 'use client';
 
+import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+
 import { Suspense, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { cn } from '@/lib/utils';
@@ -101,7 +104,22 @@ function FulfillerAppContent() {
     else if (rawParam.includes('house')) setFallbackDeptKey('housekeeping');
   }, [dbDeptKey, fallbackDeptKey, rawParam]);
 
-  const profile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const profile: FulfillerProfile = user?.fullName
+    ? {
+        ...baseProfile,
+        employeeName: user.fullName,
+        employeeId: user.employeeCode || baseProfile.employeeId,
+        email: user.email || baseProfile.email,
+        departmentName: user.departmentName || baseProfile.departmentName,
+        avatarInitials: user.fullName
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 2)
+          .map((p) => p[0]?.toUpperCase() || '')
+          .join('') || baseProfile.avatarInitials,
+      }
+    : baseProfile;
 
   // Set persona on mount
   useEffect(() => {
@@ -126,14 +144,23 @@ function FulfillerAppContent() {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeTab, activeDeptKey]);
 
+  const seedItemIds = new Set([
+    ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+  ]);
+  const seedNotifIds = new Set((seedNotifications ?? []).map((n) => n.id));
+
   const activeTaskCount = tasks.filter(
     (t) =>
+      !(activeDeptKey === 'fnb' && seedItemIds.has(t.id)) &&
       taskMatchesFulfillerDept(t, activeDeptKey) &&
       isTaskAssignedToProfile(t, profile) &&
       (t.status === 'Assigned' || t.status === 'Accepted' || t.status === 'In progress'),
   ).length;
   const notifications = (state.notifications ?? []).filter(
     (n) =>
+      !(activeDeptKey === 'fnb' && seedNotifIds.has(n.id)) &&
       n.roleId === 'task_fulfiller' &&
       (n.department
         ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
@@ -885,7 +912,12 @@ function FulfillerAppContent() {
 
         {/* Scrollable Tab Content Container: Mobile, Tablet & Desktop responsive padding */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 pb-6 sm:pb-8 no-scrollbar overscroll-contain">
-          {activeTab === 'tasks' && <FulfillerTasksTab profile={profile} />}
+          {activeTab === 'tasks' && (
+            <>
+              {user?.departmentName?.toLowerCase().includes('house') && <StaffRoomServiceRequests />}
+              <FulfillerTasksTab profile={profile} />
+            </>
+          )}
           {activeTab === 'notifications' && (
             <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
           )}

@@ -2,6 +2,8 @@ package com.hotel.backend.dto;
 
 import com.hotel.backend.model.Room;
 
+import java.math.BigDecimal;
+
 public class RoomDto {
     private String no;
     private int floor;
@@ -28,6 +30,11 @@ public class RoomDto {
     private String cleaningCategory;
     private boolean vip;
     private String pin;
+    private String idDocType;
+    private String idDocNumber;
+    private boolean idVerified;
+    private boolean earlyCheckIn;
+    private BigDecimal earlyCheckInFee;
 
     public RoomDto() {}
 
@@ -56,6 +63,11 @@ public class RoomDto {
         dto.setCleaningCategory(room.getCleaningCategory());
         dto.setVip(room.isVip());
         dto.setPin(room.getPin());
+        dto.setIdDocType(room.getIdDocType());
+        dto.setIdDocNumber(room.getIdDocNumber());
+        dto.setIdVerified(room.isIdVerified());
+        dto.setEarlyCheckIn(room.isEarlyCheckIn());
+        dto.setEarlyCheckInFee(room.getEarlyCheckInFee());
 
         // Derived status fields for frontend display
         if (room.isDnd()) {
@@ -158,4 +170,19 @@ public class RoomDto {
 
     public String getPin() { return pin; }
     public void setPin(String pin) { this.pin = pin; }
+
+    public String getIdDocType() { return idDocType; }
+    public void setIdDocType(String idDocType) { this.idDocType = idDocType; }
+
+    public String getIdDocNumber() { return idDocNumber; }
+    public void setIdDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; }
+
+    public boolean isIdVerified() { return idVerified; }
+    public void setIdVerified(boolean idVerified) { this.idVerified = idVerified; }
+
+    public boolean isEarlyCheckIn() { return earlyCheckIn; }
+    public void setEarlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; }
+
+    public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
+    public void setEarlyCheckInFee(BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; }
 }
