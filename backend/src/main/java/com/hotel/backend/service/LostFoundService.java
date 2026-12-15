@@ -29,6 +29,8 @@ public class LostFoundService {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("EEE, d MMM");
 
     private static final Set<String> VALID_LIFECYCLE_STATUSES = Set.of(
+            "Unclaimed",
+            "Claimed",
             "Logged / Published",
             "Claim Pending Verification",
             "Verified & Returned to Guest",
@@ -77,7 +79,8 @@ public class LostFoundService {
 
         long restrictedCount = allItems.stream()
                 .filter(LostFoundItem::isSensitive)
-                .filter(i -> !"Verified & Returned to Guest".equalsIgnoreCase(i.getLifecycleStatus())
+                .filter(i -> !"Claimed".equalsIgnoreCase(i.getLifecycleStatus())
+                        && !"Verified & Returned to Guest".equalsIgnoreCase(i.getLifecycleStatus())
                         && !"Archived".equalsIgnoreCase(i.getLifecycleStatus()))
                 .count();
 
@@ -192,7 +195,8 @@ public class LostFoundService {
         List<LostFoundItem> items = itemRepository.findByHotelOrderByCreatedAtDescIdDesc(hotel);
         long restrictedCount = items.stream()
                 .filter(LostFoundItem::isSensitive)
-                .filter(i -> !"Verified & Returned to Guest".equalsIgnoreCase(i.getLifecycleStatus())
+                .filter(i -> !"Claimed".equalsIgnoreCase(i.getLifecycleStatus())
+                        && !"Verified & Returned to Guest".equalsIgnoreCase(i.getLifecycleStatus())
                         && !"Archived".equalsIgnoreCase(i.getLifecycleStatus()))
                 .count();
 
@@ -228,7 +232,7 @@ public class LostFoundService {
         item.setSensitive(req.isSensitive());
         item.setPhoto(req.isSensitive() ? null : cleanOptional(req.getPhoto()));
         item.setLoggedBy(cleanOrDefault(req.getLoggedBy(), "Front Desk"));
-        item.setLifecycleStatus("Logged / Published");
+        item.setLifecycleStatus("Unclaimed");
         item.setClaimed(false);
 
         return LostFoundItemDto.fromEntity(itemRepository.save(item), false);
@@ -242,11 +246,12 @@ public class LostFoundService {
 
         String status = normalizeLifecycleStatus(rawStatus);
         item.setLifecycleStatus(status);
-        if ("Logged / Published".equals(status)) {
+        if ("Unclaimed".equals(status) || "Logged / Published".equals(status)) {
             item.setClaimed(false);
             item.setClaimedRoom(null);
             item.setClaimedByName(null);
-        } else if ("Verified & Returned to Guest".equals(status)) {
+        } else if ("Claimed".equals(status) || "Verified & Returned to Guest".equals(status)) {
+            item.setClaimed(true);
             claimRepository.findFirstByItemAndHotelOrderByCreatedAtDescIdDesc(item, hotel)
                     .ifPresent(claim -> {
                         claim.setStatus("released");
@@ -275,7 +280,7 @@ public class LostFoundService {
         LostFoundItem item = claim.getItem();
         if (item != null) {
             item.setClaimed(true);
-            item.setLifecycleStatus("Verified & Returned to Guest");
+            item.setLifecycleStatus("Claimed");
             itemRepository.save(item);
         }
 

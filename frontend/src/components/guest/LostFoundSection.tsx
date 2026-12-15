@@ -410,6 +410,9 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
                 {filteredFoundItems.map((item) => {
                   const isClaimedByMe = item.claimedRoom === room;
+                  const isClaimApproved =
+                    isClaimedByMe &&
+                    (item.lifecycleStatus === 'Claimed' || item.lifecycleStatus === 'Verified & Returned to Guest');
                   return (
                     <div
                       key={item.id}
@@ -436,8 +439,12 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                         </span>
 
                         {item.claimed && (
-                          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-purple-500/80 backdrop-blur-sm text-[10px] font-semibold text-white">
-                            {isClaimedByMe ? 'Claimed by you' : 'Claim in review'}
+                          <span
+                            className={`absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md backdrop-blur-sm text-[10px] font-semibold text-white ${
+                              isClaimApproved ? 'bg-emerald-500/85' : 'bg-purple-500/80'
+                            }`}
+                          >
+                            {isClaimApproved ? 'Approved' : isClaimedByMe ? 'Claimed by you' : 'Claim in review'}
                           </span>
                         )}
                       </div>
@@ -460,7 +467,17 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
 
                         {/* Actions */}
                         <div className="pt-2 border-t border-white/5">
-                          {isClaimedByMe ? (
+                          {isClaimApproved ? (
+                            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center">
+                              <p className="text-[11px] font-bold text-emerald-300 flex items-center justify-center gap-1">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Claim Approved</span>
+                              </p>
+                              <p className="text-[10px] text-mist-300 mt-0.5">
+                                Approved by Front Desk for collection / handover.
+                              </p>
+                            </div>
+                          ) : isClaimedByMe ? (
                             <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/30 text-center">
                               <p className="text-[11px] font-bold text-purple-300 flex items-center justify-center gap-1">
                                 <ShieldCheck className="h-3.5 w-3.5" />

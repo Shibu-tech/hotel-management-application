@@ -4051,9 +4051,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               ? {
                   ...i,
                   lifecycleStatus,
-                  ...(lifecycleStatus === 'Logged / Published'
+                  ...(lifecycleStatus === 'Unclaimed' || lifecycleStatus === 'Logged / Published'
                     ? { claimed: false, claimedRoom: undefined, claimedByName: undefined }
-                    : {}),
+                    : lifecycleStatus === 'Claimed' || lifecycleStatus === 'Verified & Returned to Guest'
+                      ? { claimed: true }
+                      : {}),
                 }
               : i,
           ),
@@ -4082,7 +4084,17 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       setState((prev) => ({
         ...prev,
         lostFound: (prev.lostFound ?? lostFoundSeed).map((i) =>
-          i.id === itemId ? { ...i, lifecycleStatus } : i,
+          i.id === itemId
+            ? {
+                ...i,
+                lifecycleStatus,
+                ...(lifecycleStatus === 'Unclaimed' || lifecycleStatus === 'Logged / Published'
+                  ? { claimed: false, claimedRoom: undefined, claimedByName: undefined }
+                  : lifecycleStatus === 'Claimed' || lifecycleStatus === 'Verified & Returned to Guest'
+                    ? { claimed: true }
+                    : {}),
+              }
+            : i,
         ),
       }));
       notify(`Item status updated to ${lifecycleStatus}`);
@@ -4094,6 +4106,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     (claimId) => {
       const mode = lostFoundBackendModeRef.current;
       if (mode === 'staff') {
+        setState((prev) => {
+          const targetClaim = (prev.lostFoundClaims ?? []).find((c) => c.id === claimId);
+          return {
+            ...prev,
+            lostFoundClaims: (prev.lostFoundClaims ?? []).map((c) =>
+              c.id === claimId ? { ...c, status: 'released' as const } : c,
+            ),
+            lostFound: targetClaim
+              ? (prev.lostFound ?? []).map((item) =>
+                  item.id === targetClaim.itemId
+                    ? { ...item, claimed: true, lifecycleStatus: 'Claimed' as const }
+                    : item,
+                )
+              : prev.lostFound,
+          };
+        });
         void releaseHotelLostFoundClaim(currentHotelSlugRef.current, claimId)
           .then(() => fetchHotelLostFound(currentHotelSlugRef.current))
           .then((overview) => {
@@ -4106,22 +4134,32 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 lostFoundRestrictedCount: overview.restrictedCount ?? 0,
               }));
             }
-            notify('Item ownership verified and marked handed over');
+            notify('Claim approved');
           })
           .catch((err: unknown) => {
-            const msg = err instanceof Error && err.message ? err.message : 'Unable to release claim.';
+            const msg = err instanceof Error && err.message ? err.message : 'Unable to approve claim.';
             notify(msg);
           });
         return;
       }
 
-      setState((prev) => ({
-        ...prev,
-        lostFoundClaims: (prev.lostFoundClaims ?? []).map((c) =>
-          c.id === claimId ? { ...c, status: 'released' as const } : c,
-        ),
-      }));
-      notify('Item ownership verified and marked handed over');
+      setState((prev) => {
+        const targetClaim = (prev.lostFoundClaims ?? []).find((c) => c.id === claimId);
+        return {
+          ...prev,
+          lostFoundClaims: (prev.lostFoundClaims ?? []).map((c) =>
+            c.id === claimId ? { ...c, status: 'released' as const } : c,
+          ),
+          lostFound: targetClaim
+            ? (prev.lostFound ?? []).map((item) =>
+                item.id === targetClaim.itemId
+                  ? { ...item, claimed: true, lifecycleStatus: 'Claimed' as const }
+                  : item,
+              )
+            : prev.lostFound,
+        };
+      });
+      notify('Claim approved');
     },
     [notify],
   );

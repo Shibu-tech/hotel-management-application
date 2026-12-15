@@ -186,6 +186,7 @@ class LostFoundIntegrationTest {
                         .content(objectMapper.writeValueAsString(publicReq)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("Blue Umbrella"))
+                .andExpect(jsonPath("$.lifecycleStatus").value("Unclaimed"))
                 .andExpect(jsonPath("$.photo").value("data:image/jpeg;base64,abc123"))
                 .andReturn();
 
@@ -284,12 +285,37 @@ class LostFoundIntegrationTest {
                 .andExpect(jsonPath("$.lostReports", hasSize(1)))
                 .andExpect(jsonPath("$.lostReports[0].itemName").value("Silver AirPods Case"));
 
-        // Front Desk A releases the claim
+        // Front Desk A releases the claim -> found item automatically becomes Claimed
         mockMvc.perform(post("/api/hotels/grand-horizon/lost-found/claims/" + claimId + "/release")
                         .cookie(fdA.authCookie(), fdA.xsrfCookie())
                         .header("X-XSRF-TOKEN", fdA.xsrfCookie().getValue()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("released"));
+
+        // Front Desk A can manually mark an item Claimed (walk-in) or back to Unclaimed
+        mockMvc.perform(patch("/api/hotels/grand-horizon/lost-found/items/" + sensitiveItemId + "/status")
+                        .cookie(fdA.authCookie(), fdA.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fdA.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lifecycleStatus\":\"Claimed\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lifecycleStatus").value("Claimed"))
+                .andExpect(jsonPath("$.claimed").value(true));
+
+        mockMvc.perform(get("/api/hotels/grand-horizon/lost-found")
+                        .cookie(fdA.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.foundItems[0].lifecycleStatus").value("Claimed"))
+                .andExpect(jsonPath("$.foundItems[1].lifecycleStatus").value("Claimed"));
+
+        mockMvc.perform(patch("/api/hotels/grand-horizon/lost-found/items/" + sensitiveItemId + "/status")
+                        .cookie(fdA.authCookie(), fdA.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fdA.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"lifecycleStatus\":\"Unclaimed\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lifecycleStatus").value("Unclaimed"))
+                .andExpect(jsonPath("$.claimed").value(false));
 
         // Front Desk A updates the missing report status & staffNotes -> Guest 402 sees it
         UpdateGuestLostReportRequest updateReportReq = new UpdateGuestLostReportRequest();

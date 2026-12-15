@@ -539,6 +539,8 @@ export interface SupervisorInspection {
 }
 
 export type LostItemLifecycleStatus =
+  | 'Unclaimed'
+  | 'Claimed'
   | 'Logged / Published'
   | 'Claim Pending Verification'
   | 'Verified & Returned to Guest'
