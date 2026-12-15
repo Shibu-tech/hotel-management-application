@@ -88,7 +88,8 @@ public class AdminHotelService {
     }
 
     /**
-     * Dynamically creates a new hotel tenant AND provisions its initial GENERAL_MANAGER
+     * Dynamically creates a new hotel tenant AND provisions its initial
+     * GENERAL_MANAGER
      * atomically in a single @Transactional operation.
      */
     @Transactional
@@ -180,7 +181,8 @@ public class AdminHotelService {
         hotel.setActive(nextActive);
         Hotel updated = hotelRepository.save(hotel);
 
-        // If suspending hotel, immediately invalidate active sessions of all staff belonging to this hotel
+        // If suspending hotel, immediately invalidate active sessions of all staff
+        // belonging to this hotel
         if (!nextActive) {
             List<User> hotelUsers = userRepository.findByHotelId(hotelId);
             for (User u : hotelUsers) {
@@ -199,9 +201,10 @@ public class AdminHotelService {
         User gm = userRepository.findFirstByHotelIdAndRole(hotel.getId(), Role.GENERAL_MANAGER)
                 .orElseThrow(() -> new ResourceNotFoundException("General Manager not found for hotel id: " + hotelId));
 
-        String tempPass = (request != null && request.getTemporaryPassword() != null && !request.getTemporaryPassword().isBlank())
-                ? request.getTemporaryPassword()
-                : generateSecureTempPassword(12);
+        String tempPass = (request != null && request.getTemporaryPassword() != null
+                && !request.getTemporaryPassword().isBlank())
+                        ? request.getTemporaryPassword()
+                        : generateSecureTempPassword(12);
 
         gm.setPassword(passwordEncoder.encode(tempPass));
         gm.setMustChangePassword(true);

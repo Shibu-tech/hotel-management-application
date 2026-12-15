@@ -37,6 +37,7 @@ import {
   mapMaintenanceIssueToWorkItem,
   type BackendMaintenanceIssueDto,
 } from '@/lib/maintenanceIssuesApi';
+import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
 import { cn, statusTone } from '@/lib/utils';
@@ -526,14 +527,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setBlockerPhotoError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setBlockerPhotoPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'blocker-proof').then((url) => {
+            if (url) setBlockerPhotoPreview(url);
+          });
         }}
       />
       <input
@@ -550,14 +546,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setBlockerPhotoError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setBlockerPhotoPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'blocker-proof').then((url) => {
+            if (url) setBlockerPhotoPreview(url);
+          });
         }}
       />
 
@@ -575,14 +566,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setPhotoModalError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setPhotoModalPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'completion-proof').then((url) => {
+            if (url) setPhotoModalPreview(url);
+          });
         }}
       />
 
@@ -600,14 +586,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setPhotoModalError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setPhotoModalPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'completion-proof').then((url) => {
+            if (url) setPhotoModalPreview(url);
+          });
         }}
       />
 

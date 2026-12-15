@@ -108,6 +108,9 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public", "/api/hotels/*/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes").permitAll()
+                // MongoDB GridFS image upload (staff or guest verified in controller) and public image retrieval
+                .requestMatchers(HttpMethod.GET, "/api/images/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/images/upload").permitAll()
                 // Platform Admin endpoints strictly protected by ROLE_ADMIN
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // All other endpoints (including /api/auth/me, /logout, /change-password,

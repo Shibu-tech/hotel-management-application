@@ -16,6 +16,7 @@ import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +38,7 @@ public class MaintenanceIssueService {
     private final UserRepository userRepository;
     private final GuestAuthService guestAuthService;
     private final ObjectMapper objectMapper;
+    private GridFsImageService gridFsImageService;
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -51,6 +53,11 @@ public class MaintenanceIssueService {
         this.userRepository = userRepository;
         this.guestAuthService = guestAuthService;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    public void setGridFsImageService(GridFsImageService gridFsImageService) {
+        this.gridFsImageService = gridFsImageService;
     }
 
     @Transactional
@@ -81,7 +88,7 @@ public class MaintenanceIssueService {
         issue.setTitle(request.title().trim());
         issue.setDescription(request.description().trim());
         issue.setPriority(priority);
-        issue.setPhotoUrl(request.photoUrl());
+        issue.setPhotoUrl(resolvePhotoUrl(request.photoUrl(), issueRef, room.getGuestEmail()));
         issue.setStatus("Unassigned");
         issue.setActiveForGuest(true);
         issue.setTimelineJson(
@@ -118,7 +125,7 @@ public class MaintenanceIssueService {
         issue.setTitle(request.title().trim());
         issue.setDescription(request.description().trim());
         issue.setPriority(priority);
-        issue.setPhotoUrl(request.photoUrl());
+        issue.setPhotoUrl(resolvePhotoUrl(request.photoUrl(), issueRef, room.getGuestEmail()));
         issue.setStatus("Unassigned");
         issue.setActiveForGuest(true);
         issue.setTimelineJson(appendTimelineEntry("[]", "Submitted",
@@ -255,6 +262,17 @@ public class MaintenanceIssueService {
         if (lower.equals("urgent") || lower.equals("safety"))
             return lower;
         return "normal";
+    }
+
+    private String resolvePhotoUrl(String rawPhotoUrl, String issueRef, String uploadedBy) {
+        if (rawPhotoUrl == null || rawPhotoUrl.isBlank()) {
+            return null;
+        }
+        String trimmed = rawPhotoUrl.trim();
+        if (trimmed.startsWith("data:image/") && gridFsImageService != null) {
+            return gridFsImageService.storeBase64Image(trimmed, issueRef, uploadedBy).url();
+        }
+        return trimmed;
     }
 
     private String appendTimelineEntry(String existingJson, String status, String actor, String note) {
