@@ -37,6 +37,12 @@ import {
   mapMaintenanceIssueToWorkItem,
   type BackendMaintenanceIssueDto,
 } from '@/lib/maintenanceIssuesApi';
+import {
+  listRoomService,
+  actOnRoomService,
+  type RoomServiceRequest,
+  type RoomServiceAction,
+} from '@/lib/roomServiceApi';
 import { seedItems, seedIncidents, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
 import type { SupervisorInspection, RoleId, DispatcherDepartment, WorkItem, StaffAccount } from '@/types/demo';
 
@@ -211,11 +217,15 @@ export function DispatcherSupervisorConsole() {
   const [dbEmployees, setDbEmployees] = useState<EmployeeRecord[]>([]);
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
+  const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
 
   useEffect(() => {
     if (!currentHotelSlug) return;
     let active = true;
+    let controller = new AbortController();
     const loadSupervisorBackendData = () => {
+      controller.abort();
+      controller = new AbortController();
       fetchHotelEmployees(currentHotelSlug)
         .then((rows) => {
           if (active) setDbEmployees(rows);
@@ -231,11 +241,21 @@ export function DispatcherSupervisorConsole() {
           if (active) setDbMaintenanceIssues(issues);
         });
       }
+      if (currentDept === 'Housekeeping') {
+        listRoomService(currentHotelSlug, controller.signal)
+          .then((reqs) => {
+            if (active) setDbHousekeepingRequests(reqs);
+          })
+          .catch(() => {
+            // Ignore transient abort or network errors
+          });
+      }
     };
     loadSupervisorBackendData();
     const timer = window.setInterval(loadSupervisorBackendData, 5000);
     return () => {
       active = false;
+      controller.abort();
       window.clearInterval(timer);
     };
   }, [currentHotelSlug, currentDept]);
@@ -271,6 +291,67 @@ export function DispatcherSupervisorConsole() {
       const dbTitlesAndRooms = new Set(dbMaintenanceIssues.map((r) => `${r.roomNumber}::${r.title}`));
       return [
         ...dbMaintenanceTasks,
+        ...localTasks.filter((t) => !dbTitlesAndRooms.has(`${t.room || ''}::${t.title}`)),
+      ];
+    }
+
+    if (currentDept === 'Housekeeping') {
+      const mapHkStatus = (status: RoomServiceRequest['status']): string => {
+        switch (status) {
+          case 'QUEUED':
+            return 'Unassigned';
+          case 'ASSIGNED':
+            return 'Assigned';
+          case 'IN_PROGRESS':
+            return 'In progress';
+          case 'UNDER_REVIEW':
+            return 'Awaiting inspection';
+          case 'ESCALATED':
+            return 'Escalated';
+          case 'COMPLETED':
+            return 'Completed';
+          case 'CANCELLED':
+            return 'Cancelled';
+          default:
+            return 'Unassigned';
+        }
+      };
+      const dbHkTasks: WorkItem[] = dbHousekeepingRequests.map((req) => {
+        const mappedStatus = mapHkStatus(req.status);
+        return {
+          id: req.id,
+          title: req.title,
+          meta: `Housekeeping · Room ${req.roomNumber}`,
+          status: mappedStatus,
+          chip: mappedStatus,
+          tone:
+            req.status === 'ESCALATED' || req.status === 'CANCELLED'
+              ? 'danger'
+              : req.status === 'COMPLETED'
+              ? 'success'
+              : req.status === 'QUEUED'
+              ? 'warning'
+              : 'info',
+          room: req.roomNumber,
+          guest: true,
+          category: 'housekeeping',
+          department: 'Housekeeping',
+          description: req.description,
+          ref: req.reference,
+          assignee: req.assignee || undefined,
+          assigneeId: req.assigneeId ? String(req.assigneeId) : undefined,
+          createdAt: req.createdAt,
+          history: (req.history ?? []).map((h) => ({
+            at: h.at,
+            status: mapHkStatus(h.status),
+            actor: h.actor || undefined,
+            note: h.note || undefined,
+          })),
+        };
+      });
+      const dbTitlesAndRooms = new Set(dbHousekeepingRequests.map((r) => `${r.roomNumber}::${r.title}`));
+      return [
+        ...dbHkTasks,
         ...localTasks.filter((t) => !dbTitlesAndRooms.has(`${t.room || ''}::${t.title}`)),
       ];
     }
@@ -311,6 +392,7 @@ export function DispatcherSupervisorConsole() {
     isRegisteredOnlyDept,
     dbOrders,
     dbMaintenanceIssues,
+    dbHousekeepingRequests,
     seedItemIds,
   ]);
 
@@ -319,19 +401,38 @@ export function DispatcherSupervisorConsole() {
     staff: StaffAccount,
     note?: string,
   ): Promise<boolean> => {
-    if (!taskId.startsWith('db-maint-') || !currentHotelSlug) return false;
-    const issueId = Number(taskId.replace('db-maint-', ''));
+    if (!currentHotelSlug) return false;
     const numericUserId = Number(String(staff.id).replace(/^emp-/, ''));
-    if (!Number.isFinite(issueId) || !Number.isFinite(numericUserId)) return false;
-    const updated = await assignHotelMaintenanceIssue(
-      currentHotelSlug,
-      issueId,
-      numericUserId,
-      note || `Assigned to ${staff.name}`,
-    );
-    if (!updated) return false;
-    setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    return true;
+    if (!Number.isFinite(numericUserId)) return false;
+
+    if (taskId.startsWith('db-maint-')) {
+      const issueId = Number(taskId.replace('db-maint-', ''));
+      if (!Number.isFinite(issueId)) return false;
+      const updated = await assignHotelMaintenanceIssue(
+        currentHotelSlug,
+        issueId,
+        numericUserId,
+        note || `Assigned to ${staff.name}`,
+      );
+      if (!updated) return false;
+      setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      return true;
+    }
+
+    const hkReq = dbHousekeepingRequests.find((r) => r.id === taskId);
+    if (hkReq) {
+      const updated = await actOnRoomService(
+        hkReq,
+        'ASSIGN',
+        note || `Assigned to ${staff.name}`,
+        currentHotelSlug,
+        numericUserId,
+      );
+      setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      return true;
+    }
+
+    return false;
   };
 
   const handleUpdateDbMaintenanceStatus = async (
@@ -339,18 +440,38 @@ export function DispatcherSupervisorConsole() {
     nextStatus: string,
     note?: string,
   ): Promise<boolean> => {
-    if (!taskId.startsWith('db-maint-') || !currentHotelSlug) return false;
-    const issueId = Number(taskId.replace('db-maint-', ''));
-    if (!Number.isFinite(issueId)) return false;
-    const updated = await updateHotelMaintenanceIssueStatus(
-      currentHotelSlug,
-      issueId,
-      nextStatus,
-      note || `Status updated to ${nextStatus} by Supervisor`,
-    );
-    if (!updated) return false;
-    setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-    return true;
+    if (!currentHotelSlug) return false;
+
+    if (taskId.startsWith('db-maint-')) {
+      const issueId = Number(taskId.replace('db-maint-', ''));
+      if (!Number.isFinite(issueId)) return false;
+      const updated = await updateHotelMaintenanceIssueStatus(
+        currentHotelSlug,
+        issueId,
+        nextStatus,
+        note || `Status updated to ${nextStatus} by Supervisor`,
+      );
+      if (!updated) return false;
+      setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      return true;
+    }
+
+    const hkReq = dbHousekeepingRequests.find((r) => r.id === taskId);
+    if (hkReq) {
+      const norm = nextStatus.toLowerCase();
+      let action: RoomServiceAction | null = null;
+      if (norm === 'in progress') action = 'START';
+      else if (norm === 'completed') action = hkReq.status === 'UNDER_REVIEW' ? 'RESOLVE' : 'COMPLETE';
+      else if (norm === 'unassigned') action = 'REQUEUE';
+      else if (norm === 'awaiting inspection') action = 'ACKNOWLEDGE';
+      if (!action) return false;
+      const actionNote = note || (action === 'REQUEUE' || action === 'RESOLVE' ? `Updated to ${nextStatus} by Supervisor` : '');
+      const updated = await actOnRoomService(hkReq, action, actionNote, currentHotelSlug);
+      setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      return true;
+    }
+
+    return false;
   };
 
   const registeredStaffList = useMemo(() => {
@@ -697,7 +818,6 @@ export function DispatcherSupervisorConsole() {
             />
           )}
 
-          {currentDept === 'Housekeeping' && activeTab === 'queue' && <StaffRoomServiceRequests />}
           {currentDept === 'Housekeeping' && activeTab === 'blockers' && <StaffRoomServiceRequests escalationsOnly />}
           {activeTab === 'queue' && (
             <DispatcherQueueTab
