@@ -284,14 +284,15 @@ export function DispatcherSupervisorConsole() {
   const registeredStaffList = useMemo(() => {
     if (!isRegisteredOnlyDept) return null;
     return dbEmployees
-      .filter((emp) => emp.active)
+      .filter((emp) => emp.active && Boolean(emp.departmentName && emp.departmentName.trim()))
+      .filter((emp) => (currentDept === 'Maintenance & Engineering' ? emp.role === 'FULFILLER' : emp.role === 'FULFILLER' || emp.role === 'SUPERVISOR'))
       .map((emp): StaffAccount => ({
         id: `emp-${emp.id}`,
         employeeId: emp.employeeCode || `EMP-${emp.id}`,
         name: emp.fullName,
         email: emp.email,
         roleId: emp.role === 'SUPERVISOR' ? 'department_dispatcher_supervisor' : 'task_fulfiller',
-        department: (emp.departmentName as DispatcherDepartment) || currentDept,
+        department: emp.departmentName as DispatcherDepartment,
         floorZone: currentDept === 'Maintenance & Engineering' ? 'All Floors & Plant Rooms' : 'Dining & Kitchen',
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
