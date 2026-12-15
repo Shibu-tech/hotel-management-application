@@ -41,6 +41,11 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
+import {
+  fetchHotelFrontDeskRequests,
+  isFrontDeskRequestDone,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
 import type { WorkItem, IncidentRecord, ComplaintCase, StaffAccount } from '@/types/demo';
 
 
@@ -81,6 +86,28 @@ export function ExecutiveOverviewTab({
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'ytd'>('today');
   const [selectedDeptPerformance, setSelectedDeptPerformance] = useState<DepartmentPerformanceMetric | null>(null);
+  const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
+
+  useEffect(() => {
+    const slug = currentHotelSlug || 'grand-adp';
+    let active = true;
+    const syncEsc = () => {
+      fetchHotelFrontDeskRequests(slug)
+        .then((reqs) => {
+          if (!active) return;
+          setGmEscalationsCount(
+            reqs.filter((r) => r.status === 'Escalated' && !isFrontDeskRequestDone(r.status)).length,
+          );
+        })
+        .catch(() => {});
+    };
+    syncEsc();
+    const unsub = subscribeHotelFrontDeskStream(slug, syncEsc);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [currentHotelSlug]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -915,21 +942,21 @@ export function ExecutiveOverviewTab({
           </div>
         </button>
 
-        {/* KPI 6: Unresolved Guest Complaints */}
+        {/* KPI 6: Escalations */}
         <button
           type="button"
-          onClick={() => onNavigateTab('complaints')}
+          onClick={() => onNavigateTab('escalations')}
           className="text-left p-4 rounded-3xl border border-white/10 bg-white/70 dark:bg-ink-900/80 backdrop-blur-xl shadow-md hover:shadow-xl hover:border-amber-500/40 transition group"
         >
           <div className="flex items-center justify-between text-slate-500 dark:text-mist-400 mb-2">
-            <span className="text-xs font-medium">Guest Recovery</span>
+            <span className="text-xs font-medium">Escalations</span>
             <MessageSquareWarning className="h-4 w-4 text-amber-500 group-hover:scale-110 transition" />
           </div>
           <div className="text-2xl font-black text-navy-950 dark:text-white">
-            {unresolvedComplaints.length}
+            {gmEscalationsCount}
           </div>
           <div className="mt-1 flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
-            {unresolvedComplaints.length > 0 ? 'VIP 518 Noise comp pending' : 'Zero outstanding'}
+            {gmEscalationsCount > 0 ? 'Pending GM review' : 'Zero outstanding'}
           </div>
         </button>
       </div>

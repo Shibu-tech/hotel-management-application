@@ -44,6 +44,7 @@ import {
   logoutGuestPortalSession,
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
+import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
 
 /** The 5 navigation sections */
 const NAV: { id: GuestMainSection; label: string; icon: LucideIcon }[] = [
@@ -234,10 +235,30 @@ export function GuestPortalPreview({
     return activeTasks + pendingReminders + (roomService.requests?.filter(isActiveRoomService).length ?? 0);
   }, [state.items, state.guestReminders, room, roomService.requests]);
 
+  const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticatedGuestRoute || !valid) return;
+    let active = true;
+    const sync = () => {
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbUnreadNotifCount(reqs.filter((r) => Boolean(r.guestUnread)).length);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const timer = window.setInterval(sync, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticatedGuestRoute, valid, room]);
+
   // Unread personal notifications count for badge
   const unreadNotifCount = useMemo(() => {
-    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length;
-  }, [state.guestNotifications, room]);
+    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length + dbUnreadNotifCount;
+  }, [state.guestNotifications, room, dbUnreadNotifCount]);
 
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
 
@@ -355,8 +376,8 @@ export function GuestPortalPreview({
           <>
             {/* RESPONSIVE LUXURY HEADER */}
             <header
-              className="guest-surface guest-header flex shrink-0 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 xl:px-12 py-3.5 sm:py-4 border-b border-white/10"
-              style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+              className="guest-surface guest-header flex shrink-0 items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8 xl:px-12 py-2.5 sm:py-3.5 border-b border-white/10"
+              style={{ paddingTop: 'calc(0.65rem + env(safe-area-inset-top, 0px))' }}
             >
               {/* Brand & Room Info */}
               <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
@@ -438,14 +459,14 @@ export function GuestPortalPreview({
               </nav>
 
               {/* Header Right Actions */}
-              <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+              <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
 
                 {/* Theme Experience Selector Button */}
                 <button
                   type="button"
                   onClick={() => setThemeSelectorOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all guest-theme-btn"
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all guest-theme-btn"
                   title="Choose Experience Theme"
                 >
                   <Palette className="h-4 w-4 text-amber-400" />
@@ -456,11 +477,11 @@ export function GuestPortalPreview({
                 <button
                   type="button"
                   onClick={() => setTourOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all"
+                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all"
                   title="Interactive App Guide"
                 >
                   <Compass className="h-4 w-4 text-amber-400" />
-                  <span className="hidden sm:inline">{t('guest.appGuide')}</span>
+                  <span className="hidden md:inline">{t('guest.appGuide')}</span>
                 </button>
 
                 <button
@@ -487,7 +508,7 @@ export function GuestPortalPreview({
 
             {/* MAIN CONTENT AREA */}
             <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
-              <div className="px-4 sm:px-8 lg:px-12 xl:px-16 py-5 sm:py-7 lg:py-9 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden">
+              <div className="px-3 sm:px-8 lg:px-12 xl:px-16 py-4 sm:py-7 lg:py-9 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden">
                 <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>
             </div>

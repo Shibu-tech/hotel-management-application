@@ -91,6 +91,16 @@ async function proxyRequest(
     }
   }
 
+  const contentType = backendRes.headers.get('content-type') || '';
+  if (contentType.includes('text/event-stream') && backendRes.body) {
+    resHeaders.set('cache-control', 'no-cache, no-transform');
+    resHeaders.set('connection', 'keep-alive');
+    return new NextResponse(backendRes.body, {
+      status: backendRes.status,
+      headers: resHeaders,
+    });
+  }
+
   const responseBody = await backendRes.arrayBuffer();
   return new NextResponse(responseBody, {
     status: backendRes.status,

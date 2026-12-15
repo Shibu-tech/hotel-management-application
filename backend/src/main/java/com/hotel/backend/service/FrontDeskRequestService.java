@@ -1,0 +1,639 @@
+package com.hotel.backend.service;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hotel.backend.dto.FrontDeskRequestDtos.*;
+import com.hotel.backend.dto.GuestSessionResponse;
+import com.hotel.backend.exception.ResourceNotFoundException;
+import com.hotel.backend.model.FrontDeskRequest;
+import com.hotel.backend.model.FrontDeskRequestCategory;
+import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.Room;
+import com.hotel.backend.repository.FrontDeskRequestCategoryRepository;
+import com.hotel.backend.repository.FrontDeskRequestRepository;
+import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.security.AuthenticatedUserPrincipal;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class FrontDeskRequestService {
+
+    public static final List<String> DEFAULT_REQUEST_CATEGORIES = List.of(
+            "Special Assistance",
+            "Additional Arrangements",
+            "Room-Related Assistance",
+            "Accessibility Assistance",
+            "Special Occasion Support",
+            "Wake-Up Call Assistance",
+            "Luggage / Bellhop Service",
+            "General Information",
+            "Other Custom Request"
+    );
+
+    private static final int MAX_ATTACHMENTS = 4;
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH);
+
+    private final HotelRepository hotelRepository;
+    private final RoomRepository roomRepository;
+    private final FrontDeskRequestCategoryRepository categoryRepository;
+    private final FrontDeskRequestRepository requestRepository;
+    private final GuestAuthService guestAuthService;
+    private final FrontDeskNotificationService notificationService;
+    private final FrontDeskRealtimeService realtimeService;
+    private final ObjectMapper objectMapper;
+
+    public FrontDeskRequestService(
+            HotelRepository hotelRepository,
+            RoomRepository roomRepository,
+            FrontDeskRequestCategoryRepository categoryRepository,
+            FrontDeskRequestRepository requestRepository,
+            GuestAuthService guestAuthService,
+            FrontDeskNotificationService notificationService,
+            FrontDeskRealtimeService realtimeService,
+            ObjectMapper objectMapper) {
+        this.hotelRepository = hotelRepository;
+        this.roomRepository = roomRepository;
+        this.categoryRepository = categoryRepository;
+        this.requestRepository = requestRepository;
+        this.guestAuthService = guestAuthService;
+        this.notificationService = notificationService;
+        this.realtimeService = realtimeService;
+        this.objectMapper = objectMapper;
+    }
+
+    public Long resolveHotelIdForStaff(String slug) {
+        return findHotelOrThrow(slug).getId();
+    }
+
+    public Long resolveHotelIdForGuest(String guestToken) {
+        return guestAuthService.verifyGuestSession(guestToken).getHotelId();
+    }
+
+    // ------------------------------------------------------------------
+    // Request Categories (Hotel-Scoped: FD manages, Guest Portal reads)
+    // ------------------------------------------------------------------
+
+    @Transactional
+    public List<CategoryDto> listCategoriesForStaff(String slug) {
+        Hotel hotel = findHotelOrThrow(slug);
+        ensureDefaultCategoriesOnce(hotel);
+        return categoryRepository.findByHotelOrderByNameAsc(hotel).stream()
+                .map(CategoryDto::fromEntity)
+                .toList();
+    }
+
+    @Transactional
+    public List<CategoryDto> listCategoriesForGuest(String guestToken) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = hotelRepository.findById(session.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found."));
+        ensureDefaultCategoriesOnce(hotel);
+        return categoryRepository.findByHotelOrderByNameAsc(hotel).stream()
+                .map(CategoryDto::fromEntity)
+                .toList();
+    }
+
+    @Transactional
+    public CategoryDto addCategory(String slug, CreateCategoryInput input) {
+        Hotel hotel = findHotelOrThrow(slug);
+        ensureDefaultCategoriesOnce(hotel);
+
+        String cleanName = input != null && input.name() != null ? input.name().trim() : "";
+        if (cleanName.length() < 2 || cleanName.length() > 100) {
+            throw new IllegalArgumentException("Category name must be between 2 and 100 characters.");
+        }
+        if (categoryRepository.existsByHotelAndNameIgnoreCase(hotel, cleanName)) {
+            throw new IllegalStateException("Request category '" + cleanName + "' already exists.");
+        }
+        if (!hotel.isFdCategoriesSeeded()) {
+            hotel.setFdCategoriesSeeded(true);
+            hotelRepository.save(hotel);
+        }
+        FrontDeskRequestCategory saved = categoryRepository.save(new FrontDeskRequestCategory(hotel, cleanName));
+        return CategoryDto.fromEntity(saved);
+    }
+
+    @Transactional
+    public void deleteCategory(String slug, Long categoryId) {
+        Hotel hotel = findHotelOrThrow(slug);
+        FrontDeskRequestCategory existing = categoryRepository.findByIdAndHotelId(categoryId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Request category not found for this hotel."));
+        categoryRepository.delete(existing);
+    }
+
+    // ------------------------------------------------------------------
+    // Guest Portal Requests (Authenticated via Guest QR cookie)
+    // ------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<RequestDto> listGuestRequests(String guestToken) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        String stayRef = session.getBookingRef();
+        List<FrontDeskRequest> rows = (stayRef != null && !stayRef.isBlank())
+                ? requestRepository.findByHotelIdAndRoomNumberAndStayRefOrderByCreatedAtDesc(
+                        session.getHotelId(), session.getRoomNumber(), stayRef)
+                : requestRepository.findByHotelIdAndRoomNumberOrderByCreatedAtDesc(
+                        session.getHotelId(), session.getRoomNumber());
+
+        return rows.stream().map(this::toDto).toList();
+    }
+
+    @Transactional
+    public RequestDto createGuestRequest(String guestToken, CreateGuestRequestInput input) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = hotelRepository.findById(session.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found."));
+        Room room = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), session.getRoomNumber())
+                .orElseThrow(() -> new ResourceNotFoundException("Room " + session.getRoomNumber() + " not found."));
+
+        if (!room.isOccupied()) {
+            throw new IllegalStateException("Room " + room.getRoomNumber() + " does not have an active stay.");
+        }
+
+        String stayRef = room.getBookingRef();
+        if (stayRef == null || stayRef.isBlank()) {
+            stayRef = session.getBookingRef();
+        }
+        String guestName = (room.getGuestName() != null && !room.getGuestName().isBlank())
+                ? room.getGuestName().trim()
+                : (session.getGuestName() != null ? session.getGuestName() : "Guest");
+
+        FrontDeskRequest entity = new FrontDeskRequest();
+        entity.setHotel(hotel);
+        entity.setRequestRef(nextRequestRef(hotel.getId(), room.getRoomNumber()));
+        entity.setRoomNumber(room.getRoomNumber());
+        entity.setStayRef(stayRef);
+        entity.setGuestName(guestName);
+        entity.setGuestPhone(cleanOptional(room.getGuestPhone()));
+        entity.setGuestEmail(cleanOptional(room.getGuestEmail()));
+        entity.setSource("GUEST_PORTAL");
+        entity.setCategory(cleanRequired(input.category(), "Request category is required.", 100));
+        entity.setPreferredDateTime(cleanOptional(input.preferredDateTime(), 120));
+        entity.setDescription(cleanRequired(input.description(), "Please enter a description for your request.", 4000));
+        entity.setAdditionalInstructions(cleanOptional(input.additionalInstructions(), 1000));
+        entity.setAttachmentsJson(serializeList(sanitizeAttachments(input.attachments())));
+        entity.setStatus("Submitted");
+        entity.setLastReplySender(null);
+        entity.setFdUnread(true);
+        entity.setGuestUnread(false);
+
+        List<HistoryEntryDto> history = List.of(
+                new HistoryEntryDto(nowLabel(), "Submitted", guestName, "Submitted via Guest Portal")
+        );
+        entity.setHistoryJson(serializeList(history));
+        entity.setRepliesJson(serializeList(List.of()));
+
+        FrontDeskRequest saved = requestRepository.save(entity);
+        notificationService.createNotification(
+                hotel,
+                saved.getId(),
+                "GUEST_REQUEST",
+                "New request · " + saved.getCategory(),
+                saved.getDescription(),
+                saved.getRoomNumber(),
+                saved.getGuestName(),
+                "requests"
+        );
+        realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_CREATED", saved.getId());
+        return toDto(saved);
+    }
+
+    @Transactional
+    public RequestDto addGuestReply(String guestToken, Long requestId, String replyText) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        String cleanText = cleanRequired(replyText, "Reply text cannot be empty.", 2000);
+
+        FrontDeskRequest entity = requestRepository.findByIdAndHotelId(requestId, session.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Front Desk request not found."));
+
+        boolean sameRoom = Objects.equals(entity.getRoomNumber(), session.getRoomNumber());
+        boolean sameStay = entity.getStayRef() == null || entity.getStayRef().isBlank()
+                || Objects.equals(entity.getStayRef(), session.getBookingRef());
+        if (!sameRoom || !sameStay) {
+            throw new ResourceNotFoundException("Front Desk request not found for this stay.");
+        }
+
+        String actor = session.getGuestName() != null && !session.getGuestName().isBlank()
+                ? session.getGuestName()
+                : "Guest";
+
+        List<ReplyEntryDto> replies = new ArrayList<>(deserializeList(entity.getRepliesJson(), new TypeReference<>() {}));
+        replies.add(new ReplyEntryDto(
+                "rep-" + UUID.randomUUID().toString().substring(0, 8),
+                "guest",
+                actor,
+                cleanText,
+                nowLabel()
+        ));
+        entity.setRepliesJson(serializeList(replies));
+        entity.setLastReplySender("guest");
+        entity.setFdUnread(true);
+        entity.setGuestUnread(false);
+
+        List<HistoryEntryDto> history = new ArrayList<>(deserializeList(entity.getHistoryJson(), new TypeReference<>() {}));
+        history.add(new HistoryEntryDto(nowLabel(), "Guest Reply", actor, cleanText));
+        entity.setHistoryJson(serializeList(history));
+
+        FrontDeskRequest saved = requestRepository.save(entity);
+        notificationService.createNotification(
+                entity.getHotel(),
+                saved.getId(),
+                "GUEST_MESSAGE",
+                "Message from " + actor + " · " + saved.getCategory(),
+                cleanText,
+                saved.getRoomNumber(),
+                saved.getGuestName(),
+                "requests"
+        );
+        realtimeService.publishHotelEvent(entity.getHotel().getId(), "GUEST_MESSAGE", saved.getId());
+        return toDto(saved);
+    }
+
+    @Transactional
+    public RequestDto markGuestRead(String guestToken, Long requestId) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        FrontDeskRequest entity = requestRepository.findByIdAndHotelId(requestId, session.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Front Desk request not found."));
+
+        boolean sameRoom = Objects.equals(entity.getRoomNumber(), session.getRoomNumber());
+        boolean sameStay = entity.getStayRef() == null || entity.getStayRef().isBlank()
+                || Objects.equals(entity.getStayRef(), session.getBookingRef());
+        if (!sameRoom || !sameStay) {
+            throw new ResourceNotFoundException("Front Desk request not found for this stay.");
+        }
+
+        if (entity.isGuestUnread()) {
+            entity.setGuestUnread(false);
+            entity = requestRepository.save(entity);
+        }
+        return toDto(entity);
+    }
+
+    // ------------------------------------------------------------------
+    // Staff Front Desk Endpoints (FD / GM / Supervisor / Admin)
+    // ------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<RequestDto> listHotelRequests(String slug) {
+        Hotel hotel = findHotelOrThrow(slug);
+        return requestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId()).stream()
+                .map(this::toDto)
+                .toList();
+    }
+
+    @Transactional
+    public RequestDto createStaffCase(
+            String slug,
+            AuthenticatedUserPrincipal staff,
+            CreateStaffCaseInput input) {
+        Hotel hotel = findHotelOrThrow(slug);
+
+        String roomNumber = cleanOptional(input.roomNumber(), 40);
+        Room matchedRoom = null;
+        if (roomNumber != null) {
+            matchedRoom = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), roomNumber).orElse(null);
+        }
+
+        String guestName = cleanOptional(input.guestName(), 120);
+        if (guestName == null && matchedRoom != null && matchedRoom.getGuestName() != null && !matchedRoom.getGuestName().isBlank()) {
+            guestName = matchedRoom.getGuestName().trim();
+        }
+        if (guestName == null || guestName.length() < 2) {
+            throw new IllegalArgumentException("Guest name must be at least 2 characters.");
+        }
+
+        String source = normalizeChannel(input.channel());
+        String actor = staff != null && staff.getFullName() != null && !staff.getFullName().isBlank()
+                ? staff.getFullName()
+                : "Front Desk";
+
+        FrontDeskRequest entity = new FrontDeskRequest();
+        entity.setHotel(hotel);
+        entity.setRequestRef(nextRequestRef(hotel.getId(), roomNumber));
+        entity.setRoomNumber(roomNumber);
+        if (matchedRoom != null && (matchedRoom.isOccupied() || "EXPECTED".equalsIgnoreCase(matchedRoom.getBadgeStatus()))) {
+            entity.setStayRef(cleanOptional(matchedRoom.getBookingRef(), 80));
+            entity.setGuestPhone(cleanOptional(matchedRoom.getGuestPhone(), 60));
+            entity.setGuestEmail(cleanOptional(matchedRoom.getGuestEmail(), 160));
+        }
+        entity.setGuestName(guestName);
+        entity.setSource(source);
+        entity.setCategory(cleanRequired(input.category(), "Request category is required.", 100));
+        entity.setPreferredDateTime(cleanOptional(input.preferredDateTime(), 120));
+        entity.setDescription(cleanRequired(input.description(), "Description is required.", 4000));
+        entity.setAdditionalInstructions(cleanOptional(input.additionalInstructions(), 1000));
+        entity.setAttachmentsJson(serializeList(sanitizeAttachments(input.attachments())));
+        entity.setStatus("Submitted");
+        entity.setLastReplySender("front_desk");
+        entity.setFdUnread(false);
+        entity.setGuestUnread(false);
+
+        List<HistoryEntryDto> history = List.of(
+                new HistoryEntryDto(nowLabel(), "Submitted", actor, "Captured via " + formatSourceLabel(source))
+        );
+        entity.setHistoryJson(serializeList(history));
+        entity.setRepliesJson(serializeList(List.of()));
+
+        FrontDeskRequest saved = requestRepository.save(entity);
+        realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_CREATED", saved.getId());
+        return toDto(saved);
+    }
+
+    @Transactional
+    public RequestDto applyStaffAction(
+            String slug,
+            AuthenticatedUserPrincipal staff,
+            Long requestId,
+            StaffActionInput input) {
+        Hotel hotel = findHotelOrThrow(slug);
+        FrontDeskRequest entity = requestRepository.findByIdAndHotelId(requestId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Front Desk request not found."));
+
+        String action = input != null && input.action() != null
+                ? input.action().trim().toUpperCase(Locale.ROOT)
+                : "";
+        String actor = staff != null && staff.getFullName() != null && !staff.getFullName().isBlank()
+                ? staff.getFullName()
+                : "Front Desk Coordinator";
+        String note = cleanOptional(input != null ? input.note() : null, 2000);
+
+        List<HistoryEntryDto> history = new ArrayList<>(deserializeList(entity.getHistoryJson(), new TypeReference<>() {}));
+
+        switch (action) {
+            case "MARK_READ" -> {
+                entity.setFdUnread(false);
+                FrontDeskRequest saved = requestRepository.save(entity);
+                notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
+                realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_MARK_READ", saved.getId());
+                return toDto(saved);
+            }
+            case "ACKNOWLEDGE" -> {
+                entity.setStatus("Acknowledged");
+                entity.setFdUnread(false);
+                history.add(new HistoryEntryDto(nowLabel(), "Acknowledged", actor,
+                        note != null ? note : "Acknowledged by " + actor));
+            }
+            case "COMPLETE" -> {
+                entity.setStatus("Completed");
+                entity.setFdUnread(false);
+                entity.setGuestUnread(true);
+                history.add(new HistoryEntryDto(nowLabel(), "Completed", actor,
+                        note != null ? note : "Marked completed by " + actor));
+            }
+            case "RESOLVE" -> {
+                if (note == null) {
+                    throw new IllegalArgumentException("Resolution notes are required to close the case.");
+                }
+                entity.setStatus("Resolved");
+                entity.setFdUnread(false);
+                entity.setGuestUnread(true);
+                entity.setResolutionNotes(note);
+                history.add(new HistoryEntryDto(nowLabel(), "Resolved", actor, "Case resolved: " + note));
+            }
+            case "ROUTE" -> {
+                String routedTo = cleanRequired(input != null ? input.routedTo() : null, "Destination department is required.", 100);
+                String assignee = cleanOptional(input != null ? input.assigneeName() : null, 120);
+                String sla = cleanOptional(input != null ? input.slaWindow() : null, 80);
+                String routingInst = cleanOptional(input != null ? input.routingInstructions() : null, 1000);
+
+                entity.setStatus("Forwarded");
+                entity.setFdUnread(false);
+                entity.setRoutedTo(routedTo);
+                entity.setAssigneeName(assignee);
+                entity.setSlaWindow(sla);
+                entity.setRoutingInstructions(routingInst);
+                String routeNote = "Forwarded to " + routedTo
+                        + (assignee != null ? " (" + assignee + ")" : "")
+                        + (routingInst != null ? " — " + routingInst : "");
+                history.add(new HistoryEntryDto(nowLabel(), "Forwarded", actor, routeNote));
+            }
+            case "ESCALATE" -> {
+                String reason = note != null ? note : "Escalated to General Manager by " + actor;
+                entity.setStatus("Escalated");
+                entity.setFdUnread(false);
+                entity.setEscalationReason(reason);
+                history.add(new HistoryEntryDto(nowLabel(), "Escalated", actor, "Escalated to General Manager: " + reason));
+            }
+            case "REPLY" -> {
+                String replyText = cleanOptional(input != null ? input.replyText() : null, 2000);
+                if (replyText == null) {
+                    replyText = note;
+                }
+                if (replyText == null) {
+                    throw new IllegalArgumentException("Reply text is required.");
+                }
+                List<ReplyEntryDto> replies = new ArrayList<>(deserializeList(entity.getRepliesJson(), new TypeReference<>() {}));
+                replies.add(new ReplyEntryDto(
+                        "rep-" + UUID.randomUUID().toString().substring(0, 8),
+                        "front_desk",
+                        actor,
+                        replyText,
+                        nowLabel()
+                ));
+                entity.setRepliesJson(serializeList(replies));
+                entity.setLastReplySender("front_desk");
+                entity.setFdUnread(false);
+                entity.setGuestUnread(true);
+                history.add(new HistoryEntryDto(nowLabel(), "Front Desk Reply", actor, replyText));
+            }
+            default -> throw new IllegalArgumentException("Unsupported Front Desk request action: " + action);
+        }
+
+        entity.setHistoryJson(serializeList(history));
+        FrontDeskRequest saved = requestRepository.save(entity);
+        notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
+        realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_" + action, saved.getId());
+        return toDto(saved);
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    public void seedDefaultsForNewHotel(Hotel hotel) {
+        ensureDefaultCategoriesOnce(hotel);
+    }
+
+    private void ensureDefaultCategoriesOnce(Hotel hotel) {
+        if (hotel.isFdCategoriesSeeded()) {
+            return;
+        }
+        synchronized (("fd-req-cat-seed-" + hotel.getId()).intern()) {
+            if (categoryRepository.countByHotel(hotel) == 0) {
+                for (String defaultName : DEFAULT_REQUEST_CATEGORIES) {
+                    if (!categoryRepository.existsByHotelAndNameIgnoreCase(hotel, defaultName)) {
+                        categoryRepository.save(new FrontDeskRequestCategory(hotel, defaultName));
+                    }
+                }
+            }
+            hotel.setFdCategoriesSeeded(true);
+            hotelRepository.save(hotel);
+        }
+    }
+
+    private Hotel findHotelOrThrow(String slug) {
+        if (slug == null || slug.isBlank()) {
+            throw new ResourceNotFoundException("Hotel slug is required.");
+        }
+        return hotelRepository.findBySlug(slug.trim().toLowerCase(Locale.ROOT))
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with slug: " + slug));
+    }
+
+    private String nextRequestRef(Long hotelId, String roomNumber) {
+        long seq = 1001 + requestRepository.countByHotelId(hotelId);
+        String roomPart = (roomNumber != null && !roomNumber.isBlank())
+                ? roomNumber.replaceAll("[^A-Za-z0-9]", "")
+                : "GEN";
+        if (roomPart.length() > 6) {
+            roomPart = roomPart.substring(0, 6);
+        }
+        return "FDR-" + roomPart.toUpperCase(Locale.ROOT) + "-" + seq;
+    }
+
+    private List<AttachmentDto> sanitizeAttachments(List<AttachmentDto> raw) {
+        if (raw == null || raw.isEmpty()) {
+            return List.of();
+        }
+        List<AttachmentDto> clean = new ArrayList<>();
+        for (AttachmentDto item : raw) {
+            if (item == null || item.name() == null || item.name().isBlank()) {
+                continue;
+            }
+            if (clean.size() >= MAX_ATTACHMENTS) {
+                break;
+            }
+            String url = item.url() != null ? item.url() : "";
+            if (url.length() > 3_000_000) {
+                throw new IllegalArgumentException("Attachment '" + item.name() + "' exceeds maximum upload size.");
+            }
+            String id = (item.id() != null && !item.id().isBlank())
+                    ? item.id()
+                    : "att-" + UUID.randomUUID().toString().substring(0, 8);
+            clean.add(new AttachmentDto(
+                    id,
+                    cleanOptional(item.name(), 200),
+                    cleanOptional(item.size(), 40),
+                    item.sizeKb(),
+                    cleanOptional(item.type(), 120),
+                    url,
+                    cleanOptional(item.caption(), 300)
+            ));
+        }
+        return clean;
+    }
+
+    private RequestDto toDto(FrontDeskRequest entity) {
+        List<AttachmentDto> attachments = deserializeList(entity.getAttachmentsJson(), new TypeReference<>() {});
+        List<HistoryEntryDto> history = deserializeList(entity.getHistoryJson(), new TypeReference<>() {});
+        List<ReplyEntryDto> replies = deserializeList(entity.getRepliesJson(), new TypeReference<>() {});
+        return new RequestDto(
+                entity.getId(),
+                entity.getRequestRef(),
+                entity.getHotel() != null ? entity.getHotel().getId() : null,
+                entity.getRoomNumber(),
+                entity.getStayRef(),
+                entity.getGuestName(),
+                entity.getGuestPhone(),
+                entity.getGuestEmail(),
+                entity.getSource(),
+                entity.getCategory(),
+                entity.getPreferredDateTime(),
+                entity.getDescription(),
+                entity.getAdditionalInstructions(),
+                attachments,
+                entity.getStatus(),
+                entity.getRoutedTo(),
+                entity.getAssigneeName(),
+                entity.getSlaWindow(),
+                entity.getRoutingInstructions(),
+                entity.getResolutionNotes(),
+                entity.getEscalationReason(),
+                history,
+                replies,
+                entity.getLastReplySender(),
+                entity.isFdUnread(),
+                entity.isGuestUnread(),
+                entity.getCreatedAt(),
+                entity.getUpdatedAt()
+        );
+    }
+
+    private String serializeList(Object list) {
+        try {
+            return objectMapper.writeValueAsString(list);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Unable to serialize Front Desk request data.", ex);
+        }
+    }
+
+    private <T> List<T> deserializeList(String json, TypeReference<List<T>> typeRef) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(json, typeRef);
+        } catch (JsonProcessingException ex) {
+            return List.of();
+        }
+    }
+
+    private static String normalizeChannel(String channel) {
+        if (channel == null || channel.isBlank()) {
+            return "WALK_IN";
+        }
+        String norm = channel.trim().toUpperCase(Locale.ROOT).replace('-', '_').replace(' ', '_');
+        return switch (norm) {
+            case "PHONE" -> "PHONE";
+            case "EMAIL" -> "EMAIL";
+            case "GUEST_PORTAL" -> "GUEST_PORTAL";
+            default -> "WALK_IN";
+        };
+    }
+
+    private static String formatSourceLabel(String source) {
+        return switch (source) {
+            case "PHONE" -> "Phone";
+            case "EMAIL" -> "Email";
+            case "GUEST_PORTAL" -> "Guest Portal";
+            default -> "Walk-in";
+        };
+    }
+
+    private static String nowLabel() {
+        return LocalTime.now().format(TIME_FMT);
+    }
+
+    private static String cleanRequired(String val, String message, int maxLen) {
+        String cleaned = val != null ? val.trim() : "";
+        if (cleaned.isEmpty()) {
+            throw new IllegalArgumentException(message);
+        }
+        return cleaned.length() > maxLen ? cleaned.substring(0, maxLen) : cleaned;
+    }
+
+    private static String cleanOptional(String val) {
+        return cleanOptional(val, 255);
+    }
+
+    private static String cleanOptional(String val, int maxLen) {
+        if (val == null) {
+            return null;
+        }
+        String cleaned = val.trim();
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        return cleaned.length() > maxLen ? cleaned.substring(0, maxLen) : cleaned;
+    }
+}

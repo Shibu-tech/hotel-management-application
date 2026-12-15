@@ -40,6 +40,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { cn, money, statusTone } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -969,6 +970,7 @@ export function ActivitySection({
   }
 
   const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbFrontDeskRequests, setDbFrontDeskRequests] = useState<FrontDeskRequestDto[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -976,6 +978,13 @@ export function ActivitySection({
       fetchMyActiveGuestOrders().then((orders) => {
         if (active) setDbActiveOrders(orders);
       });
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbFrontDeskRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore when offline demo preview without guest cookie
+        });
     };
     loadActiveOrders();
     const timer = window.setInterval(loadActiveOrders, 4000);
@@ -1037,10 +1046,23 @@ export function ActivitySection({
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''));
   }, [state.guestIncidents, room]);
 
-  // 7. Front Desk Messages
+  // 7. Front Desk Requests / Messages (synced from PostgreSQL)
   const myMessages = useMemo(() => {
-    return (state.frontDeskMessages ?? []).filter((m) => m.room === room);
-  }, [state.frontDeskMessages, room]);
+    return dbFrontDeskRequests.map((req) => ({
+      id: String(req.id),
+      dbId: req.id,
+      ref: req.ref,
+      room: req.roomNumber || room,
+      guestName: req.guestName,
+      bookingRef: req.stayRef || undefined,
+      subject: `${req.category}`,
+      message: `${req.description}${req.preferredDateTime ? `\nPreferred: ${req.preferredDateTime}` : ''}`,
+      status: req.status as GuestFrontDeskMessage['status'],
+      createdAt: req.createdAt ? new Date(req.createdAt).toLocaleString() : 'Recently',
+      replies: req.replies ?? [],
+      feedback: undefined,
+    }));
+  }, [dbFrontDeskRequests, room]);
 
   // 8. Lost & Found reports
   const myLostReports = useMemo(() => {
@@ -1132,8 +1154,21 @@ export function ActivitySection({
     showToast(`Request "${title}" cancelled`);
   }
 
-  function handleSendReply(messageId: string) {
+  async function handleSendReply(messageId: string) {
     if (!replyText.trim()) return;
+    const numId = Number(messageId);
+    if (Number.isFinite(numId) && numId > 0) {
+      try {
+        const updated = await replyToGuestFrontDeskRequest(numId, replyText.trim());
+        setDbFrontDeskRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        setReplyMessageId(null);
+        setReplyText('');
+        showToast('Reply dispatched to Front Desk');
+        return;
+      } catch {
+        // fallback below if non-DB
+      }
+    }
     replyGuestMessage(messageId, replyText.trim(), 'guest');
     setReplyMessageId(null);
     setReplyText('');

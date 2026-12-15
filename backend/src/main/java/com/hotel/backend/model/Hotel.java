@@ -37,6 +37,9 @@ public class Hotel {
     @Column(name = "address", length = 255)
     private String address;
 
+    @Column(name = "fd_categories_seeded", nullable = false)
+    private boolean fdCategoriesSeeded = false;
+
     @JsonIgnore
     @OneToMany(mappedBy = "hotel", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<User> users = new ArrayList<>();
@@ -117,6 +120,9 @@ public class Hotel {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public boolean isFdCategoriesSeeded() { return fdCategoriesSeeded; }
+    public void setFdCategoriesSeeded(boolean fdCategoriesSeeded) { this.fdCategoriesSeeded = fdCategoriesSeeded; }
 
     public List<User> getUsers() { return users; }
     public void setUsers(List<User> users) { this.users = users; }

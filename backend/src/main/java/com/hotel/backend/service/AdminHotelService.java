@@ -12,6 +12,9 @@ import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.FrontDeskNotificationRepository;
+import com.hotel.backend.repository.FrontDeskRequestCategoryRepository;
+import com.hotel.backend.repository.FrontDeskRequestRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
@@ -43,6 +46,9 @@ public class AdminHotelService {
     private final RoomServiceRequestRepository roomServiceRequests;
     private final FloorRepository floorRepository;
     private final VipGuestRepository vipGuestRepository;
+    private final FrontDeskRequestRepository frontDeskRequestRepository;
+    private final FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository;
+    private final FrontDeskNotificationRepository frontDeskNotificationRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -55,6 +61,9 @@ public class AdminHotelService {
             RoomServiceRequestRepository roomServiceRequests,
             FloorRepository floorRepository,
             VipGuestRepository vipGuestRepository,
+            FrontDeskRequestRepository frontDeskRequestRepository,
+            FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository,
+            FrontDeskNotificationRepository frontDeskNotificationRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
@@ -65,6 +74,9 @@ public class AdminHotelService {
         this.roomServiceRequests = roomServiceRequests;
         this.floorRepository = floorRepository;
         this.vipGuestRepository = vipGuestRepository;
+        this.frontDeskRequestRepository = frontDeskRequestRepository;
+        this.frontDeskRequestCategoryRepository = frontDeskRequestCategoryRepository;
+        this.frontDeskNotificationRepository = frontDeskNotificationRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -146,6 +158,9 @@ public class AdminHotelService {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
         roomServiceRequests.deleteByHotelId(hotelId);
+        frontDeskNotificationRepository.deleteByHotelId(hotelId);
+        frontDeskRequestRepository.deleteByHotelId(hotelId);
+        frontDeskRequestCategoryRepository.deleteByHotelId(hotelId);
         vipGuestRepository.deleteByHotelId(hotelId);
         roomRepository.deleteByHotelId(hotelId);
         roomTypeRepository.deleteByHotelId(hotelId);

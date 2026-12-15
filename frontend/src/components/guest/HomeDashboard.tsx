@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
@@ -217,6 +218,7 @@ export function HomeDashboard({
   }
 
   const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbFrontDeskRequests, setDbFrontDeskRequests] = useState<FrontDeskRequestDto[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -224,6 +226,13 @@ export function HomeDashboard({
       fetchMyActiveGuestOrders().then((orders) => {
         if (active) setDbActiveOrders(orders);
       });
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbFrontDeskRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore when offline preview without guest session
+        });
     };
     syncOrders();
     const timer = window.setInterval(syncOrders, 4000);
@@ -320,20 +329,17 @@ export function HomeDashboard({
       });
     }
 
-    // 3. Pending Front Desk Messages
-    for (const msg of state.frontDeskMessages ?? []) {
-      if (msg.room !== room) continue;
-      if (msg.status === 'Closed') continue;
-
-      const hasReplies = msg.replies && msg.replies.length > 0;
+    // 3. Pending Front Desk Requests (live PostgreSQL records)
+    for (const req of dbFrontDeskRequests) {
+      if (isFrontDeskRequestDone(req.status)) continue;
       list.push({
-        id: msg.id,
+        id: `fd-db-${req.id}`,
         type: 'message',
-        serviceName: msg.subject ? `Front Desk: ${msg.subject}` : 'Front Desk Inquiry',
-        description: msg.message,
-        status: hasReplies ? 'In Progress' : 'Pending',
-        rawDate: msg.createdAt || new Date().toISOString(),
-        timestamp: formatTimestamp(msg.createdAt),
+        serviceName: `Front Desk: ${req.category}`,
+        description: req.description,
+        status: req.replies && req.replies.length > 0 ? 'In Progress' : req.status || 'Submitted',
+        rawDate: req.createdAt || new Date().toISOString(),
+        timestamp: formatTimestamp(req.createdAt),
       });
     }
 
@@ -378,7 +384,7 @@ export function HomeDashboard({
     uniqueItems,
     roomServiceRequests,
     state.guestReminders,
-    state.frontDeskMessages,
+    dbFrontDeskRequests,
     state.guestComplaints,
     state.guestLostReports,
     room,
