@@ -64,11 +64,11 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     rejectTaskReassignRequest,
   } = useDemo();
 
-  const isDiningDept = department === 'Food & Beverages';
+  const isRegisteredOnlyDept = department === 'Food & Beverages' || department === 'Maintenance & Engineering';
 
-  // Top Section Switcher: 'requests' vs 'workload' (default to 'workload' for Dining to show registered team)
+  // Top Section Switcher: 'requests' vs 'workload' (default to 'workload' for Dining & Maintenance to show registered team)
   const [activeSubTab, setActiveSubTab] = useState<'requests' | 'workload'>(
-    isDiningDept ? 'workload' : 'requests',
+    isRegisteredOnlyDept ? 'workload' : 'requests',
   );
 
   // Workload states
@@ -133,10 +133,10 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
       ...(state.items.department_dispatcher_supervisor ?? []),
       ...(state.items.department_dispatcher ?? []),
     ];
-    // Deduplicate by task ID and exclude dummy seed items for Dining
+    // Deduplicate by task ID and exclude dummy seed items for Dining & Maintenance
     const uniqueItems = allItems
       .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
-      .filter((t) => !(isDiningDept && seedItemIds.has(t.id)));
+      .filter((t) => !(isRegisteredOnlyDept && seedItemIds.has(t.id)));
 
     return uniqueItems.filter((t) => {
       if (['Completed', 'Delivered', 'Cancelled', 'Rejected', 'Closed'].includes(t.status)) return false;
@@ -166,10 +166,10 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     setEditingCapacityStaff(null);
   };
 
-  // Filter Duty Requests for this department (exclude dummy seed requests for Dining)
+  // Filter Duty Requests for this department (exclude dummy seed requests for Dining & Maintenance)
   const allDutyRequests = state.dutyStatusRequests ?? [];
   const deptDutyRequests = allDutyRequests.filter((req) => {
-    if (isDiningDept && seedDutyReqIds.has(req.id)) return false;
+    if (isRegisteredOnlyDept && seedDutyReqIds.has(req.id)) return false;
     if (!department) return true;
     const d = req.department.toLowerCase();
     if (department === 'Housekeeping') return d.includes('house');
@@ -179,10 +179,10 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     return true;
   });
 
-  // Filter Task Reassign Requests for this department (exclude dummy seed requests for Dining)
+  // Filter Task Reassign Requests for this department (exclude dummy seed requests for Dining & Maintenance)
   const allTaskReassignRequests = state.taskReassignRequests ?? [];
   const deptTaskReassignRequests = allTaskReassignRequests.filter((req) => {
-    if (isDiningDept && seedReassignReqIds.has(req.id)) return false;
+    if (isRegisteredOnlyDept && seedReassignReqIds.has(req.id)) return false;
     if (!department) return true;
     const d = req.department.toLowerCase();
     if (department === 'Housekeeping') return d.includes('house');
