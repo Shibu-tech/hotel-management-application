@@ -271,11 +271,10 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList }
             </div>
           </div>
 
-          {/* Inline Add / Delete Category Manager */}
-          {(showAddCategory || activeCategories.length > 0) && (
+          {/* Inline Add / Delete Category Manager (shown only when Add Category is clicked) */}
+          {showAddCategory && (
             <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2.5">
-              {showAddCategory && (
-                <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2">
                   <input
                     type="text"
                     value={newCategoryInput}
@@ -307,7 +306,6 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList }
                     Cancel
                   </button>
                 </div>
-              )}
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeCategories.map((c) => (
                   <span
