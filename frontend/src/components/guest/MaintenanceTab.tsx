@@ -41,6 +41,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { submitRoomService } from '@/lib/roomServiceApi';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 
@@ -304,6 +305,22 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       photoAttached: photos.length > 0,
       photoUrl: photos[0],
       tone: priority === 'safety' ? 'danger' : priority === 'urgent' ? 'warning' : 'info',
+    });
+
+    submitRoomService({
+      requestId: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-0000-4000-8000-000000000000`,
+      title: fullTitle,
+      description: descriptionSections.join('\n\n'),
+      requestedFor: guestName || 'Guest',
+      department: 'Maintenance & Engineering',
+    }).then((saved) => {
+      if (saved?.reference) {
+        setConfirmedRef(saved.reference);
+      }
+    }).catch(() => {
+      // Local request ref remains active if guest session is in preview mode
     });
 
     setConfirmedRef(ref);

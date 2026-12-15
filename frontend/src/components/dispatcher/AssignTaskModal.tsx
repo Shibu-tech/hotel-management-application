@@ -20,12 +20,13 @@ interface AssignTaskModalProps {
   task: WorkItem;
   onClose: () => void;
   onAssigned?: (staffName: string) => void;
+  onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
   department?: DispatcherDepartment | string;
   staffList?: StaffAccount[];
   lockDepartment?: boolean;
 }
 
-export function AssignTaskModal({ task, onClose, onAssigned, department, staffList, lockDepartment = true }: AssignTaskModalProps) {
+export function AssignTaskModal({ task, onClose, onAssigned, onAssignDbTask, department, staffList, lockDepartment = true }: AssignTaskModalProps) {
   const { state, assignDispatcherTask, reassignDispatcherTask } = useDemo();
   const [selectedStaffId, setSelectedStaffId] = useState<string>('');
   const [dispatchReason, setDispatchReason] = useState<string>('');
@@ -147,10 +148,23 @@ export function AssignTaskModal({ task, onClose, onAssigned, department, staffLi
   const isSelectedOverloaded = selectedStaff ? selectedActiveLoad >= selectedMaxLoad : false;
   const selectedRemaining = selectedStaff ? Math.max(0, selectedMaxLoad - selectedActiveLoad) : 0;
 
-  const handleAssign = () => {
+  const handleAssign = async () => {
     if (!selectedStaffId || !selectedStaff) return;
     if (isDeptLocked && deptInfo && !deptInfo.match(selectedStaff.department)) return;
     if (isSelectedOverloaded && !overrideAuthorized) return;
+
+    if (onAssignDbTask) {
+      const handled = await onAssignDbTask(
+        task.id,
+        selectedStaff,
+        dispatchReason || `Assigned to ${selectedStaff.name}`,
+      );
+      if (handled) {
+        if (onAssigned) onAssigned(selectedStaff.name);
+        onClose();
+        return;
+      }
+    }
 
     if ((task.assigneeId || task.assignee) && (task.assigneeId !== selectedStaff.employeeId && task.assignee !== selectedStaff.name)) {
       reassignDispatcherTask(task.id, selectedStaff.employeeId, dispatchReason || 'Manual rebalance by Dispatcher');

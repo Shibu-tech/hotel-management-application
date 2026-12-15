@@ -987,6 +987,9 @@ export function ActivitySection({
 
   const myWorkItems = useMemo(() => {
     const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+    const roomServiceTitleKeys = new Set(
+      (roomService.requests ?? []).map((r) => `${r.roomNumber}::${r.title}`),
+    );
     const local = uniqueItems
       .filter(
         (i) =>
@@ -994,7 +997,8 @@ export function ActivitySection({
           i.room === room &&
           !i.customDiningId &&
           !i.compensationRefundId &&
-          !(i.ref && dbRefs.has(i.ref))
+          !(i.ref && dbRefs.has(i.ref)) &&
+          !roomServiceTitleKeys.has(`${i.room || ''}::${i.title}`)
       );
     const fromDb: WorkItem[] = dbActiveOrders.map((ord) => ({
       id: `db-ord-${ord.id}`,
