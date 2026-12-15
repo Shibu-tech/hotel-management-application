@@ -49,6 +49,15 @@ public class MaintenanceIssueController {
         return ResponseEntity.ok(maintenanceIssueService.getIssuesForHotel(slug, assignedOnly, principal));
     }
 
+    @PostMapping("/api/hotels/{slug}/maintenance-issues")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> createHotelRoomIssue(
+            @PathVariable String slug,
+            @Valid @RequestBody CreateMaintenanceIssueRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(maintenanceIssueService.createIssueForHotelRoom(slug, request));
+    }
+
     @PatchMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/assign")
     @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
     public ResponseEntity<MaintenanceIssueDto> assignIssue(

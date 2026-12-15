@@ -65,7 +65,8 @@ public class MaintenanceIssueService {
         }
 
         String priority = normalizePriority(request.priority());
-        String issueRef = "MT-" + room.getRoomNumber() + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        String issueRef = "MT-" + room.getRoomNumber() + "-"
+                + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
 
         MaintenanceIssue issue = new MaintenanceIssue();
         issue.setHotel(hotel);
@@ -83,8 +84,46 @@ public class MaintenanceIssueService {
         issue.setPhotoUrl(request.photoUrl());
         issue.setStatus("Unassigned");
         issue.setActiveForGuest(true);
-        issue.setTimelineJson(appendTimelineEntry("[]", "Submitted", room.getGuestName() != null ? room.getGuestName() : "Guest",
-                "Maintenance issue raised by guest (" + priority.toUpperCase(Locale.ROOT) + ")"));
+        issue.setTimelineJson(
+                appendTimelineEntry("[]", "Submitted", room.getGuestName() != null ? room.getGuestName() : "Guest",
+                        "Maintenance issue raised by guest (" + priority.toUpperCase(Locale.ROOT) + ")"));
+
+        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+    }
+
+    @Transactional
+    public MaintenanceIssueDto createIssueForHotelRoom(String slug, CreateMaintenanceIssueRequest request) {
+        Hotel hotel = resolveHotel(slug);
+        String roomNumber = request.roomNumber() != null ? request.roomNumber().trim() : "";
+        if (roomNumber.isEmpty()) {
+            throw new IllegalArgumentException("Room number is required.");
+        }
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, roomNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Room " + roomNumber + " not found."));
+
+        String priority = normalizePriority(request.priority());
+        String issueRef = "MT-" + room.getRoomNumber() + "-"
+                + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+
+        MaintenanceIssue issue = new MaintenanceIssue();
+        issue.setHotel(hotel);
+        issue.setRoomNumber(room.getRoomNumber());
+        issue.setStayRef(room.getBookingRef());
+        issue.setGuestName(room.getGuestName());
+        issue.setGuestEmail(room.getGuestEmail());
+        issue.setGuestPhone(room.getGuestPhone());
+        issue.setIssueRef(issueRef);
+        issue.setCategory(request.category().trim());
+        issue.setSubcategory(request.subcategory() != null ? request.subcategory().trim() : null);
+        issue.setTitle(request.title().trim());
+        issue.setDescription(request.description().trim());
+        issue.setPriority(priority);
+        issue.setPhotoUrl(request.photoUrl());
+        issue.setStatus("Unassigned");
+        issue.setActiveForGuest(true);
+        issue.setTimelineJson(appendTimelineEntry("[]", "Submitted",
+                room.getGuestName() != null ? room.getGuestName() : "Guest",
+                "Maintenance issue raised (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
         return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
     }
@@ -94,8 +133,9 @@ public class MaintenanceIssueService {
         GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
         String stayRef = session.getBookingRef();
         List<MaintenanceIssue> issues = (stayRef != null && !stayRef.isBlank())
-                ? maintenanceIssueRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
-                        session.getHotelId(), session.getRoomNumber(), stayRef)
+                ? maintenanceIssueRepository
+                        .findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+                                session.getHotelId(), session.getRoomNumber(), stayRef)
                 : maintenanceIssueRepository.findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
                         session.getHotelId(), session.getRoomNumber());
 
@@ -103,7 +143,8 @@ public class MaintenanceIssueService {
     }
 
     @Transactional(readOnly = true)
-    public List<MaintenanceIssueDto> getIssuesForHotel(String slug, boolean assignedOnly, AuthenticatedUserPrincipal principal) {
+    public List<MaintenanceIssueDto> getIssuesForHotel(String slug, boolean assignedOnly,
+            AuthenticatedUserPrincipal principal) {
         Hotel hotel = resolveHotel(slug);
         List<MaintenanceIssue> issues;
         if (assignedOnly && principal != null) {
@@ -180,8 +221,9 @@ public class MaintenanceIssueService {
             return;
         }
         List<MaintenanceIssue> activeIssues = (stayRef != null && !stayRef.isBlank())
-                ? maintenanceIssueRepository.findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
-                        hotelId, roomNumber, stayRef)
+                ? maintenanceIssueRepository
+                        .findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
+                                hotelId, roomNumber, stayRef)
                 : maintenanceIssueRepository.findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
                         hotelId, roomNumber);
         if (activeIssues.isEmpty()) {
@@ -200,15 +242,18 @@ public class MaintenanceIssueService {
     }
 
     private static boolean isMaintenanceDepartment(String name) {
-        if (name == null) return false;
+        if (name == null)
+            return false;
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.contains("maint") || lower.contains("eng");
     }
 
     private static String normalizePriority(String raw) {
-        if (raw == null || raw.isBlank()) return "normal";
+        if (raw == null || raw.isBlank())
+            return "normal";
         String lower = raw.trim().toLowerCase(Locale.ROOT);
-        if (lower.equals("urgent") || lower.equals("safety")) return lower;
+        if (lower.equals("urgent") || lower.equals("safety"))
+            return lower;
         return "normal";
     }
 
@@ -216,7 +261,8 @@ public class MaintenanceIssueService {
         List<Map<String, Object>> entries = new ArrayList<>();
         if (existingJson != null && !existingJson.isBlank()) {
             try {
-                entries = objectMapper.readValue(existingJson, new TypeReference<>() {});
+                entries = objectMapper.readValue(existingJson, new TypeReference<>() {
+                });
             } catch (Exception ignored) {
                 entries = new ArrayList<>();
             }
