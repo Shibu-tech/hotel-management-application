@@ -1,26 +1,79 @@
 'use client';
 
-import { useState } from 'react';
-import { X, Sparkles, Plus, Clock, UserCheck, AlertTriangle, Layers, MapPin, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { X, Sparkles, Plus, Clock, UserCheck, AlertTriangle, Layers, MapPin, CheckCircle2, Trash2, Lock } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useAuth } from '@/lib/authContext';
+import type { StaffAccount } from '@/types/demo';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
   onClose: () => void;
+  lockedDepartment?: string;
+  staffList?: StaffAccount[];
 }
 
 const DEPARTMENTS = [
   { id: 'Housekeeping', name: 'Housekeeping', categories: ['Room Cleaning', 'Linen & Towels', 'Toiletries & Amenities', 'Deep Clean / Turnover', 'Turndown Service'] },
   { id: 'Maintenance & Engineering', name: 'Maintenance & Engineering', categories: ['HVAC / Air Conditioning', 'Plumbing & Drainage', 'Electrical & Lighting', 'Carpentry & Furniture', 'TV & Keycard Lock'] },
-  { id: 'Food & Beverage', name: 'Food & Beverage / Room Service', categories: ['In-Room Dining Delivery', 'Tray Clearance', 'Minibar Replenishment', 'Special Welcome Amenities'] },
+  { id: 'Food & Beverages', name: 'Food & Beverages / Room Service', categories: ['In-Room Dining Delivery', 'Tray Clearance', 'Minibar Replenishment', 'Special Welcome Amenities'] },
+  { id: 'Wellness', name: 'Spa & Wellness', categories: ['Spa Suite Preparation', 'Aromatherapy Setup', 'Hydrotherapy Maintenance', 'Wellness Consultation'] },
   { id: 'Front Desk Concierge', name: 'Front Desk Concierge', categories: ['Luggage Assistance', 'Valet & Courier', 'Guest Escort', 'Lost & Found Handling'] },
 ];
 
-export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
-  const { state, createDispatcherTask } = useDemo();
+const CATEGORY_STORAGE_KEY = 'grand-azure-task-categories-v1';
 
-  const [department, setDepartment] = useState('Housekeeping');
-  const [category, setCategory] = useState('Room Cleaning');
+function normalizeDepartmentId(raw?: string | null): string {
+  const s = (raw || '').toLowerCase();
+  if (s.includes('maint') || s.includes('eng')) return 'Maintenance & Engineering';
+  if (s.includes('food') || s.includes('bev') || s.includes('dining') || s.includes('f&b')) return 'Food & Beverages';
+  if (s.includes('well') || s.includes('spa')) return 'Wellness';
+  if (s.includes('front') || s.includes('concierge')) return 'Front Desk Concierge';
+  return 'Housekeeping';
+}
+
+function departmentMatches(deptA: string, deptB: string): boolean {
+  return normalizeDepartmentId(deptA) === normalizeDepartmentId(deptB);
+}
+
+export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList }: CreateTaskModalProps) {
+  const { state, currentHotelSlug, createDispatcherTask } = useDemo();
+  const { user } = useAuth();
+
+  const resolvedDeptId = normalizeDepartmentId(
+    lockedDepartment || user?.departmentName || state.activeDispatcherDept || 'Housekeeping',
+  );
+  const isDeptLocked = Boolean(lockedDepartment || user?.departmentName || state.activeDispatcherDept);
+
+  const [department, setDepartment] = useState(resolvedDeptId);
+  const [customCategoriesByDept, setCustomCategoriesByDept] = useState<Record<string, string[]>>(() => {
+    const defaults: Record<string, string[]> = {};
+    for (const d of DEPARTMENTS) {
+      defaults[d.id] = [...d.categories];
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(`${CATEGORY_STORAGE_KEY}:${currentHotelSlug || 'default'}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Record<string, string[]>;
+          return { ...defaults, ...parsed };
+        }
+      } catch {
+        // Use defaults if localStorage is unavailable or corrupted
+      }
+    }
+    return defaults;
+  });
+
+  const currentDept = DEPARTMENTS.find((d) => d.id === department) || DEPARTMENTS[0];
+  const activeCategories = useMemo(
+    () => customCategoriesByDept[currentDept.id] ?? currentDept.categories,
+    [customCategoriesByDept, currentDept],
+  );
+
+  const [category, setCategory] = useState(activeCategories[0] || '');
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
   const [room, setRoom] = useState('');
   const [floor, setFloor] = useState<number>(4);
   const [title, setTitle] = useState('');
@@ -31,11 +84,60 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setDepartment(resolvedDeptId);
+  }, [resolvedDeptId]);
+
+  useEffect(() => {
+    if (activeCategories.length > 0 && !activeCategories.includes(category)) {
+      setCategory(activeCategories[0]);
+    } else if (activeCategories.length === 0) {
+      setCategory('');
+    }
+  }, [activeCategories, category]);
+
   if (!isOpen) return null;
 
-  const currentDept = DEPARTMENTS.find((d) => d.id === department) || DEPARTMENTS[0];
-  const staffAccounts = (state.staffAccounts ?? []).filter(
-    (s) => s.roleId === 'task_fulfiller' || s.department.toLowerCase().includes(department.toLowerCase().slice(0, 5)),
+  const persistCategories = (next: Record<string, string[]>) => {
+    setCustomCategoriesByDept(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          `${CATEGORY_STORAGE_KEY}:${currentHotelSlug || 'default'}`,
+          JSON.stringify(next),
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  };
+
+  const handleAddCategory = () => {
+    const trimmed = newCategoryInput.trim();
+    if (!trimmed) return;
+    if (activeCategories.some((c) => c.toLowerCase() === trimmed.toLowerCase())) {
+      setError(`Category "${trimmed}" already exists.`);
+      return;
+    }
+    const nextList = [...activeCategories, trimmed];
+    persistCategories({ ...customCategoriesByDept, [currentDept.id]: nextList });
+    setCategory(trimmed);
+    setNewCategoryInput('');
+    setShowAddCategory(false);
+    setError(null);
+  };
+
+  const handleDeleteCategory = (catToRemove: string) => {
+    const nextList = activeCategories.filter((c) => c !== catToRemove);
+    persistCategories({ ...customCategoriesByDept, [currentDept.id]: nextList });
+    if (category === catToRemove) {
+      setCategory(nextList[0] || '');
+    }
+  };
+
+  const staffSource = staffList ?? state.staffAccounts ?? [];
+  const staffAccounts = staffSource.filter(
+    (s) => s.roleId === 'task_fulfiller' && departmentMatches(s.department, department),
   );
 
   function handleSubmit(e: React.FormEvent) {
@@ -110,39 +212,132 @@ export function CreateTaskModal({ isOpen, onClose }: CreateTaskModalProps) {
           {/* Department & Category */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300">Department / Service Area</label>
-              <select
-                value={department}
-                onChange={(e) => {
-                  setDepartment(e.target.value);
-                  const newDept = DEPARTMENTS.find((d) => d.id === e.target.value);
-                  if (newDept) setCategory(newDept.categories[0]);
-                }}
-                className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
-              >
-                {DEPARTMENTS.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <label className="font-semibold text-mist-300 flex items-center gap-1.5">
+                <span>Department / Service Area</span>
+                {isDeptLocked && <Lock className="h-3 w-3 text-amber-400" />}
+              </label>
+              {isDeptLocked ? (
+                <div className="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-amber-200 font-semibold flex items-center justify-between">
+                  <span>{currentDept.name}</span>
+                  <span className="text-[10px] uppercase tracking-wider text-amber-300">Locked</span>
+                </div>
+              ) : (
+                <select
+                  value={department}
+                  onChange={(e) => {
+                    setDepartment(e.target.value);
+                  }}
+                  className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
+                >
+                  {DEPARTMENTS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300">Task Category</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-semibold text-mist-300">Task Category</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddCategory((v) => !v);
+                    setError(null);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Category</span>
+                </button>
+              </div>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
               >
-                {currentDept.categories.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
+                {activeCategories.length === 0 ? (
+                  <option value="">No categories — add one below</option>
+                ) : (
+                  activeCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
           </div>
+
+          {/* Inline Add / Delete Category Manager */}
+          {(showAddCategory || activeCategories.length > 0) && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2.5">
+              {showAddCategory && (
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={newCategoryInput}
+                    onChange={(e) => setNewCategoryInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCategory();
+                      }
+                    }}
+                    placeholder={`New ${currentDept.name} category...`}
+                    className="flex-1 rounded-xl border border-white/10 bg-ink-950 px-3 py-1.5 text-xs text-white placeholder-mist-500 focus:outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCategory}
+                    className="px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition cursor-pointer"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowAddCategory(false);
+                      setNewCategoryInput('');
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl border border-white/10 text-mist-400 hover:text-white text-xs cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeCategories.map((c) => (
+                  <span
+                    key={c}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border ${
+                      category === c
+                        ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 font-semibold'
+                        : 'border-white/10 bg-white/[0.03] text-mist-300'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setCategory(c)}
+                      className="cursor-pointer hover:text-white"
+                    >
+                      {c}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCategory(c)}
+                      title={`Delete ${c}`}
+                      className="text-mist-400 hover:text-rose-400 transition cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Location: Room Number & Floor */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
