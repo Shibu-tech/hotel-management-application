@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { createGuestMaintenanceIssue, createHotelMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
+import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 
@@ -220,19 +221,13 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
         return;
       }
 
-      // Validate file size (max 5MB)
-      if (file.size > 5 * 1024 * 1024) {
-        setPhotoError('File size exceeds 5MB limit.');
+      // Validate file size (max 10MB for GridFS)
+      if (file.size > 10 * 1024 * 1024) {
+        setPhotoError('File size exceeds 10MB limit.');
         return;
       }
 
-      const p = new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(new Error('Failed to read image file'));
-        reader.readAsDataURL(file);
-      });
-      readers.push(p);
+      readers.push(uploadImageWithDataUrlFallback(file, 'maintenance'));
     }
 
     Promise.all(readers)
@@ -297,9 +292,9 @@ export function MaintenanceTab({ room, guestName, onNavigate }: GuestTabProps) {
       photos.length > 0 ? `Attached Evidence: ${photos.length} photo(s) attached` : '',
     ].filter(Boolean);
 
-    // Guard against oversized base64 images exceeding proxy payload limits
+    // Store GridFS image URL (or offload base64 on backend if present)
     const firstPhoto = photos[0];
-    const safePhotoUrl = firstPhoto && firstPhoto.length <= 1_500_000 ? firstPhoto : undefined;
+    const safePhotoUrl = firstPhoto || undefined;
 
     const payload = {
       roomNumber: room,
