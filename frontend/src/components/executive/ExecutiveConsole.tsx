@@ -40,6 +40,11 @@ import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
+import {
+  fetchHotelFrontDeskRequests,
+  isFrontDeskRequestDone,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { WorkItem, InAppNotification } from '@/types/demo';
@@ -107,7 +112,8 @@ export function isSafetyAlertNotification(notif: InAppNotification): boolean {
 }
 
 export function ExecutiveConsole() {
-  const { state, markNotificationRead, clearAllNotifications } = useDemo();
+  const { state, currentHotelSlug, markNotificationRead, clearAllNotifications } = useDemo();
+  const slug = currentHotelSlug || 'grand-adp';
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
 
   // Navigation & Layout State
@@ -115,8 +121,31 @@ export function ExecutiveConsole() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Subtab State for Composite Tabs
-  const [frontDeskSubView, setFrontDeskSubView] = useState<'complaints' | 'escalations'>('complaints');
+  // Live backend GM escalations count
+  const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const sync = () => {
+      fetchHotelFrontDeskRequests(slug)
+        .then((reqs) => {
+          if (!active) return;
+          const count = reqs.filter(
+            (r) => r.status === 'Escalated' && !isFrontDeskRequestDone(r.status),
+          ).length;
+          setGmEscalationsCount(count);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const unsub = subscribeHotelFrontDeskStream(slug, sync);
+    const timer = window.setInterval(sync, 4000);
+    return () => {
+      active = false;
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [slug]);
 
   // Permission Mode State (Viewer vs Approver)
   const [permissionMode, setPermissionMode] = useState<'viewer' | 'approver'>('approver');
@@ -129,7 +158,6 @@ export function ExecutiveConsole() {
   // Selected Item States for Deep Link Navigation
   const [selectedSafetyAlertId, setSelectedSafetyAlertId] = useState<string | null>(null);
   const [selectedCompensationId, setSelectedCompensationId] = useState<string | null>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const gmNotifications = useMemo(
     () =>
@@ -277,10 +305,10 @@ export function ExecutiveConsole() {
     },
     {
       id: 'front-desk-ops',
-      label: 'Front Desk / Guest Operations',
-      shortLabel: 'Guest Operations',
+      label: 'Escalations',
+      shortLabel: 'Escalations',
       icon: MessageSquareWarning,
-      badgeCount: unresolvedComplaintsCount + escalatedTasksCount,
+      badgeCount: gmEscalationsCount,
       badgeTone: 'warning',
     },
     {
@@ -313,14 +341,7 @@ export function ExecutiveConsole() {
     tabId: string,
     _filter?: Record<string, string>,
   ) => {
-    if (tabId === 'complaints') {
-      setFrontDeskSubView('complaints');
-      setActiveTab('front-desk-ops');
-      return;
-    }
-
-    if (tabId === 'escalations') {
-      setFrontDeskSubView('escalations');
+    if (tabId === 'complaints' || tabId === 'escalations') {
       setActiveTab('front-desk-ops');
       return;
     }
@@ -400,8 +421,6 @@ export function ExecutiveConsole() {
     );
 
     if (taskMatch) {
-      setSelectedTaskId(taskMatch.id);
-      setFrontDeskSubView('escalations');
       setActiveTab('front-desk-ops');
       return;
     }
@@ -411,11 +430,7 @@ export function ExecutiveConsole() {
 
     if (lowerTitle.includes('broadcast') || lowerMessage.includes('broadcast') || lowerTitle.includes('safety')) {
       setActiveTab('broadcast');
-    } else if (lowerTitle.includes('complaint') || lowerMessage.includes('complaint')) {
-      setFrontDeskSubView('complaints');
-      setActiveTab('front-desk-ops');
-    } else if (lowerTitle.includes('escalat') || lowerMessage.includes('escalat')) {
-      setFrontDeskSubView('escalations');
+    } else if (lowerTitle.includes('complaint') || lowerMessage.includes('complaint') || lowerTitle.includes('escalat') || lowerMessage.includes('escalat')) {
       setActiveTab('front-desk-ops');
     } else {
       setActiveTab('overview');
@@ -926,55 +941,9 @@ export function ExecutiveConsole() {
             <GeneralManagerBroadcastTab permissionMode={permissionMode} />
           )}
 
-          {/* 5. FRONT DESK / GUEST OPERATIONS (Complaints & Escalations) */}
+          {/* 5. ESCALATIONS (Backed by PostgreSQL Front Desk Escalations) */}
           {activeTab === 'front-desk-ops' && (
-            <div className="space-y-4">
-              {/* Subtab Switcher */}
-              <div className="flex items-center gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 w-fit text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setFrontDeskSubView('complaints')}
-                  className={cn(
-                    "px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-2",
-                    frontDeskSubView === 'complaints'
-                      ? "bg-amber-500 text-white shadow-sm font-bold"
-                      : "text-slate-600 dark:text-mist-300 hover:text-white"
-                  )}
-                >
-                  <MessageSquareWarning className="h-3.5 w-3.5" />
-                  <span>Guest Complaints</span>
-                  {unresolvedComplaintsCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500 text-white font-mono">
-                      {unresolvedComplaintsCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFrontDeskSubView('escalations')}
-                  className={cn(
-                    "px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-2",
-                    frontDeskSubView === 'escalations'
-                      ? "bg-amber-500 text-white shadow-sm font-bold"
-                      : "text-slate-600 dark:text-mist-300 hover:text-white"
-                  )}
-                >
-                  <Siren className="h-3.5 w-3.5" />
-                  <span>Escalated Guest Tasks</span>
-                  {escalatedTasksCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-ink-950 font-mono font-bold">
-                      {escalatedTasksCount}
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              <ExecutiveIncidentsTab
-                permissionMode={permissionMode}
-                initialView={frontDeskSubView}
-                selectedTaskIdFromParent={selectedTaskId}
-              />
-            </div>
+            <ExecutiveIncidentsTab permissionMode={permissionMode} />
           )}
 
           {/* 6. DEPARTMENT & STAFF PERFORMANCE */}

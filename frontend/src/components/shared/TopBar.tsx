@@ -174,9 +174,24 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
     })
     : null;
 
+  const isLight = state.theme === 'light';
+  const isFd = roleId === 'front_desk_coordinator';
+
+  const [fdUnreadCount, setFdUnreadCount] = useState(0);
+  useEffect(() => {
+    if (!isFd) return;
+    const onCount = (e: Event) => {
+      const detail = (e as CustomEvent<number>).detail;
+      if (typeof detail === 'number') setFdUnreadCount(detail);
+    };
+    window.addEventListener('fd-unread-count', onCount);
+    return () => window.removeEventListener('fd-unread-count', onCount);
+  }, [isFd]);
+
   // Notifications for this specific active role
   const roleNotifications = (state.notifications ?? []).filter((n) => !roleId || n.roleId === roleId);
-  const unreadCount = roleNotifications.filter((n) => !n.read).length;
+  const storeUnreadCount = roleNotifications.filter((n) => !n.read).length;
+  const unreadCount = isFd ? fdUnreadCount : storeUnreadCount;
 
   // Close notification & profile popovers on outside click
   useEffect(() => {
@@ -199,9 +214,6 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
     await logout();
     router.replace('/login');
   }
-
-  const isLight = state.theme === 'light';
-  const isFd = roleId === 'front_desk_coordinator';
 
   return (
     <>

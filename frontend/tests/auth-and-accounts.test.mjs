@@ -693,7 +693,7 @@ describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hote
     assert.match(storeSrc, /staffAccounts:\s*\[\]/);
     assert.match(storeSrc, /auditTrail:\s*\[\]/);
     assert.match(lfSrc, /isDemoHotel \? INITIAL_CLAIMS : \[\]/);
-    assert.match(notifSrc, /isDemoHotel \? INITIAL_NOTIFICATIONS : \[\]/);
+    assert.doesNotMatch(notifSrc, /INITIAL_NOTIFICATIONS|Marcus Chen|Elena Rostova|Soren Lindqvist/);
     assert.match(remSrc, /isDemoHotel \? \[/);
   });
 
@@ -823,5 +823,67 @@ describe('12. Full-Stack VIP Guest Registry, Stay Prefill, Folio Checkout & Them
     assert.doesNotMatch(vipBoardSrc, /Direct Message/);
     assert.doesNotMatch(vipBoardSrc, /<Modal[\s\S]*?description=/);
     assert.doesNotMatch(vipModalsSrc, /<Modal[\s\S]*?description=/);
+  });
+});
+
+describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Workflow', () => {
+  it('frontDeskRequestsApi.ts wires both Guest QR endpoints and Staff hotel-scoped endpoints', () => {
+    const apiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/frontDeskRequestsApi.ts'), 'utf8');
+    assert.match(apiSrc, /\/guest-auth\/request-categories/);
+    assert.match(apiSrc, /\/guest-auth\/front-desk-requests/);
+    assert.match(apiSrc, /\/hotels\/\$\{encodeURIComponent\(slug\)\}\/request-categories/);
+    assert.match(apiSrc, /\/hotels\/\$\{encodeURIComponent\(slug\)\}\/front-desk-requests/);
+  });
+
+  it('ToFrontDeskSubtab removes Complaints/Financial Issues/Incidents and opens Requests directly with all 5 inputs', () => {
+    const guestFdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ToFrontDeskSubtab.tsx'), 'utf8');
+    const sharedFieldsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/shared/RequestFormFields.tsx'), 'utf8');
+
+    assert.doesNotMatch(guestFdSrc, /Complaints|Financial Issues|Incidents|BK-402-992|Marcus Vance|Track in My Activity|Hide Form|Additional Instructions/);
+    assert.match(guestFdSrc, /fetchGuestRequestCategories/);
+    assert.match(guestFdSrc, /fetchPublicHotelRequestCategories/);
+    assert.match(guestFdSrc, /fetchGuestFrontDeskRequests/);
+    assert.match(guestFdSrc, /createGuestFrontDeskRequest/);
+    assert.match(guestFdSrc, /markGuestFrontDeskRequestRead/);
+    assert.match(guestFdSrc, /handleOpenDetail/);
+    assert.match(guestFdSrc, /Request Category \*/);
+    assert.match(sharedFieldsSrc, /Preferred Date &amp; Time/);
+    assert.match(guestFdSrc, /Description \*/);
+    assert.match(sharedFieldsSrc, /Photo &amp; Document Attachments/);
+  });
+
+  it('Front Desk RequestsPanel, NotificationsPanel, Guest Details split, and GM Escalations work end-to-end', () => {
+    const reqPanelSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RequestsPanel.tsx'), 'utf8');
+    const fdConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskConsole.tsx'), 'utf8');
+    const fdNotifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/NotificationsPanel.tsx'), 'utf8');
+    const guestNotifSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/NotificationsSection.tsx'), 'utf8');
+    const guestFdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ToFrontDeskSubtab.tsx'), 'utf8');
+    const execConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/ExecutiveConsole.tsx'), 'utf8');
+    const execIncSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/ExecutiveIncidentsTab.tsx'), 'utf8');
+
+    assert.doesNotMatch(fdConsoleSrc, /StaffRoomServiceRequests/);
+    assert.doesNotMatch(reqPanelSrc, /Elena Rostova|BK-7740-EL|\+91 98201 44021|AttachmentArtRenderer|plush_towels_spec|Additional Instructions|Contact Guest|\+ Add \/ Remove Category|formatSourceLabel/);
+    assert.match(reqPanelSrc, /fetchHotelFrontDeskRequests/);
+    assert.match(reqPanelSrc, /fetchHotelRequestCategories/);
+    assert.match(reqPanelSrc, /addHotelRequestCategory/);
+    assert.match(reqPanelSrc, /deleteHotelRequestCategory/);
+    assert.match(reqPanelSrc, /createStaffFrontDeskCase/);
+    assert.match(reqPanelSrc, /ManageCategoriesModal/);
+    assert.match(reqPanelSrc, /fd-circular-glow/);
+    assert.match(reqPanelSrc, /fd-msg-btn-glow/);
+    assert.match(reqPanelSrc, /function MessageModal\(/);
+    assert.match(reqPanelSrc, /Escalate GM/);
+    assert.match(reqPanelSrc, /subscribeHotelFrontDeskStream/);
+    assert.doesNotMatch(reqPanelSrc, /lastReply\s*&&|No messages yet\. Send a message to the guest below\./);
+    assert.doesNotMatch(fdNotifSrc, /All Notifications \(|Safety Alerts \(|INITIAL_NOTIFICATIONS/);
+    assert.match(fdNotifSrc, /fetchHotelNotifications/);
+    assert.match(fdNotifSrc, /markHotelNotificationRead/);
+    assert.match(guestNotifSrc, /fetchGuestFrontDeskRequests/);
+    assert.match(guestFdSrc, /UPPER SECTION: Request Details/);
+    assert.match(guestFdSrc, /LOWER SECTION: Separated Messages Thread/);
+    assert.doesNotMatch(execConsoleSrc, /Escalated Guest Tasks/);
+    assert.match(execConsoleSrc, /label:\s*'Escalations'/);
+    assert.match(execIncSrc, /fetchHotelFrontDeskRequests/);
+    assert.match(execIncSrc, /r\.status === 'Escalated'/);
   });
 });

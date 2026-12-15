@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS hotels (
     contact_phone VARCHAR(40),
     address VARCHAR(255),
     active BOOLEAN NOT NULL DEFAULT TRUE,
+    fd_categories_seeded BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -234,3 +235,69 @@ CREATE TABLE IF NOT EXISTS vip_guests (
 CREATE INDEX IF NOT EXISTS idx_vip_guests_hotel_status ON vip_guests (hotel_id, status);
 CREATE INDEX IF NOT EXISTS idx_vip_guests_hotel_room ON vip_guests (hotel_id, room_number);
 CREATE INDEX IF NOT EXISTS idx_vip_guests_stay_ref ON vip_guests (hotel_id, stay_ref);
+
+-- 11. FRONT DESK REQUEST CATEGORIES & REQUESTS
+CREATE TABLE IF NOT EXISTS front_desk_request_categories (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    name VARCHAR(100) NOT NULL,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fd_req_cat_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_fd_req_cat_hotel_name UNIQUE (hotel_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fd_req_cat_hotel ON front_desk_request_categories (hotel_id);
+
+CREATE TABLE IF NOT EXISTS front_desk_requests (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    request_ref VARCHAR(40) NOT NULL,
+    room_number VARCHAR(40),
+    stay_ref VARCHAR(80),
+    guest_name VARCHAR(120) NOT NULL,
+    guest_phone VARCHAR(60),
+    guest_email VARCHAR(160),
+    source VARCHAR(32) NOT NULL DEFAULT 'GUEST_PORTAL',
+    category VARCHAR(100) NOT NULL,
+    preferred_date_time VARCHAR(120),
+    description VARCHAR(4000) NOT NULL,
+    additional_instructions VARCHAR(1000),
+    attachments_json TEXT,
+    status VARCHAR(32) NOT NULL DEFAULT 'Submitted',
+    routed_to VARCHAR(100),
+    assignee_name VARCHAR(120),
+    sla_window VARCHAR(80),
+    routing_instructions VARCHAR(1000),
+    resolution_notes VARCHAR(2000),
+    escalation_reason VARCHAR(1000),
+    history_json TEXT,
+    replies_json TEXT,
+    last_reply_sender VARCHAR(24),
+    fd_unread BOOLEAN NOT NULL DEFAULT TRUE,
+    guest_unread BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fd_req_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_fd_req_hotel_created ON front_desk_requests (hotel_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_fd_req_stay ON front_desk_requests (hotel_id, room_number, stay_ref);
+CREATE INDEX IF NOT EXISTS idx_fd_req_ref ON front_desk_requests (hotel_id, request_ref);
+
+CREATE TABLE IF NOT EXISTS front_desk_notifications (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    request_id BIGINT,
+    category VARCHAR(48) NOT NULL DEFAULT 'GENERAL',
+    title VARCHAR(200) NOT NULL,
+    message VARCHAR(2000) NOT NULL,
+    room_number VARCHAR(40),
+    guest_name VARCHAR(120),
+    action_tab VARCHAR(40) NOT NULL DEFAULT 'requests',
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_fd_notif_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_fd_notif_hotel_unread ON front_desk_notifications (hotel_id, is_read, created_at);
+CREATE INDEX IF NOT EXISTS idx_fd_notif_req ON front_desk_notifications (hotel_id, request_id);

@@ -1,7 +1,5 @@
 'use client';
 
-import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
-
 import './frontdesk.css';
 import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import {
@@ -50,6 +48,12 @@ import type { FocusedVipTarget } from '@/components/vip/VipGuestsBoard';
 import { FrontDeskPoliciesPanel } from '@/components/frontdesk/FrontDeskPoliciesPanel';
 import { FrontDeskMobileDashboard } from '@/components/frontdesk/FrontDeskMobileDashboard';
 import { CountUp, spotlight } from '@/lib/gestures';
+import {
+  fetchHotelFrontDeskRequests,
+  fetchHotelNotifications,
+  isFrontDeskRequestDone,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -96,6 +100,8 @@ export function FrontDeskConsole() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileActivityOpen, setMobileActivityOpen] = useState(false);
   const [mobileActivityCollapsed, setMobileActivityCollapsed] = useState(true);
+  const [dbRequestsCount, setDbRequestsCount] = useState<number>(0);
+  const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState<number>(0);
   const refs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const prev = useRef(0);
 
@@ -110,6 +116,45 @@ export function FrontDeskConsole() {
     };
   }, []);
 
+  useEffect(() => {
+    const slug = currentHotelSlug || 'grand-adp';
+    let active = true;
+    const syncCount = async () => {
+      const [reqsResult, notifsResult] = await Promise.allSettled([
+        fetchHotelFrontDeskRequests(slug),
+        fetchHotelNotifications(slug),
+      ]);
+      if (!active) return;
+
+      const reqs = reqsResult.status === 'fulfilled' ? reqsResult.value : null;
+      if (reqs) {
+        setDbRequestsCount(reqs.filter((r) => !isFrontDeskRequestDone(r.status)).length);
+      }
+
+      let notifCount = 0;
+      if (notifsResult.status === 'fulfilled') {
+        notifCount = notifsResult.value.length;
+      } else if (reqs) {
+        notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
+      }
+      setDbUnreadNotifCount(notifCount);
+      window.dispatchEvent(new CustomEvent('fd-unread-count', { detail: notifCount }));
+    };
+    void syncCount();
+    const onNotifSync = () => {
+      void syncCount();
+    };
+    window.addEventListener('fd-notifications-updated', onNotifSync);
+    const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onNotifSync);
+    const timer = window.setInterval(onNotifSync, 3000);
+    return () => {
+      active = false;
+      window.removeEventListener('fd-notifications-updated', onNotifSync);
+      unsubscribeStream();
+      window.clearInterval(timer);
+    };
+  }, [currentHotelSlug]);
+
   const { stays = [], rooms = [], complaints = [] } = state.frontDesk ?? {};
   const queue = state.items.front_desk_coordinator ?? [];
   const arrivals = stays.filter((st) => st.status === 'expected');
@@ -121,16 +166,14 @@ export function FrontDeskConsole() {
   const vipCount = stays.filter((s) => s.vip && s.status !== 'checked_out').length;
   const pendingReminders = (state.guestReminders ?? []).filter((r) => r.status === 'pending');
 
-  const unreadSafetyAlerts = (state.safetyAlerts ?? []).filter((a) => a.status === 'draft_pending_validation').length;
-  const unreadStoreNotifs = (state.notifications ?? []).filter((n) => !n.read).length;
-  const notifBadgeCount = isDemoHotel ? Math.max(3, unreadStoreNotifs + unreadSafetyAlerts) : unreadStoreNotifs + unreadSafetyAlerts;
+  const notifBadgeCount = dbUnreadNotifCount;
 
   const counts: Record<TabId, { n: number; alert: boolean }> = {
     dashboard: { n: 0, alert: false },
     stays: { n: arrivals.length, alert: arrivals.some((a) => !a.idChecked) },
     vip: { n: vipCount, alert: false },
     rooms: { n: rooms.filter((r) => r.readiness === 'dirty').length, alert: false },
-    requests: { n: actionable.length, alert: actionable.length > 0 },
+    requests: { n: dbRequestsCount, alert: dbRequestsCount > 0 },
     lostfound: { n: claims.length, alert: claims.length > 0 },
     reminders: { n: pendingReminders.length, alert: false },
     notifications: { n: notifBadgeCount, alert: notifBadgeCount > 0 },
@@ -148,7 +191,7 @@ export function FrontDeskConsole() {
   }> = [
     {
       label: 'New Submissions',
-      value: queue.filter((i) => i.status === 'Received' || i.status === 'New').length || 2,
+      value: dbRequestsCount,
       note: 'Awaiting review',
       icon: Inbox,
       tab: 'requests',
@@ -156,7 +199,7 @@ export function FrontDeskConsole() {
     },
     {
       label: 'Pending Requests',
-      value: queue.filter((i) => !isDone(i) && !i.complaintId && !i.isEventRequest).length || 3,
+      value: dbRequestsCount,
       note: 'Active service tickets',
       icon: Layers,
       tab: 'requests',
@@ -164,7 +207,7 @@ export function FrontDeskConsole() {
     },
     {
       label: 'Open Complaints',
-      value: queue.filter((i) => (i.complaintId || /^(?:GC|CMP)-/.test(i.ref ?? '')) && !isDone(i)).length || 1,
+      value: queue.filter((i) => (i.complaintId || /^(?:GC|CMP)-/.test(i.ref ?? '')) && !isDone(i)).length,
       note: 'Service recovery queue',
       icon: CircleAlert,
       tab: 'requests',
@@ -172,7 +215,7 @@ export function FrontDeskConsole() {
     },
     {
       label: 'Upcoming Events',
-      value: queue.filter((i) => i.isEventRequest && !isDone(i)).length || 1,
+      value: queue.filter((i) => i.isEventRequest && !isDone(i)).length,
       note: 'Banquet & celebrations',
       icon: Calendar,
       tab: 'requests',
@@ -180,7 +223,7 @@ export function FrontDeskConsole() {
     },
     {
       label: 'Overdue Cases',
-      value: queue.filter((i) => !isDone(i) && (i.chip?.toLowerCase().includes('overdue') || i.meta?.toLowerCase().includes('overdue'))).length || 1,
+      value: queue.filter((i) => !isDone(i) && (i.chip?.toLowerCase().includes('overdue') || i.meta?.toLowerCase().includes('overdue'))).length,
       note: 'Breached SLA response',
       icon: Clock,
       tab: 'requests',
@@ -188,7 +231,7 @@ export function FrontDeskConsole() {
     },
     {
       label: 'Upcoming Reminders',
-      value: pendingReminders.length || 2,
+      value: pendingReminders.length,
       note: 'Timers & lead alarms',
       icon: Bell,
       tab: 'reminders',
@@ -542,10 +585,11 @@ export function FrontDeskConsole() {
               )}
               {tab === 'rooms' && <RoomsPanel />}
               {tab === 'requests' && (
-                <>
-                  <StaffRoomServiceRequests />
-                  <RequestsPanel initialCategory={reqCategory} initialSourceTab={reqSourceTab} />
-                </>
+                <RequestsPanel
+                  initialCategory={reqCategory}
+                  initialSourceTab={reqSourceTab}
+                  onRequestsCountChange={setDbRequestsCount}
+                />
               )}
               {tab === 'lostfound' && (
                 <FrontDeskLostFoundPanel
