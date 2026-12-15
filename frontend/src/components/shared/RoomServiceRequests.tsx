@@ -23,6 +23,7 @@ export const roomServiceStatusLabels: Record<RoomServiceStatus, string> = {
 
 const actions: Record<RoomServiceAction, { label: string; note?: string }> = {
   CLAIM: { label: 'Claim request' },
+  ASSIGN: { label: 'Assign to staff' },
   START: { label: 'Start work' },
   COMPLETE: { label: 'Complete request' },
   ESCALATE: { label: 'Escalate to supervisor', note: 'Reason for escalation' },

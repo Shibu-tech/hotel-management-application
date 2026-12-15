@@ -39,9 +39,17 @@ interface DispatcherQueueTabProps {
   tasks?: WorkItem[];
   activeDept?: DispatcherDepartment;
   staffList?: StaffAccount[];
+  onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
+  onUpdateDbTaskStatus?: (taskId: string, status: string, note?: string) => Promise<boolean>;
 }
 
-export function DispatcherQueueTab({ tasks, activeDept, staffList }: DispatcherQueueTabProps = {}) {
+export function DispatcherQueueTab({
+  tasks,
+  activeDept,
+  staffList,
+  onAssignDbTask,
+  onUpdateDbTaskStatus,
+}: DispatcherQueueTabProps = {}) {
   const {
     state,
     autoAssignTask,
@@ -829,6 +837,7 @@ export function DispatcherQueueTab({ tasks, activeDept, staffList }: DispatcherQ
           task={assignModalTask}
           department={effectiveDept}
           staffList={staffList}
+          onAssignDbTask={onAssignDbTask}
           lockDepartment={true}
           onClose={() => setAssignModalTask(null)}
         />
@@ -869,7 +878,15 @@ export function DispatcherQueueTab({ tasks, activeDept, staffList }: DispatcherQ
             setDetailsDrawerTask(null);
           }}
           onUpdateStatus={(st) => {
-            updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+            if (onUpdateDbTaskStatus) {
+              void onUpdateDbTaskStatus(detailsDrawerTask.id, st).then((handled) => {
+                if (!handled) {
+                  updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+                }
+              });
+            } else {
+              updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+            }
             setDetailsDrawerTask((prev) => (prev ? { ...prev, status: st } : null));
           }}
           onUpdatePriority={(pr) => {
