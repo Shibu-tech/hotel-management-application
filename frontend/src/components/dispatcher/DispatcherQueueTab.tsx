@@ -924,6 +924,8 @@ export function DispatcherQueueTab({
       <CreateTaskModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
+        lockedDepartment={effectiveDept}
+        staffList={staffList}
       />
     </div>
   );

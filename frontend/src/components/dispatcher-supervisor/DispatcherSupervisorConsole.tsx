@@ -771,6 +771,8 @@ export function DispatcherSupervisorConsole() {
       <CreateTaskModal
         isOpen={isCreateTaskModalOpen}
         onClose={() => setIsCreateTaskModalOpen(false)}
+        lockedDepartment={currentDept}
+        staffList={staffList}
       />
     </div>
   );
