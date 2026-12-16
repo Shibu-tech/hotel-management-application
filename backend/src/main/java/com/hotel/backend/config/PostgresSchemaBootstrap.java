@@ -453,6 +453,10 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS last_reply_sender VARCHAR(24)");
                 st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS fd_unread BOOLEAN NOT NULL DEFAULT TRUE");
                 st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS guest_unread BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS is_vip BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS priority VARCHAR(16) NOT NULL DEFAULT 'NORMAL'");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS is_seen BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("UPDATE front_desk_requests SET is_seen = TRUE WHERE fd_unread = FALSE AND is_seen = FALSE");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS front_desk_notifications (

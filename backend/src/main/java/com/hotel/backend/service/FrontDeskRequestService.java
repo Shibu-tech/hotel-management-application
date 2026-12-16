@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -169,6 +170,8 @@ public class FrontDeskRequestService {
                 ? room.getGuestName().trim()
                 : (session.getGuestName() != null ? session.getGuestName() : "Guest");
 
+        boolean isVip = room.isVip();
+
         FrontDeskRequest entity = new FrontDeskRequest();
         entity.setHotel(hotel);
         entity.setRequestRef(nextRequestRef(hotel.getId(), room.getRoomNumber()));
@@ -187,6 +190,9 @@ public class FrontDeskRequestService {
         entity.setLastReplySender(null);
         entity.setFdUnread(true);
         entity.setGuestUnread(false);
+        entity.setVip(isVip);
+        entity.setPriority(isVip ? "HIGH" : "NORMAL");
+        entity.setSeen(false);
 
         List<HistoryEntryDto> history = List.of(
                 new HistoryEntryDto(nowLabel(), "Submitted", guestName, "Submitted via Guest Portal")
@@ -198,8 +204,8 @@ public class FrontDeskRequestService {
         notificationService.createNotification(
                 hotel,
                 saved.getId(),
-                "GUEST_REQUEST",
-                "New request · " + saved.getCategory(),
+                isVip ? "VIP_GUEST_REQUEST" : "GUEST_REQUEST",
+                (isVip ? "VIP Request · " : "New request · ") + saved.getCategory(),
                 saved.getDescription(),
                 saved.getRoomNumber(),
                 saved.getGuestName(),
@@ -239,6 +245,7 @@ public class FrontDeskRequestService {
         entity.setRepliesJson(serializeList(replies));
         entity.setLastReplySender("guest");
         entity.setFdUnread(true);
+        entity.setSeen(false);
         entity.setGuestUnread(false);
 
         List<HistoryEntryDto> history = new ArrayList<>(deserializeList(entity.getHistoryJson(), new TypeReference<>() {}));
@@ -287,7 +294,31 @@ public class FrontDeskRequestService {
     @Transactional(readOnly = true)
     public List<RequestDto> listHotelRequests(String slug) {
         Hotel hotel = findHotelOrThrow(slug);
+        Comparator<FrontDeskRequest> vipPriorityOrder = (a, b) -> {
+            boolean aHigh = a.isVip() || "HIGH".equalsIgnoreCase(a.getPriority());
+            boolean bHigh = b.isVip() || "HIGH".equalsIgnoreCase(b.getPriority());
+            if (aHigh != bHigh) {
+                return aHigh ? -1 : 1;
+            }
+            if (aHigh) {
+                if (a.getCreatedAt() == null && b.getCreatedAt() == null) {
+                    return Long.compare(a.getId(), b.getId());
+                }
+                if (a.getCreatedAt() == null) return 1;
+                if (b.getCreatedAt() == null) return -1;
+                int cmp = a.getCreatedAt().compareTo(b.getCreatedAt());
+                return cmp != 0 ? cmp : Long.compare(a.getId(), b.getId());
+            }
+            if (a.getCreatedAt() == null && b.getCreatedAt() == null) {
+                return Long.compare(b.getId(), a.getId());
+            }
+            if (a.getCreatedAt() == null) return 1;
+            if (b.getCreatedAt() == null) return -1;
+            int cmp = b.getCreatedAt().compareTo(a.getCreatedAt());
+            return cmp != 0 ? cmp : Long.compare(b.getId(), a.getId());
+        };
         return requestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId()).stream()
+                .sorted(vipPriorityOrder)
                 .map(this::toDto)
                 .toList();
     }
@@ -335,9 +366,13 @@ public class FrontDeskRequestService {
         entity.setAdditionalInstructions(cleanOptional(input.additionalInstructions(), 1000));
         entity.setAttachmentsJson(serializeList(sanitizeAttachments(input.attachments())));
         entity.setStatus("Submitted");
+        boolean isVip = matchedRoom != null && matchedRoom.isVip();
         entity.setLastReplySender("front_desk");
         entity.setFdUnread(false);
         entity.setGuestUnread(false);
+        entity.setVip(isVip);
+        entity.setPriority(isVip ? "HIGH" : "NORMAL");
+        entity.setSeen(true);
 
         List<HistoryEntryDto> history = List.of(
                 new HistoryEntryDto(nowLabel(), "Submitted", actor, "Captured via " + formatSourceLabel(source))
@@ -373,6 +408,7 @@ public class FrontDeskRequestService {
         switch (action) {
             case "MARK_READ" -> {
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 FrontDeskRequest saved = requestRepository.save(entity);
                 notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
                 realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_MARK_READ", saved.getId());
@@ -381,12 +417,14 @@ public class FrontDeskRequestService {
             case "ACKNOWLEDGE" -> {
                 entity.setStatus("Acknowledged");
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 history.add(new HistoryEntryDto(nowLabel(), "Acknowledged", actor,
                         note != null ? note : "Acknowledged by " + actor));
             }
             case "COMPLETE" -> {
                 entity.setStatus("Completed");
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 entity.setGuestUnread(true);
                 history.add(new HistoryEntryDto(nowLabel(), "Completed", actor,
                         note != null ? note : "Marked completed by " + actor));
@@ -397,6 +435,7 @@ public class FrontDeskRequestService {
                 }
                 entity.setStatus("Resolved");
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 entity.setGuestUnread(true);
                 entity.setResolutionNotes(note);
                 history.add(new HistoryEntryDto(nowLabel(), "Resolved", actor, "Case resolved: " + note));
@@ -409,6 +448,7 @@ public class FrontDeskRequestService {
 
                 entity.setStatus("Forwarded");
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 entity.setRoutedTo(routedTo);
                 entity.setAssigneeName(assignee);
                 entity.setSlaWindow(sla);
@@ -422,6 +462,7 @@ public class FrontDeskRequestService {
                 String reason = note != null ? note : "Escalated to General Manager by " + actor;
                 entity.setStatus("Escalated");
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 entity.setEscalationReason(reason);
                 history.add(new HistoryEntryDto(nowLabel(), "Escalated", actor, "Escalated to General Manager: " + reason));
             }
@@ -444,6 +485,7 @@ public class FrontDeskRequestService {
                 entity.setRepliesJson(serializeList(replies));
                 entity.setLastReplySender("front_desk");
                 entity.setFdUnread(false);
+                entity.setSeen(true);
                 entity.setGuestUnread(true);
                 history.add(new HistoryEntryDto(nowLabel(), "Front Desk Reply", actor, replyText));
             }
@@ -564,6 +606,9 @@ public class FrontDeskRequestService {
                 entity.getLastReplySender(),
                 entity.isFdUnread(),
                 entity.isGuestUnread(),
+                entity.isVip(),
+                entity.getPriority(),
+                entity.isSeen(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt()
         );
