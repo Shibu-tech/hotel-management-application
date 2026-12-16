@@ -83,6 +83,7 @@ function FulfillerAppContent() {
 
   const [fallbackDeptKey, setFallbackDeptKey] = useState<FulfillerDeptKey>(getInitialDept);
   const [dbSupervisorName, setDbSupervisorName] = useState<string | null>(null);
+  const [dbSupervisorCode, setDbSupervisorCode] = useState<string | null>(null);
 
   const dbDeptKey: FulfillerDeptKey | null = (() => {
     const dbDept = (user?.departmentName || '').toLowerCase();
@@ -98,6 +99,7 @@ function FulfillerAppContent() {
   useEffect(() => {
     if (!user?.hotelSlug) {
       setDbSupervisorName(null);
+      setDbSupervisorCode(null);
       return;
     }
     let active = true;
@@ -113,12 +115,19 @@ function FulfillerAppContent() {
       .then((employees) => {
         if (!active) return;
         const sup = employees.find(
-          (emp) => emp.active && emp.role === 'SUPERVISOR' && matchesDept(emp.departmentName, activeDeptKey),
+          (emp) =>
+            emp.active &&
+            String(emp.role || '').toUpperCase() === 'SUPERVISOR' &&
+            matchesDept(emp.departmentName, activeDeptKey),
         );
         setDbSupervisorName(sup?.fullName || null);
+        setDbSupervisorCode(sup?.employeeCode || null);
       })
       .catch(() => {
-        if (active) setDbSupervisorName(null);
+        if (active) {
+          setDbSupervisorName(null);
+          setDbSupervisorCode(null);
+        }
       });
     return () => {
       active = false;
@@ -162,7 +171,8 @@ function FulfillerAppContent() {
       employeeId: user.employeeCode || baseProfile.employeeId,
       email: user.email || baseProfile.email,
       departmentName: user.departmentName || baseProfile.departmentName,
-      supervisorName: dbSupervisorName || (user.hotelSlug ? 'Department Supervisor' : baseProfile.supervisorName),
+      supervisorName: dbSupervisorName || 'Department Supervisor',
+      supervisorCode: dbSupervisorCode || baseProfile.supervisorCode,
       avatarInitials: user.fullName
         .split(/\s+/)
         .filter(Boolean)
@@ -170,7 +180,11 @@ function FulfillerAppContent() {
         .map((p) => p[0]?.toUpperCase() || '')
         .join('') || baseProfile.avatarInitials,
     }
-    : baseProfile;
+    : {
+      ...baseProfile,
+      supervisorName: dbSupervisorName || 'Department Supervisor',
+      supervisorCode: dbSupervisorCode || baseProfile.supervisorCode,
+    };
 
   // Set persona on mount
   useEffect(() => {
