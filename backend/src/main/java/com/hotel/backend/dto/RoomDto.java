@@ -10,6 +10,7 @@ public class RoomDto {
     private String typeTag;
     private String typeFull;
     private String readiness;
+    private String maintenanceReadiness;
     private boolean occupied;
     private boolean dnd;
     private String dndDuration;
@@ -47,6 +48,7 @@ public class RoomDto {
         dto.setTypeTag(room.getTypeTag() != null ? room.getTypeTag() : "DLX");
         dto.setTypeFull(room.getTypeFull() != null ? room.getTypeFull() : "Deluxe Room");
         dto.setReadiness(room.getReadiness() != null ? room.getReadiness() : "ready");
+        dto.setMaintenanceReadiness(room.getMaintenanceReadiness() != null ? room.getMaintenanceReadiness() : "ready");
         dto.setOccupied(room.isOccupied());
         dto.setDnd(room.isDnd());
         dto.setDndDuration(room.getDndDuration());
@@ -135,6 +137,9 @@ public class RoomDto {
 
     public String getReadiness() { return readiness; }
     public void setReadiness(String readiness) { this.readiness = readiness; }
+
+    public String getMaintenanceReadiness() { return maintenanceReadiness; }
+    public void setMaintenanceReadiness(String maintenanceReadiness) { this.maintenanceReadiness = maintenanceReadiness; }
 
     public boolean isOccupied() { return occupied; }
     public void setOccupied(boolean occupied) { this.occupied = occupied; }

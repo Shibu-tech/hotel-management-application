@@ -30,6 +30,8 @@ import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
+import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
   fetchHotelMaintenanceIssues,
   assignHotelMaintenanceIssue,
@@ -218,6 +220,7 @@ export function DispatcherSupervisorConsole() {
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
   const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
+  const [dbRooms, setDbRooms] = useState<RoomTileData[]>([]);
 
   useEffect(() => {
     if (!currentHotelSlug) return;
@@ -241,6 +244,9 @@ export function DispatcherSupervisorConsole() {
           if (active) setDbMaintenanceIssues(issues);
         });
       }
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (active && inv?.allRooms) setDbRooms(inv.allRooms);
+      });
       if (currentDept === 'Housekeeping') {
         listRoomService(currentHotelSlug, controller.signal)
           .then((reqs) => {
@@ -416,6 +422,9 @@ export function DispatcherSupervisorConsole() {
       );
       if (!updated) return false;
       setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (inv?.allRooms) setDbRooms(inv.allRooms);
+      });
       return true;
     }
 
@@ -453,6 +462,9 @@ export function DispatcherSupervisorConsole() {
       );
       if (!updated) return false;
       setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (inv?.allRooms) setDbRooms(inv.allRooms);
+      });
       return true;
     }
 
@@ -534,52 +546,41 @@ export function DispatcherSupervisorConsole() {
   );
 
   const departmentRooms = useMemo(() => {
-    const baseRooms =
-      state.customRooms && state.customRooms.length > 0
-        ? state.customRooms.map((r) => ({
-            no: r.no,
-            floor: r.floor,
-            occupied: Boolean(r.occupied),
-            readiness: r.readiness ?? ('ready' as const),
-            dnd: Boolean(r.dnd),
-          }))
-        : (state.frontDesk?.rooms ?? []);
+    const sourceRooms =
+      dbRooms.length > 0
+        ? dbRooms
+        : state.customRooms && state.customRooms.length > 0
+          ? state.customRooms
+          : [];
 
-    if (currentDept !== 'Maintenance & Engineering') {
-      return baseRooms;
+    if (sourceRooms.length === 0) {
+      return state.frontDesk?.rooms ?? [];
     }
 
-    return baseRooms.map((room) => {
-      const activeIssues = dbMaintenanceIssues.filter(
-        (issue) =>
-          issue.roomNumber === room.no &&
-          issue.status !== 'Completed' &&
-          issue.status !== 'Cancelled',
-      );
-      if (activeIssues.length === 0) {
-        return { ...room, readiness: 'ready' as const, note: undefined };
-      }
-
-      const hasInProgress = activeIssues.some(
-        (issue) => issue.status.toLowerCase() === 'in progress',
-      );
-      const hasAwaitingInspection = activeIssues.some(
-        (issue) => issue.status.toLowerCase() === 'awaiting inspection',
-      );
-
-      const readiness = hasInProgress
-        ? ('cleaning' as const)
-        : hasAwaitingInspection
-          ? ('inspection_pending' as const)
-          : ('dirty' as const);
+    return sourceRooms.map((room) => {
+      const activeMaintIssue =
+        currentDept === 'Maintenance & Engineering'
+          ? dbMaintenanceIssues.find(
+              (issue) =>
+                issue.roomNumber === room.no &&
+                issue.status !== 'Completed' &&
+                issue.status !== 'Cancelled',
+            )
+          : undefined;
 
       return {
-        ...room,
-        readiness,
-        note: `${activeIssues[0].category}: ${activeIssues[0].title}`,
+        no: room.no,
+        floor: room.floor,
+        occupied: Boolean(room.occupied),
+        readiness:
+          currentDept === 'Maintenance & Engineering'
+            ? (room.maintenanceReadiness ?? ('ready' as const))
+            : (room.readiness ?? ('ready' as const)),
+        dnd: Boolean(room.dnd),
+        note: activeMaintIssue ? `${activeMaintIssue.category}: ${activeMaintIssue.title}` : undefined,
       };
     });
-  }, [state.customRooms, state.frontDesk?.rooms, currentDept, dbMaintenanceIssues]);
+  }, [dbRooms, state.customRooms, state.frontDesk?.rooms, currentDept, dbMaintenanceIssues]);
 
   const handleApproveMaintenanceRoomInspection = async (roomNumber: string) => {
     if (!currentHotelSlug) return;
@@ -605,6 +606,9 @@ export function DispatcherSupervisorConsole() {
     );
     if (updatedMap.size > 0) {
       setDbMaintenanceIssues((prev) => prev.map((r) => updatedMap.get(r.id) ?? r));
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (inv?.allRooms) setDbRooms(inv.allRooms);
+      });
     }
   };
 
