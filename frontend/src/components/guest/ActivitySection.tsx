@@ -1,6 +1,6 @@
 'use client';
 
-import { isActiveRoomService, RoomServiceRequestList, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+import { roomServiceStatusLabels, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 
 import { useState, useMemo, useEffect } from 'react';
 import {
@@ -1035,7 +1035,35 @@ export function ActivitySection({
       amount: Number(ord.finalAmount) || 0,
     }));
     const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
-    return [...fromDbOrders, ...fromDbMaint, ...local].sort((a, b) =>
+    const fromDbRoomService: WorkItem[] = (roomService.requests ?? []).map((req) => {
+      const labelStatus = roomServiceStatusLabels[req.status] || req.status;
+      return {
+        id: `rs-${req.id}`,
+        title: req.title,
+        meta: `Room Service · ${req.requestedFor} · Room ${req.roomNumber}`,
+        status: labelStatus,
+        chip: labelStatus,
+        tone:
+          req.status === 'CANCELLED' || req.status === 'ESCALATED'
+            ? 'danger'
+            : req.status === 'COMPLETED'
+            ? 'success'
+            : 'info',
+        room: req.roomNumber,
+        guest: true,
+        category: 'housekeeping',
+        description: req.description,
+        ref: req.reference,
+        createdAt: req.createdAt,
+        history: (req.history ?? []).map((h) => ({
+          at: h.at,
+          status: roomServiceStatusLabels[h.status] || h.status,
+          actor: h.actor || undefined,
+          note: h.note || undefined,
+        })),
+      };
+    });
+    return [...fromDbOrders, ...fromDbMaint, ...fromDbRoomService, ...local].sort((a, b) =>
       (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
     );
   }, [uniqueItems, room, dbActiveOrders, dbMaintenanceIssues, roomService.requests]);
@@ -1085,7 +1113,6 @@ export function ActivitySection({
   const activeIncidentsCount = myIncidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Closed').length;
 
   const totalActiveCount =
-    (roomService.requests?.filter(isActiveRoomService).length ?? 0) +
     activeWorkCount +
     activeCustomDiningCount +
     activeRefundsCount +
@@ -1183,7 +1210,6 @@ export function ActivitySection({
   }
 
   const totalSubmittedTasksCount =
-    (roomService.requests?.length ?? 0) +
     myWorkItems.length +
     myCustomDining.length +
     myCompensationRefunds.length +
@@ -1278,7 +1304,7 @@ export function ActivitySection({
                 : 'bg-white/5 text-mist-300 hover:text-white'
             }`}
           >
-            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length + (roomService.requests?.length ?? 0)})
+            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length})
           </button>
 
           <button
@@ -1356,10 +1382,6 @@ export function ActivitySection({
           </button>
         </div>
       </div>
-
-      {showServices && (roomService.requests?.length !== 0 || roomService.error) && (
-        <RoomServiceRequestList workflow={roomService} activeOnly={activeFilter === 'active'} />
-      )}
 
       {/* Zero State if guest has submitted no activities at all */}
       {totalSubmittedTasksCount === 0 && !roomService.error && (
