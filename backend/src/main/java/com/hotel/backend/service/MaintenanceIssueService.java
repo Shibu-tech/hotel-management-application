@@ -95,7 +95,9 @@ public class MaintenanceIssueService {
                 appendTimelineEntry("[]", "Submitted", room.getGuestName() != null ? room.getGuestName() : "Guest",
                         "Maintenance issue raised by guest (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
-        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+        MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        syncRoomMaintenanceReadiness(hotel, room);
+        return MaintenanceIssueDto.fromEntity(saved);
     }
 
     @Transactional
@@ -132,7 +134,9 @@ public class MaintenanceIssueService {
                 room.getGuestName() != null ? room.getGuestName() : "Guest",
                 "Maintenance issue raised (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
-        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+        MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        syncRoomMaintenanceReadiness(hotel, room);
+        return MaintenanceIssueDto.fromEntity(saved);
     }
 
     @Transactional(readOnly = true)
@@ -196,7 +200,10 @@ public class MaintenanceIssueService {
                 : "Assigned to " + assignee.getFullName();
         issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), "Assigned", actorName, entryNote));
 
-        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+        MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
+                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room));
+        return MaintenanceIssueDto.fromEntity(saved);
     }
 
     @Transactional
@@ -219,7 +226,10 @@ public class MaintenanceIssueService {
         String entryNote = (note != null && !note.isBlank()) ? note.trim() : "Status updated to " + nextStatus;
         issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), nextStatus, actorName, entryNote));
 
-        return MaintenanceIssueDto.fromEntity(maintenanceIssueRepository.save(issue));
+        MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
+                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room));
+        return MaintenanceIssueDto.fromEntity(saved);
     }
 
     @Transactional
@@ -246,6 +256,38 @@ public class MaintenanceIssueService {
         String normalizedSlug = slug != null ? slug.trim().toLowerCase(Locale.ROOT) : "";
         return hotelRepository.findBySlug(normalizedSlug)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found for slug: " + slug));
+    }
+
+    private void syncRoomMaintenanceReadiness(Hotel hotel, Room room) {
+        if (hotel == null || hotel.getId() == null || room == null || room.getRoomNumber() == null) {
+            return;
+        }
+        List<MaintenanceIssue> activeIssues = maintenanceIssueRepository
+                .findByHotelIdAndRoomNumberOrderByCreatedAtDesc(hotel.getId(), room.getRoomNumber())
+                .stream()
+                .filter(i -> {
+                    String s = i.getStatus() != null ? i.getStatus().trim().toLowerCase(Locale.ROOT) : "";
+                    return !s.equals("completed") && !s.equals("cancelled");
+                })
+                .toList();
+
+        String nextReadiness;
+        if (activeIssues.isEmpty()) {
+            nextReadiness = "ready";
+        } else if (activeIssues.stream()
+                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("In progress"))) {
+            nextReadiness = "cleaning";
+        } else if (activeIssues.stream()
+                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("Awaiting inspection"))) {
+            nextReadiness = "inspection_pending";
+        } else {
+            nextReadiness = "dirty";
+        }
+
+        if (!nextReadiness.equals(room.getMaintenanceReadiness())) {
+            room.setMaintenanceReadiness(nextReadiness);
+            roomRepository.save(room);
+        }
     }
 
     private static boolean isMaintenanceDepartment(String name) {

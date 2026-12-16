@@ -31,6 +31,8 @@ import { useAuth } from '@/lib/authContext';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
+import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
   fetchHotelMaintenanceIssues,
   assignHotelMaintenanceIssue,
@@ -237,6 +239,7 @@ export function DispatcherSupervisorConsole() {
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
   const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
+  const [dbRooms, setDbRooms] = useState<RoomTileData[]>([]);
 
   useEffect(() => {
     if (!currentHotelSlug) return;
@@ -266,6 +269,9 @@ export function DispatcherSupervisorConsole() {
       } else if (currentDept === 'Maintenance & Engineering') {
         setDbMaintenanceIssues([]);
       }
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (active && inv?.allRooms) setDbRooms(inv.allRooms);
+      });
       if (currentDept === 'Housekeeping' && roomServiceOn) {
         listRoomService(currentHotelSlug, controller.signal)
           .then((reqs) => {
@@ -443,6 +449,9 @@ export function DispatcherSupervisorConsole() {
       );
       if (!updated) return false;
       setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (inv?.allRooms) setDbRooms(inv.allRooms);
+      });
       return true;
     }
 
@@ -480,6 +489,9 @@ export function DispatcherSupervisorConsole() {
       );
       if (!updated) return false;
       setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (inv?.allRooms) setDbRooms(inv.allRooms);
+      });
       return true;
     }
 
@@ -561,8 +573,110 @@ export function DispatcherSupervisorConsole() {
   );
 
   const departmentRooms = useMemo(() => {
-    return state.frontDesk?.rooms ?? [];
-  }, [state.frontDesk?.rooms]);
+    const sourceRooms =
+      dbRooms.length > 0
+        ? dbRooms
+        : state.customRooms && state.customRooms.length > 0
+          ? state.customRooms
+          : [];
+
+    if (sourceRooms.length === 0) {
+      return state.frontDesk?.rooms ?? [];
+    }
+
+    return sourceRooms.map((room) => {
+      const normalizedRoomNo = String(room.no || '').trim();
+      const roomMaintIssues =
+        currentDept === 'Maintenance & Engineering'
+          ? dbMaintenanceIssues.filter(
+              (issue) =>
+                String(issue.roomNumber || '').trim() === normalizedRoomNo &&
+                issue.status !== 'Completed' &&
+                issue.status !== 'Cancelled',
+            )
+          : [];
+
+      let effectiveReadiness = room.readiness ?? ('ready' as const);
+      if (currentDept === 'Maintenance & Engineering') {
+        if (room.maintenanceReadiness && room.maintenanceReadiness !== 'ready') {
+          effectiveReadiness = room.maintenanceReadiness;
+        } else if (roomMaintIssues.length > 0) {
+          const hasInProgress = roomMaintIssues.some(
+            (issue) => issue.status.toLowerCase() === 'in progress',
+          );
+          const hasAwaitingInspection = roomMaintIssues.some(
+            (issue) => issue.status.toLowerCase() === 'awaiting inspection',
+          );
+          effectiveReadiness = hasInProgress
+            ? ('cleaning' as const)
+            : hasAwaitingInspection
+              ? ('inspection_pending' as const)
+              : ('dirty' as const);
+        } else {
+          effectiveReadiness = room.maintenanceReadiness ?? ('ready' as const);
+        }
+      }
+
+      const activeMaintIssue = roomMaintIssues[0];
+
+      return {
+        no: room.no,
+        floor: room.floor,
+        occupied: Boolean(room.occupied),
+        readiness: effectiveReadiness,
+        dnd: Boolean(room.dnd),
+        note: activeMaintIssue ? `${activeMaintIssue.category}: ${activeMaintIssue.title}` : undefined,
+      };
+    });
+  }, [dbRooms, state.customRooms, state.frontDesk?.rooms, currentDept, dbMaintenanceIssues]);
+
+  const handleApproveMaintenanceRoomInspection = async (roomNumber: string) => {
+    if (!currentHotelSlug) return;
+    const normalizedRoom = String(roomNumber || '').trim();
+    const openIssuesForRoom = dbMaintenanceIssues.filter(
+      (issue) =>
+        String(issue.roomNumber || '').trim() === normalizedRoom &&
+        issue.status !== 'Completed' &&
+        issue.status !== 'Cancelled',
+    );
+    if (openIssuesForRoom.length === 0) {
+      setDbRooms((prev) =>
+        prev.map((r) =>
+          String(r.no || '').trim() === normalizedRoom
+            ? { ...r, maintenanceReadiness: 'ready' }
+            : r,
+        ),
+      );
+      return;
+    }
+
+    const results = await Promise.all(
+      openIssuesForRoom.map((issue) =>
+        updateHotelMaintenanceIssueStatus(
+          currentHotelSlug,
+          issue.id,
+          'Completed',
+          'Inspection approved by Maintenance Supervisor · Room Ready',
+        ),
+      ),
+    );
+    const updatedMap = new Map(
+      results.filter((r): r is NonNullable<typeof r> => Boolean(r)).map((r) => [r.id, r]),
+    );
+    if (updatedMap.size > 0) {
+      setDbMaintenanceIssues((prev) => prev.map((r) => updatedMap.get(r.id) ?? r));
+      setDbRooms((prev) =>
+        prev.map((r) =>
+          String(r.no || '').trim() === normalizedRoom
+            ? { ...r, maintenanceReadiness: 'ready' }
+            : r,
+        ),
+      );
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (inv?.allRooms) setDbRooms(inv.allRooms);
+      });
+    }
+  };
 
   const unassignedCount = allTasks.filter((t) => t.status === 'Unassigned' || t.status === 'Received').length;
   const overdueCount = allTasks.filter(
@@ -883,6 +997,11 @@ export function DispatcherSupervisorConsole() {
             <SupervisorRoomsTab
               rooms={departmentRooms}
               department={currentDept}
+              onInspectRoom={
+                currentDept === 'Maintenance & Engineering'
+                  ? handleApproveMaintenanceRoomInspection
+                  : undefined
+              }
               onOpenEscalateForRoom={() => {
                 setIsEscalateModalOpen(true);
               }}
