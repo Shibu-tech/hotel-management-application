@@ -45,6 +45,10 @@ import {
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
 import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
+import {
+  GUEST_SUBTAB_SERVICE_MAP,
+  useServiceVisibility,
+} from '@/lib/useServiceVisibility';
 
 /** The 5 navigation sections */
 const NAV: { id: GuestMainSection; label: string; icon: LucideIcon }[] = [
@@ -89,10 +93,16 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
+  const { state, setTheme, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
+  const resolvedServiceSlug =
+    hotelSlug || currentHotelSlug || 'grand-adp';
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: isAuthenticatedGuestRoute ? 'guest' : 'public',
+    hotelSlug: resolvedServiceSlug,
+  });
   const [sessionState, setSessionState] = useState<'loading' | 'active' | 'revoked' | 'none'>(
     isAuthenticatedGuestRoute ? 'loading' : 'none',
   );
@@ -165,21 +175,21 @@ export function GuestPortalPreview({
 
   useEffect(() => {
     if (!isAuthenticatedGuestRoute || sessionState !== 'active') return;
-    void syncGuestReminders('guest');
-    void syncLostFound('guest');
+    if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+    if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
     const onFocus = () => {
-      void syncGuestReminders('guest');
-      void syncLostFound('guest');
+      if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+      if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void syncGuestReminders('guest');
-        void syncLostFound('guest');
+        if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+        if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
       }
     };
     const interval = window.setInterval(() => {
-      void syncGuestReminders('guest');
-      void syncLostFound('guest');
+      if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+      if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
     }, 10_000);
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
@@ -188,7 +198,7 @@ export function GuestPortalPreview({
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isAuthenticatedGuestRoute, sessionState, syncGuestReminders, syncLostFound]);
+  }, [isAuthenticatedGuestRoute, sessionState, isServiceEnabled, syncGuestReminders, syncLostFound]);
 
   const room = activeSession?.roomNumber || propRoom || (isAuthenticatedGuestRoute ? '' : '402');
 
@@ -247,7 +257,9 @@ export function GuestPortalPreview({
   }, []);
 
   const roomService = useRoomServiceRequests(
-    undefined, isAuthenticatedGuestRoute && valid, activeSession?.bookingRef ?? undefined,
+    undefined,
+    isAuthenticatedGuestRoute && valid && isServiceEnabled('ROOM_CELEBRATION'),
+    activeSession?.bookingRef ?? undefined,
   );
 
   // Active activity count for badge
@@ -265,7 +277,10 @@ export function GuestPortalPreview({
   const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState(0);
 
   useEffect(() => {
-    if (!isAuthenticatedGuestRoute || !valid) return;
+    if (!isAuthenticatedGuestRoute || !valid || !isServiceEnabled('FRONT_DESK_REQUEST')) {
+      setDbUnreadNotifCount(0);
+      return;
+    }
     let active = true;
     const sync = () => {
       fetchGuestFrontDeskRequests()
@@ -280,7 +295,7 @@ export function GuestPortalPreview({
       active = false;
       window.clearInterval(timer);
     };
-  }, [isAuthenticatedGuestRoute, valid, room]);
+  }, [isAuthenticatedGuestRoute, valid, room, isServiceEnabled]);
 
   // Unread personal notifications count for badge
   const unreadNotifCount = useMemo(() => {
@@ -295,6 +310,21 @@ export function GuestPortalPreview({
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [tab, subtab]);
+
+  useEffect(() => {
+    const tabSvc = GUEST_SUBTAB_SERVICE_MAP[tab];
+    if (tabSvc && !isServiceEnabled(tabSvc)) {
+      setTab('home');
+      setSubtab(undefined);
+      return;
+    }
+    if (subtab) {
+      const subSvc = GUEST_SUBTAB_SERVICE_MAP[subtab];
+      if (subSvc && !isServiceEnabled(subSvc)) {
+        setSubtab(undefined);
+      }
+    }
+  }, [tab, subtab, isServiceEnabled]);
 
     // Browser History API integration for hardware / browser back button
   useEffect(() => {

@@ -144,9 +144,10 @@ function isFoodAndBeverageTask(task: WorkItem): boolean {
 
 interface FulfillerTasksTabProps {
   profile?: FulfillerProfile;
+  serviceEnabled?: boolean;
 }
 
-export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
+export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerTasksTabProps) {
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
   const { user } = useAuth();
   const { state, advance, attachTaskPhoto, requestTaskReassignment, claimTask, notify, setFulfillerAvailability } = useDemo();
@@ -156,7 +157,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
 
   useEffect(() => {
-    if (!user?.hotelSlug) {
+    if (!user?.hotelSlug || !serviceEnabled) {
       setDbMaintenanceIssues([]);
       setDbHousekeepingRequests([]);
       return;
@@ -188,7 +189,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [activeProfile.deptKey, user?.hotelSlug]);
+  }, [activeProfile.deptKey, user?.hotelSlug, serviceEnabled]);
 
   const dbMaintenanceById = useMemo(
     () => new Map(dbMaintenanceIssues.map((r) => [`db-maint-${r.id}`, r])),

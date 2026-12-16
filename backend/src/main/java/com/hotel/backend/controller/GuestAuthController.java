@@ -4,8 +4,10 @@ import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.dto.RoomDndDtos.DndStateResponse;
 import com.hotel.backend.dto.RoomDndDtos.UpdateGuestDndRequest;
+import com.hotel.backend.dto.ServiceVisibilityDtos.EffectiveServicesResponse;
 import com.hotel.backend.service.GuestAuthService;
 import com.hotel.backend.service.RoomDndService;
+import com.hotel.backend.service.ServiceVisibilityService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -28,16 +30,19 @@ public class GuestAuthController {
 
     private final GuestAuthService guestAuthService;
     private final RoomDndService roomDndService;
+    private final ServiceVisibilityService serviceVisibilityService;
     private final boolean cookieSecure;
     private final String cookieSameSite;
 
     public GuestAuthController(
             GuestAuthService guestAuthService,
             RoomDndService roomDndService,
+            ServiceVisibilityService serviceVisibilityService,
             @Value("${app.cookie.secure:false}") boolean cookieSecure,
             @Value("${app.cookie.same-site:Lax}") String cookieSameSite) {
         this.guestAuthService = guestAuthService;
         this.roomDndService = roomDndService;
+        this.serviceVisibilityService = serviceVisibilityService;
         this.cookieSecure = cookieSecure;
         this.cookieSameSite = cookieSameSite;
     }
@@ -111,6 +116,12 @@ public class GuestAuthController {
             @Valid @RequestBody UpdateGuestDndRequest request) {
         String token = extractGuestCookie(httpRequest);
         return ResponseEntity.ok(roomDndService.updateGuestDndState(token, request));
+    }
+
+    @GetMapping("/services")
+    public ResponseEntity<EffectiveServicesResponse> getMyHotelServices(HttpServletRequest httpRequest) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.ok(serviceVisibilityService.getEffectiveServicesForGuest(token));
     }
 
     private String extractGuestCookie(HttpServletRequest request) {

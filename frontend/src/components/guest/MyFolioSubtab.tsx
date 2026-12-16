@@ -22,15 +22,19 @@ import {
 } from 'lucide-react';
 import { guests } from '@/lib/mockData';
 import { useDemo } from '@/lib/store';
+import { guestRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { fetchGuestSession, type GuestSessionInfo } from '@/lib/guestAuthApi';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { money } from '@/lib/utils';
 import { GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import type { FolioLine } from '@/types/demo';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
   const { state, disputeFolioCharge, expressCheckout } = useDemo();
+  const { isServiceEnabled } = useGuestPortalServices();
+  const diningEnabled = isServiceEnabled('DINING');
 
   const [disputeLine, setDisputeLine] = useState<FolioLine | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
@@ -42,6 +46,29 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
   const [liveSession, setLiveSession] = useState<GuestSessionInfo | null>(null);
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbLoaded, setDbLoaded] = useState(false);
+  const [charges, setCharges] = useState<RoomServiceCharge[]>([]);
+  const [chargeError, setChargeError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    setCharges([]);
+    async function loadCharges() {
+      try {
+        const result = await guestRoomServiceFolio(controller.signal);
+        if (!controller.signal.aborted) {
+          setCharges(result);
+          setChargeError('');
+        }
+      } catch {
+        if (!controller.signal.aborted) setChargeError('Room service charges could not be refreshed.');
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(loadCharges, 3000);
+      }
+    }
+    void loadCharges();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [room]);
+
 
   useEffect(() => {
     let active = true;
@@ -51,12 +78,17 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
           setLiveSession(res.session);
         }
       });
-      fetchMyActiveGuestOrders().then((orders) => {
-        if (active) {
-          setDbOrders(orders);
-          setDbLoaded(true);
-        }
-      });
+      if (diningEnabled) {
+        fetchMyActiveGuestOrders().then((orders) => {
+          if (active) {
+            setDbOrders(orders);
+            setDbLoaded(true);
+          }
+        });
+      } else {
+        setDbOrders([]);
+        setDbLoaded(true);
+      }
     };
     syncFolioData();
     const timer = window.setInterval(syncFolioData, 5000);
@@ -64,13 +96,13 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [room]);
+  }, [room, diningEnabled]);
 
   const stay = (state.frontDesk?.stays ?? []).find((s) => s.room === room);
   const storeLines = state.folios?.[room] ?? [];
   const guest = guests.find((g) => g.room === room);
 
-  const lines = useMemo<FolioLine[]>(() => {
+  const baseLines = useMemo<FolioLine[]>(() => {
     if (!liveSession) {
       return storeLines;
     }
@@ -121,6 +153,10 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
     return [...stayLines, ...dbOrderLines];
   }, [liveSession, dbOrders, dbLoaded, storeLines, room, stay?.roomType, stay?.arrival]);
 
+  const lines: FolioLine[] = [...baseLines, ...charges.map((line) => ({
+    id: "catalog-" + line.id, label: line.title, amount: line.amountMinor / 100, date: new Date(line.date).toLocaleString(),
+  }))];
+
   // Financial Breakdown calculations matching Front Desk & GM Folio exactly
   const breakdown = useMemo(() => {
     let roomCharges = 0;
@@ -136,7 +172,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
         } else {
           creditsAndDiscounts += Math.abs(l.amount);
         }
-      } else if (l.id.startsWith('be-folio-') || l.id.startsWith('be-early-') || (!l.id.startsWith('db-order-') && (label.includes('room') || label.includes('night') || label.includes('suite') || label.includes('deluxe') || label.includes('early check-in')))) {
+      } else if (l.id.startsWith('be-folio-') || l.id.startsWith('be-early-') || (!l.id.startsWith('db-order-') && !l.id.startsWith('catalog-') && (label.includes('room') || label.includes('night') || label.includes('suite') || label.includes('deluxe') || label.includes('early check-in')))) {
         roomCharges += l.amount;
       } else {
         serviceCharges += l.amount;
@@ -322,6 +358,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
           hint={`${lines.length} ledger entries posted by hotel departments to your room folio`}
         />
 
+        {chargeError && <p role="alert">{chargeError}</p>}
         {lines.length === 0 ? (
           <div className="guest-card p-6 text-center text-xs text-mist-400">
             No incidental charges posted to this room yet.
@@ -329,7 +366,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
         ) : (
           <div className="guest-card divide-y divide-white/5 overflow-hidden">
             {lines.map((line) => {
-              const dept = getDepartmentForLine(line.label);
+              const dept = line.id.startsWith('catalog-') ? 'Housekeeping' : getDepartmentForLine(line.label);
               const isCredit = line.amount < 0;
 
               return (

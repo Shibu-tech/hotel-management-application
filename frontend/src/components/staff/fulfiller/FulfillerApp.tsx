@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
-import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
@@ -49,6 +49,7 @@ function FulfillerAppContent() {
   const { user } = useAuth();
   const {
     state,
+    currentHotelSlug,
     setPersona,
     setSoundEnabled,
     setTheme,
@@ -144,6 +145,24 @@ function FulfillerAppContent() {
   }, [dbDeptKey, fallbackDeptKey, rawParam]);
 
   const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: user?.hotelSlug || currentHotelSlug || 'grand-adp',
+  });
+  const tasksServiceEnabled =
+    activeDeptKey === 'maintenance'
+      ? isServiceEnabled('MAINTENANCE')
+      : activeDeptKey === 'wellness'
+        ? isServiceEnabled('SPA')
+        : activeDeptKey === 'fnb'
+          ? isServiceEnabled('DINING') || isServiceEnabled('EVENT_CELEBRATION')
+          : isServiceEnabled('ROOM_CELEBRATION');
+
+  useEffect(() => {
+    if (!tasksServiceEnabled && activeTab === 'tasks') {
+      setActiveTab('policies');
+    }
+  }, [tasksServiceEnabled, activeTab]);
   const profile: FulfillerProfile = user?.fullName
     ? {
       ...baseProfile,
@@ -960,7 +979,17 @@ function FulfillerAppContent() {
 
         {/* Scrollable Tab Content Container: Mobile, Tablet & Desktop responsive padding */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 pb-6 sm:pb-8 no-scrollbar overscroll-contain">
-          {activeTab === 'tasks' && <FulfillerTasksTab profile={profile} />}
+          {!tasksServiceEnabled && (
+            <div className="mb-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-300 flex items-center gap-2.5">
+              <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>
+                The <strong>{baseProfile.departmentName}</strong> service module is currently disabled for this property. Your task queue is hidden until re-enabled by management.
+              </span>
+            </div>
+          )}
+          {activeTab === 'tasks' && tasksServiceEnabled && (
+            <FulfillerTasksTab profile={profile} serviceEnabled={tasksServiceEnabled} />
+          )}
           {activeTab === 'notifications' && (
             <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
           )}
@@ -979,8 +1008,9 @@ function FulfillerAppContent() {
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#d9cebe]',
           )}
         >
-          <div className="grid grid-cols-4 items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto">
+          <div className={cn('grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto', tasksServiceEnabled ? 'grid-cols-4' : 'grid-cols-3')}>
             {/* My Tasks */}
+            {tasksServiceEnabled && (
             <button
               type="button"
               onClick={() => setActiveTab('tasks')}
@@ -1010,6 +1040,7 @@ function FulfillerAppContent() {
               </span>
               <span className="text-[9px] leading-tight">Tasks</span>
             </button>
+            )}
 
             {/* Policies */}
             <button

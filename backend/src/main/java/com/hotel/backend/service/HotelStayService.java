@@ -193,6 +193,7 @@ public class HotelStayService {
         room.setGuestName(guestName);
         room.setGuestEmail(contact.email());
         room.setGuestPhone(contact.phone());
+        if (!sameExistingStay) room.setRoomServiceStayId(null);
         room.setBookingRef(stayRef);
         room.setCheckInDate(cleanOptional(req.getCheckInDate()));
         room.setCheckOutDate(cleanOptional(req.getCheckOutDate()));
@@ -320,6 +321,7 @@ public class HotelStayService {
                     + "' room, not '" + destRoomType.getName() + "'. Pick a room of the selected type.");
         }
 
+        UUID billingStayId = source == null ? null : source.getRoomServiceStayId();
         // Clear source room access immediately (old bookingRef/contact wiped and PIN rotated)
         // Moving out of a room puts the vacated room directly under Required Inspection.
         if (source != null) {
@@ -342,6 +344,7 @@ public class HotelStayService {
         dest.setGuestEmail(guestEmail);
         dest.setGuestPhone(guestPhone);
         dest.setBookingRef(nextStayRef());
+        dest.setRoomServiceStayId(billingStayId);
         dest.setCheckInDate(checkInDate);
         dest.setCheckOutDate(checkOutDate);
         dest.setDuration(duration);
@@ -515,6 +518,7 @@ public class HotelStayService {
         room.setGuestPhone(null);
         room.setGuestEmail(null);
         room.setBookingRef(null);
+        room.setRoomServiceStayId(null);
         room.setCheckInDate(null);
         room.setCheckOutDate(null);
         room.setDuration(null);

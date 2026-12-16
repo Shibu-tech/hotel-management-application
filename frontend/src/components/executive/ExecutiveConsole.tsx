@@ -1,5 +1,7 @@
 'use client';
 
+import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -25,6 +27,7 @@ import {
   Layers,
   Wrench,
   QrCode,
+  Sliders,
 } from 'lucide-react';
 import { ExecutiveOverviewTab } from '@/components/executive/ExecutiveOverviewTab';
 import { ExecutivePerformanceTab } from '@/components/executive/ExecutivePerformanceTab';
@@ -39,12 +42,14 @@ import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab'
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
+import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import {
   fetchHotelFrontDeskRequests,
   isFrontDeskRequestDone,
   subscribeHotelFrontDeskStream,
 } from '@/lib/frontDeskRequestsApi';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { WorkItem, InAppNotification } from '@/types/demo';
@@ -55,6 +60,8 @@ export type ExecutiveTabId =
   | 'rooms'
   | 'vip'
   | 'staff-rbac'
+  | 'room-service-catalog'
+  | 'services-control'
   | 'dining-menu'
   | 'dual-sla'
   | 'broadcast'
@@ -70,6 +77,7 @@ export type ExecutiveTabId =
   | 'notifications'
   | 'users'
   | 'dining'
+  | 'services'
   | 'workflow';
 
 interface NavItem {
@@ -115,6 +123,10 @@ export function ExecutiveConsole() {
   const { state, currentHotelSlug, markNotificationRead } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: slug,
+  });
 
   // Navigation & Layout State
   const [activeTab, setActiveTab] = useState<ExecutiveTabId>('overview');
@@ -279,13 +291,29 @@ export function ExecutiveConsole() {
       icon: Users,
     },
     {
-      id: 'dining-menu',
-      label: 'Dining & Kitchen Menu',
-      shortLabel: 'Dining Menu',
+      id: 'room-service-catalog',
+      label: 'Room Services & Cleaning',
+      shortLabel: 'Room Services',
       icon: UtensilsCrossed,
-      badgeCount: (state.diningMenu ?? []).length || undefined,
-      badgeTone: 'info',
     },
+    {
+      id: 'services-control',
+      label: 'Services & Modules',
+      shortLabel: 'Services',
+      icon: Sliders,
+    },
+    ...(isServiceEnabled('DINING')
+      ? [
+          {
+            id: 'dining-menu' as ExecutiveTabId,
+            label: 'Dining & Kitchen Menu',
+            shortLabel: 'Dining Menu',
+            icon: UtensilsCrossed,
+            badgeCount: (state.diningMenu ?? []).length || undefined,
+            badgeTone: 'info' as const,
+          },
+        ]
+      : []),
     {
       id: 'dual-sla',
       label: 'Dual SLAs & Workflows',
@@ -300,14 +328,18 @@ export function ExecutiveConsole() {
       badgeCount: isBroadcastActive ? 1 : 0,
       badgeTone: 'danger',
     },
-    {
-      id: 'front-desk-ops',
-      label: 'Escalations',
-      shortLabel: 'Escalations',
-      icon: MessageSquareWarning,
-      badgeCount: gmEscalationsCount,
-      badgeTone: 'warning',
-    },
+    ...(isServiceEnabled('FRONT_DESK_REQUEST')
+      ? [
+          {
+            id: 'front-desk-ops' as ExecutiveTabId,
+            label: 'Escalations',
+            shortLabel: 'Escalations',
+            icon: MessageSquareWarning,
+            badgeCount: gmEscalationsCount,
+            badgeTone: 'warning' as const,
+          },
+        ]
+      : []),
     {
       id: 'performance',
       label: 'Department & Staff Performance',
@@ -334,12 +366,25 @@ export function ExecutiveConsole() {
     },
   ];
 
+  useEffect(() => {
+    if (activeTab === 'dining-menu' && !isServiceEnabled('DINING')) {
+      setActiveTab('overview');
+    } else if (activeTab === 'front-desk-ops' && !isServiceEnabled('FRONT_DESK_REQUEST')) {
+      setActiveTab('overview');
+    }
+  }, [activeTab, isServiceEnabled]);
+
   const handleNavigateTab = (
     tabId: string,
     _filter?: Record<string, string>,
   ) => {
+    if (tabId === 'services' || tabId === 'services-control') {
+      setActiveTab('services-control');
+      return;
+    }
+
     if (tabId === 'complaints' || tabId === 'escalations') {
-      setActiveTab('front-desk-ops');
+      setActiveTab(isServiceEnabled('FRONT_DESK_REQUEST') ? 'front-desk-ops' : 'overview');
       return;
     }
 
@@ -349,7 +394,7 @@ export function ExecutiveConsole() {
     }
 
     if (tabId === 'dining' || tabId === 'dining-menu') {
-      setActiveTab('dining-menu');
+      setActiveTab(isServiceEnabled('DINING') ? 'dining-menu' : 'overview');
       return;
     }
 
@@ -752,8 +797,12 @@ export function ExecutiveConsole() {
           {/* STAFF & RBAC ACCOUNTS */}
           {activeTab === 'staff-rbac' && <StaffRosterTab />}
 
+          {/* SERVICES & MODULE CONTROL */}
+          {activeTab === 'services-control' && <ServiceControlTab />}
+
           {/* DINING & KITCHEN MENU */}
-          {activeTab === 'dining-menu' && <AdminDiningTab />}
+          {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
+          {activeTab === 'dining-menu' && isServiceEnabled('DINING') && <AdminDiningTab />}
 
           {/* DUAL SLAS & WORKFLOWS */}
           {activeTab === 'dual-sla' && <WorkflowConfigTab />}
@@ -764,7 +813,7 @@ export function ExecutiveConsole() {
           )}
 
           {/* 5. ESCALATIONS (Backed by PostgreSQL Front Desk Escalations) */}
-          {activeTab === 'front-desk-ops' && (
+          {activeTab === 'front-desk-ops' && isServiceEnabled('FRONT_DESK_REQUEST') && (
             <ExecutiveIncidentsTab />
           )}
 

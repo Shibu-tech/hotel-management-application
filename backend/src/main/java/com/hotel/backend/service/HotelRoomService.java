@@ -5,6 +5,7 @@ import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomType;
+import com.hotel.backend.model.ServiceKey;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
@@ -29,6 +30,7 @@ public class HotelRoomService {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomDndService roomDndService;
     private final FrontDeskRealtimeService realtimeService;
+    private final ServiceVisibilityService serviceVisibilityService;
 
     public HotelRoomService(
             HotelRepository hotelRepository,
@@ -36,13 +38,15 @@ public class HotelRoomService {
             FloorRepository floorRepository,
             RoomTypeRepository roomTypeRepository,
             RoomDndService roomDndService,
-            FrontDeskRealtimeService realtimeService) {
+            FrontDeskRealtimeService realtimeService,
+            ServiceVisibilityService serviceVisibilityService) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.roomDndService = roomDndService;
         this.realtimeService = realtimeService;
+        this.serviceVisibilityService = serviceVisibilityService;
     }
 
     @Transactional(readOnly = true)
@@ -289,6 +293,9 @@ public class HotelRoomService {
         boolean dndChanged = false;
         if (req.getDnd() != null) {
             boolean nextDnd = req.getDnd();
+            if (nextDnd) {
+                serviceVisibilityService.assertServiceEnabled(hotel.getId(), ServiceKey.DND);
+            }
             if (nextDnd != room.isDnd()) {
                 dndChanged = true;
             }
