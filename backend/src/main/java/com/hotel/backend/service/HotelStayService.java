@@ -10,10 +10,15 @@ import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.GuestOrder;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.MaintenanceIssue;
+import com.hotel.backend.model.Department;
+import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomServiceRequest;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.RoomType;
+import com.hotel.backend.model.User;
 import com.hotel.backend.model.VipGuest;
+import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
@@ -21,6 +26,7 @@ import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
+import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.repository.VipGuestRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,7 +34,13 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
+import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -48,6 +60,12 @@ public class HotelStayService {
     private final GuestOrderRepository guestOrderRepository;
     private final MaintenanceIssueRepository maintenanceIssueRepository;
     private final VipGuestRepository vipGuestRepository;
+    private final DepartmentRepository departmentRepository;
+    private final UserRepository userRepository;
+    private final FrontDeskRealtimeService realtimeService;
+
+    private static final Set<Status> OPEN_ROOM_SERVICE_STATUSES = EnumSet.of(
+            Status.QUEUED, Status.ASSIGNED, Status.IN_PROGRESS, Status.ESCALATED, Status.UNDER_REVIEW);
 
     public HotelStayService(
             HotelRepository hotelRepository,
@@ -57,7 +75,10 @@ public class HotelStayService {
             RoomServiceRequestRepository roomServiceRequests,
             GuestOrderRepository guestOrderRepository,
             MaintenanceIssueRepository maintenanceIssueRepository,
-            VipGuestRepository vipGuestRepository) {
+            VipGuestRepository vipGuestRepository,
+            DepartmentRepository departmentRepository,
+            UserRepository userRepository,
+            FrontDeskRealtimeService realtimeService) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
@@ -66,6 +87,9 @@ public class HotelStayService {
         this.guestOrderRepository = guestOrderRepository;
         this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.vipGuestRepository = vipGuestRepository;
+        this.departmentRepository = departmentRepository;
+        this.userRepository = userRepository;
+        this.realtimeService = realtimeService;
     }
 
     @Transactional
@@ -159,6 +183,13 @@ public class HotelStayService {
         room.setOccupied(!isExpected);
         room.setBadgeStatus(isExpected ? "EXPECTED" : "OCCUPIED");
         room.setReadiness(isExpected ? readiness : "ready");
+        if (!sameExistingStay) {
+            room.setCleaningCategory(null);
+            room.setCleanerAssigned(null);
+            room.setDnd(false);
+            room.setDndDuration(null);
+            room.setDndInstructions(null);
+        }
         room.setGuestName(guestName);
         room.setGuestEmail(contact.email());
         room.setGuestPhone(contact.phone());
@@ -199,6 +230,7 @@ public class HotelStayService {
 
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
+        realtimeService.publishHotelEvent(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -216,6 +248,8 @@ public class HotelStayService {
         room.setOccupied(true);
         room.setReadiness("ready");
         room.setBadgeStatus("OCCUPIED");
+        room.setCleaningCategory(null);
+        room.setCleanerAssigned(null);
         if (room.getBookingRef() == null || room.getBookingRef().isBlank()) {
             room.setBookingRef(nextStayRef());
         }
@@ -225,6 +259,7 @@ public class HotelStayService {
 
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
+        realtimeService.publishHotelEvent(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -286,15 +321,23 @@ public class HotelStayService {
         }
 
         // Clear source room access immediately (old bookingRef/contact wiped and PIN rotated)
+        // Moving out of a room puts the vacated room directly under Required Inspection.
         if (source != null) {
             clearGuestFieldsAndMarkDirty(source);
+            source.setReadiness("inspection_pending");
+            source.setBadgeStatus("REQUIRED INSPECTION");
+            source.setCleaningCategory(null);
+            source.setCleanerAssigned(null);
             roomRepository.save(source);
+            realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
         }
 
         // Assign fresh session ref on destination room so old room tokens remain unusable
         dest.setOccupied(true);
         dest.setReadiness("ready");
         dest.setBadgeStatus("OCCUPIED");
+        dest.setCleaningCategory(null);
+        dest.setCleanerAssigned(null);
         dest.setGuestName(guestName);
         dest.setGuestEmail(guestEmail);
         dest.setGuestPhone(guestPhone);
@@ -334,10 +377,80 @@ public class HotelStayService {
             // Provision dirty vacant placeholder for seeded demo rooms not yet persisted in rooms table
             room = findOrProvisionRoom(hotel, cleanRoomNo, null, null, null);
         }
+        boolean hadActiveGuest = room.isOccupied()
+                || (room.getGuestName() != null && !room.getGuestName().isBlank());
+        String previousStayRef = room.getBookingRef();
         clearGuestFieldsAndMarkDirty(room);
+        if (hadActiveGuest) {
+            createCheckoutDeepCleanTask(hotel, room, previousStayRef);
+        }
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
+        realtimeService.publishHotelEvent(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
+    }
+
+    /**
+     * Front Desk checkout automatically flags the vacated room for Check-Out Deep Cleaning and
+     * dispatches a Housekeeping deep-cleaning task assigned to the least busy active fulfiller.
+     */
+    private void createCheckoutDeepCleanTask(Hotel hotel, Room room, String previousStayRef) {
+        room.setCleaningCategory("checkout");
+        room.setCleanerAssigned(null);
+
+        Department housekeeping = departmentRepository.findByHotelIdAndNameIgnoreCase(hotel.getId(), "Housekeeping")
+                .filter(Department::isActive)
+                .orElse(null);
+        if (housekeeping == null) {
+            return;
+        }
+
+        String stayRef = (previousStayRef != null && !previousStayRef.isBlank())
+                ? previousStayRef
+                : "CHECKOUT-" + room.getRoomNumber() + "-" + System.currentTimeMillis();
+
+        RoomServiceRequest task = new RoomServiceRequest(
+                UUID.randomUUID(),
+                hotel.getId(),
+                housekeeping.getId(),
+                room.getRoomNumber(),
+                stayRef,
+                "Check-Out Deep Cleaning",
+                "Guest checked out of Room " + room.getRoomNumber()
+                        + ". Automatic deep-cleaning turnover required before the room can be marked Ready.",
+                "Front Desk");
+
+        User assignee = findLeastBusyHousekeepingFulfiller(hotel.getId(), housekeeping.getId());
+        if (assignee != null) {
+            task.assign(assignee.getId(), assignee.getFullName(), "System",
+                    "Auto-assigned at checkout to the least busy Housekeeping fulfiller.");
+            room.setCleanerAssigned(assignee.getFullName());
+        }
+
+        roomServiceRequests.saveAndFlush(task);
+    }
+
+    /** Picks the active Housekeeping FULFILLER with the fewest currently open (non-terminal) requests. */
+    private User findLeastBusyHousekeepingFulfiller(Long hotelId, Long departmentId) {
+        List<User> fulfillers = userRepository.findByHotelId(hotelId).stream()
+                .filter(User::isActive)
+                .filter(u -> u.getRole() == Role.FULFILLER)
+                .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), departmentId))
+                .toList();
+        if (fulfillers.isEmpty()) {
+            return null;
+        }
+
+        Map<Long, Long> openTaskCountByAssignee = new HashMap<>();
+        for (RoomServiceRequest request : roomServiceRequests.findByHotelIdAndDepartmentIdOrderByCreatedAtDesc(hotelId, departmentId)) {
+            if (request.getAssigneeId() != null && OPEN_ROOM_SERVICE_STATUSES.contains(request.getStatus())) {
+                openTaskCountByAssignee.merge(request.getAssigneeId(), 1L, Long::sum);
+            }
+        }
+
+        return fulfillers.stream()
+                .min(Comparator.comparingLong(u -> openTaskCountByAssignee.getOrDefault(u.getId(), 0L)))
+                .orElse(null);
     }
 
     private void clearGuestFieldsAndMarkDirty(Room room) {
@@ -393,7 +506,11 @@ public class HotelStayService {
         room.setOccupied(false);
         room.setReadiness("dirty");
         room.setBadgeStatus("CLEANING");
+        room.setCleaningCategory(null);
+        room.setCleanerAssigned(null);
         room.setDnd(false);
+        room.setDndDuration(null);
+        room.setDndInstructions(null);
         room.setGuestName(null);
         room.setGuestPhone(null);
         room.setGuestEmail(null);

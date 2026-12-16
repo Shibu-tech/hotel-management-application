@@ -13,6 +13,8 @@ public class RoomDto {
     private String maintenanceReadiness;
     private boolean occupied;
     private boolean dnd;
+    private String dndDuration;
+    private String dndInstructions;
     private String badgeStatus;
     private String statusLabel;
     private String statusKind;
@@ -49,6 +51,8 @@ public class RoomDto {
         dto.setMaintenanceReadiness(room.getMaintenanceReadiness() != null ? room.getMaintenanceReadiness() : "ready");
         dto.setOccupied(room.isOccupied());
         dto.setDnd(room.isDnd());
+        dto.setDndDuration(room.getDndDuration());
+        dto.setDndInstructions(room.getDndInstructions());
         dto.setBadgeStatus(room.getBadgeStatus() != null ? room.getBadgeStatus() : (room.isOccupied() ? "OCCUPIED" : "READY"));
         dto.setGuestName(room.getGuestName());
         dto.setGuestPhone(room.getGuestPhone());
@@ -62,7 +66,13 @@ public class RoomDto {
         dto.setFolioBalance(room.getFolioBalance());
         dto.setPreferences(room.getPreferences());
         dto.setCleanerAssigned(room.getCleanerAssigned());
-        dto.setCleaningCategory(room.getCleaningCategory());
+        String normalizedCategory = room.getCleaningCategory();
+        if ("post_departure".equalsIgnoreCase(normalizedCategory)) {
+            normalizedCategory = "checkout";
+        } else if ("guest_request".equalsIgnoreCase(normalizedCategory) && !room.isOccupied()) {
+            normalizedCategory = null;
+        }
+        dto.setCleaningCategory(normalizedCategory);
         dto.setVip(room.isVip());
         dto.setPin(room.getPin());
         dto.setIdDocType(room.getIdDocType());
@@ -75,24 +85,39 @@ public class RoomDto {
         if (room.isDnd()) {
             dto.setStatusKind("dnd");
             dto.setStatusLabel("DND");
+            dto.setBadgeStatus("DND");
+        } else if (room.isOccupied() && "guest_request".equalsIgnoreCase(normalizedCategory)) {
+            dto.setStatusKind("cleaning");
+            dto.setStatusLabel("Cleaning");
+            dto.setBadgeStatus("CLEANING");
         } else if ("out_of_order".equalsIgnoreCase(room.getReadiness())) {
             dto.setStatusKind("dirty");
             dto.setStatusLabel("Out of Order");
-        } else if ("cleaning".equalsIgnoreCase(room.getReadiness()) || "inspection_pending".equalsIgnoreCase(room.getReadiness())) {
+        } else if ("cleaning".equalsIgnoreCase(room.getReadiness())) {
             dto.setStatusKind("cleaning");
-            dto.setStatusLabel("inspection_pending".equalsIgnoreCase(room.getReadiness()) ? "Inspection Pending" : "Cleaning");
+            dto.setStatusLabel("Cleaning");
+            dto.setBadgeStatus("CLEANING");
+        } else if ("inspection_pending".equalsIgnoreCase(room.getReadiness())
+                || "inspection_failed".equalsIgnoreCase(room.getReadiness())) {
+            dto.setStatusKind("inspection_pending");
+            dto.setStatusLabel("Required Inspection");
+            dto.setBadgeStatus("REQUIRED INSPECTION");
         } else if ("dirty".equalsIgnoreCase(room.getReadiness())) {
             dto.setStatusKind("dirty");
             dto.setStatusLabel("Dirty");
+            dto.setBadgeStatus("CLEANING");
         } else if (room.isOccupied()) {
             dto.setStatusKind("occupied");
             dto.setStatusLabel(room.getGuestName() != null ? room.getGuestName().split(" ")[0] : "Occupied");
+            dto.setBadgeStatus("OCCUPIED");
         } else if ("EXPECTED".equalsIgnoreCase(room.getBadgeStatus()) && room.getGuestName() != null) {
             dto.setStatusKind("checkin");
             dto.setStatusLabel("Check-In · " + room.getGuestName().split(" ")[0]);
+            dto.setBadgeStatus("BOOKED");
         } else {
             dto.setStatusKind("ready");
             dto.setStatusLabel("Ready");
+            dto.setBadgeStatus("READY");
         }
 
         return dto;
@@ -190,4 +215,10 @@ public class RoomDto {
 
     public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
     public void setEarlyCheckInFee(BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; }
+
+    public String getDndDuration() { return dndDuration; }
+    public void setDndDuration(String dndDuration) { this.dndDuration = dndDuration; }
+
+    public String getDndInstructions() { return dndInstructions; }
+    public void setDndInstructions(String dndInstructions) { this.dndInstructions = dndInstructions; }
 }

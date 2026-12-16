@@ -27,16 +27,22 @@ public class HotelRoomService {
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
     private final RoomTypeRepository roomTypeRepository;
+    private final RoomDndService roomDndService;
+    private final FrontDeskRealtimeService realtimeService;
 
     public HotelRoomService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
             FloorRepository floorRepository,
-            RoomTypeRepository roomTypeRepository) {
+            RoomTypeRepository roomTypeRepository,
+            RoomDndService roomDndService,
+            FrontDeskRealtimeService realtimeService) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
         this.roomTypeRepository = roomTypeRepository;
+        this.roomDndService = roomDndService;
+        this.realtimeService = realtimeService;
     }
 
     @Transactional(readOnly = true)
@@ -168,7 +174,7 @@ public class HotelRoomService {
         return switch (readiness) {
             case "ready" -> "READY";
             case "cleaning", "dirty" -> "CLEANING";
-            case "inspection_pending", "inspection_failed" -> "INSPECTION PENDING";
+            case "inspection_pending", "inspection_failed" -> "REQUIRED INSPECTION";
             case "out_of_order" -> "OUT_OF_ORDER";
             default -> "READY";
         };
@@ -248,29 +254,84 @@ public class HotelRoomService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found with slug: " + slug));
 
         String cleanRoomNo = roomNo != null ? roomNo.trim() : "";
-        String readiness = req.getReadiness() != null ? req.getReadiness().trim().toLowerCase(Locale.ROOT) : "";
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
+                .orElseGet(() -> provisionRoom(hotel, cleanRoomNo, req));
+
+        String currentReadiness = room.getReadiness() != null ? room.getReadiness().trim().toLowerCase(Locale.ROOT) : "ready";
+        String rawReadiness = req.getReadiness() != null ? req.getReadiness().trim().toLowerCase(Locale.ROOT) : "";
+        String readiness = rawReadiness.isEmpty() ? currentReadiness : rawReadiness;
         if (!ALLOWED_READINESS.contains(readiness)) {
             throw new IllegalArgumentException(
                     "Invalid room status '" + req.getReadiness() + "'. Allowed: ready, cleaning, dirty, inspection_pending, inspection_failed, out_of_order.");
         }
 
-        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
-                .orElseGet(() -> provisionRoom(hotel, cleanRoomNo, req));
-
-        if ("out_of_order".equals(readiness) && room.isOccupied()) {
-            throw new IllegalStateException("Room " + cleanRoomNo
-                    + " has an in-house guest. Check out or move the guest before marking it Out of Order.");
+        if (room.isOccupied()) {
+            boolean activatingDnd = Boolean.TRUE.equals(req.getDnd());
+            if (!activatingDnd && ("inspection_pending".equals(readiness) || "inspection_failed".equals(readiness) || "out_of_order".equals(readiness))) {
+                throw new IllegalStateException("Room " + cleanRoomNo
+                        + " is occupied. Only Occupied, DND, or Dirty / Cleaning statuses are allowed while a guest is in-house.");
+            }
+        } else {
+            if (Boolean.TRUE.equals(req.getDnd())) {
+                throw new IllegalStateException("DND can only be activated for an occupied room.");
+            }
+            if (!rawReadiness.isEmpty() && !rawReadiness.equals(currentReadiness)) {
+                if ("ready".equals(currentReadiness) && !"inspection_pending".equals(readiness)) {
+                    throw new IllegalStateException("A Ready & Vacant room can only move to Awaiting Inspection.");
+                }
+                if ("out_of_order".equals(currentReadiness)
+                        && !Set.of("ready", "dirty", "cleaning", "inspection_pending", "out_of_order").contains(readiness)) {
+                    throw new IllegalStateException("An Out of Order room can only transition to Ready, Dirty / Cleaning, or Awaiting Inspection.");
+                }
+            }
         }
 
-        room.setReadiness(readiness);
+        boolean dndChanged = false;
+        if (req.getDnd() != null) {
+            boolean nextDnd = req.getDnd();
+            if (nextDnd != room.isDnd()) {
+                dndChanged = true;
+            }
+            room.setDnd(nextDnd);
+            if (nextDnd) {
+                if (req.getDndDuration() != null && !req.getDndDuration().isBlank()) {
+                    room.setDndDuration(req.getDndDuration().trim());
+                } else if (room.getDndDuration() == null || room.getDndDuration().isBlank()) {
+                    room.setDndDuration("Set by Front Desk");
+                }
+                if (req.getDndInstructions() != null) {
+                    room.setDndInstructions(req.getDndInstructions().isBlank() ? null : req.getDndInstructions().trim());
+                }
+            } else {
+                room.setDndDuration("Cleared by Front Desk");
+            }
+        }
+
+        if (!rawReadiness.isEmpty()) {
+            room.setReadiness(readiness);
+            if (req.getDnd() == null && room.isDnd()) {
+                room.setDnd(false);
+                dndChanged = true;
+            }
+        }
+
         boolean expectedArrival = "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()) && !room.isOccupied();
-        if (room.isOccupied()) {
+        if (room.isDnd()) {
+            room.setBadgeStatus("DND");
+        } else if ("cleaning".equals(readiness) || "dirty".equals(readiness)) {
+            room.setBadgeStatus("CLEANING");
+        } else if (room.isOccupied()) {
             room.setBadgeStatus("OCCUPIED");
         } else if (!expectedArrival) {
             room.setBadgeStatus(badgeForReadiness(readiness));
         }
 
-        if ("ready".equals(readiness)) {
+        if (!room.isOccupied() && "guest_request".equalsIgnoreCase(room.getCleaningCategory())) {
+            room.setCleaningCategory(null);
+        }
+
+        if (("ready".equals(readiness) || "inspection_pending".equals(readiness) || "out_of_order".equals(readiness))
+                && !room.isDnd()) {
             room.setCleanerAssigned(null);
             room.setCleaningCategory(null);
         } else if (req.getCleanerAssigned() != null && !req.getCleanerAssigned().isBlank()) {
@@ -278,7 +339,19 @@ public class HotelRoomService {
             room.setCleanerAssigned(cleaner.length() > 120 ? cleaner.substring(0, 120) : cleaner);
         }
 
-        return RoomDto.fromEntity(roomRepository.save(room));
+        Room saved = roomRepository.save(room);
+        if (dndChanged) {
+            roomDndService.recordStaffDndChange(
+                    hotel,
+                    saved,
+                    saved.isDnd(),
+                    saved.getDndDuration(),
+                    saved.getDndInstructions(),
+                    "Front Desk"
+            );
+        }
+        realtimeService.publishHotelEvent(hotel.getId(), dndChanged ? "DND_UPDATED" : "ROOM_UPDATED", null);
+        return RoomDto.fromEntity(saved);
     }
 
     @Transactional

@@ -1,20 +1,26 @@
 package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.*;
+import com.hotel.backend.dto.RoomDndDtos.DndLogDto;
 import com.hotel.backend.service.HotelRoomService;
+import com.hotel.backend.service.RoomDndService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/hotels/{slug}")
 public class HotelRoomController {
 
     private final HotelRoomService hotelRoomService;
+    private final RoomDndService roomDndService;
 
-    public HotelRoomController(HotelRoomService hotelRoomService) {
+    public HotelRoomController(HotelRoomService hotelRoomService, RoomDndService roomDndService) {
         this.hotelRoomService = hotelRoomService;
+        this.roomDndService = roomDndService;
     }
 
     @GetMapping("/rooms")
@@ -49,6 +55,14 @@ public class HotelRoomController {
             @PathVariable String roomNo,
             @RequestBody UpdateRoomStatusRequest request) {
         return ResponseEntity.ok(hotelRoomService.updateRoomStatus(slug, roomNo, request));
+    }
+
+    @GetMapping("/rooms/{roomNo}/dnd")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<List<DndLogDto>> getRoomDndHistory(
+            @PathVariable String slug,
+            @PathVariable String roomNo) {
+        return ResponseEntity.ok(roomDndService.listRoomDndLogsForStaff(slug, roomNo));
     }
 
     @PostMapping("/floors")

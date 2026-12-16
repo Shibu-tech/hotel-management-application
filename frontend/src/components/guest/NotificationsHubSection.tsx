@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { Bell, ShieldAlert, AlertTriangle } from 'lucide-react';
+import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
 import { NotificationsSection } from './NotificationsSection';
 import { AlertsSection } from './AlertsSection';
@@ -20,10 +21,33 @@ export function NotificationsHubSection({ room, guestName, onNavigate, initialSu
     }
   }, [initialSubtab]);
 
+  const [dbUnreadMessages, setDbUnreadMessages] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    const sync = () => {
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) {
+            setDbUnreadMessages(reqs.filter((r) => Boolean(r.guestUnread)).length);
+          }
+        })
+        .catch(() => {
+          // Ignore when offline demo preview without guest cookie
+        });
+    };
+    sync();
+    const timer = window.setInterval(sync, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
   // Count unread personal notifications
   const unreadPersonalCount = useMemo(() => {
-    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length;
-  }, [state.guestNotifications, room]);
+    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length + dbUnreadMessages;
+  }, [state.guestNotifications, room, dbUnreadMessages]);
 
   // Count critical / high hotel alerts
   const criticalAlertsCount = useMemo(() => {

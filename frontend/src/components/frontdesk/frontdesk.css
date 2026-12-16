@@ -371,7 +371,101 @@
   color: #005b96;
 }
 
+/* Circular rotating glowing border when a guest message arrives */
+@property --fd-glow-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+@keyframes fd-circular-spin {
+  from {
+    --fd-glow-angle: 0deg;
+  }
+  to {
+    --fd-glow-angle: 360deg;
+  }
+}
+@keyframes fd-glow-halo {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(34, 211, 238, 0.55),
+      0 0 18px rgba(34, 211, 238, 0.35),
+      0 0 8px rgba(251, 191, 36, 0.2);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(34, 211, 238, 0.9),
+      0 0 28px rgba(34, 211, 238, 0.6),
+      0 0 12px rgba(251, 191, 36, 0.4);
+  }
+}
+.fd-circular-glow {
+  position: relative;
+  isolation: isolate;
+  overflow: visible !important;
+  border-color: rgba(34, 211, 238, 0.7) !important;
+  animation: fd-glow-halo 1.8s ease-in-out infinite;
+}
+.fd-circular-glow::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 2.5px;
+  background: conic-gradient(
+    from var(--fd-glow-angle),
+    #22d3ee,
+    #fbbf24,
+    #38bdf8,
+    rgba(34, 211, 238, 0.25),
+    #22d3ee
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: fd-circular-spin 2.2s linear infinite;
+}
+
+.fd-msg-btn-glow {
+  position: relative !important;
+  isolation: isolate;
+  overflow: visible !important;
+  border-color: rgba(34, 211, 238, 0.85) !important;
+  animation: fd-glow-halo 1.6s ease-in-out infinite;
+}
+.fd-msg-btn-glow::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  z-index: 2;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--fd-glow-angle),
+    #22d3ee,
+    #fbbf24,
+    rgba(34, 211, 238, 0.25),
+    #22d3ee
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: fd-circular-spin 1.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .fd-circular-glow,
+  .fd-circular-glow::before,
+  .fd-msg-btn-glow,
+  .fd-msg-btn-glow::before,
   .fd-stagger > *,
   .fd-enter,
   .fd-swap-right,

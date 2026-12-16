@@ -2,7 +2,10 @@ package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.GuestSessionResponse;
+import com.hotel.backend.dto.RoomDndDtos.DndStateResponse;
+import com.hotel.backend.dto.RoomDndDtos.UpdateGuestDndRequest;
 import com.hotel.backend.service.GuestAuthService;
+import com.hotel.backend.service.RoomDndService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,14 +27,17 @@ public class GuestAuthController {
     public static final String GUEST_COOKIE_NAME = "hotel_guest_token";
 
     private final GuestAuthService guestAuthService;
+    private final RoomDndService roomDndService;
     private final boolean cookieSecure;
     private final String cookieSameSite;
 
     public GuestAuthController(
             GuestAuthService guestAuthService,
+            RoomDndService roomDndService,
             @Value("${app.cookie.secure:false}") boolean cookieSecure,
             @Value("${app.cookie.same-site:Lax}") String cookieSameSite) {
         this.guestAuthService = guestAuthService;
+        this.roomDndService = roomDndService;
         this.cookieSecure = cookieSecure;
         this.cookieSameSite = cookieSameSite;
     }
@@ -86,6 +92,25 @@ public class GuestAuthController {
     public ResponseEntity<Map<String, String>> logoutGuest(HttpServletResponse httpResponse) {
         clearGuestCookie(httpResponse);
         return ResponseEntity.ok(Map.of("message", "Guest logged out."));
+    }
+
+    @GetMapping("/dnd")
+    public ResponseEntity<DndStateResponse> getMyRoomDnd(
+            HttpServletRequest httpRequest,
+            CsrfToken csrfToken) {
+        if (csrfToken != null) {
+            csrfToken.getToken();
+        }
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.ok(roomDndService.getGuestDndState(token));
+    }
+
+    @PostMapping("/dnd")
+    public ResponseEntity<DndStateResponse> updateMyRoomDnd(
+            HttpServletRequest httpRequest,
+            @Valid @RequestBody UpdateGuestDndRequest request) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.ok(roomDndService.updateGuestDndState(token, request));
     }
 
     private String extractGuestCookie(HttpServletRequest request) {

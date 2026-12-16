@@ -36,6 +36,7 @@ import { LostFoundSection } from './LostFoundSection';
 import { ToFrontDeskSubtab } from './ToFrontDeskSubtab';
 import { RemindersSubtab } from './RemindersSubtab';
 import { DndSubtab } from './DndSubtab';
+import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { MyFolioSubtab } from './MyFolioSubtab';
 import { BookServiceSubtab } from './BookServiceSubtab';
 import { HousekeepingCatalogueSection } from './HousekeepingCatalogueSection';
@@ -44,8 +45,8 @@ import { SpaConciergeTab } from './SpaConciergeTab';
 import { EventsCelebrationsSection } from './EventsCelebrationsSection';
 
 export function AllServicesSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
-  const { state, updateDndStatus } = useDemo();
-  const prefs = state.guestPreferences?.[room];
+  const { state } = useDemo();
+  const { isDndActive } = useGuestDndSync(room);
   const folioLines = state.folios?.[room] ?? [];
   const currentBalance = folioLines.reduce((sum, l) => sum + l.amount, 0);
 
@@ -132,15 +133,15 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
     },
     {
       id: 'front_desk' as const,
-      name: 'Front Desk & Guest Support',
+      name: 'Front Desk Requests',
       category: 'desk' as const,
       categoryBadge: '24/7 Front Office',
       bannerImage: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
       icon: MessageSquare,
       color: 'bg-indigo-400/15 text-indigo-300 border-indigo-400/30',
-      tagline: '24/7 unified guest support: Complaints, Financial issues, Requests & Incidents',
-      highlights: ['Formal complaints & resolution', 'Refund & compensation claims', 'Special requests & assistance', 'Incident reporting & safety'],
-      actionText: 'Open Front Desk & Support',
+      tagline: 'Submit requests, special arrangements, wake-up help & attachments directly to Front Desk',
+      highlights: ['Request categories', 'Preferred date & time', 'Special instructions', 'Photo & document attachments'],
+      actionText: 'Open Front Desk Requests',
     },
     {
       id: 'reminders' as const,
@@ -161,12 +162,12 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       categoryBadge: 'Suite Privacy',
       bannerImage: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=800&q=80',
       icon: MoonStar,
-      color: prefs?.dnd
+      color: isDndActive
         ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
         : 'bg-white/10 text-mist-300 border-white/10',
       tagline: 'Communicate privacy preferences directly to all staff',
       highlights: ['Instant activation/deactivation', 'Custom duration schedule', 'Special delivery notes', 'Front Desk live sync'],
-      actionText: prefs?.dnd ? 'Manage DND (Active)' : 'Activate DND',
+      actionText: isDndActive ? 'Manage DND (Active)' : 'Activate DND',
     },
     {
       id: 'lost_found' as const,
@@ -440,7 +441,7 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
 
                     {/* Card Footer with CTA */}
                     <div className="pt-3 border-t border-white/5 flex items-center justify-between gap-3">
-                      {svc.id === 'dnd' && prefs?.dnd && (
+                      {svc.id === 'dnd' && isDndActive && (
                         <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
                           <MoonStar className="h-3.5 w-3.5 animate-pulse" />
                           <span>Active</span>
