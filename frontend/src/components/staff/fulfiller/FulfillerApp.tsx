@@ -149,16 +149,19 @@ function FulfillerAppContent() {
   ]);
   const seedNotifIds = new Set((seedNotifications ?? []).map((n) => n.id));
 
+  const isDbBackedDept =
+    activeDeptKey === 'fnb' || activeDeptKey === 'housekeeping' || activeDeptKey === 'maintenance';
+
   const activeTaskCount = tasks.filter(
     (t) =>
-      !(activeDeptKey === 'fnb' && seedItemIds.has(t.id)) &&
+      !(isDbBackedDept && seedItemIds.has(t.id)) &&
       taskMatchesFulfillerDept(t, activeDeptKey) &&
       isTaskAssignedToProfile(t, profile) &&
       (t.status === 'Assigned' || t.status === 'Accepted' || t.status === 'In progress'),
   ).length;
   const notifications = (state.notifications ?? []).filter(
     (n) =>
-      !(activeDeptKey === 'fnb' && seedNotifIds.has(n.id)) &&
+      !(isDbBackedDept && seedNotifIds.has(n.id)) &&
       n.roleId === 'task_fulfiller' &&
       (n.department
         ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
