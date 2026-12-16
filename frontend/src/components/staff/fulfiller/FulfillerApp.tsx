@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
@@ -79,6 +80,7 @@ function FulfillerAppContent() {
   };
 
   const [fallbackDeptKey, setFallbackDeptKey] = useState<FulfillerDeptKey>(getInitialDept);
+  const [dbSupervisorName, setDbSupervisorName] = useState<string | null>(null);
 
   const dbDeptKey: FulfillerDeptKey | null = (() => {
     const dbDept = (user?.departmentName || '').toLowerCase();
@@ -90,6 +92,36 @@ function FulfillerAppContent() {
     return null;
   })();
   const activeDeptKey: FulfillerDeptKey = dbDeptKey || fallbackDeptKey;
+
+  useEffect(() => {
+    if (!user?.hotelSlug) {
+      setDbSupervisorName(null);
+      return;
+    }
+    let active = true;
+    const matchesDept = (deptName: string | null | undefined, key: FulfillerDeptKey) => {
+      const d = (deptName || '').toLowerCase();
+      if (key === 'maintenance') return d.includes('maint') || d.includes('eng');
+      if (key === 'housekeeping') return d.includes('house');
+      if (key === 'fnb') return d.includes('fnb') || d.includes('food') || d.includes('bev') || d.includes('dining');
+      if (key === 'wellness') return d.includes('well') || d.includes('spa');
+      return false;
+    };
+    fetchHotelEmployees(user.hotelSlug)
+      .then((employees) => {
+        if (!active) return;
+        const sup = employees.find(
+          (emp) => emp.active && emp.role === 'SUPERVISOR' && matchesDept(emp.departmentName, activeDeptKey),
+        );
+        setDbSupervisorName(sup?.fullName || null);
+      })
+      .catch(() => {
+        if (active) setDbSupervisorName(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.hotelSlug, activeDeptKey]);
 
   useEffect(() => {
     if (dbDeptKey) {
@@ -110,6 +142,7 @@ function FulfillerAppContent() {
       employeeId: user.employeeCode || baseProfile.employeeId,
       email: user.email || baseProfile.email,
       departmentName: user.departmentName || baseProfile.departmentName,
+      supervisorName: dbSupervisorName || (user.hotelSlug ? 'Department Supervisor' : baseProfile.supervisorName),
       avatarInitials: user.fullName
         .split(/\s+/)
         .filter(Boolean)
