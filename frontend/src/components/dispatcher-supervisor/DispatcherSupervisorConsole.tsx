@@ -558,24 +558,45 @@ export function DispatcherSupervisorConsole() {
     }
 
     return sourceRooms.map((room) => {
-      const activeMaintIssue =
+      const normalizedRoomNo = String(room.no || '').trim();
+      const roomMaintIssues =
         currentDept === 'Maintenance & Engineering'
-          ? dbMaintenanceIssues.find(
+          ? dbMaintenanceIssues.filter(
               (issue) =>
-                issue.roomNumber === room.no &&
+                String(issue.roomNumber || '').trim() === normalizedRoomNo &&
                 issue.status !== 'Completed' &&
                 issue.status !== 'Cancelled',
             )
-          : undefined;
+          : [];
+
+      let effectiveReadiness = room.readiness ?? ('ready' as const);
+      if (currentDept === 'Maintenance & Engineering') {
+        if (room.maintenanceReadiness && room.maintenanceReadiness !== 'ready') {
+          effectiveReadiness = room.maintenanceReadiness;
+        } else if (roomMaintIssues.length > 0) {
+          const hasInProgress = roomMaintIssues.some(
+            (issue) => issue.status.toLowerCase() === 'in progress',
+          );
+          const hasAwaitingInspection = roomMaintIssues.some(
+            (issue) => issue.status.toLowerCase() === 'awaiting inspection',
+          );
+          effectiveReadiness = hasInProgress
+            ? ('cleaning' as const)
+            : hasAwaitingInspection
+              ? ('inspection_pending' as const)
+              : ('dirty' as const);
+        } else {
+          effectiveReadiness = room.maintenanceReadiness ?? ('ready' as const);
+        }
+      }
+
+      const activeMaintIssue = roomMaintIssues[0];
 
       return {
         no: room.no,
         floor: room.floor,
         occupied: Boolean(room.occupied),
-        readiness:
-          currentDept === 'Maintenance & Engineering'
-            ? (room.maintenanceReadiness ?? ('ready' as const))
-            : (room.readiness ?? ('ready' as const)),
+        readiness: effectiveReadiness,
         dnd: Boolean(room.dnd),
         note: activeMaintIssue ? `${activeMaintIssue.category}: ${activeMaintIssue.title}` : undefined,
       };
