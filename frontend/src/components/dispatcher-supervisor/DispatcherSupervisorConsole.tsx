@@ -534,8 +534,79 @@ export function DispatcherSupervisorConsole() {
   );
 
   const departmentRooms = useMemo(() => {
-    return state.frontDesk?.rooms ?? [];
-  }, [state.frontDesk?.rooms]);
+    const baseRooms =
+      state.customRooms && state.customRooms.length > 0
+        ? state.customRooms.map((r) => ({
+            no: r.no,
+            floor: r.floor,
+            occupied: Boolean(r.occupied),
+            readiness: r.readiness ?? ('ready' as const),
+            dnd: Boolean(r.dnd),
+          }))
+        : (state.frontDesk?.rooms ?? []);
+
+    if (currentDept !== 'Maintenance & Engineering') {
+      return baseRooms;
+    }
+
+    return baseRooms.map((room) => {
+      const activeIssues = dbMaintenanceIssues.filter(
+        (issue) =>
+          issue.roomNumber === room.no &&
+          issue.status !== 'Completed' &&
+          issue.status !== 'Cancelled',
+      );
+      if (activeIssues.length === 0) {
+        return { ...room, readiness: 'ready' as const, note: undefined };
+      }
+
+      const hasInProgress = activeIssues.some(
+        (issue) => issue.status.toLowerCase() === 'in progress',
+      );
+      const hasAwaitingInspection = activeIssues.some(
+        (issue) => issue.status.toLowerCase() === 'awaiting inspection',
+      );
+
+      const readiness = hasInProgress
+        ? ('cleaning' as const)
+        : hasAwaitingInspection
+          ? ('inspection_pending' as const)
+          : ('dirty' as const);
+
+      return {
+        ...room,
+        readiness,
+        note: `${activeIssues[0].category}: ${activeIssues[0].title}`,
+      };
+    });
+  }, [state.customRooms, state.frontDesk?.rooms, currentDept, dbMaintenanceIssues]);
+
+  const handleApproveMaintenanceRoomInspection = async (roomNumber: string) => {
+    if (!currentHotelSlug) return;
+    const pendingIssues = dbMaintenanceIssues.filter(
+      (issue) =>
+        issue.roomNumber === roomNumber &&
+        issue.status.toLowerCase() === 'awaiting inspection',
+    );
+    if (pendingIssues.length === 0) return;
+
+    const results = await Promise.all(
+      pendingIssues.map((issue) =>
+        updateHotelMaintenanceIssueStatus(
+          currentHotelSlug,
+          issue.id,
+          'Completed',
+          'Inspection approved by Maintenance Supervisor · Room Ready',
+        ),
+      ),
+    );
+    const updatedMap = new Map(
+      results.filter((r): r is NonNullable<typeof r> => Boolean(r)).map((r) => [r.id, r]),
+    );
+    if (updatedMap.size > 0) {
+      setDbMaintenanceIssues((prev) => prev.map((r) => updatedMap.get(r.id) ?? r));
+    }
+  };
 
   const unassignedCount = allTasks.filter((t) => t.status === 'Unassigned' || t.status === 'Received').length;
   const overdueCount = allTasks.filter(
@@ -833,6 +904,11 @@ export function DispatcherSupervisorConsole() {
             <SupervisorRoomsTab
               rooms={departmentRooms}
               department={currentDept}
+              onInspectRoom={
+                currentDept === 'Maintenance & Engineering'
+                  ? handleApproveMaintenanceRoomInspection
+                  : undefined
+              }
               onOpenEscalateForRoom={() => {
                 setIsEscalateModalOpen(true);
               }}
