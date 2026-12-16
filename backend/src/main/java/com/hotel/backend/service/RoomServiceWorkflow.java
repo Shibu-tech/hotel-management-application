@@ -22,6 +22,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -34,14 +35,16 @@ public class RoomServiceWorkflow {
     private final GuestAuthService guestAuth;
     private final RoomRepository rooms;
     private final EntityManager entityManager;
+    private final RoomServiceCatalog catalog;
 
     public RoomServiceWorkflow(RoomServiceRequestRepository requests, DepartmentRepository departments,
-                               GuestAuthService guestAuth, RoomRepository rooms, EntityManager entityManager) {
+                               GuestAuthService guestAuth, RoomRepository rooms, EntityManager entityManager, RoomServiceCatalog catalog) {
         this.requests = requests;
         this.departments = departments;
         this.guestAuth = guestAuth;
         this.rooms = rooms;
         this.entityManager = entityManager;
+        this.catalog = catalog;
     }
 
     @Transactional
@@ -59,9 +62,18 @@ public class RoomServiceWorkflow {
         Department department = departments.findByHotelIdAndNameIgnoreCase(guest.getHotelId(), "Housekeeping")
                 .filter(Department::isActive)
                 .orElseThrow(() -> new IllegalStateException("Room service is unavailable. Please contact Front Desk."));
+        if (room.getRoomServiceStayId() == null) room.setRoomServiceStayId(UUID.randomUUID());
+        var day = RoomServiceCatalog.businessDay(Instant.now());
+        var quote = catalog.quoteForSubmission(guest.getHotelId(), room.getRoomServiceStayId(), input.serviceId(), day);
+        if (quote.nextPriceMinor() != input.expectedPriceMinor()) {
+            throw new IllegalStateException("The price or free allowance changed. Review the updated price before ordering.");
+        }
+        var item = quote.item().settings();
+        String description = item.description() + (item.specs().isBlank() ? "" : "\n\n" + item.specs());
+        if (input.note() != null && !input.note().isBlank()) description += "\n\nGuest instructions: " + input.note().strip();
         RoomServiceRequest request = new RoomServiceRequest(input.requestId(), guest.getHotelId(), department.getId(),
-                room.getRoomNumber(), room.getBookingRef(), input.title().strip(), input.description().strip(),
-                input.requestedFor().strip());
+                room.getRoomNumber(), room.getBookingRef(), item.name(), description, input.requestedFor().strip());
+        request.recordBilling(input.serviceId(), room.getRoomServiceStayId(), day, quote.nextPriceMinor());
         return view(requests.saveAndFlush(request), null);
     }
 
@@ -200,6 +212,6 @@ public class RoomServiceWorkflow {
                         .map(event -> new Event(event.getStatus(), event.getAt(), guest ? null : event.getActor(),
                                 guest ? null : event.getNote()))
                         .toList(),
-                availableActions(request, staff));
+                availableActions(request, staff), request.getChargeMinor());
     }
 }

@@ -140,9 +140,17 @@ The Room Service catalogue submits cleaning and amenity requests to the backend.
 | Supervisor | Escalated → under review → queued or completed. | The supervisor acknowledges the escalation, then records a reason to requeue or resolve it. Requeue clears the prior assignee. |
 | Stay lifecycle | Checkout or move → cancel outstanding room requests. | Open requests for the old room session end. The staff timeline records the closure. |
 
-Writes lock the request row and check the client version before changing status and appending an event. A stale action returns 409. The action response updates its originating screen and other open views poll approximately every three seconds. Guest My Activity and the home pending timeline read the same records as the fulfiller Tasks, supervisor Task and Escalations, and front desk Requests views. Guest event history exposes the statuses and times, with staff authors and notes restricted to staff views. Room Service catalogue prices remain quotes.
+Writes lock the request row and check the client version before changing status and appending an event. A stale action returns 409. The action response updates its originating screen and other open views poll approximately every three seconds. Guest My Activity and the home pending timeline read the same records as the fulfiller Tasks, supervisor Task and Escalations, and front desk Requests views. Guest event history exposes the statuses and times, with staff authors and notes restricted to staff views. The catalogue section below describes server-priced requests and folio postings.
 
 Code references. [RoomServiceWorkflow](../backend/src/main/java/com/hotel/backend/service/RoomServiceWorkflow.java), [RoomServiceController](../backend/src/main/java/com/hotel/backend/controller/RoomServiceController.java), [request views](../frontend/src/components/shared/RoomServiceRequests.tsx) and [V2 migration](../backend/src/main/resources/db/migration/V2__room_service_workflow.sql).
+
+## GM room services catalogue and folio
+
+The GM manages both Room Services and Room Cleaning Services from one dashboard tab. The catalogue API at /api/hotels/{slug}/room-service/catalog requires an active GM for the matching hotel. Entries hold an ordered set of up to four validated raster photos and include descriptions, specs, visibility and pricing settings. Removal archives the entry so old orders retain their service identity.
+
+A verified guest reads active entries from /api/guest-auth/room-service/catalog and submits one service UUID with the displayed price per request. Pricing and quota calculations run on the backend in INR minor units. The room and catalogue row locks serialize ordering, and the request UUID makes retries idempotent. The server rejects a changed quote so the guest can review the new amount. The allowance resets per stay or at midnight Asia/Kolkata for daily rules. A stable billing stay UUID transfers with a room move while room access credentials rotate.
+
+Migration V3 adds the catalogue, billing stay UUID, and the service ID, usage date and charged amount recorded on each request. Existing requests have a zero charge by default. The guest folio endpoint projects immutable posted amounts from non-cancelled requests for the current billing stay. Cancelled requests return the use to the allowance and drop the charge from the current folio. Existing simulated folio entries retain their calculations and catalogue charges enter totals at their configured price. Apply V3 before deploying with Hibernate validation.
 
 ## Browser state and operational workflows
 

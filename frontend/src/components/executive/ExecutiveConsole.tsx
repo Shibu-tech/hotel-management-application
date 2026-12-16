@@ -1,5 +1,7 @@
 'use client';
 
+import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -50,6 +52,7 @@ export type ExecutiveTabId =
   | 'rooms'
   | 'vip'
   | 'staff-rbac'
+  | 'room-service-catalog'
   | 'dining-menu'
   | 'dual-sla'
   | 'broadcast'
@@ -252,6 +255,12 @@ export function ExecutiveConsole() {
       label: 'Staff & RBAC Accounts',
       shortLabel: 'Staff RBAC',
       icon: Users,
+    },
+    {
+      id: 'room-service-catalog',
+      label: 'Room Services & Cleaning',
+      shortLabel: 'Room Services',
+      icon: UtensilsCrossed,
     },
     {
       id: 'dining-menu',
@@ -916,6 +925,7 @@ export function ExecutiveConsole() {
           {activeTab === 'staff-rbac' && <StaffRosterTab />}
 
           {/* DINING & KITCHEN MENU */}
+          {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
           {activeTab === 'dining-menu' && <AdminDiningTab />}
 
           {/* DUAL SLAS & WORKFLOWS */}

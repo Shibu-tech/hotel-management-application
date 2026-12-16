@@ -1,6 +1,6 @@
 'use client';
 
-import { isActiveRoomService, roomServiceStatusLabels, useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
+import { isActiveRoomService, roomServiceStatusLabels } from '@/components/shared/RoomServiceRequests';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 
 import { useState, useMemo } from 'react';
@@ -106,7 +106,6 @@ function getStatusStyle(status: string) {
 export function HomeDashboard({
   room, guestName, onNavigate, roomServiceRequests,
 }: GuestTabProps & { roomServiceRequests?: RoomServiceRequest[] | null }) {
-  const roomServiceSubmission = useRoomServiceSubmission();
   const { t, formatMoney } = useI18n();
   const {
     state,
@@ -130,9 +129,6 @@ export function HomeDashboard({
   const [fdSubject, setFdSubject] = useState('Luggage assistance request');
   const [fdMessage, setFdMessage] = useState('');
 
-  const [hkSheetOpen, setHkSheetOpen] = useState(false);
-  const [hkService, setHkService] = useState('Extra towels & bath sheets');
-  const [hkInstructions, setHkInstructions] = useState('');
 
   const [reminderSheetOpen, setReminderSheetOpen] = useState(false);
   const [remTitle, setRemTitle] = useState('Wake-up Call');
@@ -160,19 +156,6 @@ export function HomeDashboard({
     setFdSheetOpen(false);
     setFdMessage('');
     showToast('Message sent to Front Desk');
-  }
-
-  async function handleSendHkRequest(e: React.SyntheticEvent) {
-    e.preventDefault();
-    const request = await roomServiceSubmission.send({
-      title: hkService,
-      description: hkInstructions.trim() || 'Requested via Quick Services',
-      requestedFor: 'As soon as possible',
-    });
-    if (!request) return;
-    setHkSheetOpen(false);
-    setHkInstructions('');
-    showToast(`Room Service request submitted (${request.reference})`);
   }
 
   function handleSendReminder(e: React.FormEvent) {
@@ -931,80 +914,6 @@ export function HomeDashboard({
                 value={fdMessage}
                 onChange={(e) => setFdMessage(e.target.value)}
                 placeholder="How can our Front Desk coordinator assist you?"
-                className="guest-field w-full px-3 py-2 text-xs text-white"
-              />
-            </div>
-          </form>
-        </GuestSheet>
-      )}
-
-      {/* QUICK ROOM SERVICE SHEET */}
-      {hkSheetOpen && (
-        <GuestSheet
-          title="Request Room Service"
-          onClose={() => setHkSheetOpen(false)}
-          footer={
-            <div className="flex items-center gap-2 w-full">
-              <button
-                type="button"
-                onClick={() => setHkSheetOpen(false)}
-                className="flex-1 py-2.5 px-3 rounded-xl border border-white/10 text-xs font-semibold text-mist-300 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSendHkRequest}
-                disabled={roomServiceSubmission.submitting}
-                className="flex-2 py-2.5 px-3 rounded-xl bg-cyan-400 text-ink-950 text-xs font-bold hover:bg-cyan-300 shadow-md flex items-center justify-center gap-1.5"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{roomServiceSubmission.submitting ? 'Sending…' : 'Submit Request'}</span>
-              </button>
-            </div>
-          }
-        >
-          <form onSubmit={handleSendHkRequest} className="space-y-3.5 text-xs">
-            {roomServiceSubmission.error && <p role="alert" className="text-red-400">{roomServiceSubmission.error}</p>}
-            <div className="space-y-1">
-              <label htmlFor="qhk-srv" className="text-mist-300 font-semibold block">
-                Service / Supplies
-              </label>
-              <select
-                id="qhk-srv"
-                value={hkService}
-                onChange={(e) => setHkService(e.target.value)}
-                className="guest-field w-full px-3 py-2 text-xs text-white"
-              >
-                <option value="Extra towels & bath sheets" className="bg-ink-900 text-white">
-                  Extra towels &amp; bath sheets
-                </option>
-                <option value="Full room refresh & cleaning" className="bg-ink-900 text-white">
-                  Full room refresh &amp; cleaning
-                </option>
-                <option value="Toiletries refill" className="bg-ink-900 text-white">
-                  Toiletries refill
-                </option>
-                <option value="Bed linen change" className="bg-ink-900 text-white">
-                  Bed linen change
-                </option>
-                <option value="Evening turndown service" className="bg-ink-900 text-white">
-                  Evening turndown service
-                </option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="qhk-note" className="text-mist-300 font-semibold block">
-                Special Delivery Instructions (Optional)
-              </label>
-              <textarea
-                id="qhk-note"
-                rows={2}
-                maxLength={500}
-                value={hkInstructions}
-                onChange={(e) => setHkInstructions(e.target.value)}
-                placeholder="e.g. Leave package by vanity table, please knock softly..."
                 className="guest-field w-full px-3 py-2 text-xs text-white"
               />
             </div>

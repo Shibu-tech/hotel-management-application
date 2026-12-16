@@ -28,10 +28,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -54,6 +57,9 @@ class RoomServiceWorkflowIntegrationTest {
     @Autowired TransactionTemplate transactions;
 
     private Sessions guest;
+    private Sessions manager;
+    private UUID serviceId;
+    private static final String CATALOG = STAFF_PATH + "/catalog";
     private Sessions fulfiller;
     private Sessions otherFulfiller;
     private Sessions supervisor;
@@ -77,6 +83,9 @@ class RoomServiceWorkflowIntegrationTest {
         frontDesk = staff("Front Desk", Role.FRONT_DESK, null, hotel);
         staff("Dining", Role.FULFILLER, dining, hotel);
         staff("Other Hotel", Role.FRONT_DESK, null, otherHotel);
+        manager = staff("Manager", Role.GENERAL_MANAGER, null, hotel);
+        staff("Other Manager", Role.GENERAL_MANAGER, null, otherHotel);
+        serviceId = createService("FREE", 0, 0, "STAY");
     }
 
     @AfterEach
@@ -161,12 +170,67 @@ class RoomServiceWorkflowIntegrationTest {
                 .andExpect(jsonPath("$[0].history.length()").value(eventCount));
     }
 
+    @Test
+    void catalogueQuotesAndPostsOnlyServerPricedChargesForTheCurrentStay() throws Exception {
+        UUID item = createService("QUOTA", 1250, 1, "DAY");
+        mvc.perform(get(CATALOG).cookie(staffLogin("Other Manager").session())).andExpect(status().isForbidden());
+        mvc.perform(get(CATALOG).cookie(frontDesk.session())).andExpect(status().isForbidden());
+        mvc.perform(get(GUEST_PATH + "/catalog").cookie(guest.session()))
+                .andExpect(jsonPath("$[?(@.item.id == '" + item + "')].freeRemaining").value(org.hamcrest.Matchers.contains(1)));
+        var first = UUID.randomUUID();
+        mvc.perform(order(first, item, 0)).andExpect(status().isCreated()).andExpect(jsonPath("$.chargeMinor").value(0));
+        mvc.perform(order(UUID.randomUUID(), item, 0)).andExpect(status().isConflict());
+        var second = UUID.randomUUID();
+        JsonNode paid = body(mvc.perform(order(second, item, 1250)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.chargeMinor").value(1250)).andReturn());
+        mvc.perform(order(second, item, 0)).andExpect(status().isCreated()).andExpect(jsonPath("$.chargeMinor").value(1250));
+        mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session()))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].amountMinor").value(1250));
+        mvc.perform(get(GUEST_PATH + "/folio").cookie(guestLogin("other-guest@example.test").session()))
+                .andExpect(jsonPath("$.length()").value(0));
+        action(GUEST_PATH, guest, paid, "CANCEL", "", "CANCELLED");
+        mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session())).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void paidFromFirstRequestAndCatalogueVisibilityAreEnforcedByTheApi() throws Exception {
+        UUID item = createService("PAID", 875, 0, "STAY");
+        mvc.perform(order(UUID.randomUUID(), item, 0)).andExpect(status().isConflict());
+        mvc.perform(order(UUID.randomUUID(), item, 875)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.chargeMinor").value(875));
+        mvc.perform(authenticated(put(CATALOG + "/" + item), manager).contentType(MediaType.APPLICATION_JSON)
+                        .content(serviceSettings("FREE", 0, 0, "STAY", false)))
+                .andExpect(status().isOk());
+        mvc.perform(order(UUID.randomUUID(), item, 0)).andExpect(status().isNotFound());
+        mvc.perform(authenticated(delete(CATALOG + "/" + item), staffLogin("Other Manager")))
+                .andExpect(status().isForbidden());
+        mvc.perform(authenticated(delete(CATALOG + "/" + item), manager)).andExpect(status().isNoContent());
+        mvc.perform(get(CATALOG).cookie(manager.session())).andExpect(jsonPath("$.length()").value(1));
+        mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session()))
+                .andExpect(jsonPath("$[0].amountMinor").value(875));
+    }
+
+    private byte[] serviceSettings(String mode, int price, int quota, String cycle, boolean active) throws Exception {
+        return json.writeValueAsBytes(Map.of("category", "SERVICE", "name", "Extra towels",
+                "description", "Please bring two towels", "specs", "", "photos", List.of(), "mode", mode,
+                "priceMinor", price, "freeUses", quota, "cycle", cycle, "active", active));
+    }
+
+    private UUID createService(String mode, int price, int quota, String cycle) throws Exception {
+        String response = mvc.perform(authenticated(post(CATALOG), manager).contentType(MediaType.APPLICATION_JSON)
+                .content(serviceSettings(mode, price, quota, cycle, true)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return UUID.fromString(json.readTree(response).asText());
+    }
+
+    private MockHttpServletRequestBuilder order(UUID id, UUID item, int price) throws Exception {
+        return authenticated(post(GUEST_PATH), guest).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("requestId", id, "serviceId", item,
+                        "expectedPriceMinor", price, "requestedFor", "As soon as possible")));
+    }
+
     private JsonNode submit(UUID id) throws Exception {
-        return body(mvc.perform(authenticated(post(GUEST_PATH), guest)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("requestId", id, "title", "Extra towels",
-                                "description", "Please bring two towels", "requestedFor", "As soon as possible"))))
-                .andExpect(status().isCreated()).andReturn());
+        return body(mvc.perform(order(id, serviceId, 0)).andExpect(status().isCreated()).andReturn());
     }
 
     private JsonNode action(String path, Sessions session, JsonNode request, String action, String note, String next)

@@ -245,6 +245,12 @@ public class Room {
     public String getGuestEmail() { return guestEmail; }
     public void setGuestEmail(String guestEmail) { this.guestEmail = guestEmail; }
 
+    @Column(name = "room_service_stay_id")
+    private java.util.UUID roomServiceStayId;
+
+    public java.util.UUID getRoomServiceStayId() { return roomServiceStayId; }
+    public void setRoomServiceStayId(java.util.UUID id) { this.roomServiceStayId = id; }
+
     public String getBookingRef() { return bookingRef; }
     public void setBookingRef(String bookingRef) { this.bookingRef = bookingRef; }
 

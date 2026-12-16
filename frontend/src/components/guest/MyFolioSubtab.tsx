@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   Receipt,
   FileText,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { guests } from '@/lib/mockData';
 import { useDemo } from '@/lib/store';
+import { guestRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { money } from '@/lib/utils';
 import { GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -37,7 +38,33 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const lines = state.folios?.[room] ?? [];
+  const [charges, setCharges] = useState<RoomServiceCharge[]>([]);
+  const [chargeError, setChargeError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number;
+    setCharges([]);
+    async function loadCharges() {
+      try {
+        const result = await guestRoomServiceFolio(controller.signal);
+        if (!controller.signal.aborted) {
+          setCharges(result);
+          setChargeError('');
+        }
+      } catch {
+        if (!controller.signal.aborted) setChargeError('Room service charges could not be refreshed.');
+      } finally {
+        if (!controller.signal.aborted) timer = window.setTimeout(loadCharges, 3000);
+      }
+    }
+    void loadCharges();
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [room]);
+
+  const localLines = state.folios?.[room] ?? [];
+  const lines: FolioLine[] = [...localLines, ...charges.map((line) => ({
+    id: line.id, label: line.title, amount: line.amountMinor / 100, date: new Date(line.date).toLocaleString(),
+  }))];
   const guest = guests.find((g) => g.room === room);
   const stay = (state.frontDesk?.stays ?? []).find((s) => s.room === room);
 
@@ -48,7 +75,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
     let creditsAndDiscounts = 0;
     let paymentsReceived = 0;
 
-    lines.forEach((l) => {
+    localLines.forEach((l) => {
       const label = l.label.toLowerCase();
       if (l.amount < 0) {
         if (label.includes('payment') || label.includes('advance') || label.includes('card')) {
@@ -66,13 +93,15 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
     });
 
     // If only basic charges seeded, add a room rate baseline for realistic hotel invoice representation
-    if (roomCharges === 0 && lines.length > 0) {
+    if (roomCharges === 0 && localLines.length > 0) {
       roomCharges = 420; // 2 nights standard package
     }
 
     const subtotal = roomCharges + serviceCharges - creditsAndDiscounts;
     const taxesAndFees = Math.round(subtotal * 0.18 * 100) / 100; // 18% GST / luxury hospitality tax
-    const totalBill = Math.round((subtotal + taxesAndFees) * 100) / 100;
+    const postedCharges = charges.reduce((total, line) => total + line.amountMinor, 0) / 100;
+    serviceCharges += postedCharges;
+    const totalBill = Math.round((subtotal + taxesAndFees + postedCharges) * 100) / 100;
     const outstandingBalance = Math.max(0, Math.round((totalBill - paymentsReceived) * 100) / 100);
 
     return {
@@ -84,7 +113,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
       totalBill,
       outstandingBalance,
     };
-  }, [lines]);
+  }, [localLines, charges]);
 
   function getDepartmentForLine(label: string): string {
     const l = label.toLowerCase();
@@ -248,6 +277,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
           hint={`${lines.length} ledger entries posted by hotel departments to your room folio`}
         />
 
+        {chargeError && <p role="alert">{chargeError}</p>}
         {lines.length === 0 ? (
           <div className="guest-card p-6 text-center text-xs text-mist-400">
             No incidental charges posted to this room yet.
@@ -255,7 +285,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
         ) : (
           <div className="guest-card divide-y divide-white/5 overflow-hidden">
             {lines.map((line) => {
-              const dept = getDepartmentForLine(line.label);
+              const dept = charges.some((charge) => charge.id === line.id) ? 'Housekeeping' : getDepartmentForLine(line.label);
               const isCredit = line.amount < 0;
 
               return (

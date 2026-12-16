@@ -5,6 +5,7 @@ import com.hotel.backend.dto.RoomServiceDtos.CreateRequest;
 import com.hotel.backend.dto.RoomServiceDtos.RequestView;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import com.hotel.backend.service.RoomServiceWorkflow;
+import com.hotel.backend.service.RoomServiceCatalog;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,8 +21,48 @@ import static com.hotel.backend.controller.GuestAuthController.GUEST_COOKIE_NAME
 public class RoomServiceController {
     private final RoomServiceWorkflow workflow;
 
-    public RoomServiceController(RoomServiceWorkflow workflow) {
+    private final RoomServiceCatalog catalog;
+
+    public RoomServiceController(RoomServiceWorkflow workflow, RoomServiceCatalog catalog) {
         this.workflow = workflow;
+        this.catalog = catalog;
+    }
+
+    @GetMapping("/hotels/{slug}/room-service/catalog")
+    public List<RoomServiceCatalog.Item> manage(@PathVariable String slug,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
+        return catalog.manage(slug, staff);
+    }
+
+    @PostMapping("/hotels/{slug}/room-service/catalog")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UUID createItem(@PathVariable String slug, @AuthenticationPrincipal AuthenticatedUserPrincipal staff,
+            @Valid @RequestBody RoomServiceCatalog.Settings settings) {
+        return catalog.save(slug, staff, null, settings);
+    }
+
+    @PutMapping("/hotels/{slug}/room-service/catalog/{id}")
+    public UUID updateItem(@PathVariable String slug, @PathVariable UUID id,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff,
+            @Valid @RequestBody RoomServiceCatalog.Settings settings) {
+        return catalog.save(slug, staff, id, settings);
+    }
+
+    @DeleteMapping("/hotels/{slug}/room-service/catalog/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteItem(@PathVariable String slug, @PathVariable UUID id,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
+        catalog.remove(slug, staff, id);
+    }
+
+    @GetMapping("/guest-auth/room-service/catalog")
+    public List<RoomServiceCatalog.Offer> guestCatalog(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
+        return catalog.guestOffers(token);
+    }
+
+    @GetMapping("/guest-auth/room-service/folio")
+    public List<RoomServiceCatalog.FolioLine> guestFolio(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
+        return catalog.folio(token);
     }
 
     @GetMapping("/guest-auth/room-service")
