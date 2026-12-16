@@ -939,4 +939,79 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(roomsPanelSrc, /statusOptions/);
     assert.match(roomsPanelSrc, /drawerRoom\.occupied\s*\?\s*\[/);
   });
+
+  it('FrontDeskConsole top overview KPIs cover all 6 FD sections with direct navigation and no stale/dummy KPIs', () => {
+    const fdConsoleSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskConsole.tsx'), 'utf8');
+    assert.doesNotMatch(fdConsoleSrc, /New Submissions|Open Complaints|Upcoming Events|Overdue Cases/);
+    assert.match(fdConsoleSrc, /label:\s*'Check-Ins Pending'/);
+    assert.match(fdConsoleSrc, /label:\s*'VIP Guests'/);
+    assert.match(fdConsoleSrc, /label:\s*'Rooms Needing Action'/);
+    assert.match(fdConsoleSrc, /label:\s*'Guest Requests'/);
+    assert.match(fdConsoleSrc, /label:\s*'Lost & Found'/);
+    assert.match(fdConsoleSrc, /label:\s*'Active Reminders'/);
+  });
+
+  it('Hierarchical Service Visibility covers Admin kill-switches, GM hotel controls, Staff & Guest portal cascades', () => {
+    const svcApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/serviceVisibilityApi.ts'), 'utf8');
+    const useSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/useServiceVisibility.ts'), 'utf8');
+    const adminPageSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'app/admin/dashboard/page.tsx'), 'utf8');
+    const adminSecSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/admin/AdminServiceControlSection.tsx'), 'utf8');
+    const gmSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/ServiceControlTab.tsx'), 'utf8');
+    const execSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/ExecutiveConsole.tsx'), 'utf8');
+    const fdSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/FrontDeskConsole.tsx'), 'utf8');
+    const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
+    const supSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/dispatcher-supervisor/DispatcherSupervisorConsole.tsx'), 'utf8');
+    const fulSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/staff/fulfiller/FulfillerApp.tsx'), 'utf8');
+    const guestPrevSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/shared/GuestPortalPreview.tsx'), 'utf8');
+    const homeDashSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/HomeDashboard.tsx'), 'utf8');
+    const allSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/AllServicesSection.tsx'), 'utf8');
+    const reqSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/RequestServiceSection.tsx'), 'utf8');
+    const profileSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ProfileSection.tsx'), 'utf8');
+    const folioSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/MyFolioSubtab.tsx'), 'utf8');
+
+    for (const key of [
+      'EVENT_CELEBRATION',
+      'ROOM_CELEBRATION',
+      'DINING',
+      'MAINTENANCE',
+      'SPA',
+      'FRONT_DESK_REQUEST',
+      'REMINDER',
+      'DND',
+      'LOST_AND_FOUND',
+    ]) {
+      assert.match(svcApiSrc, new RegExp(`['"]${key}['"]`));
+    }
+    assert.doesNotMatch(svcApiSrc, /FOLIO_EXPRESS_CHECKOUT/);
+
+    assert.match(useSvcSrc, /subscribeHotelFrontDeskStream/);
+    assert.match(useSvcSrc, /subscribeGuestFrontDeskStream/);
+    assert.match(adminPageSrc, /AdminGlobalKillSwitchPanel/);
+    assert.match(adminPageSrc, /HotelServiceAssignmentModal/);
+    assert.match(adminSecSrc, /toggleAdminGlobalService/);
+    assert.match(adminSecSrc, /toggleAdminHotelService/);
+    assert.match(gmSvcSrc, /fetchGmHotelServices/);
+    assert.match(gmSvcSrc, /toggleGmHotelService/);
+    assert.match(execSrc, /ServiceControlTab/);
+    assert.match(execSrc, /isServiceEnabled\('DINING'\)/);
+    assert.match(fdSrc, /visibleTabs\s*=/);
+    assert.match(fdSrc, /isServiceEnabled\('FRONT_DESK_REQUEST'\)/);
+    assert.match(fdSrc, /isServiceEnabled\('LOST_AND_FOUND'\)/);
+    assert.match(fdSrc, /isServiceEnabled\('REMINDER'\)/);
+    assert.match(roomsSrc, /isServiceEnabled\('DND'\)/);
+    assert.match(roomsSrc, /isServiceEnabled\('ROOM_CELEBRATION'\)/);
+    assert.doesNotMatch(roomsSrc, /FOLIO_EXPRESS_CHECKOUT/);
+    assert.match(supSrc, /isServiceEnabled\('SPA'\)/);
+    assert.match(supSrc, /isServiceEnabled\('MAINTENANCE'\)/);
+    assert.match(fulSrc, /tasksServiceEnabled/);
+    assert.match(guestPrevSrc, /GUEST_SUBTAB_SERVICE_MAP/);
+    assert.match(homeDashSrc, /useGuestPortalServices/);
+    assert.match(allSvcSrc, /GUEST_SUBTAB_SERVICE_MAP/);
+    assert.doesNotMatch(allSvcSrc, /Folio & Express Checkout/);
+    assert.match(reqSvcSrc, /visibleSubtabs/);
+    assert.doesNotMatch(profileSrc, /FOLIO_EXPRESS_CHECKOUT/);
+    assert.match(profileSrc, /My Folio & Invoice/);
+    assert.doesNotMatch(folioSrc, /FOLIO_EXPRESS_CHECKOUT/);
+    assert.match(folioSrc, /Express Checkout/);
+  });
 });

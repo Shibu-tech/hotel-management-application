@@ -200,19 +200,31 @@ export async function loginWithBackend(email: string, password: string): Promise
   return parseApiJson<AuthSessionUser>(res);
 }
 
-export async function fetchCurrentSession(): Promise<AuthSessionUser | null> {
+export async function fetchCurrentSessionStatus(): Promise<{
+  user: AuthSessionUser | null;
+  transientError: boolean;
+}> {
   try {
     const res = await apiFetch('/auth/me', { method: 'GET' });
     if (res.status === 401 || res.status === 403) {
-      return null;
+      return { user: null, transientError: false };
+    }
+    if (res.status >= 500) {
+      return { user: null, transientError: true };
     }
     if (!res.ok) {
-      return null;
+      return { user: null, transientError: false };
     }
-    return await parseApiJson<AuthSessionUser>(res);
+    const user = await parseApiJson<AuthSessionUser>(res);
+    return { user, transientError: false };
   } catch {
-    return null;
+    return { user: null, transientError: true };
   }
+}
+
+export async function fetchCurrentSession(): Promise<AuthSessionUser | null> {
+  const { user } = await fetchCurrentSessionStatus();
+  return user;
 }
 
 export async function logoutFromBackend(): Promise<void> {
