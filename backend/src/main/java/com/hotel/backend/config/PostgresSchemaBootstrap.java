@@ -136,6 +136,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in BOOLEAN NOT NULL DEFAULT FALSE");
                 st.execute(
                         "ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0");
+                st.execute(
+                        "ALTER TABLE rooms ADD COLUMN IF NOT EXISTS maintenance_readiness VARCHAR(40) NOT NULL DEFAULT 'ready'");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_requests (
@@ -260,6 +262,21 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_stay_active ON maintenance_issues (hotel_id, room_number, stay_ref, active_for_guest)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_assignee ON maintenance_issues (hotel_id, assignee_id)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_ref ON maintenance_issues (hotel_id, issue_ref)");
+
+                st.execute("""
+                        UPDATE rooms r
+                        SET maintenance_readiness = COALESCE((
+                            SELECT CASE
+                                WHEN BOOL_OR(LOWER(mi.status) = 'in progress') THEN 'cleaning'
+                                WHEN BOOL_OR(LOWER(mi.status) = 'awaiting inspection') THEN 'inspection_pending'
+                                ELSE 'dirty'
+                            END
+                            FROM maintenance_issues mi
+                            WHERE mi.hotel_id = r.hotel_id
+                              AND mi.room_number = r.room_number
+                              AND LOWER(mi.status) NOT IN ('completed', 'cancelled')
+                        ), 'ready')
+                        """);
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS vip_guests (

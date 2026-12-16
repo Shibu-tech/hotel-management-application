@@ -4,6 +4,7 @@ export interface RoomTileData {
   no: string;
   floor: number;
   readiness: Readiness;
+  maintenanceReadiness?: Readiness;
   occupied: boolean;
   dnd: boolean;
   typeTag: string;

@@ -18,4 +18,7 @@ public interface MaintenanceIssueRepository extends JpaRepository<MaintenanceIss
 
     List<MaintenanceIssue> findByHotelIdAndRoomNumberAndActiveForGuestTrueOrderByCreatedAtDesc(
             Long hotelId, String roomNumber);
+
+    List<MaintenanceIssue> findByHotelIdAndRoomNumberOrderByCreatedAtDesc(
+            Long hotelId, String roomNumber);
 }

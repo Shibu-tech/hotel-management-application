@@ -1314,6 +1314,7 @@ export interface CustomRoomSpec {
   typeTag: string;
   typeFull: string;
   readiness?: Readiness;
+  maintenanceReadiness?: Readiness;
   occupied?: boolean;
   dnd?: boolean;
   pin?: string;

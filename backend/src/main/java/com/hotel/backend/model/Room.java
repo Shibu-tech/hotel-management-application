@@ -44,6 +44,9 @@ public class Room {
     @Column(nullable = false, length = 40)
     private String readiness = "ready"; // ready, dirty, cleaning, inspection_pending, out_of_order
 
+    @Column(name = "maintenance_readiness", nullable = false, length = 40)
+    private String maintenanceReadiness = "ready"; // ready, dirty, cleaning, inspection_pending
+
     @Column(nullable = false)
     private boolean occupied = false;
 
@@ -242,6 +245,13 @@ public class Room {
 
     public String getReadiness() { return readiness; }
     public void setReadiness(String readiness) { this.readiness = readiness; }
+
+    public String getMaintenanceReadiness() { return maintenanceReadiness; }
+    public void setMaintenanceReadiness(String maintenanceReadiness) {
+        this.maintenanceReadiness = (maintenanceReadiness != null && !maintenanceReadiness.isBlank())
+                ? maintenanceReadiness
+                : "ready";
+    }
 
     public boolean isOccupied() { return occupied; }
     public void setOccupied(boolean occupied) { this.occupied = occupied; }

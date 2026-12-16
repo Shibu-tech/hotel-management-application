@@ -922,6 +922,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           typeTag: r.typeTag,
           typeFull: r.typeFull,
           readiness: r.readiness as Readiness,
+          maintenanceReadiness: (r.maintenanceReadiness as Readiness) ?? 'ready',
           occupied: r.occupied,
           dnd: r.dnd,
           badgeStatus: r.badgeStatus,
