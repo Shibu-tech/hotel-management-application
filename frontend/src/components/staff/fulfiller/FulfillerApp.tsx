@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
