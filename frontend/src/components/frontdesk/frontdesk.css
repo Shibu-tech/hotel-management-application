@@ -446,6 +446,36 @@
   animation: fd-circular-spin 2.2s linear infinite;
 }
 
+@keyframes fd-glow-halo-vip {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 1px rgba(251, 146, 60, 0.65),
+      0 0 18px rgba(249, 115, 22, 0.35),
+      0 0 8px rgba(251, 191, 36, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(251, 146, 60, 0.95),
+      0 0 28px rgba(249, 115, 22, 0.6),
+      0 0 14px rgba(251, 191, 36, 0.45);
+  }
+}
+.fd-circular-glow-vip {
+  border-color: rgba(251, 146, 60, 0.85) !important;
+  animation: fd-glow-halo-vip 1.6s ease-in-out infinite;
+}
+.fd-circular-glow-vip::before {
+  background: conic-gradient(
+    from var(--fd-glow-angle),
+    #f97316,
+    #fbbf24,
+    #fb923c,
+    rgba(249, 115, 22, 0.25),
+    #f97316
+  );
+}
+
 .fd-msg-btn-glow {
   position: relative !important;
   isolation: isolate;

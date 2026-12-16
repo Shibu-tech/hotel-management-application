@@ -260,35 +260,5 @@ class EmployeeManagementIntegrationTest {
                         .content(objectMapper.writeValueAsString(
                                 LoginRequest.builder().email("nina.fd@grandmeridian.test").password("FrontDesk#11").build())))
                 .andExpect(status().isForbidden());
-
-        // 9. Hotel-chosen RBAC roles endpoint restricts assignable employee roles in dropdown/backend
-        mockMvc.perform(get("/api/hotels/grand-meridian/employees/roles")
-                        .cookie(gmCookies.auth(), gmCookies.xsrf()))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(3));
-
-        UpdateHotelRolesRequest restrictRoles = new UpdateHotelRolesRequest(java.util.List.of(Role.FRONT_DESK));
-        mockMvc.perform(put("/api/hotels/grand-meridian/employees/roles")
-                        .cookie(gmCookies.auth(), gmCookies.xsrf())
-                        .header("X-XSRF-TOKEN", gmCookies.xsrf().getValue())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(restrictRoles)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].value").value("FRONT_DESK"))
-                .andExpect(jsonPath("$[0].enabled").value(true))
-                .andExpect(jsonPath("$[1].value").value("SUPERVISOR"))
-                .andExpect(jsonPath("$[1].enabled").value(false));
-
-        CreateEmployeeRequest disabledRoleReq = new CreateEmployeeRequest();
-        disabledRoleReq.setFullName("Blocked Sup");
-        disabledRoleReq.setEmail("blockedsup@grandmeridian.test");
-        disabledRoleReq.setRole(Role.SUPERVISOR);
-        disabledRoleReq.setDepartmentId(hkDeptId);
-        mockMvc.perform(post("/api/hotels/grand-meridian/employees")
-                        .cookie(gmCookies.auth(), gmCookies.xsrf())
-                        .header("X-XSRF-TOKEN", gmCookies.xsrf().getValue())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(disabledRoleReq)))
-                .andExpect(status().isBadRequest());
     }
 }

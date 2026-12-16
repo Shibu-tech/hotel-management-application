@@ -99,6 +99,15 @@ public class FrontDeskRequest {
     @Column(name = "guest_unread", nullable = false)
     private boolean guestUnread = false;
 
+    @Column(name = "is_vip", nullable = false)
+    private boolean vip = false;
+
+    @Column(name = "priority", nullable = false, length = 16)
+    private String priority = "NORMAL";
+
+    @Column(name = "is_seen", nullable = false)
+    private boolean seen = false;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -186,6 +195,15 @@ public class FrontDeskRequest {
 
     public boolean isGuestUnread() { return guestUnread; }
     public void setGuestUnread(boolean guestUnread) { this.guestUnread = guestUnread; }
+
+    public boolean isVip() { return vip; }
+    public void setVip(boolean vip) { this.vip = vip; }
+
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
+
+    public boolean isSeen() { return seen; }
+    public void setSeen(boolean seen) { this.seen = seen; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

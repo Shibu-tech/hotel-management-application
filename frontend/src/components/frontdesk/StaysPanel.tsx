@@ -1561,7 +1561,7 @@ function AddStayDialog({
                   }}
                   className="h-4 w-4"
                 />
-                <span>VIP guest (opens VIP Member Registration)</span>
+                <span>VIP Guest</span>
               </label>
             </div>
           </div>

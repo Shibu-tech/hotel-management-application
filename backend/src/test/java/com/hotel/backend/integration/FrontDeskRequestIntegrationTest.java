@@ -13,6 +13,7 @@ import com.hotel.backend.security.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -327,5 +328,92 @@ class FrontDeskRequestIntegrationTest {
                         .cookie(nextGuest.authCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("VIP-flagged rooms inherit HIGH priority, unseen tracking, and pin chronologically above standard requests")
+    void vipRoomRequestsPinAboveStandardRequests() throws Exception {
+        AuthPair fd = loginStaff("fd@horizon.local", "Secret123!");
+        AuthPair standardGuest = loginGuest(hotel.getId(), "aarav@guest.local");
+
+        Room vipRoom = new Room();
+        vipRoom.setHotel(hotel);
+        vipRoom.setRoomNumber("201");
+        vipRoom.setFloor(2);
+        vipRoom.setTypeTag("STE");
+        vipRoom.setTypeFull("Presidential Suite");
+        vipRoom.setOccupied(true);
+        vipRoom.setBadgeStatus("OCCUPIED");
+        vipRoom.setReadiness("ready");
+        vipRoom.setVip(true);
+        vipRoom.setVipTier("VIP");
+        vipRoom.setGuestName("Vikram Singhania");
+        vipRoom.setGuestEmail("vikram.vip@guest.local");
+        vipRoom.setBookingRef("STAY-201-VIP");
+        roomRepository.save(vipRoom);
+
+        AuthPair vipGuest = loginGuest(hotel.getId(), "vikram.vip@guest.local");
+
+        // Standard guest submits a request first
+        mockMvc.perform(post("/api/guest-auth/front-desk-requests")
+                        .cookie(standardGuest.authCookie(), standardGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", standardGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateGuestRequestInput(
+                                "General Information", null, "Standard room request", null, List.of()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vip", is(false)))
+                .andExpect(jsonPath("$.priority", is("NORMAL")))
+                .andExpect(jsonPath("$.seen", is(false)))
+                .andExpect(jsonPath("$.fdUnread", is(true)));
+
+        // VIP guest submits two requests after the standard request
+        MvcResult firstVipRes = mockMvc.perform(post("/api/guest-auth/front-desk-requests")
+                        .cookie(vipGuest.authCookie(), vipGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", vipGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateGuestRequestInput(
+                                "Special Assistance", null, "First VIP request", null, List.of()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vip", is(true)))
+                .andExpect(jsonPath("$.priority", is("HIGH")))
+                .andExpect(jsonPath("$.seen", is(false)))
+                .andExpect(jsonPath("$.fdUnread", is(true)))
+                .andReturn();
+        RequestDto firstVipDto = objectMapper.readValue(firstVipRes.getResponse().getContentAsString(), RequestDto.class);
+
+        mockMvc.perform(post("/api/guest-auth/front-desk-requests")
+                        .cookie(vipGuest.authCookie(), vipGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", vipGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new CreateGuestRequestInput(
+                                "Special Assistance", null, "Second VIP request", null, List.of()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.vip", is(true)))
+                .andExpect(jsonPath("$.priority", is("HIGH")));
+
+        // FD list must pin VIP requests at the very top (chronologically among VIPs), ahead of standard request
+        mockMvc.perform(get("/api/hotels/horizon-grand/front-desk-requests")
+                        .cookie(fd.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[0].description", is("First VIP request")))
+                .andExpect(jsonPath("$[0].vip", is(true)))
+                .andExpect(jsonPath("$[0].priority", is("HIGH")))
+                .andExpect(jsonPath("$[1].description", is("Second VIP request")))
+                .andExpect(jsonPath("$[1].vip", is(true)))
+                .andExpect(jsonPath("$[2].description", is("Standard room request")))
+                .andExpect(jsonPath("$[2].vip", is(false)));
+
+        // Marking the first VIP request read sets seen=true and fdUnread=false
+        mockMvc.perform(post("/api/hotels/horizon-grand/front-desk-requests/" + firstVipDto.id() + "/action")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new StaffActionInput(
+                                "MARK_READ", null, null, null, null, null, null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.seen", is(true)))
+                .andExpect(jsonPath("$.fdUnread", is(false)));
     }
 }

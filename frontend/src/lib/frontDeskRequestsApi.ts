@@ -57,8 +57,31 @@ export interface FrontDeskRequestDto {
   lastReplySender?: string | null;
   fdUnread?: boolean;
   guestUnread?: boolean;
+  vip?: boolean;
+  priority?: 'HIGH' | 'NORMAL' | string;
+  seen?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export function isVipRequest(item: Pick<FrontDeskRequestDto, 'vip' | 'priority'>): boolean {
+  return Boolean(item.vip || String(item.priority || '').toUpperCase() === 'HIGH');
+}
+
+export function sortFrontDeskRequests(items: FrontDeskRequestDto[]): FrontDeskRequestDto[] {
+  return [...items].sort((a, b) => {
+    const aVip = isVipRequest(a);
+    const bVip = isVipRequest(b);
+    if (aVip !== bVip) return aVip ? -1 : 1;
+    const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    if (aVip) {
+      // Chronological among VIP requests
+      return aTime !== bTime ? aTime - bTime : a.id - b.id;
+    }
+    // Most recent first among standard requests
+    return bTime !== aTime ? bTime - aTime : b.id - a.id;
+  });
 }
 
 export interface CreateGuestFrontDeskRequestPayload {

@@ -387,7 +387,7 @@ export function FrontDeskConsole({
       const reqs = reqsResult.status === 'fulfilled' ? reqsResult.value : null;
       if (reqs) {
         setDbRequestsCount(
-          requestsEnabled ? reqs.filter((r) => !isFrontDeskRequestDone(r.status)).length : 0,
+          requestsEnabled ? reqs.filter((r) => r.seen === false || Boolean(r.fdUnread)).length : 0,
         );
       }
 
@@ -951,7 +951,7 @@ export function FrontDeskConsole({
         {!isZoomed && (
           <aside
             aria-label="Recent activity"
-            className="hidden lg:flex w-[235px] xl:w-[255px] shrink-0 min-h-0 flex-col"
+            className="hidden lg:flex w-[273px] shrink-0 min-h-0 flex-col"
           >
             <div className="panel h-full flex flex-col min-h-0 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
