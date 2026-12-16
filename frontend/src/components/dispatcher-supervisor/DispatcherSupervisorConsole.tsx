@@ -605,15 +605,26 @@ export function DispatcherSupervisorConsole() {
 
   const handleApproveMaintenanceRoomInspection = async (roomNumber: string) => {
     if (!currentHotelSlug) return;
-    const pendingIssues = dbMaintenanceIssues.filter(
+    const normalizedRoom = String(roomNumber || '').trim();
+    const openIssuesForRoom = dbMaintenanceIssues.filter(
       (issue) =>
-        issue.roomNumber === roomNumber &&
-        issue.status.toLowerCase() === 'awaiting inspection',
+        String(issue.roomNumber || '').trim() === normalizedRoom &&
+        issue.status !== 'Completed' &&
+        issue.status !== 'Cancelled',
     );
-    if (pendingIssues.length === 0) return;
+    if (openIssuesForRoom.length === 0) {
+      setDbRooms((prev) =>
+        prev.map((r) =>
+          String(r.no || '').trim() === normalizedRoom
+            ? { ...r, maintenanceReadiness: 'ready' }
+            : r,
+        ),
+      );
+      return;
+    }
 
     const results = await Promise.all(
-      pendingIssues.map((issue) =>
+      openIssuesForRoom.map((issue) =>
         updateHotelMaintenanceIssueStatus(
           currentHotelSlug,
           issue.id,
@@ -627,6 +638,13 @@ export function DispatcherSupervisorConsole() {
     );
     if (updatedMap.size > 0) {
       setDbMaintenanceIssues((prev) => prev.map((r) => updatedMap.get(r.id) ?? r));
+      setDbRooms((prev) =>
+        prev.map((r) =>
+          String(r.no || '').trim() === normalizedRoom
+            ? { ...r, maintenanceReadiness: 'ready' }
+            : r,
+        ),
+      );
       fetchHotelInventory(currentHotelSlug).then((inv) => {
         if (inv?.allRooms) setDbRooms(inv.allRooms);
       });
