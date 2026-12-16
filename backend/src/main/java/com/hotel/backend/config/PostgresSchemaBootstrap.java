@@ -228,6 +228,32 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_stay ON room_service_requests(hotel_id, room_number, stay_ref)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_department ON room_service_requests(hotel_id, department_id, created_at)");
 
+                // V11 room_service_catalog & stay billing linkage
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS room_service_catalog (
+                            id UUID PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+                            category VARCHAR(16) NOT NULL,
+                            name VARCHAR(120) NOT NULL,
+                            description VARCHAR(2000) NOT NULL,
+                            specs VARCHAR(1000) NOT NULL,
+                            photos TEXT NOT NULL,
+                            mode VARCHAR(16) NOT NULL,
+                            price_minor INTEGER NOT NULL CHECK (price_minor >= 0),
+                            free_uses INTEGER NOT NULL CHECK (free_uses >= 0),
+                            cycle VARCHAR(8) NOT NULL,
+                            active BOOLEAN NOT NULL,
+                            archived BOOLEAN NOT NULL DEFAULT FALSE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_catalog_hotel ON room_service_catalog(hotel_id)");
+                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS room_service_stay_id UUID");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS catalog_service_id UUID");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS billing_stay_id UUID");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS usage_day DATE");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS charge_minor INTEGER NOT NULL DEFAULT 0");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_usage ON room_service_requests(hotel_id, billing_stay_id, catalog_service_id, usage_day)");
+
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_events (
                             request_id UUID NOT NULL REFERENCES room_service_requests(id) ON DELETE CASCADE,

@@ -459,49 +459,6 @@ export function StaffRosterTab() {
         </span>
       </div>
 
-      {/* Fixed Dashboard Departments Quick Filter Bar */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-ink-900/50 px-4 py-3 text-xs">
-        <span className="font-semibold text-mist-400 flex items-center gap-1.5 mr-1">
-          <Building2 className="w-3.5 h-3.5 text-amber-400" />
-          Department Dashboards:
-        </span>
-        {FIXED_DEPARTMENTS.map((dept) => {
-          const count = employees.filter((e) => normalizeDeptKey(e.departmentName) === dept.key).length;
-          const active = deptFilter === dept.key;
-          return (
-            <button
-              key={dept.key}
-              type="button"
-              onClick={() => {
-                const next = active ? 'all' : dept.key;
-                setDeptFilter(next);
-                if (next !== 'all' && (roleFilter === 'FRONT_DESK' || roleFilter === 'GENERAL_MANAGER')) {
-                  setRoleFilter('all');
-                }
-              }}
-              className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition cursor-pointer ${
-                active
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  : 'bg-sky-500/10 border-sky-500/30 text-sky-200 hover:bg-sky-500/20'
-              }`}
-            >
-              {dept.label} ({count})
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setDeptFilter((prev) => (prev === 'none' ? 'all' : 'none'))}
-          className={`px-2.5 py-1 rounded-full border text-[11px] font-semibold transition cursor-pointer ${
-            deptFilter === 'none'
-              ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-              : 'bg-white/5 border-white/15 text-mist-300 hover:bg-white/10'
-          }`}
-        >
-          Front Desk / GM ({employees.filter((e) => !e.departmentName).length})
-        </button>
-      </div>
-
       {error && (
         <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
