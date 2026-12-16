@@ -41,7 +41,7 @@ export function SupervisorRoomsTab({
 }: SupervisorRoomsTabProps) {
   const { state } = useDemo();
   const [floorFilter, setFloorFilter] = useState<'all' | number>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'ready' | 'cleaning' | 'dirty' | 'dnd' | 'out_of_order'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'ready' | 'cleaning' | 'dirty' | 'inspection_pending' | 'dnd' | 'out_of_order'>('all');
   const [search, setSearch] = useState('');
 
   const isMaintenance = department === 'Maintenance & Engineering';
@@ -77,6 +77,7 @@ export function SupervisorRoomsTab({
       ready: rooms.filter((r) => r.readiness === 'ready').length,
       cleaning: rooms.filter((r) => r.readiness === 'cleaning').length,
       dirty: rooms.filter((r) => r.readiness === 'dirty').length,
+      inspectionPending: rooms.filter((r) => r.readiness === 'inspection_pending').length,
       dnd: rooms.filter((r) => r.dnd).length,
       ooo: rooms.filter((r) => r.readiness === 'out_of_order' || r.readiness === 'inspection_failed').length,
     };
@@ -143,7 +144,7 @@ export function SupervisorRoomsTab({
         </div>
 
         {/* Status Filter Buttons Row */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 pt-2 border-t border-white/[0.06]">
+        <div className={`grid grid-cols-2 sm:grid-cols-3 ${isMaintenance ? 'lg:grid-cols-7' : 'lg:grid-cols-6'} gap-2.5 pt-2 border-t border-white/[0.06]`}>
           <button
             type="button"
             onClick={() => setStatusFilter('all')}
@@ -167,7 +168,9 @@ export function SupervisorRoomsTab({
             }`}
           >
             <p className="text-[10px] uppercase tracking-wider font-semibold text-emerald-400 truncate">Ready ({stats.ready})</p>
-            <p className="text-xs sm:text-sm font-bold font-mono mt-0.5 text-emerald-200 truncate">Clean & Ready</p>
+            <p className="text-xs sm:text-sm font-bold font-mono mt-0.5 text-emerald-200 truncate">
+              {isMaintenance ? 'Verified & Ready' : 'Clean & Ready'}
+            </p>
           </button>
 
           <button
@@ -182,7 +185,9 @@ export function SupervisorRoomsTab({
             <p className="text-[10px] uppercase tracking-wider font-semibold text-sky-400 truncate">
               {isMaintenance ? 'Repairing' : 'Cleaning'} ({stats.cleaning})
             </p>
-            <p className="text-xs sm:text-sm font-bold font-mono mt-0.5 text-sky-200 truncate">In Progress</p>
+            <p className="text-xs sm:text-sm font-bold font-mono mt-0.5 text-sky-200 truncate">
+              {isMaintenance ? 'Repairing in Progress' : 'In Progress'}
+            </p>
           </button>
 
           <button
@@ -201,6 +206,25 @@ export function SupervisorRoomsTab({
               {isMaintenance ? 'Need to Repair' : 'Need to Clean'}
             </p>
           </button>
+
+          {isMaintenance && (
+            <button
+              type="button"
+              onClick={() => setStatusFilter('inspection_pending')}
+              className={`p-3 rounded-2xl border text-left transition cursor-pointer min-w-0 overflow-hidden ${
+                statusFilter === 'inspection_pending'
+                  ? 'bg-amber-500/20 border-amber-500/40 text-amber-200 font-bold ring-1 ring-amber-500/30'
+                  : 'bg-amber-500/[0.04] border-amber-500/20 text-amber-300 hover:border-amber-500/40 hover:bg-amber-500/10'
+              }`}
+            >
+              <p className="text-[10px] uppercase tracking-wider font-semibold text-amber-400 truncate">
+                Inspection ({stats.inspectionPending})
+              </p>
+              <p className="text-xs sm:text-sm font-bold font-mono mt-0.5 text-amber-200 truncate">
+                Require Inspection
+              </p>
+            </button>
+          )}
 
           {/* DND Button */}
           <button
@@ -283,7 +307,7 @@ export function SupervisorRoomsTab({
           if (isPending) {
             cardTheme = 'border-amber-400/50 bg-gradient-to-b from-amber-500/[0.12] to-amber-950/20 hover:border-amber-400 ring-1 ring-amber-400/30 shadow-lg shadow-amber-950/20';
             badgeTheme = 'bg-amber-400/20 text-amber-300 border-amber-400/40 animate-pulse';
-            badgeLabel = 'Inspection Due';
+            badgeLabel = isMaintenance ? 'Require Inspection' : 'Inspection Due';
             badgeIcon = <Clock className="h-3 w-3 shrink-0" />;
           } else if (isReady) {
             cardTheme = 'border-emerald-500/30 bg-gradient-to-b from-emerald-500/[0.08] to-emerald-950/20 hover:border-emerald-500/50 shadow-lg shadow-emerald-950/20';
@@ -293,7 +317,7 @@ export function SupervisorRoomsTab({
           } else if (isCleaning) {
             cardTheme = 'border-sky-500/30 bg-gradient-to-b from-sky-500/[0.08] to-sky-950/20 hover:border-sky-500/50 shadow-lg shadow-sky-950/20';
             badgeTheme = 'bg-sky-500/20 text-sky-300 border-sky-500/40';
-            badgeLabel = isMaintenance ? 'Repairing' : 'Cleaning';
+            badgeLabel = isMaintenance ? 'Repairing in Progress' : 'Cleaning';
             badgeIcon = isMaintenance ? <Wrench className="h-3 w-3 shrink-0" /> : <RotateCcw className="h-3 w-3 shrink-0" />;
           } else if (isDirty) {
             cardTheme = 'border-rose-500/30 bg-gradient-to-b from-rose-500/[0.08] to-rose-950/20 hover:border-rose-500/50 shadow-lg shadow-rose-950/20';
@@ -449,7 +473,9 @@ export function SupervisorRoomsTab({
                     className="flex-1 py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-ink-950 text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-md shadow-amber-400/20 min-w-0 truncate cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">Perform Inspection</span>
+                    <span className="truncate">
+                      {isMaintenance ? 'Approve & Mark Ready' : 'Perform Inspection'}
+                    </span>
                   </button>
                 ) : (
                   <button
