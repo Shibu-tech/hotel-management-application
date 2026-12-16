@@ -16,6 +16,7 @@ import { RemindersSubtab } from '@/components/guest/RemindersSubtab';
 import { DndSubtab } from '@/components/guest/DndSubtab';
 import { ToFrontDeskSubtab } from '@/components/guest/ToFrontDeskSubtab';
 import type { GuestServicesSubtab, GuestTabProps } from '@/components/guest/types';
+import { GUEST_SUBTAB_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 const SUBTABS: { id: GuestServicesSubtab; label: string; icon: LucideIcon }[] = [
   { id: 'book', label: 'Book a Service', icon: Sparkles },
@@ -25,21 +26,48 @@ const SUBTABS: { id: GuestServicesSubtab; label: string; icon: LucideIcon }[] = 
 ];
 
 export function RequestServiceSection(props: GuestTabProps) {
+  const { isServiceEnabled } = useGuestPortalServices();
+  const visibleSubtabs = SUBTABS.filter((sub) => {
+    const mapped = GUEST_SUBTAB_SERVICE_MAP[sub.id];
+    return !mapped || isServiceEnabled(mapped);
+  });
+
   const [activeSubtab, setActiveSubtab] = useState<GuestServicesSubtab>(
     (props.initialSubtab as GuestServicesSubtab) || 'book',
   );
 
   useEffect(() => {
     if (props.initialSubtab && ['book', 'reminders', 'dnd', 'front_desk'].includes(props.initialSubtab)) {
-      setActiveSubtab(props.initialSubtab as GuestServicesSubtab);
+      const mapped = GUEST_SUBTAB_SERVICE_MAP[props.initialSubtab];
+      if (!mapped || isServiceEnabled(mapped)) {
+        setActiveSubtab(props.initialSubtab as GuestServicesSubtab);
+      }
     }
-  }, [props.initialSubtab]);
+  }, [props.initialSubtab, isServiceEnabled]);
+
+  useEffect(() => {
+    const stillVisible = visibleSubtabs.some((s) => s.id === activeSubtab);
+    if (!stillVisible && visibleSubtabs.length > 0) {
+      setActiveSubtab(visibleSubtabs[0].id);
+    }
+  }, [activeSubtab, visibleSubtabs]);
 
   return (
     <div className="space-y-4">
       {/* Subtab Navigation Pills */}
-      <div className="grid grid-cols-4 gap-1 rounded-2xl p-1 bg-white/[0.04] border border-white/[0.08] shadow-inner">
-        {SUBTABS.map((sub) => {
+      <div
+        className={cn(
+          'grid gap-1 rounded-2xl p-1 bg-white/[0.04] border border-white/[0.08] shadow-inner',
+          visibleSubtabs.length === 1
+            ? 'grid-cols-1'
+            : visibleSubtabs.length === 2
+              ? 'grid-cols-2'
+              : visibleSubtabs.length === 3
+                ? 'grid-cols-3'
+                : 'grid-cols-4',
+        )}
+      >
+        {visibleSubtabs.map((sub) => {
           const Icon = sub.icon;
           const active = activeSubtab === sub.id;
           return (

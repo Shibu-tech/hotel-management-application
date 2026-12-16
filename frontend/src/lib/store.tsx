@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CircleCheck } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import {
   fetchHotelInventory,
   addHotelRoomWithResult,
@@ -739,6 +740,8 @@ const ORDER_LIFECYCLE: LifecycleStep[] = [
 ];
 
 export function DemoProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname() || '';
+  const skipTenantBackendSync = pathname.startsWith('/admin') || pathname === '/login';
   const [currentHotelSlug, setCurrentHotelSlugState] = useState<string>('grand-adp');
   const [currentHotelName, setCurrentHotelNameState] = useState<string>('The Grand ADP');
   const [remindersBackendMode, setRemindersBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
@@ -954,7 +957,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   // Synchronize rooms and floors from Neon PostgreSQL backend for current hotel tenant
   useEffect(() => {
-    if (!hydrated || !currentHotelSlug) return;
+    if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let active = true;
     const syncInventory = () => {
       fetchHotelInventory(currentHotelSlug).then((inv) => {
@@ -1238,11 +1241,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       unsubStream();
       window.clearInterval(timer);
     };
-  }, [hydrated, currentHotelSlug, setState]);
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
   // Synchronize dining dishes from PostgreSQL backend for current hotel tenant
   useEffect(() => {
-    if (!hydrated || !currentHotelSlug) return;
+    if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
     fetchHotelDishes(currentHotelSlug).then((dishes) => {
       if (!isMounted || !dishes) return;
@@ -1254,11 +1257,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [hydrated, currentHotelSlug, setState]);
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
   // Synchronize VIP guest registry & preferences from PostgreSQL backend
   useEffect(() => {
-    if (!hydrated || !currentHotelSlug) return;
+    if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
     fetchHotelVipGuests(currentHotelSlug)
       .then((vips) => {
@@ -1351,7 +1354,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [hydrated, currentHotelSlug, setState]);
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
   // Keep the whole site on one theme: mirror it onto <html data-theme> and class.
   useEffect(() => {

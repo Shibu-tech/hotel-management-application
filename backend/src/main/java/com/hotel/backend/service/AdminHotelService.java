@@ -17,6 +17,7 @@ import com.hotel.backend.repository.FrontDeskRequestCategoryRepository;
 import com.hotel.backend.repository.FrontDeskRequestRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.HotelServicePermissionRepository;
 import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
@@ -51,6 +52,8 @@ public class AdminHotelService {
     private final FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository;
     private final FrontDeskNotificationRepository frontDeskNotificationRepository;
     private final RoomDndLogRepository roomDndLogRepository;
+    private final HotelServicePermissionRepository hotelServicePermissionRepository;
+    private final ServiceVisibilityService serviceVisibilityService;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -67,6 +70,8 @@ public class AdminHotelService {
             FrontDeskRequestCategoryRepository frontDeskRequestCategoryRepository,
             FrontDeskNotificationRepository frontDeskNotificationRepository,
             RoomDndLogRepository roomDndLogRepository,
+            HotelServicePermissionRepository hotelServicePermissionRepository,
+            ServiceVisibilityService serviceVisibilityService,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
@@ -81,6 +86,8 @@ public class AdminHotelService {
         this.frontDeskRequestCategoryRepository = frontDeskRequestCategoryRepository;
         this.frontDeskNotificationRepository = frontDeskNotificationRepository;
         this.roomDndLogRepository = roomDndLogRepository;
+        this.hotelServicePermissionRepository = hotelServicePermissionRepository;
+        this.serviceVisibilityService = serviceVisibilityService;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -117,6 +124,7 @@ public class AdminHotelService {
                 .active(true)
                 .build();
         Hotel savedHotel = hotelRepository.save(hotel);
+        serviceVisibilityService.provisionDefaultsForHotel(savedHotel);
 
         User gm = User.builder()
                 .fullName(request.getGmName().trim())
@@ -163,6 +171,7 @@ public class AdminHotelService {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
         roomServiceRequests.deleteByHotelId(hotelId);
+        hotelServicePermissionRepository.deleteByHotelId(hotelId);
         roomDndLogRepository.deleteByHotelId(hotelId);
         frontDeskNotificationRepository.deleteByHotelId(hotelId);
         frontDeskRequestRepository.deleteByHotelId(hotelId);

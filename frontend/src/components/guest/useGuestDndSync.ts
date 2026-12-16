@@ -27,7 +27,12 @@ export interface GuestDndHookState {
  * Shared Guest Portal hook syncing room DND state with /api/guest-auth/dnd + SSE + local fallback.
  * Keeps HomeDashboard, AllServicesSection, HomeTab, and DndSubtab consistent across tabs and browsers.
  */
-export function useGuestDndSync(room: string, defaultDuration = 'Until I Turn It Off'): GuestDndHookState {
+export function useGuestDndSync(
+  room: string,
+  defaultDuration = 'Until I Turn It Off',
+  options?: { enabled?: boolean },
+): GuestDndHookState {
+  const enabled = options?.enabled ?? true;
   const { state, updateDndStatus } = useDemo();
   const roomRecord = (state.frontDesk?.rooms ?? []).find((r) => r.no === room);
   const prefs = state.guestPreferences?.[room];
@@ -41,6 +46,7 @@ export function useGuestDndSync(room: string, defaultDuration = 'Until I Turn It
   const [error, setError] = useState<string | null>(null);
 
   const syncFromBackend = useCallback(async () => {
+    if (!enabled) return;
     try {
       const res = await fetchGuestDndState();
       setDbLoaded(true);
@@ -55,6 +61,7 @@ export function useGuestDndSync(room: string, defaultDuration = 'Until I Turn It
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void syncFromBackend();
     const unsub = subscribeGuestFrontDeskStream(() => {
       void syncFromBackend();
@@ -75,7 +82,7 @@ export function useGuestDndSync(room: string, defaultDuration = 'Until I Turn It
       }
       window.clearInterval(timer);
     };
-  }, [syncFromBackend, room]);
+  }, [enabled, syncFromBackend, room]);
 
   const setDnd = useCallback(
     async (enable: boolean, durationVal?: string, notesVal?: string): Promise<boolean> => {
