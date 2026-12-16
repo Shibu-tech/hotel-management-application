@@ -24,12 +24,17 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { useDemo } from '@/lib/store';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { money } from '@/lib/utils';
 import type { WorkflowConfig, WorkItem } from '@/types/demo';
 import { DEFAULT_EVENTS_CARD_IMAGE, EVENT_CATEGORIES } from '@/components/guest/eventsData';
 
 export function WorkflowConfigTab() {
-  const { state, updateWorkflowConfig, updateEventsConfig, simulateTestTask, notify } = useDemo();
+  const { state, currentHotelSlug, updateWorkflowConfig, updateEventsConfig, simulateTestTask, notify } = useDemo();
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: currentHotelSlug || 'grand-adp',
+  });
   const cfg = state.workflowConfig;
 
   // Local form state
@@ -431,6 +436,7 @@ export function WorkflowConfigTab() {
           </div>
         </div>
         {/* Section 4: Events & Celebrations Feature Configuration */}
+        {isServiceEnabled('EVENT_CELEBRATION') && (
         <div className="rounded-3xl border border-amber-400/25 bg-ink-900/80 p-6 backdrop-blur-xl shadow-xl space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/10 pb-4">
             <div className="flex items-center gap-3">
@@ -642,6 +648,7 @@ export function WorkflowConfigTab() {
             </Button>
           </div>
         </div>
+        )}
       </form>
     </div>
   );

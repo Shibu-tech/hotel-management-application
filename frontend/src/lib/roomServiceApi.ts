@@ -3,7 +3,7 @@ import { apiFetch, parseApiJson } from './authApi';
 export type RoomServiceStatus =
   | 'QUEUED' | 'ASSIGNED' | 'IN_PROGRESS' | 'ESCALATED' | 'UNDER_REVIEW' | 'COMPLETED' | 'CANCELLED';
 export type RoomServiceAction =
-  | 'CLAIM' | 'START' | 'COMPLETE' | 'ESCALATE' | 'ACKNOWLEDGE' | 'REQUEUE' | 'RESOLVE' | 'CANCEL';
+  | 'CLAIM' | 'ASSIGN' | 'START' | 'COMPLETE' | 'ESCALATE' | 'ACKNOWLEDGE' | 'REQUEUE' | 'RESOLVE' | 'CANCEL';
 
 export interface RoomServiceRequest {
   id: string;
@@ -19,6 +19,8 @@ export interface RoomServiceRequest {
   history: { status: RoomServiceStatus; at: string; actor: string | null; note: string | null }[];
   availableActions: RoomServiceAction[];
   chargeMinor: number;
+  departmentName?: string | null;
+  assigneeId?: number | null;
 }
 
 interface RoomServiceInput {
@@ -27,6 +29,7 @@ interface RoomServiceInput {
   expectedPriceMinor: number;
   note?: string;
   requestedFor: string;
+  department?: string;
 }
 
 function requestPath(hotelSlug?: string) {
@@ -42,11 +45,20 @@ export async function listRoomService(hotelSlug: string | undefined, signal: Abo
 }
 
 export async function actOnRoomService(
-  request: RoomServiceRequest, action: RoomServiceAction, note: string, hotelSlug?: string,
+  request: RoomServiceRequest,
+  action: RoomServiceAction,
+  note: string,
+  hotelSlug?: string,
+  assigneeId?: number,
 ): Promise<RoomServiceRequest> {
   return parseApiJson(await apiFetch(`${requestPath(hotelSlug)}/${request.id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action, version: request.version, note: note || undefined }),
+    body: JSON.stringify({
+      action,
+      version: request.version,
+      note: note || undefined,
+      assigneeId: assigneeId ?? undefined,
+    }),
   }));
 }
 

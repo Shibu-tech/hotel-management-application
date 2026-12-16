@@ -146,11 +146,11 @@ Code references. [RoomServiceWorkflow](../backend/src/main/java/com/hotel/backen
 
 ## GM room services catalogue and folio
 
-The GM manages both Room Services and Room Cleaning Services from one dashboard tab. The catalogue API at /api/hotels/{slug}/room-service/catalog requires an active GM for the matching hotel. Entries hold an ordered set of up to four validated raster photos and include descriptions, specs, visibility and pricing settings. Removal archives the entry so old orders retain their service identity.
+The GM manages both Room Services and Room Cleaning Services from one dashboard tab. The catalogue API at /api/hotels/{slug}/room-service/catalog requires an active GM for the matching hotel and respects the existing Room Service module permissions. Entries hold an ordered set of up to four validated raster photos and include descriptions, specs, visibility and pricing settings. Removal archives the entry so old orders retain their service identity.
 
 A verified guest reads active entries from /api/guest-auth/room-service/catalog and submits one service UUID with the displayed price per request. Pricing and quota calculations run on the backend in INR minor units. The room and catalogue row locks serialize ordering, and the request UUID makes retries idempotent. The server rejects a changed quote so the guest can review the new amount. The allowance resets per stay or at midnight Asia/Kolkata for daily rules. A stable billing stay UUID transfers with a room move while room access credentials rotate.
 
-Migration V3 adds the catalogue, billing stay UUID, and the service ID, usage date and charged amount recorded on each request. Existing requests have a zero charge by default. The guest folio endpoint projects immutable posted amounts from non-cancelled requests for the current billing stay. Cancelled requests return the use to the allowance and drop the charge from the current folio. Existing simulated folio entries retain their calculations and catalogue charges enter totals at their configured price. Apply V3 before deploying with Hibernate validation.
+Migration V11 adds the catalogue, billing stay UUID, and the service ID, usage date and charged amount recorded on each request. Existing requests have a zero charge by default. The guest folio endpoint projects immutable posted amounts from non-cancelled requests for the current billing stay. Cancelled requests return the use to the allowance and drop the charge from the current folio. Existing simulated folio entries retain their calculations and catalogue charges enter totals at their configured price. The PostgreSQL startup bootstrap applies V11 before Hibernate validation.
 
 ## Browser state and operational workflows
 
@@ -178,7 +178,7 @@ Code references. frontend/src/lib/{store,frontDesk,frontDeskRooms,financialClaim
 | --- | --- |
 | Frontend | Root npm scripts delegate to frontend. NEXT_PUBLIC_API_URL and optionally BACKEND_INTERNAL_URL drive the API client and rewrite. NEXT_PUBLIC_DEV_QUICK_ACCESS controls dev-only credential autofill. |
 | Backend | Spring runs on PORT (default 8080). DATABASE_URL, DATABASE_USERNAME and DATABASE_PASSWORD select PostgreSQL. JWT, cookie, CORS, login throttling and QR settings are environment driven. |
-| Schema | Hibernate defaults to validate. Backend resources contain a schema and an auth/department migration script. The Maven configuration declares no Flyway dependency. Apply V2__room_service_workflow.sql to an existing PostgreSQL database before deploying the room service code with Hibernate validation. The repository also has separate schema snapshots and backup files. |
+| Schema | Hibernate defaults to validate. Backend resources contain a schema and an auth/department migration script. The PostgreSQL startup bootstrap prepares the room service tables before Hibernate validation. The repository also has separate schema snapshots and backup files. |
 | Tests present | Spring tests use H2 and cover authentication, employee lifecycle, isolation, guest stays QR behavior, and room service routing, role isolation, version conflicts and stay closure. The frontend auth/account suite covers API wiring, cookie handling, route protection and guest integration with source assertions and mocked fetches. |
 
 ### Implementation constraints

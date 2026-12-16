@@ -3,7 +3,7 @@
 import { isActiveRoomService, roomServiceStatusLabels } from '@/components/shared/RoomServiceRequests';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   BedDouble,
   Bell,
@@ -30,12 +30,17 @@ import {
   PartyPopper,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
+import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 interface PendingTimelineItem {
   id: string;
@@ -114,7 +119,19 @@ export function HomeDashboard({
     createGuestReminder,
   } = useDemo();
 
+  const { isServiceEnabled } = useGuestPortalServices();
+  const diningEnabled = isServiceEnabled('DINING');
+  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
+  const maintenanceEnabled = isServiceEnabled('MAINTENANCE');
+  const frontDeskEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
+  const remindersEnabled = isServiceEnabled('REMINDER');
+  const lostFoundEnabled = isServiceEnabled('LOST_AND_FOUND');
+  const dndEnabled = isServiceEnabled('DND');
+  const eventsEnabled = isServiceEnabled('EVENT_CELEBRATION');
+
   const prefs = state.guestPreferences?.[room];
+  const guestDnd = useGuestDndSync(room, 'Until 12:00 PM Tomorrow', { enabled: dndEnabled });
+  const isDndActive = dndEnabled && guestDnd.isDndActive;
 
   // Front Desk Emergency Broadcast (Default active, dismissed upon guest acknowledgement)
   const { alert: emergencyAlert, isBroadcastActive, isAcknowledged, acknowledge } = useEmergencyBroadcast();
@@ -134,6 +151,8 @@ export function HomeDashboard({
   const [remTitle, setRemTitle] = useState('Wake-up Call');
   const [remCustomDesc, setRemCustomDesc] = useState('');
   const [remTime, setRemTime] = useState('07:00 AM');
+  const [remDay, setRemDay] = useState<'Today' | 'Tomorrow'>(() => inferSmartDayForTime('07:00 AM'));
+  const [remDayPinned, setRemDayPinned] = useState(false);
   const [remNotes, setRemNotes] = useState('Please ring room telephone twice');
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -143,10 +162,16 @@ export function HomeDashboard({
     setTimeout(() => setToastMessage(null), 4000);
   }
 
-  function handleToggleDnd(enable: boolean) {
-    updateDndStatus(room, enable, enable ? dndDuration : undefined, enable ? dndNote : undefined);
+  async function handleToggleDnd(enable: boolean) {
+    const ok = await guestDnd.setDnd(
+      enable,
+      enable ? dndDuration : 'Manual release',
+      enable ? dndNote : undefined,
+    );
     setDndSheetOpen(false);
-    showToast(enable ? 'Do Not Disturb activated' : 'DND deactivated');
+    if (ok) {
+      showToast(enable ? 'Do Not Disturb activated' : 'DND deactivated');
+    }
   }
 
   function handleSendFdMessage(e: React.FormEvent) {
@@ -170,21 +195,26 @@ export function HomeDashboard({
       ? `${remCustomDesc.trim()} — scheduled for ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`
       : `${remTitle} scheduled for ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`;
 
+    const timers = computeReminderTimers(remDay, remTime, 0);
+
     createGuestReminder({
       guestName,
       room,
       title: finalTitle,
       text: finalDetails,
-      dueDateTime: `Tomorrow, ${remTime}`,
-      dueDate: 'Tomorrow',
+      dueDateTime: `${timers.dueDate}, ${remTime}`,
+      dueDate: timers.dueDate,
       dueTime: remTime,
+      requestedAtMs: timers.requestedAtMs,
       priority: 'normal',
       assignedTo: 'Front Desk Coordinator',
       specialInstructions: remNotes || undefined,
+      alarm: { state: 'unscheduled' },
     });
     setReminderSheetOpen(false);
     setRemCustomDesc('');
-    showToast(`Reminder "${finalTitle}" set for ${remTime}`);
+    setRemDayPinned(false);
+    showToast(`Reminder "${finalTitle}" sent for ${timers.dueDate}, ${remTime}`);
   }
 
   // Deduplicate work items
@@ -197,6 +227,39 @@ export function HomeDashboard({
       uniqueItems.push(item);
     }
   }
+
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbFrontDeskRequests, setDbFrontDeskRequests] = useState<FrontDeskRequestDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const syncOrders = () => {
+      if (diningEnabled) {
+        fetchMyActiveGuestOrders().then((orders) => {
+          if (active) setDbActiveOrders(orders);
+        });
+      } else {
+        setDbActiveOrders([]);
+      }
+      if (frontDeskEnabled) {
+        fetchGuestFrontDeskRequests()
+          .then((reqs) => {
+            if (active) setDbFrontDeskRequests(reqs);
+          })
+          .catch(() => {
+            // Ignore when offline preview without guest session
+          });
+      } else {
+        setDbFrontDeskRequests([]);
+      }
+    };
+    syncOrders();
+    const timer = window.setInterval(syncOrders, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room, diningEnabled, frontDeskEnabled]);
 
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
@@ -211,9 +274,38 @@ export function HomeDashboard({
       timestamp: formatTimestamp(request.createdAt),
     }));
 
-    // 1. Service requests & Dining orders
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+
+    // 0. Live DB guest dining orders (authoritative status from supervisor updates)
+    for (const ord of dbActiveOrders) {
+      if (['Completed', 'Delivered', 'Cancelled', 'Closed', 'Rejected', 'Resolved'].includes(ord.status)) {
+        continue;
+      }
+      let status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress' = 'Pending';
+      if (ord.status === 'Accepted') status = 'Accepted';
+      else if (ord.status === 'Assigned') status = 'Assigned';
+      else if (
+        ['In Progress', 'Preparing', 'Preparing in Kitchen', 'Ready', 'Out for Delivery', 'On the way'].includes(ord.status)
+      ) {
+        status = 'In Progress';
+      }
+
+      list.push({
+        id: `db-ord-${ord.id}`,
+        type: 'dining',
+        category: 'room_service',
+        serviceName: `Dining order ${ord.orderRef}`,
+        description: ord.itemsSummary,
+        status,
+        rawDate: ord.createdAt || '',
+        timestamp: formatTimestamp(ord.createdAt),
+      });
+    }
+
+    // 1. Service requests & Dining orders (skip local dining orders already backed by DB)
     for (const item of uniqueItems) {
       if (!item.guest || item.room !== room) continue;
+      if (item.ref && dbRefs.has(item.ref)) continue;
       // AUTOMATIC REMOVAL: Exclude completed, delivered, cancelled, closed, rejected, resolved
       if (['Completed', 'Delivered', 'Cancelled', 'Closed', 'Rejected', 'Resolved'].includes(item.status)) {
         continue;
@@ -222,7 +314,11 @@ export function HomeDashboard({
       let status: 'Pending' | 'Accepted' | 'Assigned' | 'In Progress' = 'Pending';
       if (item.status === 'Accepted') status = 'Accepted';
       else if (item.status === 'Assigned') status = 'Assigned';
-      else if (['In Progress', 'Preparing', 'Ready', 'Out for Delivery', 'On the way'].includes(item.status)) status = 'In Progress';
+      else if (
+        ['In Progress', 'Preparing', 'Preparing in Kitchen', 'Ready', 'Out for Delivery', 'On the way'].includes(item.status)
+      ) {
+        status = 'In Progress';
+      }
 
       list.push({
         id: item.id,
@@ -252,20 +348,17 @@ export function HomeDashboard({
       });
     }
 
-    // 3. Pending Front Desk Messages
-    for (const msg of state.frontDeskMessages ?? []) {
-      if (msg.room !== room) continue;
-      if (msg.status === 'Closed') continue;
-
-      const hasReplies = msg.replies && msg.replies.length > 0;
+    // 3. Pending Front Desk Requests (live PostgreSQL records)
+    for (const req of dbFrontDeskRequests) {
+      if (isFrontDeskRequestDone(req.status)) continue;
       list.push({
-        id: msg.id,
+        id: `fd-db-${req.id}`,
         type: 'message',
-        serviceName: msg.subject ? `Front Desk: ${msg.subject}` : 'Front Desk Inquiry',
-        description: msg.message,
-        status: hasReplies ? 'In Progress' : 'Pending',
-        rawDate: msg.createdAt || new Date().toISOString(),
-        timestamp: formatTimestamp(msg.createdAt),
+        serviceName: `Front Desk: ${req.category}`,
+        description: req.description,
+        status: req.replies && req.replies.length > 0 ? 'In Progress' : req.status || 'Submitted',
+        rawDate: req.createdAt || new Date().toISOString(),
+        timestamp: formatTimestamp(req.createdAt),
       });
     }
 
@@ -310,7 +403,7 @@ export function HomeDashboard({
     uniqueItems,
     roomServiceRequests,
     state.guestReminders,
-    state.frontDeskMessages,
+    dbFrontDeskRequests,
     state.guestComplaints,
     state.guestLostReports,
     room,
@@ -390,12 +483,17 @@ export function HomeDashboard({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {prefs?.dnd && (
-            <span className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold">
+          {isDndActive && (
+            <button
+              type="button"
+              onClick={() => setDndSheetOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 text-[11px] sm:text-xs font-bold transition cursor-pointer"
+              title="Do Not Disturb is Active — click to manage"
+            >
               <span className="h-2 w-2 rounded-full bg-rose-400 animate-pulse" />
               <MoonStar className="h-3.5 w-3.5" />
               <span>{t('guest.dndActive')}</span>
-            </span>
+            </button>
           )}
           <button
             type="button"
@@ -432,6 +530,7 @@ export function HomeDashboard({
         {/* 6 Essential Quick Services in a 2-Column Mobile Grid (3 rows x 2 cols on mobile, 6 cols on desktop) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 lg:gap-4">
           {/* 1. Dining */}
+          {diningEnabled && (
           <button
             data-tour="tour-quick-dining"
             type="button"
@@ -456,8 +555,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 2. Room Service */}
+          {roomServiceEnabled && (
           <button
             data-tour="tour-quick-room-service"
             type="button"
@@ -481,8 +582,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 3. Maintenance */}
+          {maintenanceEnabled && (
           <button
             data-tour="tour-quick-maintenance"
             type="button"
@@ -506,8 +609,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 4. Front Desk */}
+          {frontDeskEnabled && (
           <button
             data-tour="tour-front-desk"
             type="button"
@@ -531,8 +636,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 5. Reminders */}
+          {remindersEnabled && (
           <button
             type="button"
             onClick={() => setReminderSheetOpen(true)}
@@ -555,8 +662,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 6. Lost & Found */}
+          {lostFoundEnabled && (
           <button
             type="button"
             onClick={() => onNavigate('lost_found')}
@@ -579,6 +688,7 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
         </div>
       </section>
 
@@ -768,19 +878,21 @@ export function HomeDashboard({
           onClose={() => setDndSheetOpen(false)}
           footer={
             <div className="flex items-center gap-2 w-full">
-              {prefs?.dnd ? (
+              {isDndActive ? (
                 <button
                   type="button"
-                  onClick={() => handleToggleDnd(false)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white/10 text-white hover:bg-white/20 text-xs font-bold"
+                  disabled={guestDnd.isUpdating}
+                  onClick={() => void handleToggleDnd(false)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-white/10 text-white hover:bg-white/20 text-xs font-bold disabled:opacity-50"
                 >
                   Deactivate DND &amp; Allow Service
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => handleToggleDnd(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-rose-500 text-white hover:bg-rose-600 text-xs font-bold shadow-md"
+                  disabled={guestDnd.isUpdating}
+                  onClick={() => void handleToggleDnd(true)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-rose-500 text-white hover:bg-rose-600 text-xs font-bold shadow-md disabled:opacity-50"
                 >
                   Activate Do Not Disturb
                 </button>
@@ -793,16 +905,16 @@ export function HomeDashboard({
               <div>
                 <p className="text-[10px] uppercase font-semibold text-mist-400">Current Status</p>
                 <p className="text-sm font-bold text-white">
-                  {prefs?.dnd ? 'Privacy Active (DND Enabled)' : 'Ready for Service (DND Off)'}
+                  {isDndActive ? 'Privacy Active (DND Enabled)' : 'Ready for Service (DND Off)'}
                 </p>
               </div>
               <span
                 className={cn(
                   'px-2.5 py-1 rounded-full text-xs font-bold',
-                  prefs?.dnd ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-400/20 text-emerald-300'
+                  isDndActive ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-400/20 text-emerald-300'
                 )}
               >
-                {prefs?.dnd ? 'Active' : 'Off'}
+                {isDndActive ? 'Active' : 'Off'}
               </span>
             </div>
 
@@ -995,14 +1107,42 @@ export function HomeDashboard({
             )}
 
             {/* Customised Alarm-Style Time Picker */}
-            <div className="space-y-1">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-mist-300 font-semibold">Date &amp; Time</span>
+                <div className="inline-flex rounded-lg border border-white/10 bg-ink-950 p-0.5 text-[10px]">
+                  {(['Today', 'Tomorrow'] as const).map((dayOpt) => (
+                    <button
+                      key={dayOpt}
+                      type="button"
+                      onClick={() => {
+                        setRemDayPinned(true);
+                        setRemDay(dayOpt);
+                      }}
+                      className={cn(
+                        'px-2 py-0.5 rounded-md font-semibold transition',
+                        remDay === dayOpt ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white',
+                      )}
+                    >
+                      {dayOpt}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <GuestAlarmTimePicker
                 id="qrem-time-alarm"
-                label="Time"
                 value={remTime}
-                onChange={setRemTime}
+                onChange={(newTime) => {
+                  setRemTime(newTime);
+                  if (!remDayPinned) {
+                    setRemDay(inferSmartDayForTime(newTime));
+                  }
+                }}
                 showImmediately={false}
               />
+              <p className="text-[10px] text-cyan-300/90">
+                Sent to Front Desk for {remTime}. Staff will set the alarm manually.
+              </p>
             </div>
 
             <div className="space-y-1">
@@ -1023,7 +1163,7 @@ export function HomeDashboard({
       )}
 
       {/* FLOATING ACTION: PLAN AN EVENT */}
-      {state.eventsConfig?.enabled !== false && (
+      {eventsEnabled && state.eventsConfig?.enabled !== false && (
         <button
           type="button"
           onClick={() => onNavigate('services', 'events_celebrations')}

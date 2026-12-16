@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { housekeepingCatalog, menuItems, spaServices, conciergeServices } from '@/lib/mockData';
 import { useDemo } from '@/lib/store';
+import { BOOK_DEPT_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServiceVisibility';
 import { cn, money, statusTone } from '@/lib/utils';
 import { DeliveryTracker, GuestConfirm, GuestEmptyState, GuestPill, GuestSectionHeader, StarRating, StatusTimeline } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -58,6 +59,7 @@ const DONE_STATUSES = ['Completed', 'Delivered', 'Cancelled', 'Closed', 'Resolve
 
 export function BookServiceSubtab({ room, guestName }: GuestTabProps) {
   const { state, submitGuestRequest, cancelGuestItem, submitGuestFeedback } = useDemo();
+  const { isServiceEnabled } = useGuestPortalServices();
   const [selectedDept, setSelectedDept] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeView, setActiveView] = useState<'catalog' | 'history'>('catalog');
@@ -194,6 +196,8 @@ export function BookServiceSubtab({ room, guestName }: GuestTabProps) {
 
   // Filter catalog
   const filteredServices = baseCatalog.filter((s) => {
+    const mappedSvc = BOOK_DEPT_SERVICE_MAP[s.department];
+    if (mappedSvc && !isServiceEnabled(mappedSvc)) return false;
     const matchesDept = selectedDept === 'all' || s.department.toLowerCase() === selectedDept.toLowerCase();
     const matchesQuery =
       !searchQuery.trim() ||
@@ -315,7 +319,11 @@ export function BookServiceSubtab({ room, guestName }: GuestTabProps) {
           <div>
             <GuestSectionHeader title="Select Department" hint="Choose a hotel department to view available services" />
             <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 py-1">
-              {DEPARTMENTS.map((dept) => {
+              {DEPARTMENTS.filter((dept) => {
+                if (dept.id === 'all') return true;
+                const mappedSvc = BOOK_DEPT_SERVICE_MAP[dept.id];
+                return !mappedSvc || isServiceEnabled(mappedSvc);
+              }).map((dept) => {
                 const Icon = dept.icon;
                 const active = selectedDept === dept.id;
                 return (

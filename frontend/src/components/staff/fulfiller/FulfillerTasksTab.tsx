@@ -30,6 +30,20 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useAuth } from '@/lib/authContext';
+import {
+  fetchHotelMaintenanceIssues,
+  updateHotelMaintenanceIssueStatus,
+  mapMaintenanceIssueToWorkItem,
+  type BackendMaintenanceIssueDto,
+} from '@/lib/maintenanceIssuesApi';
+import {
+  listRoomService,
+  actOnRoomService,
+  type RoomServiceRequest,
+} from '@/lib/roomServiceApi';
+import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
+import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
 import { cn, statusTone } from '@/lib/utils';
 import type { WorkItem } from '@/types/demo';
@@ -130,12 +144,62 @@ function isFoodAndBeverageTask(task: WorkItem): boolean {
 
 interface FulfillerTasksTabProps {
   profile?: FulfillerProfile;
+  serviceEnabled?: boolean;
 }
 
-export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
+export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerTasksTabProps) {
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
+  const { user } = useAuth();
   const { state, advance, attachTaskPhoto, requestTaskReassignment, claimTask, notify, setFulfillerAvailability } = useDemo();
   const isLight = state.theme === 'light';
+
+  const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
+  const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
+
+  useEffect(() => {
+    if (!user?.hotelSlug || !serviceEnabled) {
+      setDbMaintenanceIssues([]);
+      setDbHousekeepingRequests([]);
+      return;
+    }
+    let active = true;
+    let controller = new AbortController();
+    const loadDbTasks = () => {
+      if (activeProfile.deptKey === 'maintenance') {
+        fetchHotelMaintenanceIssues(user.hotelSlug!, true).then((issues) => {
+          if (active) setDbMaintenanceIssues(issues);
+        });
+      }
+      if (activeProfile.deptKey === 'housekeeping') {
+        controller.abort();
+        controller = new AbortController();
+        listRoomService(user.hotelSlug!, controller.signal)
+          .then((reqs) => {
+            if (active) setDbHousekeepingRequests(reqs);
+          })
+          .catch(() => {
+            // Ignore transient abort or network errors
+          });
+      }
+    };
+    loadDbTasks();
+    const timer = window.setInterval(loadDbTasks, 5000);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [activeProfile.deptKey, user?.hotelSlug, serviceEnabled]);
+
+  const dbMaintenanceById = useMemo(
+    () => new Map(dbMaintenanceIssues.map((r) => [`db-maint-${r.id}`, r])),
+    [dbMaintenanceIssues],
+  );
+
+  const dbHousekeepingById = useMemo(
+    () => new Map(dbHousekeepingRequests.map((r) => [r.id, r])),
+    [dbHousekeepingRequests],
+  );
 
   const [breakModalOpen, setBreakModalOpen] = useState(false);
   const [dutyModalInitialType, setDutyModalInitialType] = useState<DutyRequestType>('break');
@@ -145,8 +209,11 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const isOnBreak = currentAvail === 'break';
   const isOffDuty = currentAvail === 'off_duty';
 
-  // Primary view: "my_tasks" vs "all_tasks"
+  // Primary view: "my_tasks" vs "all_tasks" (Dining & Maintenance only show tasks assigned to this fulfiller)
+  const isDiningDept = activeProfile.deptKey === 'fnb';
+  const isAssignedOnlyDept = isDiningDept || activeProfile.deptKey === 'maintenance';
   const [primaryView, setPrimaryView] = useState<PrimaryView>('my_tasks');
+  const effectivePrimaryView: PrimaryView = isAssignedOnlyDept ? 'my_tasks' : primaryView;
   const [myFilter, setMyFilter] = useState<MyTasksFilter>('all');
 
   const [selectedTask, setSelectedTask] = useState<WorkItem | null>(null);
@@ -190,24 +257,101 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     return isUnassignedStatus && hasNoAssignee && notActiveOrDone;
   };
 
+  const seedItemIds = useMemo(
+    () =>
+      new Set([
+        ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+      ]),
+    [],
+  );
+
   // All combined department tasks across queues for the active department (excluding colleagues' tasks and supervisor audits)
   const allDepartmentTasks = useMemo(() => {
     const rawFulfiller = state.items.task_fulfiller ?? [];
     const ddItems = state.items.department_dispatcher ?? [];
-    const combined = [...rawFulfiller, ...ddItems].filter(
-      (t, i, arr) => arr.findIndex((x) => x.id === t.id) === i,
-    );
+    const mapHkStatus = (st: RoomServiceRequest['status']) => {
+      if (st === 'QUEUED') return 'Unassigned';
+      if (st === 'ASSIGNED') return 'Assigned';
+      if (st === 'IN_PROGRESS') return 'In progress';
+      if (st === 'UNDER_REVIEW') return 'Awaiting inspection';
+      if (st === 'ESCALATED') return 'Escalated';
+      if (st === 'COMPLETED') return 'Completed';
+      if (st === 'CANCELLED') return 'Cancelled';
+      return 'Unassigned';
+    };
+    const dbHkItems: WorkItem[] =
+      activeProfile.deptKey === 'housekeeping'
+        ? dbHousekeepingRequests
+            .filter((req) => req.status !== 'CANCELLED')
+            .filter(
+              (req) =>
+                req.status === 'QUEUED' ||
+                (user?.userId && req.assigneeId === user.userId) ||
+                (req.assignee &&
+                  req.assignee.toLowerCase() === activeProfile.employeeName.toLowerCase()),
+            )
+            .map((req) => ({
+              id: req.id,
+              title: req.title,
+              meta: `Room Service · Room ${req.roomNumber}`,
+              status: mapHkStatus(req.status),
+              chip: mapHkStatus(req.status),
+              tone: req.status === 'COMPLETED' ? 'success' : req.status === 'ESCALATED' ? 'danger' : 'info',
+              room: req.roomNumber,
+              guest: true,
+              category: 'housekeeping',
+              department: 'Housekeeping',
+              description: req.description,
+              ref: req.reference,
+              assignee: req.assignee || undefined,
+              assigneeId:
+                req.status !== 'QUEUED' && ((user?.userId && req.assigneeId === user.userId) || req.assignee)
+                  ? activeProfile.employeeId
+                  : undefined,
+              createdAt: req.createdAt,
+              history: (req.history ?? []).map((h) => ({
+                at: h.at,
+                status: mapHkStatus(h.status),
+                actor: h.actor || undefined,
+                note: h.note || undefined,
+              })),
+            }))
+        : [];
+    const dbMaintItems: WorkItem[] =
+      activeProfile.deptKey === 'maintenance'
+        ? dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem)
+        : [];
+    const isDbOnlyHk = activeProfile.deptKey === 'housekeeping' && Boolean(user?.hotelSlug);
+    if (isDbOnlyHk) {
+      return dbHkItems;
+    }
+
+    const dbIds = new Set([...dbMaintItems.map((t) => t.id), ...dbHkItems.map((t) => t.id)]);
+    const combined = [
+      ...dbMaintItems,
+      ...dbHkItems,
+      ...rawFulfiller.filter((t) => !dbIds.has(t.id)),
+      ...ddItems,
+    ].filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
+
+    const excludeSeed = isAssignedOnlyDept || activeProfile.deptKey === 'housekeeping';
 
     return combined
       .filter((t) => !t.id.startsWith('sup-'))
+      .filter((t) => !(excludeSeed && seedItemIds.has(t.id)))
       .filter((t) => taskMatchesFulfillerDept(t, activeProfile.deptKey))
       .filter((t) => {
-        // Only keep tasks assigned to this fulfiller OR unassigned queue tasks waiting to be claimed
-        const isUnassigned = isQueueTaskUnassigned(t);
-        const isAssignedToMe = isTaskAssignedToProfile(t, activeProfile);
+        // For Dining & Maintenance, strictly show only tasks assigned to this fulfiller
+        const isUnassigned = !isAssignedOnlyDept && isQueueTaskUnassigned(t);
+        const isAssignedToMe =
+          dbMaintItems.some((m) => m.id === t.id) ||
+          dbHkItems.some((h) => h.id === t.id && h.status !== 'Unassigned') ||
+          isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, dbHousekeepingRequests, user?.userId, user?.hotelSlug]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -318,8 +462,123 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     handleComplete(task);
   }
 
+  function handleAcceptTask(task: WorkItem) {
+    const dbIssue = dbMaintenanceById.get(task.id);
+    if (dbIssue && user?.hotelSlug) {
+      updateHotelMaintenanceIssueStatus(
+        user.hotelSlug,
+        dbIssue.id,
+        'In progress',
+        `Accepted & work in progress by ${activeProfile.employeeName}`,
+      ).then((updated) => {
+        if (!updated) {
+          notify('Unable to accept task right now. Refresh and try again.');
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        if (selectedTask?.id === task.id) {
+          setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
+        }
+        notify(`${task.ref || task.title} accepted · Work in progress.`);
+      });
+      return;
+    }
+    const dbHk = dbHousekeepingById.get(task.id);
+    if (dbHk && user?.hotelSlug) {
+      actOnRoomService(dbHk, 'START', `Accepted & started by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${task.ref || task.title} accepted · Work in progress.`);
+        })
+        .catch(() => {
+          notify('Unable to accept task right now. Refresh and try again.');
+        });
+      return;
+    }
+    advance('task_fulfiller', task.id, {
+      label: 'Accept',
+      next: 'Accepted',
+      message: 'Task accepted',
+    });
+  }
+
+  function handleStartWork(task: WorkItem) {
+    const dbIssue = dbMaintenanceById.get(task.id);
+    if (dbIssue && user?.hotelSlug) {
+      updateHotelMaintenanceIssueStatus(
+        user.hotelSlug,
+        dbIssue.id,
+        'In progress',
+        `Started by ${activeProfile.employeeName}`,
+      ).then((updated) => {
+        if (!updated) {
+          notify('Unable to start task right now. Refresh and try again.');
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        notify(`${task.ref || task.title} marked In Progress.`);
+      });
+      return;
+    }
+    const dbHk = dbHousekeepingById.get(task.id);
+    if (dbHk && user?.hotelSlug) {
+      actOnRoomService(dbHk, 'START', `Started by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${task.ref || task.title} marked In Progress.`);
+        })
+        .catch(() => {
+          notify('Unable to start task right now. Refresh and try again.');
+        });
+      return;
+    }
+    advance('task_fulfiller', task.id, {
+      label: 'Start work',
+      next: 'In progress',
+      message: 'Work commenced',
+    });
+  }
+
   function handleSubmitCompletionWithPhoto() {
     if (!photoModalTask) return;
+    const dbIssue = dbMaintenanceById.get(photoModalTask.id);
+    if (dbIssue && user?.hotelSlug) {
+      updateHotelMaintenanceIssueStatus(
+        user.hotelSlug,
+        dbIssue.id,
+        'Awaiting inspection',
+        `Repair completed by ${activeProfile.employeeName}. Require Inspection.`,
+      ).then((updated) => {
+        if (!updated) {
+          notify('Unable to submit repair for inspection right now. Refresh and try again.');
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        if (selectedTask?.id === photoModalTask.id) {
+          setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
+        }
+        notify(`${photoModalTask.ref || photoModalTask.title} submitted for Supervisor inspection.`);
+      });
+      setPhotoModalTask(null);
+      setPhotoModalPreview(null);
+      setPhotoModalError(null);
+      return;
+    }
+    const dbHk = dbHousekeepingById.get(photoModalTask.id);
+    if (dbHk && user?.hotelSlug) {
+      actOnRoomService(dbHk, 'COMPLETE', `Completed by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
+        })
+        .catch(() => {
+          notify('Unable to complete task right now. Refresh and try again.');
+        });
+      setPhotoModalTask(null);
+      setPhotoModalPreview(null);
+      setPhotoModalError(null);
+      return;
+    }
     const finalPhoto =
       photoModalPreview ||
       SAMPLE_PROOF_PHOTOS[activeProfile.deptKey] ||
@@ -427,14 +686,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setBlockerPhotoError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setBlockerPhotoPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'blocker-proof').then((url) => {
+            if (url) setBlockerPhotoPreview(url);
+          });
         }}
       />
       <input
@@ -451,14 +705,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setBlockerPhotoError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setBlockerPhotoPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'blocker-proof').then((url) => {
+            if (url) setBlockerPhotoPreview(url);
+          });
         }}
       />
 
@@ -476,14 +725,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setPhotoModalError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setPhotoModalPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'completion-proof').then((url) => {
+            if (url) setPhotoModalPreview(url);
+          });
         }}
       />
 
@@ -501,93 +745,90 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             return;
           }
           setPhotoModalError(null);
-          const reader = new FileReader();
-          reader.onload = (event) => {
-            const dataUrl = event.target?.result as string;
-            if (dataUrl) {
-              setPhotoModalPreview(dataUrl);
-            }
-          };
-          reader.readAsDataURL(file);
+          void uploadImageWithDataUrlFallback(file, 'completion-proof').then((url) => {
+            if (url) setPhotoModalPreview(url);
+          });
         }}
       />
 
-      {/* Primary Section Switcher: My Tasks vs All Tasks */}
-      <div
-        className={cn(
-          'grid grid-cols-2 p-1 rounded-2xl max-w-md sm:max-w-lg mx-auto w-full transition-colors',
-          isLight
-            ? 'bg-[#f6f3ec] border border-[#e7e2d7]'
-            : 'bg-white/[0.04] border border-white/10',
-        )}
-      >
-        <button
-          type="button"
-          onClick={() => setPrimaryView('my_tasks')}
+      {/* Primary Section Switcher: My Tasks vs All Tasks (Dining & Maintenance show assigned My Tasks only) */}
+      {!isAssignedOnlyDept && (
+        <div
           className={cn(
-            'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
-            primaryView === 'my_tasks'
-              ? isLight
-                ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
-                : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
-              : isLight
-                ? 'text-[#686252] hover:text-[#353229]'
-                : 'text-[#d9cebe] hover:text-white',
+            'grid grid-cols-2 p-1 rounded-2xl max-w-md sm:max-w-lg mx-auto w-full transition-colors',
+            isLight
+              ? 'bg-[#f6f3ec] border border-[#e7e2d7]'
+              : 'bg-white/[0.04] border border-white/10',
           )}
         >
-          <User className="h-3.5 w-3.5" />
-          <span>My Tasks</span>
-          <span
+          <button
+            type="button"
+            onClick={() => setPrimaryView('my_tasks')}
             className={cn(
-              'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
-              primaryView === 'my_tasks'
+              'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
+              effectivePrimaryView === 'my_tasks'
                 ? isLight
-                  ? 'bg-[#f6f3ec] text-[#353229] border border-[#e7e2d7]'
-                  : 'bg-black/20 text-[#14120e]'
+                  ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
+                  : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
                 : isLight
-                  ? 'bg-[#e7e2d7] text-[#686252]'
-                  : 'bg-white/10 text-mist-300',
+                  ? 'text-[#686252] hover:text-[#353229]'
+                  : 'text-[#d9cebe] hover:text-white',
             )}
           >
-            {activeMyTasksCount}
-          </span>
-        </button>
+            <User className="h-3.5 w-3.5" />
+            <span>My Tasks</span>
+            <span
+              className={cn(
+                'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
+                effectivePrimaryView === 'my_tasks'
+                  ? isLight
+                    ? 'bg-[#f6f3ec] text-[#353229] border border-[#e7e2d7]'
+                    : 'bg-black/20 text-[#14120e]'
+                  : isLight
+                    ? 'bg-[#e7e2d7] text-[#686252]'
+                    : 'bg-white/10 text-mist-300',
+              )}
+            >
+              {activeMyTasksCount}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setPrimaryView('all_tasks')}
-          className={cn(
-            'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
-            primaryView === 'all_tasks'
-              ? isLight
-                ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
-                : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
-              : isLight
-                ? 'text-[#686252] hover:text-[#353229]'
-                : 'text-[#d9cebe] hover:text-white',
-          )}
-        >
-          <Layers className="h-3.5 w-3.5" />
-          <span>Open to Claim</span>
-          <span
+          <button
+            type="button"
+            onClick={() => setPrimaryView('all_tasks')}
             className={cn(
-              'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
-              primaryView === 'all_tasks'
+              'py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer',
+              effectivePrimaryView === 'all_tasks'
                 ? isLight
-                  ? 'bg-[#ebe2cc] text-[#353229] border border-[#b7b09e]'
-                  : 'bg-black/20 text-[#14120e]'
+                  ? 'bg-[#ffffff] text-[#353229] border border-[#e7e2d7] shadow-xs font-bold'
+                  : 'bg-[#dfc187] text-[#14120e] shadow-xs font-bold'
                 : isLight
-                  ? 'bg-[#f6f3ec] text-[#8b7550] border border-[#e7e2d7]'
-                  : 'bg-[#dfc187]/20 text-[#dfc187]',
+                  ? 'text-[#686252] hover:text-[#353229]'
+                  : 'text-[#d9cebe] hover:text-white',
             )}
           >
-            {unassignedPool.length}
-          </span>
-        </button>
-      </div>
+            <Layers className="h-3.5 w-3.5" />
+            <span>Open to Claim</span>
+            <span
+              className={cn(
+                'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
+                effectivePrimaryView === 'all_tasks'
+                  ? isLight
+                    ? 'bg-[#ebe2cc] text-[#353229] border border-[#b7b09e]'
+                    : 'bg-black/20 text-[#14120e]'
+                  : isLight
+                    ? 'bg-[#f6f3ec] text-[#8b7550] border border-[#e7e2d7]'
+                    : 'bg-[#dfc187]/20 text-[#dfc187]',
+              )}
+            >
+              {unassignedPool.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Sub-Filters: My Tasks */}
-      {primaryView === 'my_tasks' && (
+      {effectivePrimaryView === 'my_tasks' && (
         <div className="no-scrollbar -mx-4 sm:mx-0 flex items-center gap-1.5 overflow-x-auto sm:flex-wrap sm:justify-center px-4 sm:px-0 pb-1">
           <button
             type="button"
@@ -882,7 +1123,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
 
       {/* Task List Rendering: Mobile 1-col, Tablet 2-col, Desktop 3-to-4 col */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4">
-        {(primaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).length === 0 ? (
+        {(effectivePrimaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).length === 0 ? (
           <div
             className={cn(
               'col-span-full flex flex-col items-center justify-center rounded-3xl border py-12 px-4 text-center transition-colors',
@@ -898,16 +1139,16 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               <CheckCircle2 className={cn('h-6 w-6', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
             </span>
             <p className={cn('mt-3 text-sm font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-              {primaryView === 'all_tasks' ? 'No tasks open to claim' : 'All clear'}
+              {effectivePrimaryView === 'all_tasks' ? 'No tasks open to claim' : 'All clear'}
             </p>
             <p className={cn('mt-1 text-xs max-w-xs', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-              {primaryView === 'all_tasks'
+              {effectivePrimaryView === 'all_tasks'
                 ? `All ${activeProfile.departmentName} tasks are currently assigned.`
                 : 'No tasks currently in this view.'}
             </p>
           </div>
         ) : (
-          (primaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).map((task) => {
+          (effectivePrimaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).map((task) => {
             const isAssigned = task.status === 'Assigned';
             const isAccepted = task.status === 'Accepted';
             const isInProgress = task.status === 'In progress' || task.status === 'On the way';
@@ -916,7 +1157,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             const isAwaitingInspection = task.status === 'Awaiting inspection';
             const isReassignPending = task.status === 'Reassignment requested' || task.reassignPending;
             const isUnassigned = isQueueTaskUnassigned(task);
-            const isAssignedToMe = isTaskAssignedToProfile(task, activeProfile);
+            const isAssignedToMe =
+              dbMaintenanceById.has(task.id) ||
+              (dbHousekeepingById.has(task.id) && task.status !== 'Unassigned') ||
+              isTaskAssignedToProfile(task, activeProfile);
             const isUrgent = task.priority === 'urgent' && !isCompleted && !isAwaitingInspection && !isReassignPending;
 
             return (
@@ -1192,6 +1436,20 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                             notify('Cannot claim tasks while on break. Switch to On Duty first.');
                             return;
                           }
+                          const dbHk = dbHousekeepingById.get(task.id);
+                          if (dbHk && user?.hotelSlug) {
+                            actOnRoomService(dbHk, 'CLAIM', '', user.hotelSlug)
+                              .then((updated) => {
+                                setDbHousekeepingRequests((prev) =>
+                                  prev.map((r) => (r.id === updated.id ? updated : r)),
+                                );
+                                notify(`${task.ref || task.title} claimed · Added to My Tasks.`);
+                              })
+                              .catch(() => {
+                                notify('Unable to claim task right now. Refresh and try again.');
+                              });
+                            return;
+                          }
                           claimTask(task.id, activeProfile.employeeId, activeProfile.employeeName);
                         }}
                         className={cn(
@@ -1219,18 +1477,12 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       </button>
                     )}
 
-                    {/* Assigned to Me: Accept Task ONLY */}
+                    {/* Assigned to Me: Accept Task -> transitions to Work In Progress with Mark Completed button */}
                     {!isUnassigned && isAssignedToMe && isAssigned && (
                       <button
                         type="button"
                         style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
-                        onClick={() =>
-                          advance('task_fulfiller', task.id, {
-                            label: 'Accept',
-                            next: 'Accepted',
-                            message: 'Task accepted',
-                          })
-                        }
+                        onClick={() => handleAcceptTask(task)}
                         className={cn(
                           'w-full flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer btn-dark',
                           isLight
@@ -1247,13 +1499,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       <div className="flex items-center gap-2 w-full">
                         <button
                           type="button"
-                          onClick={() =>
-                            advance('task_fulfiller', task.id, {
-                              label: 'Start work',
-                              next: 'In progress',
-                              message: 'Work commenced',
-                            })
-                          }
+                          onClick={() => handleStartWork(task)}
                           className={cn(
                             'flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-medium border transition-colors cursor-pointer',
                             isLight

@@ -89,12 +89,18 @@ public class RoomServiceRequest {
         chargeMinor = amount;
     }
 
+    public UUID getCatalogServiceId() { return catalogServiceId; }
+
     public int getChargeMinor() { return chargeMinor; }
 
     public void assign(Long userId, String name) {
+        assign(userId, name, name, null);
+    }
+
+    public void assign(Long userId, String assigneeDisplayName, String actorName, String note) {
         assigneeId = userId;
-        assigneeName = name;
-        transition(Status.ASSIGNED, name, null);
+        assigneeName = assigneeDisplayName;
+        transition(Status.ASSIGNED, actorName, note);
     }
 
     public void requeue(String supervisor, String note) {

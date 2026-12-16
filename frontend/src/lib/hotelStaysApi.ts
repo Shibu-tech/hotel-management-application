@@ -13,9 +13,14 @@ export interface UpsertStayPayload {
   checkInDate?: string;
   checkOutDate?: string;
   duration?: string;
+  nights?: number;
   bookingRef?: string;
   folioBalance?: string;
   vip?: boolean;
+  idDocType?: string;
+  idDocNumber?: string;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
 }
 
 export interface MoveStayPayload {
@@ -65,6 +70,21 @@ export async function moveHotelStay(slug: string, payload: MoveStayPayload): Pro
   return parseApiJson(res);
 }
 
+export async function verifyHotelStayId(
+  slug: string,
+  roomNumber: string,
+  payload: { idDocType: string; idDocNumber: string },
+): Promise<unknown> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/stays/${encodeURIComponent(roomNumber)}/verify-id`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+  return parseApiJson(res);
+}
+
 export async function updateHotelFolioBalance(
   slug: string,
   roomNumber: string,
@@ -75,6 +95,21 @@ export async function updateHotelFolioBalance(
     {
       method: 'PATCH',
       body: JSON.stringify({ folioBalance }),
+    },
+  );
+  return parseApiJson(res);
+}
+
+export async function updateHotelStayContact(
+  slug: string,
+  roomNumber: string,
+  payload: { guestEmail?: string; guestPhone?: string },
+): Promise<unknown> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/stays/${encodeURIComponent(roomNumber)}/contact`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     },
   );
   return parseApiJson(res);

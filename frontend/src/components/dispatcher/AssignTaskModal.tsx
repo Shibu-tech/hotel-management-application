@@ -13,17 +13,20 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { seedItems } from '@/lib/mockData';
 import type { WorkItem, StaffAccount, DispatcherDepartment } from '@/types/demo';
 
 interface AssignTaskModalProps {
   task: WorkItem;
   onClose: () => void;
   onAssigned?: (staffName: string) => void;
+  onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
   department?: DispatcherDepartment | string;
+  staffList?: StaffAccount[];
   lockDepartment?: boolean;
 }
 
-export function AssignTaskModal({ task, onClose, onAssigned, department, lockDepartment = true }: AssignTaskModalProps) {
+export function AssignTaskModal({ task, onClose, onAssigned, onAssignDbTask, department, staffList, lockDepartment = true }: AssignTaskModalProps) {
   const { state, assignDispatcherTask, reassignDispatcherTask } = useDemo();
   const [selectedStaffId, setSelectedStaffId] = useState<string>('');
   const [dispatchReason, setDispatchReason] = useState<string>('');
@@ -65,13 +68,13 @@ export function AssignTaskModal({ task, onClose, onAssigned, department, lockDep
         },
       };
     }
-    if (s.includes('food') || s.includes('bev')) {
+    if (s.includes('food') || s.includes('bev') || s.includes('dining') || s.includes('f&b')) {
       return {
         key: 'food',
         label: 'Food & Beverages',
         match: (d: string) => {
           const dl = d.toLowerCase();
-          return dl.includes('food') || dl.includes('bev');
+          return dl.includes('food') || dl.includes('bev') || dl.includes('dining') || dl.includes('f&b');
         },
       };
     }
@@ -92,8 +95,8 @@ export function AssignTaskModal({ task, onClose, onAssigned, department, lockDep
   const isDeptLocked = lockDepartment || Boolean(deptInfo);
   const [filterDept, setFilterDept] = useState<string>(deptInfo ? deptInfo.key : 'all');
 
-  // Find fulfillers & dispatchers
-  const staffAccounts = state.staffAccounts ?? [];
+  // Find fulfillers & dispatchers (prefer live registered staffList when passed)
+  const staffAccounts = staffList ?? state.staffAccounts ?? [];
 
   // Filter staff strictly by department (cannot assign to other department employee)
   const filteredStaff = staffAccounts.filter((s) => {
@@ -105,11 +108,17 @@ export function AssignTaskModal({ task, onClose, onAssigned, department, lockDep
       const sDept = s.department.toLowerCase();
       if (filterDept === 'wellness' && !(sDept.includes('spa') || sDept.includes('wellness'))) return false;
       if (filterDept === 'maintenance' && !(sDept.includes('maint') || sDept.includes('eng'))) return false;
-      if (filterDept === 'food' && !(sDept.includes('food') || sDept.includes('bev'))) return false;
+      if (filterDept === 'food' && !(sDept.includes('food') || sDept.includes('bev') || sDept.includes('dining') || sDept.includes('f&b'))) return false;
       if (filterDept === 'housekeeping' && !sDept.includes('house')) return false;
     }
     return true;
   });
+
+  const seedItemIds = new Set([
+    ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+  ]);
 
   // Calculate active workload per staff member
   const getActiveWorkload = (staff: StaffAccount) => {
@@ -118,7 +127,9 @@ export function AssignTaskModal({ task, onClose, onAssigned, department, lockDep
       ...(state.items.department_dispatcher_supervisor ?? []),
       ...(state.items.department_dispatcher ?? []),
     ];
-    const uniqueItems = allItems.filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
+    const uniqueItems = allItems
+      .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
+      .filter((t) => !((deptInfo?.key === 'food' || deptInfo?.key === 'maintenance' || deptInfo?.key === 'housekeeping') && seedItemIds.has(t.id)));
     return uniqueItems.filter((f) => {
       if (f.status === 'Completed' || f.status === 'Cancelled') return false;
       const matchId = f.assigneeId && (f.assigneeId === staff.employeeId || f.assigneeId.toLowerCase() === staff.employeeId.toLowerCase());
@@ -137,10 +148,23 @@ export function AssignTaskModal({ task, onClose, onAssigned, department, lockDep
   const isSelectedOverloaded = selectedStaff ? selectedActiveLoad >= selectedMaxLoad : false;
   const selectedRemaining = selectedStaff ? Math.max(0, selectedMaxLoad - selectedActiveLoad) : 0;
 
-  const handleAssign = () => {
+  const handleAssign = async () => {
     if (!selectedStaffId || !selectedStaff) return;
     if (isDeptLocked && deptInfo && !deptInfo.match(selectedStaff.department)) return;
     if (isSelectedOverloaded && !overrideAuthorized) return;
+
+    if (onAssignDbTask) {
+      const handled = await onAssignDbTask(
+        task.id,
+        selectedStaff,
+        dispatchReason || `Assigned to ${selectedStaff.name}`,
+      );
+      if (handled) {
+        if (onAssigned) onAssigned(selectedStaff.name);
+        onClose();
+        return;
+      }
+    }
 
     if ((task.assigneeId || task.assignee) && (task.assigneeId !== selectedStaff.employeeId && task.assignee !== selectedStaff.name)) {
       reassignDispatcherTask(task.id, selectedStaff.employeeId, dispatchReason || 'Manual rebalance by Dispatcher');

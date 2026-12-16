@@ -27,6 +27,7 @@ import {
   Layers,
   Wrench,
   QrCode,
+  Sliders,
 } from 'lucide-react';
 import { ExecutiveOverviewTab } from '@/components/executive/ExecutiveOverviewTab';
 import { ExecutivePerformanceTab } from '@/components/executive/ExecutivePerformanceTab';
@@ -41,7 +42,14 @@ import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab'
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
+import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
+import {
+  fetchHotelFrontDeskRequests,
+  isFrontDeskRequestDone,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { WorkItem, InAppNotification } from '@/types/demo';
@@ -53,6 +61,7 @@ export type ExecutiveTabId =
   | 'vip'
   | 'staff-rbac'
   | 'room-service-catalog'
+  | 'services-control'
   | 'dining-menu'
   | 'dual-sla'
   | 'broadcast'
@@ -68,6 +77,7 @@ export type ExecutiveTabId =
   | 'notifications'
   | 'users'
   | 'dining'
+  | 'services'
   | 'workflow';
 
 interface NavItem {
@@ -110,19 +120,44 @@ export function isSafetyAlertNotification(notif: InAppNotification): boolean {
 }
 
 export function ExecutiveConsole() {
-  const { state, markNotificationRead, clearAllNotifications } = useDemo();
+  const { state, currentHotelSlug, markNotificationRead } = useDemo();
+  const slug = currentHotelSlug || 'grand-adp';
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: slug,
+  });
 
   // Navigation & Layout State
   const [activeTab, setActiveTab] = useState<ExecutiveTabId>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
-  // Subtab State for Composite Tabs
-  const [frontDeskSubView, setFrontDeskSubView] = useState<'complaints' | 'escalations'>('complaints');
+  // Live backend GM escalations count
+  const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
 
-  // Permission Mode State (Viewer vs Approver)
-  const [permissionMode, setPermissionMode] = useState<'viewer' | 'approver'>('approver');
+  useEffect(() => {
+    let active = true;
+    const sync = () => {
+      fetchHotelFrontDeskRequests(slug)
+        .then((reqs) => {
+          if (!active) return;
+          const count = reqs.filter(
+            (r) => r.status === 'Escalated' && !isFrontDeskRequestDone(r.status),
+          ).length;
+          setGmEscalationsCount(count);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const unsub = subscribeHotelFrontDeskStream(slug, sync);
+    const timer = window.setInterval(sync, 4000);
+    return () => {
+      active = false;
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [slug]);
 
   // Notifications State
   const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
@@ -132,7 +167,6 @@ export function ExecutiveConsole() {
   // Selected Item States for Deep Link Navigation
   const [selectedSafetyAlertId, setSelectedSafetyAlertId] = useState<string | null>(null);
   const [selectedCompensationId, setSelectedCompensationId] = useState<string | null>(null);
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const gmNotifications = useMemo(
     () =>
@@ -263,13 +297,23 @@ export function ExecutiveConsole() {
       icon: UtensilsCrossed,
     },
     {
-      id: 'dining-menu',
-      label: 'Dining & Kitchen Menu',
-      shortLabel: 'Dining Menu',
-      icon: UtensilsCrossed,
-      badgeCount: (state.diningMenu ?? []).length || undefined,
-      badgeTone: 'info',
+      id: 'services-control',
+      label: 'Services & Modules',
+      shortLabel: 'Services',
+      icon: Sliders,
     },
+    ...(isServiceEnabled('DINING')
+      ? [
+          {
+            id: 'dining-menu' as ExecutiveTabId,
+            label: 'Dining & Kitchen Menu',
+            shortLabel: 'Dining Menu',
+            icon: UtensilsCrossed,
+            badgeCount: (state.diningMenu ?? []).length || undefined,
+            badgeTone: 'info' as const,
+          },
+        ]
+      : []),
     {
       id: 'dual-sla',
       label: 'Dual SLAs & Workflows',
@@ -284,14 +328,18 @@ export function ExecutiveConsole() {
       badgeCount: isBroadcastActive ? 1 : 0,
       badgeTone: 'danger',
     },
-    {
-      id: 'front-desk-ops',
-      label: 'Front Desk / Guest Operations',
-      shortLabel: 'Guest Operations',
-      icon: MessageSquareWarning,
-      badgeCount: unresolvedComplaintsCount + escalatedTasksCount,
-      badgeTone: 'warning',
-    },
+    ...(isServiceEnabled('FRONT_DESK_REQUEST')
+      ? [
+          {
+            id: 'front-desk-ops' as ExecutiveTabId,
+            label: 'Escalations',
+            shortLabel: 'Escalations',
+            icon: MessageSquareWarning,
+            badgeCount: gmEscalationsCount,
+            badgeTone: 'warning' as const,
+          },
+        ]
+      : []),
     {
       id: 'performance',
       label: 'Department & Staff Performance',
@@ -318,19 +366,25 @@ export function ExecutiveConsole() {
     },
   ];
 
+  useEffect(() => {
+    if (activeTab === 'dining-menu' && !isServiceEnabled('DINING')) {
+      setActiveTab('overview');
+    } else if (activeTab === 'front-desk-ops' && !isServiceEnabled('FRONT_DESK_REQUEST')) {
+      setActiveTab('overview');
+    }
+  }, [activeTab, isServiceEnabled]);
+
   const handleNavigateTab = (
     tabId: string,
     _filter?: Record<string, string>,
   ) => {
-    if (tabId === 'complaints') {
-      setFrontDeskSubView('complaints');
-      setActiveTab('front-desk-ops');
+    if (tabId === 'services' || tabId === 'services-control') {
+      setActiveTab('services-control');
       return;
     }
 
-    if (tabId === 'escalations') {
-      setFrontDeskSubView('escalations');
-      setActiveTab('front-desk-ops');
+    if (tabId === 'complaints' || tabId === 'escalations') {
+      setActiveTab(isServiceEnabled('FRONT_DESK_REQUEST') ? 'front-desk-ops' : 'overview');
       return;
     }
 
@@ -340,7 +394,7 @@ export function ExecutiveConsole() {
     }
 
     if (tabId === 'dining' || tabId === 'dining-menu') {
-      setActiveTab('dining-menu');
+      setActiveTab(isServiceEnabled('DINING') ? 'dining-menu' : 'overview');
       return;
     }
 
@@ -409,8 +463,6 @@ export function ExecutiveConsole() {
     );
 
     if (taskMatch) {
-      setSelectedTaskId(taskMatch.id);
-      setFrontDeskSubView('escalations');
       setActiveTab('front-desk-ops');
       return;
     }
@@ -420,11 +472,7 @@ export function ExecutiveConsole() {
 
     if (lowerTitle.includes('broadcast') || lowerMessage.includes('broadcast') || lowerTitle.includes('safety')) {
       setActiveTab('broadcast');
-    } else if (lowerTitle.includes('complaint') || lowerMessage.includes('complaint')) {
-      setFrontDeskSubView('complaints');
-      setActiveTab('front-desk-ops');
-    } else if (lowerTitle.includes('escalat') || lowerMessage.includes('escalat')) {
-      setFrontDeskSubView('escalations');
+    } else if (lowerTitle.includes('complaint') || lowerMessage.includes('complaint') || lowerTitle.includes('escalat') || lowerMessage.includes('escalat')) {
       setActiveTab('front-desk-ops');
     } else {
       setActiveTab('overview');
@@ -434,7 +482,7 @@ export function ExecutiveConsole() {
   const activeItem = navItems.find((item) => item.id === activeTab);
 
   return (
-    <div className="w-full pb-16">
+    <div className="w-full pb-16 overflow-x-clip">
       {/* ============================================================== */}
       {/* MOBILE TOP CONTROLS BAR (< 1024px)                             */}
       {/* ============================================================== */}
@@ -574,49 +622,6 @@ export function ExecutiveConsole() {
               </button>
             </div>
 
-            {/* Authority Mode Switcher in Drawer */}
-            <div className="p-2.5 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 space-y-1.5">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-mist-500">
-                  Authority Mode
-                </span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  permissionMode === 'approver' ? "bg-emerald-500/20 text-emerald-500" : "bg-sky-500/20 text-sky-400"
-                )}>
-                  {permissionMode === 'approver' ? 'Full Access' : 'Read-Only'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setPermissionMode('viewer')}
-                  className={cn(
-                    "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                    permissionMode === 'viewer'
-                      ? "bg-sky-500 text-white shadow-xs"
-                      : "text-slate-500 dark:text-mist-400 hover:bg-slate-200 dark:hover:bg-white/5"
-                  )}
-                >
-                  <Lock className="h-3.5 w-3.5" />
-                  <span>Viewer</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPermissionMode('approver')}
-                  className={cn(
-                    "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                    permissionMode === 'approver'
-                      ? "bg-emerald-500 text-white shadow-xs"
-                      : "text-slate-500 dark:text-mist-400 hover:bg-slate-200 dark:hover:bg-white/5"
-                  )}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Approval</span>
-                </button>
-              </div>
-            </div>
-
             {/* Navigation List */}
             <div className="flex-1 overflow-y-auto space-y-1 no-scrollbar pr-0.5">
               {navItems.map((item) => {
@@ -664,8 +669,9 @@ export function ExecutiveConsole() {
       <div className="flex flex-col items-start gap-6 lg:flex-row">
         {/* DESKTOP STICKY SIDEBAR */}
         <aside
+          aria-label="Executive Menu"
           className={cn(
-            "hidden lg:flex flex-col shrink-0 sticky top-4 self-start max-h-[calc(100vh-2rem)] rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-ink-900/90 shadow-2xl backdrop-blur-xl p-3 z-30 transition-all duration-300",
+            "hidden lg:flex flex-col shrink-0 sticky top-[4.75rem] self-start max-h-[calc(100vh-5.75rem)] rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-ink-900/90 shadow-2xl backdrop-blur-xl p-3 z-30 transition-all duration-300",
             sidebarCollapsed ? "w-20" : "w-68"
           )}
         >
@@ -678,91 +684,6 @@ export function ExecutiveConsole() {
             )}
 
             <div className="flex items-center gap-1 ml-auto">
-              {/* Notifications Popover Trigger */}
-              <div className="relative" ref={notifPopoverRef}>
-                <button
-                  type="button"
-                  onClick={() => setNotifPopoverOpen((open) => !open)}
-                  className="relative p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                  title="Shift Notifications"
-                  aria-label="Notifications"
-                >
-                  <Bell className="h-4 w-4 text-amber-500" />
-                  {unreadNotificationsCount > 0 && (
-                    <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">
-                      {unreadNotificationsCount}
-                    </span>
-                  )}
-                </button>
-
-                {notifPopoverOpen && (
-                  <div className="absolute left-full top-0 ml-2 z-50 w-80 space-y-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-ink-900/95 p-4 text-navy-950 dark:text-white shadow-2xl backdrop-blur-2xl">
-                    <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-2">
-                      <div className="flex items-center gap-1.5">
-                        <Bell className="h-4 w-4 text-amber-500" />
-                        <span className="text-xs font-bold">Notifications</span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => clearAllNotifications('general_manager')}
-                        className="text-[10px] font-bold text-amber-500 hover:underline cursor-pointer"
-                      >
-                        Mark all read
-                      </button>
-                    </div>
-
-                    {/* Category Filter Pills: All notifications vs Safety Alerts */}
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setNotifCategory('all')}
-                        className={cn(
-                          'flex-1 py-1 px-2 rounded-lg font-bold transition text-center',
-                          notifCategory === 'all'
-                            ? 'bg-amber-400 text-ink-950 shadow-sm'
-                            : 'text-slate-500 dark:text-mist-400 hover:text-white'
-                        )}
-                      >
-                        All notifications
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNotifCategory('safety')}
-                        className={cn(
-                          'flex-1 py-1 px-2 rounded-lg font-bold transition text-center flex items-center justify-center gap-1',
-                          notifCategory === 'safety'
-                            ? 'bg-rose-500 text-white shadow-sm'
-                            : 'text-slate-500 dark:text-mist-400 hover:text-rose-400'
-                        )}
-                      >
-                        <Siren className="h-3 w-3" />
-                        <span>Safety Alerts</span>
-                      </button>
-                    </div>
-
-                    <div className="max-h-64 space-y-2 overflow-y-auto text-xs no-scrollbar">
-                      {categorizedNotifications.length === 0 ? (
-                        <p className="text-slate-400 text-center py-4">No new notifications.</p>
-                      ) : (
-                        categorizedNotifications.map((n) => (
-                          <div
-                            key={n.id}
-                            onClick={() => {
-                              handleNavigateToNotificationItem(n);
-                              setNotifPopoverOpen(false);
-                            }}
-                            className="p-2.5 rounded-xl border border-slate-100 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] cursor-pointer hover:border-amber-400/30 transition text-left"
-                          >
-                            <p className="font-bold truncate text-slate-900 dark:text-white">{n.title}</p>
-                            <p className="text-[11px] text-slate-500 dark:text-mist-400 line-clamp-2">{n.message}</p>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* Collapse/Expand Toggle */}
               <button
                 type="button"
@@ -771,53 +692,6 @@ export function ExecutiveConsole() {
                 title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
                 {sidebarCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Authority Mode Switcher in Sidebar (Requirement 2) */}
-          <div className="my-2.5 p-2 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 space-y-1.5 shrink-0">
-            {!sidebarCollapsed && (
-              <div className="flex items-center justify-between px-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-mist-500">
-                  Authority Mode
-                </span>
-                <span className={cn(
-                  "text-[10px] font-bold px-1.5 py-0.2 rounded-full",
-                  permissionMode === 'approver' ? "bg-emerald-500/20 text-emerald-500" : "bg-sky-500/20 text-sky-400"
-                )}>
-                  {permissionMode === 'approver' ? 'Full Access' : 'Read-Only'}
-                </span>
-              </div>
-            )}
-            <div className={cn("grid gap-1", sidebarCollapsed ? "grid-cols-1" : "grid-cols-2")}>
-              <button
-                type="button"
-                onClick={() => setPermissionMode('viewer')}
-                title="Viewer Mode (Read-Only)"
-                className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                  permissionMode === 'viewer'
-                    ? "bg-sky-500 text-white shadow-xs"
-                    : "text-slate-500 dark:text-mist-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5"
-                )}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                {!sidebarCollapsed && <span>Viewer</span>}
-              </button>
-              <button
-                type="button"
-                onClick={() => setPermissionMode('approver')}
-                title="Approval Mode (Full Access)"
-                className={cn(
-                  "flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-bold transition cursor-pointer",
-                  permissionMode === 'approver'
-                    ? "bg-emerald-500 text-white shadow-xs"
-                    : "text-slate-500 dark:text-mist-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200 dark:hover:bg-white/5"
-                )}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                {!sidebarCollapsed && <span>Approval</span>}
               </button>
             </div>
           </div>
@@ -907,7 +781,6 @@ export function ExecutiveConsole() {
           {/* 1. EXECUTIVE DASHBOARD */}
           {activeTab === 'overview' && (
             <ExecutiveOverviewTab
-              permissionMode={permissionMode}
               onNavigateTab={handleNavigateTab}
             />
           )}
@@ -924,67 +797,24 @@ export function ExecutiveConsole() {
           {/* STAFF & RBAC ACCOUNTS */}
           {activeTab === 'staff-rbac' && <StaffRosterTab />}
 
+          {/* SERVICES & MODULE CONTROL */}
+          {activeTab === 'services-control' && <ServiceControlTab />}
+
           {/* DINING & KITCHEN MENU */}
           {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
-          {activeTab === 'dining-menu' && <AdminDiningTab />}
+          {activeTab === 'dining-menu' && isServiceEnabled('DINING') && <AdminDiningTab />}
 
           {/* DUAL SLAS & WORKFLOWS */}
           {activeTab === 'dual-sla' && <WorkflowConfigTab />}
 
           {/* 4. LIFE SAFETY & BROADCAST */}
           {activeTab === 'broadcast' && (
-            <GeneralManagerBroadcastTab permissionMode={permissionMode} />
+            <GeneralManagerBroadcastTab />
           )}
 
-          {/* 5. FRONT DESK / GUEST OPERATIONS (Complaints & Escalations) */}
-          {activeTab === 'front-desk-ops' && (
-            <div className="space-y-4">
-              {/* Subtab Switcher */}
-              <div className="flex items-center gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 w-fit text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setFrontDeskSubView('complaints')}
-                  className={cn(
-                    "px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-2",
-                    frontDeskSubView === 'complaints'
-                      ? "bg-amber-500 text-white shadow-sm font-bold"
-                      : "text-slate-600 dark:text-mist-300 hover:text-white"
-                  )}
-                >
-                  <MessageSquareWarning className="h-3.5 w-3.5" />
-                  <span>Guest Complaints</span>
-                  {unresolvedComplaintsCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-rose-500 text-white font-mono">
-                      {unresolvedComplaintsCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFrontDeskSubView('escalations')}
-                  className={cn(
-                    "px-4 py-2 rounded-xl transition cursor-pointer flex items-center gap-2",
-                    frontDeskSubView === 'escalations'
-                      ? "bg-amber-500 text-white shadow-sm font-bold"
-                      : "text-slate-600 dark:text-mist-300 hover:text-white"
-                  )}
-                >
-                  <Siren className="h-3.5 w-3.5" />
-                  <span>Escalated Guest Tasks</span>
-                  {escalatedTasksCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-amber-400 text-ink-950 font-mono font-bold">
-                      {escalatedTasksCount}
-                    </span>
-                  )}
-                </button>
-              </div>
-
-              <ExecutiveIncidentsTab
-                permissionMode={permissionMode}
-                initialView={frontDeskSubView}
-                selectedTaskIdFromParent={selectedTaskId}
-              />
-            </div>
+          {/* 5. ESCALATIONS (Backed by PostgreSQL Front Desk Escalations) */}
+          {activeTab === 'front-desk-ops' && isServiceEnabled('FRONT_DESK_REQUEST') && (
+            <ExecutiveIncidentsTab />
           )}
 
           {/* 6. DEPARTMENT & STAFF PERFORMANCE */}
@@ -999,9 +829,7 @@ export function ExecutiveConsole() {
           {/* 9. SETTINGS & ADMINISTRATION */}
           {activeTab === 'settings' && (
             <ExecutiveProfileTab
-              permissionMode={permissionMode}
               initialSubTab="profile"
-              onTogglePermissionMode={setPermissionMode}
               onNavigateTab={handleNavigateTab}
               onNavigateToItem={handleNavigateToNotificationItem}
             />

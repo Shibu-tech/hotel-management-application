@@ -34,8 +34,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { formatComplaintRef } from '@/components/executive/ExecutiveIncidentsTab';
 import type { WorkItem, ComplaintCase, ResourceRequest } from '@/types/demo';
+
+function formatComplaintRef(c: ComplaintCase): string {
+  return c.ref || `GC-${c.room || 'GEN'}`;
+}
 
 interface DepartmentMeta {
   name: string;

@@ -538,6 +538,14 @@ export interface SupervisorInspection {
   affectedRooms?: string[];
 }
 
+export type LostItemLifecycleStatus =
+  | 'Unclaimed'
+  | 'Claimed'
+  | 'Logged / Published'
+  | 'Claim Pending Verification'
+  | 'Verified & Returned to Guest'
+  | 'Archived';
+
 export interface LostFoundItem {
   id: string;
   name: string;
@@ -549,8 +557,23 @@ export interface LostFoundItem {
   /** small data-URL photo added by Front Desk; shown to guests only when not sensitive */
   photo?: string;
   loggedBy?: string;
+  lifecycleStatus?: LostItemLifecycleStatus;
   claimed?: boolean;
   claimedRoom?: string;
+  claimedByName?: string;
+}
+
+export interface LostFoundClaim {
+  id: string;
+  itemId: string;
+  itemName: string;
+  guestName: string;
+  room: string;
+  claimRef?: string;
+  claimMessage?: string;
+  claimedDate: string;
+  status: 'pending_verification' | 'released';
+  idType: string;
 }
 
 export type ThemeMode = 'light' | 'dark';
@@ -660,6 +683,7 @@ export interface StayRecord {
   preferencesSummary?: string;
   gmStatus?: string;
   verifiedBy?: string;
+  memberCode?: string;
   /** F08: pre-arrival registration state */
   preCheckIn: 'none' | 'pending_verify' | 'verified';
   idChecked: boolean;
@@ -682,6 +706,8 @@ export interface StayRecord {
   departureDate?: string;
   /** folio lines posted at check-in for a website booking */
   charges?: Array<{ label: string; amount: number }>;
+  /** historical itemized folio lines preserved on a checked-out stay record */
+  folioHistory?: FolioLine[];
   /** amount already paid online (simulated); becomes `paid` at check-in */
   prepaid?: number;
   guests?: number;
@@ -1249,6 +1275,8 @@ export interface DemoState {
   frontDeskMessages?: GuestFrontDeskMessage[];
   guestComplaints?: GuestComplaintRecord[];
   guestLostReports?: GuestLostItemRecord[];
+  lostFoundClaims?: LostFoundClaim[];
+  lostFoundRestrictedCount?: number;
   guestNotifications?: GuestNotification[];
   hotelAlerts?: HotelAlert[];
   diningMenu?: DiningMenuItem[];
@@ -1266,6 +1294,37 @@ export interface DemoState {
   customFloors?: CustomFloorInfo[];
   removedRoomNos?: string[];
   removedFloors?: number[];
+  /** Backend-persisted VIP guest profiles & preferences */
+  vipGuests?: VipGuestRecord[];
+}
+
+export interface VipGuestRecord {
+  id?: number;
+  memberCode: string;
+  guestName: string;
+  guestEmail?: string;
+  guestPhone?: string;
+  roomNumber?: string;
+  typeTag?: string;
+  typeFull?: string;
+  stayRef?: string;
+  vipTag?: string;
+  roomPreferences?: string;
+  foodPreferences?: string;
+  notes?: string;
+  verifiedBy?: string;
+  gmProtocol?: string;
+  status: string;
+  checkInDate?: string;
+  checkOutDate?: string;
+  duration?: string;
+  folioBalance?: string;
+  idDocType?: string;
+  idDocNumber?: string;
+  idVerified?: boolean;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
+  createdAt?: string;
 }
 
 export interface CustomFloorInfo {
@@ -1280,10 +1339,13 @@ export interface CustomRoomSpec {
   typeTag: string;
   typeFull: string;
   readiness?: Readiness;
+  maintenanceReadiness?: Readiness;
   occupied?: boolean;
   dnd?: boolean;
+  dndDuration?: string;
+  dndInstructions?: string;
   pin?: string;
-  badgeStatus?: 'READY' | 'OCCUPIED' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER';
+  badgeStatus?: 'READY' | 'OCCUPIED' | 'BOOKED' | 'REQUIRED INSPECTION' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER' | 'DND';
   guestName?: string;
   guestPhone?: string;
   guestEmail?: string;
@@ -1294,7 +1356,15 @@ export interface CustomRoomSpec {
   guestsCount?: number;
   vip?: boolean;
   vipTier?: string;
+  folioBalance?: string;
   preferences?: string;
+  cleanerAssigned?: string;
+  cleaningCategory?: 'guest_request' | 'cycle' | 'checkout';
+  idDocType?: string;
+  idDocNumber?: string;
+  idVerified?: boolean;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number;
 }
 
 /* ---- Phase 4: Guest Reminders & Safety Alert Broadcast Engine ---- */
@@ -1326,7 +1396,7 @@ export interface GuestReminder {
   /** when the in-app alarm should ring (epoch ms) and the lead time used to calculate it */
   alertAtMs?: number;
   leadMinutes?: number | null;
-  alarm?: { state: 'scheduled' | 'ringing' | 'snoozed' | 'acknowledged' | 'completed'; firedAtMs?: number; snoozeCount?: number };
+  alarm?: { state: 'unscheduled' | 'scheduled' | 'ringing' | 'snoozed' | 'acknowledged' | 'completed'; firedAtMs?: number; snoozeCount?: number };
 }
 
 export type SafetyAlertStatus =
@@ -1505,6 +1575,7 @@ export type LostItemStatus =
   | 'Reported'
   | 'Under Investigation'
   | 'Item Found'
+  | 'Not Found'
   | 'Verification Pending'
   | 'Returned to Guest'
   | 'Closed';

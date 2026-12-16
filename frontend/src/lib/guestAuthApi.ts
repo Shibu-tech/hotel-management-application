@@ -14,6 +14,9 @@ export interface GuestSessionInfo {
   bookingRef?: string | null;
   vip?: boolean;
   redirectUrl: string;
+  folioBalance?: string | null;
+  earlyCheckIn?: boolean;
+  earlyCheckInFee?: number | null;
 }
 
 export type GuestSessionCheckResult =

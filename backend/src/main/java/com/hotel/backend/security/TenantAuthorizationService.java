@@ -38,6 +38,13 @@ public class TenantAuthorizationService {
     }
 
     /**
+     * Room, floor, and room-type inventory creation/editing/deletion: strictly GENERAL_MANAGER of the hotel (or ADMIN).
+     */
+    public boolean canManageInventory(Authentication authentication, String slug) {
+        return canManageHotelStaff(authentication, slug);
+    }
+
+    /**
      * Any authenticated employee belonging to the target hotel slug (or ADMIN).
      */
     public boolean canAccessHotelBySlug(Authentication authentication, String slug) {
@@ -86,6 +93,21 @@ public class TenantAuthorizationService {
                         || p.getRole() == Role.FRONT_DESK
                         || p.getRole() == Role.SUPERVISOR
         );
+    }
+
+    /**
+     * Dining menu management: ADMIN, GENERAL_MANAGER, or SUPERVISOR of that exact hotel slug.
+     */
+    public boolean canManageDishes(Authentication authentication, String slug) {
+        AuthenticatedUserPrincipal p = extractPrincipal(authentication);
+        if (p == null || !p.isActive() || slug == null || slug.isBlank()) {
+            return false;
+        }
+        if (p.getRole() == Role.ADMIN) {
+            return true;
+        }
+        return matchesHotelSlug(p, slug)
+                && (p.getRole() == Role.GENERAL_MANAGER || p.getRole() == Role.SUPERVISOR);
     }
 
     /**

@@ -26,20 +26,30 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { seedItems } from '@/lib/mockData';
 import { AssignTaskModal } from '@/components/dispatcher/AssignTaskModal';
 import { LinkDuplicateModal } from '@/components/dispatcher/LinkDuplicateModal';
 import { EscalateTaskModal } from '@/components/dispatcher/EscalateTaskModal';
 import { TaskDetailsDrawer } from '@/components/dispatcher/TaskDetailsDrawer';
 import { CreateTaskModal } from '@/components/dispatcher/CreateTaskModal';
 import { DispatcherCompletedTasksTab } from '@/components/dispatcher/DispatcherCompletedTasksTab';
-import type { WorkItem, DispatcherDepartment } from '@/types/demo';
+import type { WorkItem, DispatcherDepartment, StaffAccount } from '@/types/demo';
 
 interface DispatcherQueueTabProps {
   tasks?: WorkItem[];
   activeDept?: DispatcherDepartment;
+  staffList?: StaffAccount[];
+  onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
+  onUpdateDbTaskStatus?: (taskId: string, status: string, note?: string) => Promise<boolean>;
 }
 
-export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProps = {}) {
+export function DispatcherQueueTab({
+  tasks,
+  activeDept,
+  staffList,
+  onAssignDbTask,
+  onUpdateDbTaskStatus,
+}: DispatcherQueueTabProps = {}) {
   const {
     state,
     autoAssignTask,
@@ -64,47 +74,97 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const effectiveDept = activeDept || state.activeDispatcherDept || 'Housekeeping';
+  const isDiningDept = effectiveDept === 'Food & Beverages';
+
+  const handleQuickStatusChange = (taskId: string, nextStatus: string) => {
+    if (onUpdateDbTaskStatus) {
+      void onUpdateDbTaskStatus(taskId, nextStatus).then((handled) => {
+        if (!handled) {
+          updateDispatcherTaskStatus(taskId, nextStatus);
+        }
+      });
+      return;
+    }
+    updateDispatcherTaskStatus(taskId, nextStatus);
+  };
+
+  const seedItemIds = useMemo(
+    () =>
+      new Set([
+        ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+        ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+      ]),
+    [],
+  );
+
+  const registeredDiningStaff = useMemo(() => {
+    const source = staffList ?? (state.staffAccounts ?? []);
+    return source.filter((s) => {
+      const d = (s.department || '').toLowerCase();
+      return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
+    });
+  }, [staffList, state.staffAccounts]);
 
   const rawTasks = useMemo(() => {
-    if (tasks) return tasks;
-    const all = [
-      ...(state.items.department_dispatcher_supervisor ?? []),
-      ...(state.items.department_dispatcher ?? []),
-    ].filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
-    return all.filter((t) => {
-      const deptStr = (t.department || '').toLowerCase();
-      const catStr = (t.category || '').toLowerCase();
-      if (effectiveDept === 'Housekeeping') {
+    const base = tasks
+      ? tasks
+      : [
+          ...(state.items.department_dispatcher_supervisor ?? []),
+          ...(state.items.department_dispatcher ?? []),
+        ]
+          .filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i)
+          .filter((t) => {
+            const deptStr = (t.department || '').toLowerCase();
+            const catStr = (t.category || '').toLowerCase();
+            if (effectiveDept === 'Housekeeping') {
+              return (
+                deptStr.includes('housekeeping') ||
+                ['housekeeping', 'lost_found', 'turnover', 'linen'].includes(catStr)
+              );
+            }
+            if (effectiveDept === 'Wellness') {
+              return (
+                deptStr.includes('spa') ||
+                deptStr.includes('wellness') ||
+                ['spa', 'wellness', 'massage', 'hydrotherapy', 'medical', 'therapy'].includes(catStr)
+              );
+            }
+            if (effectiveDept === 'Maintenance & Engineering') {
+              return (
+                deptStr.includes('maintenance') ||
+                deptStr.includes('engineering') ||
+                ['maintenance', 'hvac', 'plumbing', 'electrical', 'repair'].includes(catStr)
+              );
+            }
+            if (effectiveDept === 'Food & Beverages') {
+              return (
+                deptStr.includes('food') ||
+                deptStr.includes('beverage') ||
+                deptStr.includes('f&b') ||
+                ['room_service', 'dining', 'fnb', 'kitchen', 'restaurant', 'bar'].includes(catStr)
+              );
+            }
+            return true;
+          });
+
+    if (!isDiningDept) return base;
+
+    // For Dining, remove all dummy seed items and show only tasks assigned to registered staff
+    const registeredIds = new Set(registeredDiningStaff.map((s) => s.employeeId.toLowerCase()));
+    const registeredNames = new Set(registeredDiningStaff.map((s) => s.name.toLowerCase()));
+    return base
+      .filter((t) => !seedItemIds.has(t.id))
+      .filter((t) => {
+        const assigneeId = (t.assigneeId || '').trim().toLowerCase();
+        const assigneeName = (t.assignee || '').trim().toLowerCase();
+        if (!assigneeId && !assigneeName) return false;
         return (
-          deptStr.includes('housekeeping') ||
-          ['housekeeping', 'lost_found', 'turnover', 'linen'].includes(catStr)
+          (assigneeId && registeredIds.has(assigneeId)) ||
+          (assigneeName && registeredNames.has(assigneeName))
         );
-      }
-      if (effectiveDept === 'Wellness') {
-        return (
-          deptStr.includes('spa') ||
-          deptStr.includes('wellness') ||
-          ['spa', 'wellness', 'massage', 'hydrotherapy', 'medical', 'therapy'].includes(catStr)
-        );
-      }
-      if (effectiveDept === 'Maintenance & Engineering') {
-        return (
-          deptStr.includes('maintenance') ||
-          deptStr.includes('engineering') ||
-          ['maintenance', 'hvac', 'plumbing', 'electrical', 'repair'].includes(catStr)
-        );
-      }
-      if (effectiveDept === 'Food & Beverages') {
-        return (
-          deptStr.includes('food') ||
-          deptStr.includes('beverage') ||
-          deptStr.includes('f&b') ||
-          ['room_service', 'dining', 'fnb', 'kitchen', 'restaurant', 'bar'].includes(catStr)
-        );
-      }
-      return true;
-    });
-  }, [tasks, state.items.department_dispatcher_supervisor, state.items.department_dispatcher, effectiveDept]);
+      });
+  }, [tasks, state.items.department_dispatcher_supervisor, state.items.department_dispatcher, effectiveDept, isDiningDept, registeredDiningStaff, seedItemIds]);
 
   const completedCount = useMemo(() => {
     return rawTasks.filter((t) => {
@@ -527,7 +587,7 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
                           {!isCompleted && !isInProgress && (
                             <button
                               type="button"
-                              onClick={() => updateDispatcherTaskStatus(task.id, 'In progress')}
+                              onClick={() => handleQuickStatusChange(task.id, 'In progress')}
                               className="p-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white transition"
                               title="Start Task / Mark In Progress"
                             >
@@ -538,7 +598,7 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
                           {!isCompleted && (
                             <button
                               type="button"
-                              onClick={() => updateDispatcherTaskStatus(task.id, 'Completed')}
+                              onClick={() => handleQuickStatusChange(task.id, 'Completed')}
                               className="p-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white transition"
                               title="Mark Task Completed"
                             >
@@ -551,20 +611,21 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
                             <>
                               <button
                                 type="button"
+                                onClick={() => setAssignModalTask(task)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 hover:bg-amber-300 font-bold text-xs shadow-sm transition cursor-pointer"
+                                title="Assign Task to Registered Staff"
+                              >
+                                <UserCheck className="h-3.5 w-3.5" />
+                                <span>Assign</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => autoAssignTask(task.id)}
-                                className="p-1.5 rounded-xl bg-amber-400/20 text-amber-300 hover:bg-amber-400 hover:text-ink-950 font-bold text-[11px] transition flex items-center gap-1 px-2.5"
+                                className="p-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 hover:bg-amber-400 hover:text-ink-950 font-bold text-[11px] transition flex items-center gap-1 px-2.5"
                                 title="1-Click Auto Assign"
                               >
                                 <Sparkles className="h-3.5 w-3.5" />
                                 <span className="hidden sm:inline">Auto</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setAssignModalTask(task)}
-                                className="p-1.5 rounded-xl border border-white/10 text-mist-300 hover:text-white hover:bg-white/[0.06] text-[11px] font-semibold transition px-2"
-                                title="Manual Assign Staff"
-                              >
-                                <UserCheck className="h-3.5 w-3.5" />
                               </button>
                             </>
                           ) : (
@@ -700,7 +761,7 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
                     {task.status !== 'Completed' && task.status !== 'In progress' && (
                       <button
                         type="button"
-                        onClick={() => updateDispatcherTaskStatus(task.id, 'In progress')}
+                        onClick={() => handleQuickStatusChange(task.id, 'In progress')}
                         className="p-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white transition"
                         title="Start Task / Mark In Progress"
                       >
@@ -711,7 +772,7 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
                     {task.status !== 'Completed' && (
                       <button
                         type="button"
-                        onClick={() => updateDispatcherTaskStatus(task.id, 'Completed')}
+                        onClick={() => handleQuickStatusChange(task.id, 'Completed')}
                         className="p-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white transition"
                         title="Mark Task Completed"
                       >
@@ -732,14 +793,25 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
 
                   <div className="flex items-center gap-1.5">
                     {isUnassigned ? (
-                      <button
-                        type="button"
-                        onClick={() => autoAssignTask(task.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Auto</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setAssignModalTask(task)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 shadow-sm transition cursor-pointer"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          <span>Assign</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => autoAssignTask(task.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 font-bold text-xs hover:bg-amber-400 hover:text-ink-950 transition"
+                          title="1-Click Auto Assign"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          <span>Auto</span>
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -788,6 +860,8 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
         <AssignTaskModal
           task={assignModalTask}
           department={effectiveDept}
+          staffList={staffList}
+          onAssignDbTask={onAssignDbTask}
           lockDepartment={true}
           onClose={() => setAssignModalTask(null)}
         />
@@ -828,7 +902,15 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
             setDetailsDrawerTask(null);
           }}
           onUpdateStatus={(st) => {
-            updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+            if (onUpdateDbTaskStatus) {
+              void onUpdateDbTaskStatus(detailsDrawerTask.id, st).then((handled) => {
+                if (!handled) {
+                  updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+                }
+              });
+            } else {
+              updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+            }
             setDetailsDrawerTask((prev) => (prev ? { ...prev, status: st } : null));
           }}
           onUpdatePriority={(pr) => {
@@ -842,6 +924,8 @@ export function DispatcherQueueTab({ tasks, activeDept }: DispatcherQueueTabProp
       <CreateTaskModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
+        lockedDepartment={effectiveDept}
+        staffList={staffList}
       />
     </div>
   );

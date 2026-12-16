@@ -44,6 +44,11 @@ import {
   logoutGuestPortalSession,
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
+import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
+import {
+  GUEST_SUBTAB_SERVICE_MAP,
+  useServiceVisibility,
+} from '@/lib/useServiceVisibility';
 
 /** The 5 navigation sections */
 const NAV: { id: GuestMainSection; label: string; icon: LucideIcon }[] = [
@@ -88,10 +93,16 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, setCurrentHotelSlug, currentHotelName } = useDemo();
+  const { state, setTheme, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
+  const resolvedServiceSlug =
+    hotelSlug || currentHotelSlug || 'grand-adp';
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: isAuthenticatedGuestRoute ? 'guest' : 'public',
+    hotelSlug: resolvedServiceSlug,
+  });
   const [sessionState, setSessionState] = useState<'loading' | 'active' | 'revoked' | 'none'>(
     isAuthenticatedGuestRoute ? 'loading' : 'none',
   );
@@ -162,6 +173,33 @@ export function GuestPortalPreview({
     }
   }, [activeSession?.hotelSlug, activeSession?.hotelName, setCurrentHotelSlug]);
 
+  useEffect(() => {
+    if (!isAuthenticatedGuestRoute || sessionState !== 'active') return;
+    if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+    if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
+    const onFocus = () => {
+      if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+      if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+        if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
+      }
+    };
+    const interval = window.setInterval(() => {
+      if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
+      if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
+    }, 10_000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isAuthenticatedGuestRoute, sessionState, isServiceEnabled, syncGuestReminders, syncLostFound]);
+
   const room = activeSession?.roomNumber || propRoom || (isAuthenticatedGuestRoute ? '' : '402');
 
   const getNavLabel = (id: GuestMainSection) => {
@@ -219,7 +257,9 @@ export function GuestPortalPreview({
   }, []);
 
   const roomService = useRoomServiceRequests(
-    undefined, isAuthenticatedGuestRoute && valid, activeSession?.bookingRef ?? undefined,
+    undefined,
+    isAuthenticatedGuestRoute && valid && isServiceEnabled('ROOM_CELEBRATION'),
+    activeSession?.bookingRef ?? undefined,
   );
 
   // Active activity count for badge
@@ -234,10 +274,33 @@ export function GuestPortalPreview({
     return activeTasks + pendingReminders + (roomService.requests?.filter(isActiveRoomService).length ?? 0);
   }, [state.items, state.guestReminders, room, roomService.requests]);
 
+  const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState(0);
+
+  useEffect(() => {
+    if (!isAuthenticatedGuestRoute || !valid || !isServiceEnabled('FRONT_DESK_REQUEST')) {
+      setDbUnreadNotifCount(0);
+      return;
+    }
+    let active = true;
+    const sync = () => {
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbUnreadNotifCount(reqs.filter((r) => Boolean(r.guestUnread)).length);
+        })
+        .catch(() => {});
+    };
+    sync();
+    const timer = window.setInterval(sync, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isAuthenticatedGuestRoute, valid, room, isServiceEnabled]);
+
   // Unread personal notifications count for badge
   const unreadNotifCount = useMemo(() => {
-    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length;
-  }, [state.guestNotifications, room]);
+    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length + dbUnreadNotifCount;
+  }, [state.guestNotifications, room, dbUnreadNotifCount]);
 
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
 
@@ -247,6 +310,21 @@ export function GuestPortalPreview({
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
   }, [tab, subtab]);
+
+  useEffect(() => {
+    const tabSvc = GUEST_SUBTAB_SERVICE_MAP[tab];
+    if (tabSvc && !isServiceEnabled(tabSvc)) {
+      setTab('home');
+      setSubtab(undefined);
+      return;
+    }
+    if (subtab) {
+      const subSvc = GUEST_SUBTAB_SERVICE_MAP[subtab];
+      if (subSvc && !isServiceEnabled(subSvc)) {
+        setSubtab(undefined);
+      }
+    }
+  }, [tab, subtab, isServiceEnabled]);
 
     // Browser History API integration for hardware / browser back button
   useEffect(() => {
@@ -355,8 +433,8 @@ export function GuestPortalPreview({
           <>
             {/* RESPONSIVE LUXURY HEADER */}
             <header
-              className="guest-surface guest-header flex shrink-0 items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 xl:px-12 py-3.5 sm:py-4 border-b border-white/10"
-              style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}
+              className="guest-surface guest-header flex shrink-0 items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8 xl:px-12 py-2.5 sm:py-3.5 border-b border-white/10"
+              style={{ paddingTop: 'calc(0.65rem + env(safe-area-inset-top, 0px))' }}
             >
               {/* Brand & Room Info */}
               <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
@@ -375,9 +453,6 @@ export function GuestPortalPreview({
                   <div className="flex items-center gap-2">
                     <span className="block truncate text-xs sm:text-sm lg:text-base font-black tracking-tight text-white hover:text-amber-300 transition-colors">
                       {activeSession?.hotelName || currentHotelName || 'The Grand ADP'}
-                    </span>
-                    <span className="hidden sm:inline-block text-[10px] sm:text-xs text-amber-400 font-mono font-semibold uppercase tracking-wider">
-                      {isAuthenticatedGuestRoute ? 'Room Guest Portal' : 'Resort & Suites'}
                     </span>
                   </div>
                   <span className="guest-muted flex items-center gap-1.5 text-[10px] sm:text-xs">
@@ -438,14 +513,14 @@ export function GuestPortalPreview({
               </nav>
 
               {/* Header Right Actions */}
-              <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+              <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
 
                 {/* Theme Experience Selector Button */}
                 <button
                   type="button"
                   onClick={() => setThemeSelectorOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all guest-theme-btn"
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all guest-theme-btn"
                   title="Choose Experience Theme"
                 >
                   <Palette className="h-4 w-4 text-amber-400" />
@@ -456,11 +531,11 @@ export function GuestPortalPreview({
                 <button
                   type="button"
                   onClick={() => setTourOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all"
+                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all"
                   title="Interactive App Guide"
                 >
                   <Compass className="h-4 w-4 text-amber-400" />
-                  <span className="hidden sm:inline">{t('guest.appGuide')}</span>
+                  <span className="hidden md:inline">{t('guest.appGuide')}</span>
                 </button>
 
                 <button
@@ -487,7 +562,7 @@ export function GuestPortalPreview({
 
             {/* MAIN CONTENT AREA */}
             <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
-              <div className="px-4 sm:px-8 lg:px-12 xl:px-16 py-5 sm:py-7 lg:py-9 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden">
+              <div className="px-3 sm:px-8 lg:px-12 xl:px-16 py-4 sm:py-7 lg:py-9 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden">
                 <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>
             </div>

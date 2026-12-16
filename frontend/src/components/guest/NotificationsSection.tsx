@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   Bell,
   CheckCheck,
@@ -15,6 +15,12 @@ import {
   ChevronRight,
   Filter,
 } from 'lucide-react';
+import {
+  fetchGuestFrontDeskRequests,
+  markGuestFrontDeskRequestRead,
+  subscribeGuestFrontDeskStream,
+  type FrontDeskRequestDto,
+} from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
 import { GuestEmptyState, GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -69,10 +75,60 @@ export function NotificationsSection({ room, onNavigate }: GuestTabProps) {
   const { state, markGuestNotificationRead, markAllGuestNotificationsRead } = useDemo();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [filterUnreadOnly, setFilterUnreadOnly] = useState<boolean>(false);
+  const [dbRequests, setDbRequests] = useState<FrontDeskRequestDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const sync = () => {
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore when offline preview
+        });
+    };
+    sync();
+    const unsubscribeStream = subscribeGuestFrontDeskStream(sync);
+    const timer = window.setInterval(sync, 3500);
+    return () => {
+      active = false;
+      unsubscribeStream();
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
+  const dbFrontDeskNotifs: GuestNotification[] = useMemo(() => {
+    const out: GuestNotification[] = [];
+    for (const req of dbRequests) {
+      const fdReplies = (req.replies ?? []).filter((rep) => rep.sender === 'front_desk');
+      const latestReply = fdReplies.length > 0 ? fdReplies[fdReplies.length - 1] : null;
+      if (!latestReply && !req.guestUnread && !req.resolutionNotes) continue;
+      out.push({
+        id: `db-guest-notif-${req.id}`,
+        room,
+        category: 'Front Desk Messages',
+        title: latestReply
+          ? `Message from Front Desk · ${req.category}`
+          : `Front Desk Update · ${req.category}`,
+        message: latestReply
+          ? latestReply.text
+          : req.resolutionNotes || `Your ${req.category} request has been updated.`,
+        date: 'Today',
+        time: latestReply?.at || new Date(req.updatedAt || req.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        read: !req.guestUnread,
+        targetTab: 'services',
+        targetSubtab: 'front_desk',
+        targetId: String(req.id),
+      });
+    }
+    return out;
+  }, [dbRequests, room]);
 
   const allNotifications = useMemo(() => {
-    return (state.guestNotifications ?? []).filter((n) => n.room === room);
-  }, [state.guestNotifications, room]);
+    const local = (state.guestNotifications ?? []).filter((n) => n.room === room);
+    return [...dbFrontDeskNotifs, ...local];
+  }, [state.guestNotifications, dbFrontDeskNotifs, room]);
 
   const unreadCount = useMemo(() => {
     return allNotifications.filter((n) => !n.read).length;
@@ -86,9 +142,25 @@ export function NotificationsSection({ room, onNavigate }: GuestTabProps) {
     });
   }, [allNotifications, selectedCategory, filterUnreadOnly]);
 
+  function markDbIfNeeded(n: GuestNotification) {
+    if (n.id.startsWith('db-guest-notif-')) {
+      const reqId = Number(n.id.replace('db-guest-notif-', ''));
+      if (Number.isFinite(reqId) && reqId > 0 && !n.read) {
+        setDbRequests((prev) =>
+          prev.map((r) => (r.id === reqId ? { ...r, guestUnread: false } : r)),
+        );
+        void markGuestFrontDeskRequestRead(reqId).catch(() => {});
+      }
+      return true;
+    }
+    return false;
+  }
+
   function handleNotificationClick(n: GuestNotification) {
     if (!n.read) {
-      markGuestNotificationRead(n.id);
+      if (!markDbIfNeeded(n)) {
+        markGuestNotificationRead(n.id);
+      }
     }
 
     // Interactive navigation
@@ -133,7 +205,15 @@ export function NotificationsSection({ room, onNavigate }: GuestTabProps) {
           {unreadCount > 0 && (
             <button
               type="button"
-              onClick={() => markAllGuestNotificationsRead(room)}
+              onClick={() => {
+                markAllGuestNotificationsRead(room);
+                dbRequests
+                  .filter((r) => r.guestUnread)
+                  .forEach((r) => {
+                    void markGuestFrontDeskRequestRead(r.id).catch(() => {});
+                  });
+                setDbRequests((prev) => prev.map((r) => ({ ...r, guestUnread: false })));
+              }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-white/10 hover:border-amber-400/40 bg-white/5 hover:bg-white/10 text-xs text-mist-200 hover:text-white transition-all font-semibold"
             >
               <CheckCheck className="h-3.5 w-3.5 text-amber-400" />
@@ -279,7 +359,11 @@ export function NotificationsSection({ room, onNavigate }: GuestTabProps) {
                     {!n.read && (
                       <button
                         type="button"
-                        onClick={() => markGuestNotificationRead(n.id)}
+                        onClick={() => {
+                          if (!markDbIfNeeded(n)) {
+                            markGuestNotificationRead(n.id);
+                          }
+                        }}
                         title="Mark as read"
                         className="p-1.5 rounded-lg border border-white/10 hover:border-white/20 text-mist-400 hover:text-white transition-colors"
                       >

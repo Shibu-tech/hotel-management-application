@@ -1,5 +1,6 @@
 import type { RoomTileData } from '@/lib/inventoryRooms';
-import { apiFetch } from '@/lib/authApi';
+import { apiFetch, parseApiJson } from '@/lib/authApi';
+import type { RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 
 export interface BackendFloorDto {
   floor: number;
@@ -13,6 +14,7 @@ export interface BackendInventoryResponse {
   allRooms: RoomTileData[];
   floors: number[];
   floorInfo: Record<number, BackendFloorDto>;
+  roomTypes?: RoomTypeDto[];
 }
 
 export interface CreateRoomPayload {
@@ -26,6 +28,31 @@ export interface CreateRoomPayload {
   guestPhone?: string;
   guestEmail?: string;
   pin?: string;
+}
+
+export interface UpdateRoomStatusPayload {
+  readiness?: 'ready' | 'cleaning' | 'dirty' | 'inspection_pending' | 'inspection_failed' | 'out_of_order';
+  cleanerAssigned?: string;
+  dnd?: boolean;
+  dndDuration?: string;
+  dndInstructions?: string;
+  /** Only used when the room was never saved in the database (seeded demo rooms). */
+  floor?: number;
+  typeTag?: string;
+  typeFull?: string;
+}
+
+/** Saves a Rooms-section status change. Throws ApiError (with a readable message) on failure. */
+export async function updateHotelRoomStatus(
+  slug: string,
+  roomNo: string,
+  payload: UpdateRoomStatusPayload,
+): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/rooms/${encodeURIComponent(roomNo)}/status`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+  );
+  await parseApiJson<unknown>(res);
 }
 
 export interface CreateFloorPayload {
@@ -51,16 +78,26 @@ export async function fetchHotelInventory(slug: string): Promise<BackendInventor
   }
 }
 
-export async function addHotelRoom(slug: string, payload: CreateRoomPayload): Promise<boolean> {
+export async function addHotelRoomWithResult(
+  slug: string,
+  payload: CreateRoomPayload,
+): Promise<{ ok: boolean; error?: string }> {
   try {
     const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/rooms`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    return res.ok;
+    if (res.ok) return { ok: true };
+    const body = await res.json().catch(() => ({} as { message?: string }));
+    return { ok: false, error: body.message || `Failed to create room (HTTP ${res.status}).` };
   } catch {
-    return false;
+    return { ok: false, error: 'Network error while saving room.' };
   }
+}
+
+export async function addHotelRoom(slug: string, payload: CreateRoomPayload): Promise<boolean> {
+  const result = await addHotelRoomWithResult(slug, payload);
+  return result.ok;
 }
 
 export async function deleteHotelRoom(slug: string, roomNo: string): Promise<boolean> {

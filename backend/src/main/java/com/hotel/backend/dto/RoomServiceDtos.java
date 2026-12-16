@@ -14,7 +14,7 @@ public final class RoomServiceDtos {
     private RoomServiceDtos() {}
 
     public enum Action {
-        CLAIM, START, COMPLETE, ESCALATE, ACKNOWLEDGE, REQUEUE, RESOLVE, CANCEL
+        CLAIM, ASSIGN, START, COMPLETE, ESCALATE, ACKNOWLEDGE, REQUEUE, RESOLVE, CANCEL
     }
 
     public record CreateRequest(@NotNull UUID requestId,
@@ -24,11 +24,12 @@ public final class RoomServiceDtos {
                                 @NotBlank @Size(max = 100) String requestedFor) {}
 
     public record ActionRequest(@NotNull Action action, @NotNull @PositiveOrZero Long version,
-                                @Size(max = 500) String note) {}
+                                @Size(max = 500) String note, Long assigneeId) {}
 
     public record Event(Status status, Instant at, String actor, String note) {}
 
     public record RequestView(UUID id, String reference, String roomNumber, String title, String description,
                               String requestedFor, Status status, String assignee, Instant createdAt, long version,
-                              List<Event> history, List<Action> availableActions, int chargeMinor) {}
+                              List<Event> history, List<Action> availableActions,
+                              String departmentName, Long assigneeId, int chargeMinor) {}
 }

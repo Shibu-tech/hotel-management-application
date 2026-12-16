@@ -38,6 +38,7 @@ export interface FrontDeskMobileDashboardProps {
   complaints: DemoState['frontDesk']['complaints'];
   guestReminders: DemoState['guestReminders'];
   kpis: Array<{ label: string; value: number; note: string; icon: LucideIcon }>;
+  enabledModules?: { requests: boolean; lostfound: boolean; reminders: boolean };
   onNavigate: (
     newTab: TabId,
     options?: {
@@ -56,6 +57,7 @@ export function FrontDeskMobileDashboard({
   complaints = [],
   guestReminders = [],
   kpis = [],
+  enabledModules = { requests: true, lostfound: true, reminders: true },
   onNavigate,
   onOpenLiveActivity,
 }: FrontDeskMobileDashboardProps) {
@@ -68,7 +70,7 @@ export function FrontDeskMobileDashboard({
   const departing = inHouse.filter((st) => st.departsToday);
   const vipCount = stays.filter((s) => s.vip).length;
 
-  const totalRooms = rooms.length || 36;
+  const totalRooms = rooms.length;
   const readyRooms = rooms.filter((r) => !r.occupied && r.readiness === 'ready');
   const occupiedRooms = rooms.filter((r) => r.occupied);
   const dirtyRooms = rooms.filter((r) => r.readiness === 'dirty');
@@ -357,6 +359,7 @@ export function FrontDeskMobileDashboard({
       </div>
 
       {/* 5. Front Desk Services & Operational Actions */}
+      {(enabledModules.requests || enabledModules.lostfound || enabledModules.reminders) && (
       <div>
         <div className="flex items-center justify-between mb-2 px-1">
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-mist-400">
@@ -366,6 +369,8 @@ export function FrontDeskMobileDashboard({
         </div>
         <div className="grid grid-cols-2 gap-2">
           {/* Requests & Cases */}
+          {enabledModules.requests && (
+          <>
           <button
             type="button"
             onClick={() => onNavigate('requests', { reqSourceTab: 'guest_requests' })}
@@ -406,8 +411,11 @@ export function FrontDeskMobileDashboard({
             </h4>
             <p className="text-[10px] text-mist-400 mt-0.5">Escalations &amp; comp</p>
           </button>
+          </>
+          )}
 
           {/* Lost & Found */}
+          {enabledModules.lostfound && (
           <button
             type="button"
             onClick={() => onNavigate('lostfound')}
@@ -428,8 +436,10 @@ export function FrontDeskMobileDashboard({
             </h4>
             <p className="text-[10px] text-mist-400 mt-0.5">Claims &amp; logs</p>
           </button>
+          )}
 
           {/* Guest Reminders */}
+          {enabledModules.reminders && (
           <button
             type="button"
             onClick={() => onNavigate('reminders')}
@@ -450,8 +460,10 @@ export function FrontDeskMobileDashboard({
             </h4>
             <p className="text-[10px] text-mist-400 mt-0.5">Wake-up &amp; followups</p>
           </button>
+          )}
         </div>
       </div>
+      )}
 
       {/* 6. Recent Property Activity Feed Widget */}
       <div className="p-3.5 rounded-2xl border border-white/10 bg-ink-900/80 shadow-md space-y-2.5">

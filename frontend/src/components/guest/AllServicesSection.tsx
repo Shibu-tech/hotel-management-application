@@ -11,7 +11,6 @@ import {
   MoonStar,
   HeartHandshake,
   PackageSearch,
-  Receipt,
   Search,
   CheckCircle2,
   Clock,
@@ -23,7 +22,6 @@ import {
   Scale,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { money } from '@/lib/utils';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps, GuestTabId, GuestServicesSubtab } from '@/components/guest/types';
 import { DEFAULT_EVENTS_CARD_IMAGE } from './eventsData';
@@ -36,21 +34,23 @@ import { LostFoundSection } from './LostFoundSection';
 import { ToFrontDeskSubtab } from './ToFrontDeskSubtab';
 import { RemindersSubtab } from './RemindersSubtab';
 import { DndSubtab } from './DndSubtab';
+import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { MyFolioSubtab } from './MyFolioSubtab';
 import { BookServiceSubtab } from './BookServiceSubtab';
 import { HousekeepingCatalogueSection } from './HousekeepingCatalogueSection';
 import { MaintenanceTab } from './MaintenanceTab';
 import { SpaConciergeTab } from './SpaConciergeTab';
 import { EventsCelebrationsSection } from './EventsCelebrationsSection';
+import { GUEST_SUBTAB_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 export function AllServicesSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
-  const { state, updateDndStatus } = useDemo();
-  const prefs = state.guestPreferences?.[room];
-  const folioLines = state.folios?.[room] ?? [];
-  const currentBalance = folioLines.reduce((sum, l) => sum + l.amount, 0);
+  const { state } = useDemo();
+  const { isServiceEnabled } = useGuestPortalServices();
+  const dndEnabled = isServiceEnabled('DND');
+  const { isDndActive } = useGuestDndSync(room, undefined, { enabled: dndEnabled });
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<'all' | 'room' | 'dining' | 'desk' | 'finance'>('all');
+  const [activeCategory, setActiveCategory] = useState<'all' | 'room' | 'dining' | 'desk'>('all');
   const [activeSubView, setActiveSubView] = useState<GuestServicesSubtab | null>(
     (initialSubtab as GuestServicesSubtab) && initialSubtab !== 'all' ? (initialSubtab as GuestServicesSubtab) : null,
   );
@@ -61,7 +61,15 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
     );
   }, [initialSubtab]);
 
-  const isEventsEnabled = state.eventsConfig?.enabled !== false;
+  useEffect(() => {
+    if (!activeSubView) return;
+    const mapped = GUEST_SUBTAB_SERVICE_MAP[activeSubView];
+    if (mapped && !isServiceEnabled(mapped)) {
+      setActiveSubView(null);
+    }
+  }, [activeSubView, isServiceEnabled]);
+
+  const isEventsEnabled = isServiceEnabled('EVENT_CELEBRATION') && state.eventsConfig?.enabled !== false;
   const eventsCardImage = state.eventsConfig?.cardImage || DEFAULT_EVENTS_CARD_IMAGE;
   const eventsSubtitle = state.eventsConfig?.subtitle || 'Plan your special moments with us.';
 
@@ -132,15 +140,15 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
     },
     {
       id: 'front_desk' as const,
-      name: 'Front Desk & Guest Support',
+      name: 'Front Desk Requests',
       category: 'desk' as const,
       categoryBadge: '24/7 Front Office',
       bannerImage: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
       icon: MessageSquare,
       color: 'bg-indigo-400/15 text-indigo-300 border-indigo-400/30',
-      tagline: '24/7 unified guest support: Complaints, Financial issues, Requests & Incidents',
-      highlights: ['Formal complaints & resolution', 'Refund & compensation claims', 'Special requests & assistance', 'Incident reporting & safety'],
-      actionText: 'Open Front Desk & Support',
+      tagline: 'Submit requests, special arrangements, wake-up help & attachments directly to Front Desk',
+      highlights: ['Request categories', 'Preferred date & time', 'Special instructions', 'Photo & document attachments'],
+      actionText: 'Open Front Desk Requests',
     },
     {
       id: 'reminders' as const,
@@ -161,12 +169,12 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       categoryBadge: 'Suite Privacy',
       bannerImage: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=800&q=80',
       icon: MoonStar,
-      color: prefs?.dnd
+      color: isDndActive
         ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
         : 'bg-white/10 text-mist-300 border-white/10',
       tagline: 'Communicate privacy preferences directly to all staff',
       highlights: ['Instant activation/deactivation', 'Custom duration schedule', 'Special delivery notes', 'Front Desk live sync'],
-      actionText: prefs?.dnd ? 'Manage DND (Active)' : 'Activate DND',
+      actionText: isDndActive ? 'Manage DND (Active)' : 'Activate DND',
     },
     {
       id: 'lost_found' as const,
@@ -180,30 +188,20 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       highlights: ['Search cataloged turn-ins', 'Ownership verification', 'File lost report', 'Security vault protection'],
       actionText: 'Open Lost & Found',
     },
-    {
-      id: 'folio' as const,
-      name: 'Folio & Express Checkout',
-      category: 'finance',
-      categoryBadge: 'Billing & Folio',
-      bannerImage: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80',
-      icon: Receipt,
-      color: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30',
-      tagline: 'Itemised charges, GST tax invoice & card settlement',
-      highlights: ['Live balance calculation', 'Download official tax invoice', 'Charge dispute submission', 'Express digital checkout'],
-      actionText: `View Folio (${money(currentBalance)})`,
-    },
   ];
 
   const filteredServices = useMemo(() => {
     return SERVICES.filter((s) => {
+      const mappedKey = GUEST_SUBTAB_SERVICE_MAP[s.id];
+      if (mappedKey && !isServiceEnabled(mappedKey)) return false;
       const matchCat = activeCategory === 'all' || s.category === activeCategory;
       const matchSearch =
         s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.tagline.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (s.tagline || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.highlights.some((h) => h.toLowerCase().includes(searchQuery.toLowerCase()));
       return matchCat && matchSearch;
     });
-  }, [SERVICES, activeCategory, searchQuery]);
+  }, [SERVICES, activeCategory, searchQuery, isServiceEnabled]);
 
   // If a subview is currently open, render it with a back button
   if (activeSubView) {
@@ -317,7 +315,7 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
                 : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
             }`}
           >
-            All Services ({SERVICES.length})
+            All Services ({SERVICES.filter((s) => !GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id])).length})
           </button>
           <button
             type="button"
@@ -328,7 +326,7 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
                 : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
             }`}
           >
-            Room Comfort ({SERVICES.filter((s) => s.category === 'room').length})
+            Room Comfort ({SERVICES.filter((s) => s.category === 'room' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
           </button>
           <button
             type="button"
@@ -339,7 +337,7 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
                 : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
             }`}
           >
-            Dining &amp; Celebrations ({SERVICES.filter((s) => s.category === 'dining').length})
+            Dining &amp; Celebrations ({SERVICES.filter((s) => s.category === 'dining' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
           </button>
           <button
             type="button"
@@ -350,18 +348,7 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
                 : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
             }`}
           >
-            Front Desk &amp; Care ({SERVICES.filter((s) => s.category === 'desk').length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveCategory('finance')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeCategory === 'finance'
-                ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
-                : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            Billing &amp; Folio ({SERVICES.filter((s) => s.category === 'finance').length})
+            Front Desk &amp; Care ({SERVICES.filter((s) => s.category === 'desk' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
           </button>
         </div>
       </div>
@@ -440,16 +427,10 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
 
                     {/* Card Footer with CTA */}
                     <div className="pt-3 border-t border-white/5 flex items-center justify-between gap-3">
-                      {svc.id === 'dnd' && prefs?.dnd && (
+                      {svc.id === 'dnd' && isDndActive && (
                         <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
                           <MoonStar className="h-3.5 w-3.5 animate-pulse" />
                           <span>Active</span>
-                        </span>
-                      )}
-
-                      {svc.id === 'folio' && (
-                        <span className="text-xs font-mono font-bold text-amber-300">
-                          Due: {money(currentBalance)}
                         </span>
                       )}
 

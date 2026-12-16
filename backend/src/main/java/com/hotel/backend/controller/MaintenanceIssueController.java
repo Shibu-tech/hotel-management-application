@@ -1,0 +1,100 @@
+package com.hotel.backend.controller;
+
+import com.hotel.backend.dto.CreateMaintenanceIssueRequest;
+import com.hotel.backend.dto.MaintenanceIssueDto;
+import com.hotel.backend.security.AuthenticatedUserPrincipal;
+import com.hotel.backend.service.MaintenanceIssueService;
+import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.Map;
+
+@RestController
+public class MaintenanceIssueController {
+
+    private final MaintenanceIssueService maintenanceIssueService;
+
+    public MaintenanceIssueController(MaintenanceIssueService maintenanceIssueService) {
+        this.maintenanceIssueService = maintenanceIssueService;
+    }
+
+    @GetMapping("/api/guest-auth/maintenance-issues")
+    public ResponseEntity<List<MaintenanceIssueDto>> getMyActiveIssues(HttpServletRequest httpRequest) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.ok(maintenanceIssueService.getActiveIssuesForGuest(token));
+    }
+
+    @PostMapping("/api/guest-auth/maintenance-issues")
+    public ResponseEntity<MaintenanceIssueDto> createMyIssue(
+            HttpServletRequest httpRequest,
+            @Valid @RequestBody CreateMaintenanceIssueRequest request) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(maintenanceIssueService.createIssueForGuest(token, request));
+    }
+
+    @GetMapping("/api/hotels/{slug}/maintenance-issues")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<List<MaintenanceIssueDto>> getHotelIssues(
+            @PathVariable String slug,
+            @RequestParam(name = "assignedOnly", required = false, defaultValue = "false") boolean assignedOnly,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        return ResponseEntity.ok(maintenanceIssueService.getIssuesForHotel(slug, assignedOnly, principal));
+    }
+
+    @PostMapping("/api/hotels/{slug}/maintenance-issues")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> createHotelRoomIssue(
+            @PathVariable String slug,
+            @Valid @RequestBody CreateMaintenanceIssueRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(maintenanceIssueService.createIssueForHotelRoom(slug, request));
+    }
+
+    @PatchMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/assign")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> assignIssue(
+            @PathVariable String slug,
+            @PathVariable Long issueId,
+            @RequestBody Map<String, Object> payload,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        Long assigneeId = null;
+        if (payload != null && payload.get("assigneeId") instanceof Number num) {
+            assigneeId = num.longValue();
+        }
+        String note = payload != null && payload.get("note") != null ? String.valueOf(payload.get("note")) : null;
+        return ResponseEntity.ok(maintenanceIssueService.assignIssue(slug, issueId, assigneeId, note, principal));
+    }
+
+    @PatchMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/status")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> updateIssueStatus(
+            @PathVariable String slug,
+            @PathVariable Long issueId,
+            @RequestBody Map<String, String> payload,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        String status = payload != null ? payload.get("status") : null;
+        String note = payload != null ? payload.get("note") : null;
+        return ResponseEntity.ok(maintenanceIssueService.updateIssueStatus(slug, issueId, status, note, principal));
+    }
+
+    private String extractGuestCookie(HttpServletRequest request) {
+        Cookie[] cookies = request.getCookies();
+        if (cookies == null) {
+            return null;
+        }
+        for (Cookie cookie : cookies) {
+            if (GuestAuthController.GUEST_COOKIE_NAME.equals(cookie.getName())) {
+                return cookie.getValue();
+            }
+        }
+        return null;
+    }
+}

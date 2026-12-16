@@ -1,0 +1,216 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Layers,
+  Lock,
+  RefreshCw,
+  ShieldCheck,
+  Sliders,
+} from 'lucide-react';
+import { useDemo } from '@/lib/store';
+import {
+  fetchGmHotelServices,
+  HotelServiceControlDto,
+  toggleGmHotelService,
+} from '@/lib/serviceVisibilityApi';
+import {
+  ServiceDependencyChips,
+  ServiceToggleSwitch,
+} from '@/components/shared/ServiceDependencyChips';
+import { cn } from '@/lib/utils';
+
+export function ServiceControlTab() {
+  const { currentHotelSlug, notify } = useDemo();
+  const slug = currentHotelSlug || 'grand-adp';
+
+  const [services, setServices] = useState<HotelServiceControlDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadServices = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchGmHotelServices(slug);
+      setServices(data);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to load hotel services.');
+    } finally {
+      setLoading(false);
+    }
+  }, [slug]);
+
+  useEffect(() => {
+    void loadServices();
+  }, [loadServices]);
+
+  const handleToggle = async (svc: HotelServiceControlDto, nextEnabled: boolean) => {
+    setBusyKey(svc.serviceKey);
+    try {
+      const updated = await toggleGmHotelService(slug, svc.serviceKey, nextEnabled);
+      setServices((prev) =>
+        prev.map((item) => (item.serviceKey === updated.serviceKey ? updated : item)),
+      );
+      notify(
+        nextEnabled
+          ? `${updated.displayName} activated across Guest & Staff portals for this hotel.`
+          : `${updated.displayName} hidden across Guest & Staff portals for this hotel.`,
+      );
+    } catch (err: unknown) {
+      notify(err instanceof Error ? err.message : 'Failed to toggle service.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const activeCount = services.filter((s) => s.effectiveEnabled).length;
+  const pausedCount = services.length - activeCount;
+
+  return (
+    <div className="space-y-5">
+      <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-5 sm:p-6 shadow-xl">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-500 dark:text-amber-300 shrink-0">
+              <Sliders className="h-5 w-5" />
+            </span>
+            <div>
+              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                Services &amp; Cross-Role Module Control
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-mist-400 mt-0.5">
+                Toggling a service here instantly enables or hides its mapped tabs across Front Desk, Supervisors, Task Fulfillers, and Guest Portal for this hotel only.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadServices()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+            <span>Refresh Matrix</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
+          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-4">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400">
+              Permitted By Platform
+            </span>
+            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+              {services.length}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
+              Active In Hotel
+            </span>
+            <p className="text-2xl font-black text-emerald-600 dark:text-emerald-300 mt-1">
+              {activeCount}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
+              Paused By GM
+            </span>
+            <p className="text-2xl font-black text-amber-600 dark:text-amber-300 mt-1">
+              {pausedCount}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-semibold text-rose-400">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-12 text-center text-xs text-slate-400">
+          <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-amber-400" />
+          Loading hotel service entitlements...
+        </div>
+      ) : services.length === 0 ? (
+        <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-10 text-center space-y-2">
+          <Lock className="w-6 h-6 text-slate-400 mx-auto" />
+          <p className="text-sm font-bold text-slate-700 dark:text-white">
+            No Services Assigned Yet
+          </p>
+          <p className="text-xs text-slate-500 dark:text-mist-400 max-w-md mx-auto">
+            All platform services are either globally disabled or not currently assigned to this property by the Super Admin.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+          {services.map((svc) => {
+            const active = svc.effectiveEnabled;
+            return (
+              <div
+                key={svc.serviceKey}
+                className={cn(
+                  'rounded-2xl border p-5 transition-all space-y-3',
+                  active
+                    ? 'bg-white dark:bg-ink-900/80 border-slate-200 dark:border-white/10 shadow-md'
+                    : 'bg-slate-100/70 dark:bg-white/[0.02] border-slate-200/80 dark:border-white/5 opacity-80',
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-base font-bold text-slate-900 dark:text-white">
+                        {svc.displayName}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-600 dark:text-amber-300 border border-amber-500/25">
+                        {svc.category}
+                      </span>
+                      <span
+                        className={cn(
+                          'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                          active
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
+                            : 'bg-slate-500/15 text-slate-500 dark:text-mist-400 border-slate-500/25',
+                        )}
+                      >
+                        {active ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <Layers className="h-3 w-3" />
+                        )}
+                        <span>{active ? 'Live Across Portals' : 'Hidden From Portals'}</span>
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-mist-400 mt-1">
+                      {svc.description}
+                    </p>
+                  </div>
+
+                  <ServiceToggleSwitch
+                    checked={svc.gmEnabled}
+                    loading={busyKey === svc.serviceKey}
+                    onChange={(next) => void handleToggle(svc, next)}
+                    label={`Toggle ${svc.displayName} for ${slug}`}
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 space-y-1.5">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    <ShieldCheck className="h-3 w-3 text-amber-400" />
+                    <span>Linked Modules ({svc.dependencies.length})</span>
+                  </span>
+                  <ServiceDependencyChips dependencies={svc.dependencies} active={active} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

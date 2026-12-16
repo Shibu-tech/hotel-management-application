@@ -230,7 +230,8 @@ export function SupervisorMedicalTherapyTab({
   staffList = [],
   department = 'Wellness',
 }: SupervisorMedicalTherapyTabProps) {
-  const { state, assignDispatcherTask, notify } = useDemo();
+  const { state, currentHotelSlug, assignDispatcherTask, notify } = useDemo();
+  const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
 
   const [activeSubTab, setActiveSubTab] = useState<'medical' | 'therapy'>('medical');
   const [searchQuery, setSearchQuery] = useState('');
@@ -262,13 +263,16 @@ export function SupervisorMedicalTherapyTab({
     });
   }, [wellnessStaff]);
 
-  // Combined tasks pool with guaranteed fallback seed items
+  // Combined tasks pool with fallback seed items only on the default demo hotel
   const allDepartmentTasks = useMemo(() => {
     const fromStore = [
       ...(state.items.department_dispatcher_supervisor ?? []),
       ...(state.items.department_dispatcher ?? []),
       ...tasks,
     ];
+    if (!isDemoHotel) {
+      return fromStore;
+    }
     const seedDefaults = [...SEED_MEDICAL_TASKS, ...SEED_THERAPY_TASKS];
     const merged = seedDefaults.map((s) => {
       const match = fromStore.find((t) => t.id === s.id);
@@ -280,7 +284,7 @@ export function SupervisorMedicalTherapyTab({
       }
     });
     return merged;
-  }, [tasks, state.items]);
+  }, [tasks, state.items, isDemoHotel]);
 
   // Medical Urgencies
   const medicalTasks = useMemo(() => {

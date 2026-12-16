@@ -1,7 +1,5 @@
 'use client';
 
-import { StaffRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
-
 import { Suspense, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -23,6 +21,8 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
+import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { cn } from '@/lib/utils';
@@ -49,6 +49,7 @@ function FulfillerAppContent() {
   const { user } = useAuth();
   const {
     state,
+    currentHotelSlug,
     setPersona,
     setSoundEnabled,
     setTheme,
@@ -103,7 +104,40 @@ function FulfillerAppContent() {
     else if (rawParam.includes('house')) setFallbackDeptKey('housekeeping');
   }, [dbDeptKey, fallbackDeptKey, rawParam]);
 
-  const profile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: user?.hotelSlug || currentHotelSlug || 'grand-adp',
+  });
+  const tasksServiceEnabled =
+    activeDeptKey === 'maintenance'
+      ? isServiceEnabled('MAINTENANCE')
+      : activeDeptKey === 'wellness'
+        ? isServiceEnabled('SPA')
+        : activeDeptKey === 'fnb'
+          ? isServiceEnabled('DINING') || isServiceEnabled('EVENT_CELEBRATION')
+          : isServiceEnabled('ROOM_CELEBRATION');
+
+  useEffect(() => {
+    if (!tasksServiceEnabled && activeTab === 'tasks') {
+      setActiveTab('policies');
+    }
+  }, [tasksServiceEnabled, activeTab]);
+  const profile: FulfillerProfile = user?.fullName
+    ? {
+      ...baseProfile,
+      employeeName: user.fullName,
+      employeeId: user.employeeCode || baseProfile.employeeId,
+      email: user.email || baseProfile.email,
+      departmentName: user.departmentName || baseProfile.departmentName,
+      avatarInitials: user.fullName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || '')
+        .join('') || baseProfile.avatarInitials,
+    }
+    : baseProfile;
 
   // Set persona on mount
   useEffect(() => {
@@ -128,14 +162,26 @@ function FulfillerAppContent() {
     scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeTab, activeDeptKey]);
 
+  const seedItemIds = new Set([
+    ...(seedItems.task_fulfiller ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher ?? []).map((t) => t.id),
+    ...(seedItems.department_dispatcher_supervisor ?? []).map((t) => t.id),
+  ]);
+  const seedNotifIds = new Set((seedNotifications ?? []).map((n) => n.id));
+
+  const isDbBackedDept =
+    activeDeptKey === 'fnb' || activeDeptKey === 'housekeeping' || activeDeptKey === 'maintenance';
+
   const activeTaskCount = tasks.filter(
     (t) =>
+      !(isDbBackedDept && seedItemIds.has(t.id)) &&
       taskMatchesFulfillerDept(t, activeDeptKey) &&
       isTaskAssignedToProfile(t, profile) &&
       (t.status === 'Assigned' || t.status === 'Accepted' || t.status === 'In progress'),
   ).length;
   const notifications = (state.notifications ?? []).filter(
     (n) =>
+      !(isDbBackedDept && seedNotifIds.has(n.id)) &&
       n.roleId === 'task_fulfiller' &&
       (n.department
         ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
@@ -887,11 +933,16 @@ function FulfillerAppContent() {
 
         {/* Scrollable Tab Content Container: Mobile, Tablet & Desktop responsive padding */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-4 pb-6 sm:pb-8 no-scrollbar overscroll-contain">
-          {activeTab === 'tasks' && (
-            <>
-              {user?.departmentName?.toLowerCase().includes('house') && <StaffRoomServiceRequests />}
-              <FulfillerTasksTab profile={profile} />
-            </>
+          {!tasksServiceEnabled && (
+            <div className="mb-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-300 flex items-center gap-2.5">
+              <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>
+                The <strong>{baseProfile.departmentName}</strong> service module is currently disabled for this property. Your task queue is hidden until re-enabled by management.
+              </span>
+            </div>
+          )}
+          {activeTab === 'tasks' && tasksServiceEnabled && (
+            <FulfillerTasksTab profile={profile} serviceEnabled={tasksServiceEnabled} />
           )}
           {activeTab === 'notifications' && (
             <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
@@ -911,8 +962,9 @@ function FulfillerAppContent() {
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#d9cebe]',
           )}
         >
-          <div className="grid grid-cols-4 items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto">
+          <div className={cn('grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto', tasksServiceEnabled ? 'grid-cols-4' : 'grid-cols-3')}>
             {/* My Tasks */}
+            {tasksServiceEnabled && (
             <button
               type="button"
               onClick={() => setActiveTab('tasks')}
@@ -942,6 +994,7 @@ function FulfillerAppContent() {
               </span>
               <span className="text-[9px] leading-tight">Tasks</span>
             </button>
+            )}
 
             {/* Policies */}
             <button

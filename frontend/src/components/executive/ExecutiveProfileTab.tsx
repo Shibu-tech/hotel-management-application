@@ -55,8 +55,6 @@ import type {
 
 interface ExecutiveProfileTabProps {
   initialSubTab?: 'profile' | 'notifications';
-  permissionMode: 'viewer' | 'approver';
-  onTogglePermissionMode: (mode: 'viewer' | 'approver') => void;
   onNavigateTab?: (tabId: string) => void;
   onNavigateToItem?: (notification: InAppNotification) => void;
 }
@@ -316,8 +314,6 @@ function resolveNotificationDetails(notif: InAppNotification, state: any): Resol
 
 export function ExecutiveProfileTab({
   initialSubTab = 'profile',
-  permissionMode,
-  onTogglePermissionMode,
   onNavigateTab,
   onNavigateToItem,
 }: ExecutiveProfileTabProps) {
@@ -514,45 +510,6 @@ export function ExecutiveProfileTab({
                   <li>No self-approval of personal expense reimbursements or personal stay adjustments.</li>
                   <li>All authorizations are committed immutably to the permanent system audit trail.</li>
                 </ul>
-              </div>
-            </div>
-
-            {/* Permission Mode Switcher Demonstration Card */}
-            <div className="p-5 rounded-3xl border border-white/10 bg-white/70 dark:bg-ink-900/80 backdrop-blur-xl shadow-lg space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-sm font-bold text-navy-950 dark:text-white">
-                    Simulate Permission Mode (Viewer vs Approver)
-                  </h4>
-                  <p className="text-xs text-slate-500 dark:text-mist-400">
-                    Toggle between read-only audit inspection and full approval sign-off authority.
-                  </p>
-                </div>
-
-                <div className="flex items-center p-1 rounded-2xl border border-slate-200 dark:border-white/10 bg-black/5 dark:bg-ink-950/80">
-                  <button
-                    type="button"
-                    onClick={() => onTogglePermissionMode('viewer')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                      permissionMode === 'viewer'
-                        ? 'bg-sky-500 text-white shadow-sm'
-                        : 'text-slate-500 hover:text-navy-950 dark:hover:text-white'
-                    }`}
-                  >
-                    Viewer (Read-Only)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTogglePermissionMode('approver')}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
-                      permissionMode === 'approver'
-                        ? 'bg-emerald-500 text-white shadow-sm'
-                        : 'text-slate-500 hover:text-navy-950 dark:hover:text-white'
-                    }`}
-                  >
-                    Approver (Full Access)
-                  </button>
-                </div>
               </div>
             </div>
           </div>

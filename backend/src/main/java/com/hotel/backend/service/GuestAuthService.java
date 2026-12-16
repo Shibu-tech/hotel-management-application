@@ -198,6 +198,9 @@ public class GuestAuthService {
                 .bookingRef(room.getBookingRef())
                 .vip(room.isVip())
                 .redirectUrl(redirectUrl)
+                .folioBalance(room.getFolioBalance())
+                .earlyCheckIn(room.isEarlyCheckIn())
+                .earlyCheckInFee(room.getEarlyCheckInFee())
                 .build();
     }
 }

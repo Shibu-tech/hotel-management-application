@@ -1,0 +1,213 @@
+import { apiFetch } from '@/lib/authApi';
+import type { GuestHistoryEntry, WorkItem } from '@/types/demo';
+
+export interface CreateMaintenanceIssuePayload {
+  roomNumber?: string;
+  category: string;
+  subcategory?: string;
+  title: string;
+  description: string;
+  priority: 'normal' | 'urgent' | 'safety';
+  photoUrl?: string;
+}
+
+export interface BackendMaintenanceIssueDto {
+  id: number;
+  hotelId: number;
+  roomNumber: string;
+  stayRef?: string | null;
+  guestName?: string | null;
+  guestEmail?: string | null;
+  guestPhone?: string | null;
+  issueRef: string;
+  category: string;
+  subcategory?: string | null;
+  title: string;
+  description: string;
+  priority: 'normal' | 'urgent' | 'safety' | string;
+  photoUrl?: string | null;
+  status: string;
+  assigneeId?: number | null;
+  assigneeEmployeeCode?: string | null;
+  assigneeName?: string | null;
+  timelineJson?: string | null;
+  activeForGuest: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function createGuestMaintenanceIssue(
+  payload: CreateMaintenanceIssuePayload,
+): Promise<{ issue: BackendMaintenanceIssueDto | null; status?: number; error?: string }> {
+  try {
+    const res = await apiFetch('/guest-auth/maintenance-issues', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const parsed = (await res.json()) as { message?: string; error?: string };
+        msg = parsed.message || parsed.error || msg;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      return { issue: null, status: res.status, error: msg };
+    }
+    return { issue: await res.json(), status: res.status };
+  } catch (err) {
+    return {
+      issue: null,
+      error: err instanceof Error ? err.message : 'Network error submitting maintenance issue',
+    };
+  }
+}
+
+export async function createHotelMaintenanceIssue(
+  slug: string,
+  payload: CreateMaintenanceIssuePayload,
+): Promise<{ issue: BackendMaintenanceIssueDto | null; status?: number; error?: string }> {
+  try {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/maintenance-issues`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const parsed = (await res.json()) as { message?: string; error?: string };
+        msg = parsed.message || parsed.error || msg;
+      } catch {
+        // Ignore non-JSON error body
+      }
+      return { issue: null, status: res.status, error: msg };
+    }
+    return { issue: await res.json(), status: res.status };
+  } catch (err) {
+    return {
+      issue: null,
+      error: err instanceof Error ? err.message : 'Network error submitting maintenance issue',
+    };
+  }
+}
+
+export async function fetchMyActiveMaintenanceIssues(): Promise<BackendMaintenanceIssueDto[]> {
+  try {
+    const res = await apiFetch('/guest-auth/maintenance-issues', { method: 'GET' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchHotelMaintenanceIssues(
+  slug: string,
+  assignedOnly = false,
+): Promise<BackendMaintenanceIssueDto[]> {
+  try {
+    const res = await apiFetch(
+      `/hotels/${encodeURIComponent(slug)}/maintenance-issues?assignedOnly=${assignedOnly}`,
+      { method: 'GET' },
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function assignHotelMaintenanceIssue(
+  slug: string,
+  issueId: number,
+  assigneeId: number,
+  note?: string,
+): Promise<BackendMaintenanceIssueDto | null> {
+  try {
+    const res = await apiFetch(
+      `/hotels/${encodeURIComponent(slug)}/maintenance-issues/${issueId}/assign`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ assigneeId, note }),
+      },
+    );
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function updateHotelMaintenanceIssueStatus(
+  slug: string,
+  issueId: number,
+  status: string,
+  note?: string,
+): Promise<BackendMaintenanceIssueDto | null> {
+  try {
+    const res = await apiFetch(
+      `/hotels/${encodeURIComponent(slug)}/maintenance-issues/${issueId}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status, note }),
+      },
+    );
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export function mapMaintenanceIssueToWorkItem(issue: BackendMaintenanceIssueDto): WorkItem {
+  let history: GuestHistoryEntry[] = [];
+  if (issue.timelineJson) {
+    try {
+      const parsed = JSON.parse(issue.timelineJson);
+      if (Array.isArray(parsed)) {
+        history = parsed.map((h: { at?: string; status?: string; actor?: string; note?: string }) => ({
+          at: h.at || issue.createdAt,
+          status: h.status || issue.status,
+          actor: h.actor || undefined,
+          note: h.note || undefined,
+        }));
+      }
+    } catch {
+      history = [];
+    }
+  }
+
+  const statusLower = (issue.status || '').toLowerCase();
+  const tone: WorkItem['tone'] =
+    statusLower === 'completed'
+      ? 'success'
+      : statusLower === 'escalated' || issue.priority === 'safety'
+      ? 'danger'
+      : issue.priority === 'urgent' || statusLower === 'unassigned'
+      ? 'warning'
+      : 'info';
+
+  return {
+    id: `db-maint-${issue.id}`,
+    title: issue.title,
+    meta: `Maintenance · ${issue.category} · Room ${issue.roomNumber}`,
+    status: issue.status || 'Unassigned',
+    chip: issue.status || 'Unassigned',
+    tone,
+    room: issue.roomNumber,
+    guest: true,
+    category: 'maintenance',
+    department: 'Maintenance & Engineering',
+    description: issue.description,
+    priority: issue.priority === 'safety' || issue.priority === 'urgent' ? issue.priority : 'normal',
+    photoAttached: Boolean(issue.photoUrl),
+    photoUrl: issue.photoUrl || undefined,
+    ref: issue.issueRef,
+    assignee: issue.assigneeName || undefined,
+    assigneeId: issue.assigneeEmployeeCode || (issue.assigneeId ? String(issue.assigneeId) : undefined),
+    createdAt: issue.createdAt,
+    history,
+  };
+}

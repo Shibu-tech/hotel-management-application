@@ -1,20 +1,26 @@
 package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.*;
+import com.hotel.backend.dto.RoomDndDtos.DndLogDto;
 import com.hotel.backend.service.HotelRoomService;
+import com.hotel.backend.service.RoomDndService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/hotels/{slug}")
 public class HotelRoomController {
 
     private final HotelRoomService hotelRoomService;
+    private final RoomDndService roomDndService;
 
-    public HotelRoomController(HotelRoomService hotelRoomService) {
+    public HotelRoomController(HotelRoomService hotelRoomService, RoomDndService roomDndService) {
         this.hotelRoomService = hotelRoomService;
+        this.roomDndService = roomDndService;
     }
 
     @GetMapping("/rooms")
@@ -25,7 +31,7 @@ public class HotelRoomController {
     }
 
     @PostMapping("/rooms")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<RoomDto> addRoom(
             @PathVariable String slug,
             @RequestBody CreateRoomRequest request) {
@@ -34,7 +40,7 @@ public class HotelRoomController {
     }
 
     @DeleteMapping("/rooms/{roomNo}")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<Void> deleteRoom(
             @PathVariable String slug,
             @PathVariable String roomNo) {
@@ -42,8 +48,25 @@ public class HotelRoomController {
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/floors")
+    @PatchMapping("/rooms/{roomNo}/status")
     @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<RoomDto> updateRoomStatus(
+            @PathVariable String slug,
+            @PathVariable String roomNo,
+            @RequestBody UpdateRoomStatusRequest request) {
+        return ResponseEntity.ok(hotelRoomService.updateRoomStatus(slug, roomNo, request));
+    }
+
+    @GetMapping("/rooms/{roomNo}/dnd")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<List<DndLogDto>> getRoomDndHistory(
+            @PathVariable String slug,
+            @PathVariable String roomNo) {
+        return ResponseEntity.ok(roomDndService.listRoomDndLogsForStaff(slug, roomNo));
+    }
+
+    @PostMapping("/floors")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<FloorDto> addFloor(
             @PathVariable String slug,
             @RequestBody CreateFloorRequest request) {
@@ -52,7 +75,7 @@ public class HotelRoomController {
     }
 
     @DeleteMapping("/floors/{floor}")
-    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    @PreAuthorize("@tenantAuth.canManageInventory(authentication, #slug)")
     public ResponseEntity<Void> deleteFloor(
             @PathVariable String slug,
             @PathVariable Integer floor) {

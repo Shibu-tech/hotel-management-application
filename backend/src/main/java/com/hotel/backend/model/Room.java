@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -43,11 +44,20 @@ public class Room {
     @Column(nullable = false, length = 40)
     private String readiness = "ready"; // ready, dirty, cleaning, inspection_pending, out_of_order
 
+    @Column(name = "maintenance_readiness", nullable = false, length = 40)
+    private String maintenanceReadiness = "ready"; // ready, dirty, cleaning, inspection_pending
+
     @Column(nullable = false)
     private boolean occupied = false;
 
     @Column(nullable = false)
     private boolean dnd = false;
+
+    @Column(name = "dnd_duration", length = 120)
+    private String dndDuration;
+
+    @Column(name = "dnd_instructions", length = 1000)
+    private String dndInstructions;
 
     @Column(name = "badge_status", length = 40)
     private String badgeStatus = "READY";
@@ -96,6 +106,21 @@ public class Room {
 
     @Column(length = 20)
     private String pin;
+
+    @Column(name = "id_doc_type", length = 80)
+    private String idDocType;
+
+    @Column(name = "id_doc_number", length = 100)
+    private String idDocNumber;
+
+    @Column(name = "id_verified", nullable = false)
+    private boolean idVerified = false;
+
+    @Column(name = "early_check_in", nullable = false)
+    private boolean earlyCheckIn = false;
+
+    @Column(name = "early_check_in_fee", nullable = false, precision = 12, scale = 2)
+    private BigDecimal earlyCheckInFee = BigDecimal.ZERO;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -227,11 +252,24 @@ public class Room {
     public String getReadiness() { return readiness; }
     public void setReadiness(String readiness) { this.readiness = readiness; }
 
+    public String getMaintenanceReadiness() { return maintenanceReadiness; }
+    public void setMaintenanceReadiness(String maintenanceReadiness) {
+        this.maintenanceReadiness = (maintenanceReadiness != null && !maintenanceReadiness.isBlank())
+                ? maintenanceReadiness
+                : "ready";
+    }
+
     public boolean isOccupied() { return occupied; }
     public void setOccupied(boolean occupied) { this.occupied = occupied; }
 
     public boolean isDnd() { return dnd; }
     public void setDnd(boolean dnd) { this.dnd = dnd; }
+
+    public String getDndDuration() { return dndDuration; }
+    public void setDndDuration(String dndDuration) { this.dndDuration = dndDuration; }
+
+    public String getDndInstructions() { return dndInstructions; }
+    public void setDndInstructions(String dndInstructions) { this.dndInstructions = dndInstructions; }
 
     public String getBadgeStatus() { return badgeStatus; }
     public void setBadgeStatus(String badgeStatus) { this.badgeStatus = badgeStatus; }
@@ -286,6 +324,21 @@ public class Room {
 
     public String getPin() { return pin; }
     public void setPin(String pin) { this.pin = pin; }
+
+    public String getIdDocType() { return idDocType; }
+    public void setIdDocType(String idDocType) { this.idDocType = idDocType; }
+
+    public String getIdDocNumber() { return idDocNumber; }
+    public void setIdDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; }
+
+    public boolean isIdVerified() { return idVerified; }
+    public void setIdVerified(boolean idVerified) { this.idVerified = idVerified; }
+
+    public boolean isEarlyCheckIn() { return earlyCheckIn; }
+    public void setEarlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; }
+
+    public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
+    public void setEarlyCheckInFee(BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee != null ? earlyCheckInFee : BigDecimal.ZERO; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

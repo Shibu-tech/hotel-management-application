@@ -101,13 +101,19 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/forgot-password").permitAll()
                 // Guest QR Portal passwordless auth (verifies active room stay & HttpOnly hotel_guest_token cookie)
                 .requestMatchers(HttpMethod.POST, "/api/guest-auth/login", "/api/guest-auth/checkout", "/api/guest-auth/logout").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/room-service",
-                        "/api/guest-auth/room-service/catalog", "/api/guest-auth/room-service/folio").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/guest-auth/room-service", "/api/guest-auth/room-service/*/actions").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/room-service/catalog", "/api/guest-auth/room-service/folio", "/api/guest-auth/services", "/api/guest-auth/room-service", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-stream", "/api/guest-auth/request-categories", "/api/guest-auth/dnd").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/guest-auth/room-service", "/api/guest-auth/room-service/*/actions", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-requests/*/reply", "/api/guest-auth/front-desk-requests/*/read", "/api/guest-auth/dnd").permitAll()
+                // Guest Portal reminders & lost-and-found (authenticated inside controllers via HttpOnly hotel_guest_token cookie)
+                .requestMatchers("/api/guest-reminders", "/api/guest-reminders/**").permitAll()
+                .requestMatchers("/api/guest-lost-found", "/api/guest-lost-found/**").permitAll()
                 // Public hotel directory / basic verification endpoints (non-sensitive)
                 .requestMatchers(HttpMethod.GET, "/api/hotels/public-list").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/hotels/*/public").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/public", "/api/hotels/*/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes").permitAll()
+                // MongoDB GridFS image upload (staff or guest verified in controller) and public image retrieval
+                .requestMatchers(HttpMethod.GET, "/api/images/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/images/upload").permitAll()
                 // Platform Admin endpoints strictly protected by ROLE_ADMIN
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // All other endpoints (including /api/auth/me, /logout, /change-password,

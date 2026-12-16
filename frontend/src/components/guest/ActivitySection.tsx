@@ -1,8 +1,8 @@
 'use client';
 
-import { isActiveRoomService, RoomServiceRequestList, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+import { roomServiceStatusLabels, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   ListChecks,
   Clock,
@@ -39,6 +39,13 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import {
+  fetchMyActiveMaintenanceIssues,
+  mapMaintenanceIssueToWorkItem,
+  type BackendMaintenanceIssueDto,
+} from '@/lib/maintenanceIssuesApi';
 import { cn, money, statusTone } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -235,7 +242,7 @@ function getStagesForService(
       let currentStep = 0;
       if (['delivered', 'completed', 'fulfilled'].includes(normStatus)) currentStep = 4;
       else if (['ready for delivery', 'ready', 'out for delivery', 'on the way'].includes(normStatus)) currentStep = 3;
-      else if (['preparation', 'in preparation', 'preparing', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
+      else if (['preparation', 'in preparation', 'preparing', 'preparing in kitchen', 'cooking', 'order confirmed'].includes(normStatus)) currentStep = 2;
       else if (['chef review', 'under review', 'under kitchen review', 'price quoted', 'clarification requested', 'assigned', 'accepted'].includes(normStatus)) currentStep = 1;
       else currentStep = 0;
 
@@ -967,17 +974,108 @@ export function ActivitySection({
     }
   }
 
+  const [dbActiveOrders, setDbActiveOrders] = useState<BackendGuestOrderDto[]>([]);
+  const [dbFrontDeskRequests, setDbFrontDeskRequests] = useState<FrontDeskRequestDto[]>([]);
+  const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loadActiveOrders = () => {
+      fetchMyActiveGuestOrders().then((orders) => {
+        if (active) setDbActiveOrders(orders);
+      });
+      fetchGuestFrontDeskRequests()
+        .then((reqs) => {
+          if (active) setDbFrontDeskRequests(reqs);
+        })
+        .catch(() => {
+          // Ignore when offline demo preview without guest cookie
+        });
+      fetchMyActiveMaintenanceIssues().then((issues) => {
+        if (active) setDbMaintenanceIssues(issues);
+      });
+    };
+    loadActiveOrders();
+    const timer = window.setInterval(loadActiveOrders, 4000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [room]);
+
   const myWorkItems = useMemo(() => {
-    return uniqueItems
+    const dbRefs = new Set(dbActiveOrders.map((ord) => ord.orderRef).filter(Boolean));
+    const maintTitleKeys = new Set(
+      dbMaintenanceIssues.map((iss) => `${iss.roomNumber}::${iss.title}`),
+    );
+    const roomServiceTitleKeys = new Set(
+      (roomService.requests ?? []).map((r) => `${r.roomNumber}::${r.title}`),
+    );
+    const local = uniqueItems
       .filter(
         (i) =>
           i.guest &&
           i.room === room &&
           !i.customDiningId &&
-          !i.compensationRefundId
-      )
-      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
-  }, [uniqueItems, room]);
+          !i.compensationRefundId &&
+          !(i.ref && dbRefs.has(i.ref)) &&
+          !maintTitleKeys.has(`${i.room || ''}::${i.title}`) &&
+          !roomServiceTitleKeys.has(`${i.room || ''}::${i.title}`)
+      );
+    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => ({
+      id: `db-ord-${ord.id}`,
+      title: `Dining order ${ord.orderRef}`,
+      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+      status: ord.status,
+      chip: ord.status,
+      tone:
+        ord.status === 'Rejected' || ord.status === 'Cancelled'
+          ? 'danger'
+          : ord.status === 'Delivered'
+          ? 'success'
+          : 'info',
+      room: ord.roomNumber,
+      guest: true,
+      category: 'room_service',
+      description: ord.notes || undefined,
+      ref: ord.orderRef,
+      createdAt: ord.createdAt,
+      orderedAt: ord.createdAt,
+      amount: Number(ord.finalAmount) || 0,
+    }));
+    const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
+    const fromDbRoomService: WorkItem[] = (roomService.requests ?? []).map((req) => {
+      const labelStatus = roomServiceStatusLabels[req.status] || req.status;
+      return {
+        id: `rs-${req.id}`,
+        title: req.title,
+        meta: `Room Service · ${req.requestedFor} · Room ${req.roomNumber}`,
+        status: labelStatus,
+        chip: labelStatus,
+        tone:
+          req.status === 'CANCELLED' || req.status === 'ESCALATED'
+            ? 'danger'
+            : req.status === 'COMPLETED'
+            ? 'success'
+            : 'info',
+        room: req.roomNumber,
+        guest: true,
+        category: 'housekeeping',
+        description: req.description,
+        ref: req.reference,
+        createdAt: req.createdAt,
+        history: (req.history ?? []).map((h) => ({
+          at: h.at,
+          status: roomServiceStatusLabels[h.status] || h.status,
+          actor: h.actor || undefined,
+          note: h.note || undefined,
+        })),
+      };
+    });
+    return [...fromDbOrders, ...fromDbMaint, ...fromDbRoomService, ...local].sort((a, b) =>
+      (b.createdAt ?? '').localeCompare(a.createdAt ?? ''),
+    );
+  }, [uniqueItems, room, dbActiveOrders, dbMaintenanceIssues, roomService.requests]);
 
   // 4. Reminders
   const myReminders = useMemo(() => {
@@ -996,10 +1094,23 @@ export function ActivitySection({
       .sort((a, b) => (b.submittedAt ?? '').localeCompare(a.submittedAt ?? ''));
   }, [state.guestIncidents, room]);
 
-  // 7. Front Desk Messages
+  // 7. Front Desk Requests / Messages (synced from PostgreSQL)
   const myMessages = useMemo(() => {
-    return (state.frontDeskMessages ?? []).filter((m) => m.room === room);
-  }, [state.frontDeskMessages, room]);
+    return dbFrontDeskRequests.map((req) => ({
+      id: String(req.id),
+      dbId: req.id,
+      ref: req.ref,
+      room: req.roomNumber || room,
+      guestName: req.guestName,
+      bookingRef: req.stayRef || undefined,
+      subject: `${req.category}`,
+      message: `${req.description}${req.preferredDateTime ? `\nPreferred: ${req.preferredDateTime}` : ''}`,
+      status: req.status as GuestFrontDeskMessage['status'],
+      createdAt: req.createdAt ? new Date(req.createdAt).toLocaleString() : 'Recently',
+      replies: req.replies ?? [],
+      feedback: undefined,
+    }));
+  }, [dbFrontDeskRequests, room]);
 
   // 8. Lost & Found reports
   const myLostReports = useMemo(() => {
@@ -1024,7 +1135,6 @@ export function ActivitySection({
   const activeIncidentsCount = myIncidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Closed').length;
 
   const totalActiveCount =
-    (roomService.requests?.filter(isActiveRoomService).length ?? 0) +
     activeWorkCount +
     activeCustomDiningCount +
     activeRefundsCount +
@@ -1091,8 +1201,21 @@ export function ActivitySection({
     showToast(`Request "${title}" cancelled`);
   }
 
-  function handleSendReply(messageId: string) {
+  async function handleSendReply(messageId: string) {
     if (!replyText.trim()) return;
+    const numId = Number(messageId);
+    if (Number.isFinite(numId) && numId > 0) {
+      try {
+        const updated = await replyToGuestFrontDeskRequest(numId, replyText.trim());
+        setDbFrontDeskRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        setReplyMessageId(null);
+        setReplyText('');
+        showToast('Reply dispatched to Front Desk');
+        return;
+      } catch {
+        // fallback below if non-DB
+      }
+    }
     replyGuestMessage(messageId, replyText.trim(), 'guest');
     setReplyMessageId(null);
     setReplyText('');
@@ -1122,7 +1245,6 @@ export function ActivitySection({
   }
 
   const totalSubmittedTasksCount =
-    (roomService.requests?.length ?? 0) +
     myWorkItems.length +
     myCustomDining.length +
     myCompensationRefunds.length +
@@ -1217,7 +1339,7 @@ export function ActivitySection({
                 : 'bg-white/5 text-mist-300 hover:text-white'
             }`}
           >
-            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length + (roomService.requests?.length ?? 0)})
+            Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length})
           </button>
 
           <button
@@ -1295,10 +1417,6 @@ export function ActivitySection({
           </button>
         </div>
       </div>
-
-      {showServices && (roomService.requests?.length !== 0 || roomService.error) && (
-        <RoomServiceRequestList workflow={roomService} activeOnly={activeFilter === 'active'} />
-      )}
 
       {/* Zero State if guest has submitted no activities at all */}
       {totalSubmittedTasksCount === 0 && !roomService.error && (

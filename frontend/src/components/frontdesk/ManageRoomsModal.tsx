@@ -1,31 +1,27 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   X,
   Layers,
-  Building,
   Plus,
   Trash2,
   CheckCircle2,
   AlertCircle,
   Search,
   BedDouble,
-  ShieldAlert,
+  Tag,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
+import {
+  addHotelRoomType,
+  deleteHotelRoomType,
+  fetchHotelRoomTypes,
+  updateHotelRoomTypePrice,
+  type RoomTypeDto,
+} from '@/lib/hotelRoomTypesApi';
 import type { Readiness, CustomRoomSpec } from '@/types/demo';
-
-const ROOM_TYPE_OPTIONS = [
-  { tag: 'KNG', label: 'Grand Deluxe Ocean King' },
-  { tag: 'TWN', label: 'Deluxe Twin' },
-  { tag: 'STE', label: 'Executive Suite' },
-  { tag: 'STE', label: 'Suite' },
-  { tag: 'PRS', label: 'Penthouse Grand Suite' },
-  { tag: 'PRZ', label: 'Presidential Ocean Villa' },
-  { tag: 'SGL', label: 'Standard Single Room' },
-];
 
 interface ManageRoomsModalProps {
   isOpen: boolean;
@@ -33,10 +29,21 @@ interface ManageRoomsModalProps {
   isLight?: boolean;
 }
 
+const inr = (n: number) => `₹${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+const errMsg = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+
+/** Suggest a short room type code from its name, e.g. "Grand Deluxe King" -> "GDK". */
+function suggestCode(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '';
+  const code = words.length === 1 ? words[0].slice(0, 3) : words.map((w) => w[0]).join('').slice(0, 4);
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalProps) {
   const { state, currentHotelSlug, addFloor, removeFloor, addRoom, removeRoom } = useDemo();
 
-  const [activeTab, setActiveTab] = useState<'rooms' | 'floors'>('rooms');
+  const [activeTab, setActiveTab] = useState<'rooms' | 'floors' | 'types'>('rooms');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Add Floor form state
@@ -48,10 +55,21 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
   // Add Room form state
   const [newRoomNo, setNewRoomNo] = useState('');
   const [newRoomFloor, setNewRoomFloor] = useState<string>('');
-  const [newRoomTypeIdx, setNewRoomTypeIdx] = useState('0');
+  const [newRoomTypeTag, setNewRoomTypeTag] = useState('');
   const [newRoomReadiness, setNewRoomReadiness] = useState<Readiness>('ready');
-  const [newRoomOccupied, setNewRoomOccupied] = useState<'vacant' | 'occupied'>('vacant');
   const [roomError, setRoomError] = useState<string | null>(null);
+  const [roomBusy, setRoomBusy] = useState(false);
+
+  // Room types (fixed price per type) — stored on the backend per hotel
+  const [roomTypes, setRoomTypes] = useState<RoomTypeDto[]>([]);
+  const [typesLoading, setTypesLoading] = useState(false);
+  const [newTypeName, setNewTypeName] = useState('');
+  const [newTypeCode, setNewTypeCode] = useState('');
+  const [newTypePrice, setNewTypePrice] = useState('');
+  const [typeError, setTypeError] = useState<string | null>(null);
+  const [typeBusy, setTypeBusy] = useState(false);
+  const [confirmDeleteType, setConfirmDeleteType] = useState<string | null>(null);
+  const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
 
   // Room search / filter in modal
   const [searchFilter, setSearchFilter] = useState('');
@@ -65,12 +83,44 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
     return getComputedRoomsAndFloors(state, undefined, currentHotelSlug);
   }, [state, currentHotelSlug]);
 
+  const loadRoomTypes = useCallback(async () => {
+    if (!currentHotelSlug) {
+      setRoomTypes([]);
+      return;
+    }
+    setTypesLoading(true);
+    try {
+      setRoomTypes(await fetchHotelRoomTypes(currentHotelSlug));
+    } catch (err) {
+      setTypeError(errMsg(err));
+    } finally {
+      setTypesLoading(false);
+    }
+  }, [currentHotelSlug]);
+
+  // Load when opened, and refresh the per-type room counts whenever rooms are added or removed
+  useEffect(() => {
+    if (isOpen) void loadRoomTypes();
+  }, [isOpen, loadRoomTypes, allRooms.length]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 2500);
   };
 
+  const typeByTag = useMemo(() => {
+    const map = new Map<string, RoomTypeDto>();
+    roomTypes.forEach((t) => map.set(t.tag.toUpperCase(), t));
+    return map;
+  }, [roomTypes]);
+
+  const selectedType = roomTypes.find((t) => t.tag === newRoomTypeTag) ?? roomTypes[0];
+
   if (!isOpen) return null;
+
+  const fieldCls = `w-full px-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+    isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
+  }`;
 
   // Handle Add Floor
   const handleAddFloor = (e: React.FormEvent) => {
@@ -103,8 +153,9 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
   };
 
   // Handle Add Room
-  const handleAddRoom = (e: React.FormEvent) => {
+  const handleAddRoom = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (roomBusy) return;
     setRoomError(null);
     const cleanNo = newRoomNo.trim();
     if (!cleanNo) {
@@ -117,31 +168,134 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       return;
     }
 
+    if (!selectedType) {
+      setRoomError('Add a room type first (Room Types tab).');
+      return;
+    }
+
     const selectedFloorNum = newRoomFloor ? parseInt(newRoomFloor, 10) : (floors[0] || 1);
-    const selectedType = ROOM_TYPE_OPTIONS[parseInt(newRoomTypeIdx, 10)] || ROOM_TYPE_OPTIONS[0];
 
     const roomPayload: CustomRoomSpec = {
       no: cleanNo,
       floor: selectedFloorNum,
       typeTag: selectedType.tag,
-      typeFull: selectedType.label,
+      typeFull: selectedType.name,
       readiness: newRoomReadiness,
-      occupied: newRoomOccupied === 'occupied',
-      badgeStatus: newRoomOccupied === 'occupied' ? 'OCCUPIED' : newRoomReadiness === 'out_of_order' ? 'OUT_OF_ORDER' : 'READY',
+      occupied: false,
+      badgeStatus: newRoomReadiness === 'out_of_order' ? 'OUT_OF_ORDER' : 'READY',
     };
 
-    addRoom(roomPayload);
-    showToast(`Room ${cleanNo} (${selectedType.label}) added to Floor ${selectedFloorNum}.`);
-    setNewRoomNo('');
-    setNewRoomReadiness('ready');
-    setNewRoomOccupied('vacant');
+    setRoomBusy(true);
+    try {
+      const res = await addRoom(roomPayload);
+      if (!res.ok) {
+        setRoomError(res.error || 'Failed to save room on backend.');
+        return;
+      }
+      showToast(`Room ${cleanNo} (${selectedType.name}) added to Floor ${selectedFloorNum}.`);
+      setNewRoomNo('');
+      setNewRoomReadiness('ready');
+      await loadRoomTypes();
+    } finally {
+      setRoomBusy(false);
+    }
   };
 
   // Handle Delete Room
-  const handleDeleteRoom = (no: string) => {
-    removeRoom(no);
-    setConfirmDeleteRoom(null);
-    showToast(`Room ${no} removed from inventory.`);
+  const handleDeleteRoom = async (no: string) => {
+    if (roomBusy) return;
+    setRoomBusy(true);
+    try {
+      await removeRoom(no);
+      setConfirmDeleteRoom(null);
+      showToast(`Room ${no} removed from inventory.`);
+      await loadRoomTypes();
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  // Handle Add Room Type
+  const handleAddType = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTypeError(null);
+    if (!currentHotelSlug) {
+      setTypeError('Open a hotel workspace to manage room types.');
+      return;
+    }
+    const name = newTypeName.trim();
+    const code = (newTypeCode.trim() || suggestCode(name)).toUpperCase();
+    const price = Number(newTypePrice);
+    if (name.length < 2) {
+      setTypeError('Enter the room type name.');
+      return;
+    }
+    if (!/^[A-Z0-9]{2,10}$/.test(code)) {
+      setTypeError('Code must be 2-10 letters or digits (e.g. KNG).');
+      return;
+    }
+    if (!Number.isFinite(price) || price <= 0) {
+      setTypeError('Enter a price greater than 0.');
+      return;
+    }
+
+    setTypeBusy(true);
+    try {
+      await addHotelRoomType(currentHotelSlug, { name, tag: code, price });
+      showToast(`Room type "${name}" added at ${inr(price)} / night.`);
+      setNewTypeName('');
+      setNewTypeCode('');
+      setNewTypePrice('');
+      await loadRoomTypes();
+    } catch (err) {
+      setTypeError(errMsg(err));
+    } finally {
+      setTypeBusy(false);
+    }
+  };
+
+  // Handle Delete Room Type
+  const handleDeleteType = async (t: RoomTypeDto) => {
+    if (!currentHotelSlug) return;
+    setTypeError(null);
+    setTypeBusy(true);
+    try {
+      await deleteHotelRoomType(currentHotelSlug, t.tag);
+      setConfirmDeleteType(null);
+      showToast(`Room type "${t.name}" deleted.`);
+      await loadRoomTypes();
+    } catch (err) {
+      setConfirmDeleteType(null);
+      setTypeError(errMsg(err));
+    } finally {
+      setTypeBusy(false);
+    }
+  };
+
+  // Handle Save Price of a Room Type
+  const handleSavePrice = async (t: RoomTypeDto) => {
+    if (!currentHotelSlug) return;
+    setTypeError(null);
+    const price = Number(priceEdits[t.tag]);
+    if (!Number.isFinite(price) || price <= 0) {
+      setTypeError('Enter a price greater than 0.');
+      return;
+    }
+    setTypeBusy(true);
+    try {
+      await updateHotelRoomTypePrice(currentHotelSlug, t.tag, price);
+      setPriceEdits((prev) => {
+        const next = { ...prev };
+        delete next[t.tag];
+        return next;
+      });
+      showToast(`"${t.name}" price set to ${inr(price)} / night.`);
+      await loadRoomTypes();
+    } catch (err) {
+      setTypeError(errMsg(err));
+    } finally {
+      setTypeBusy(false);
+    }
   };
 
   // Filtered rooms in the management list
@@ -150,6 +304,22 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
     const matchesFloor = floorFilter === 'all' || r.floor.toString() === floorFilter;
     return matchesSearch && matchesFloor;
   });
+
+  const tabBtn = (id: 'rooms' | 'floors' | 'types', label: string) => (
+    <button
+      type="button"
+      onClick={() => setActiveTab(id)}
+      className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+        activeTab === id
+          ? 'bg-amber-500 text-white shadow-xs'
+          : isLight
+          ? 'text-slate-600 hover:bg-slate-100'
+          : 'text-slate-400 hover:bg-white/5'
+      }`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
@@ -168,7 +338,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
             </div>
             <div>
               <h2 className="text-base font-bold tracking-tight">Room &amp; Floor Inventory Manager</h2>
-              <p className="text-xs text-slate-400">Add, configure, or remove hotel floors and guest rooms.</p>
+              <p className="text-xs text-slate-400">Add, configure, or remove hotel floors, room types and guest rooms.</p>
             </div>
           </div>
 
@@ -184,32 +354,9 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
         {/* Tab Selector */}
         <div className="px-5 pt-3 pb-2 border-b border-white/5 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('rooms')}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === 'rooms'
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : isLight
-                  ? 'text-slate-600 hover:bg-slate-100'
-                  : 'text-slate-400 hover:bg-white/5'
-              }`}
-            >
-              Rooms ({allRooms.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('floors')}
-              className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === 'floors'
-                  ? 'bg-amber-500 text-white shadow-xs'
-                  : isLight
-                  ? 'text-slate-600 hover:bg-slate-100'
-                  : 'text-slate-400 hover:bg-white/5'
-              }`}
-            >
-              Floors ({floors.length})
-            </button>
+            {tabBtn('rooms', `Rooms (${allRooms.length})`)}
+            {tabBtn('floors', `Floors (${floors.length})`)}
+            {tabBtn('types', `Room Types (${roomTypes.length})`)}
           </div>
 
           <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
@@ -220,7 +367,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
         {/* Body (Scrollable) */}
         <div className="flex-1 overflow-y-auto p-5 space-y-6">
           {/* ========================================================= */}
-          {/* TAB 1: FLOORS MANAGEMENT                                  */}
+          {/* TAB: FLOORS MANAGEMENT                                    */}
           {/* ========================================================= */}
           {activeTab === 'floors' && (
             <div className="space-y-6">
@@ -257,9 +404,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       placeholder="e.g. 6"
                       value={newFloorNumber}
                       onChange={(e) => setNewFloorNumber(e.target.value)}
-                      className={`w-full px-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
+                      className={fieldCls}
                     />
                   </div>
 
@@ -272,9 +417,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       placeholder="e.g. FLOOR 6 or Penthouse"
                       value={newFloorName}
                       onChange={(e) => setNewFloorName(e.target.value)}
-                      className={`w-full px-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
+                      className={fieldCls}
                     />
                   </div>
 
@@ -287,9 +430,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       placeholder="e.g. Sky Terrace Wing"
                       value={newFloorWing}
                       onChange={(e) => setNewFloorWing(e.target.value)}
-                      className={`w-full px-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
+                      className={fieldCls}
                     />
                   </div>
 
@@ -374,7 +515,201 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
           )}
 
           {/* ========================================================= */}
-          {/* TAB 2: ROOMS MANAGEMENT                                   */}
+          {/* TAB: ROOM TYPES (fixed price per type)                    */}
+          {/* ========================================================= */}
+          {activeTab === 'types' && (
+            <div className="space-y-6">
+              <div
+                className={`p-4 rounded-xl border ${
+                  isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10'
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-3">
+                  <Tag className="w-4 h-4 text-amber-500" />
+                  <span className="text-xs font-bold uppercase tracking-wider text-amber-500">
+                    Add New Room Type
+                  </span>
+                </div>
+
+                {typeError && (
+                  <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{typeError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleAddType} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-4">
+                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                      Type Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Deluxe King"
+                      value={newTypeName}
+                      onChange={(e) => setNewTypeName(e.target.value)}
+                      className={fieldCls}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                      Code
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      placeholder={suggestCode(newTypeName) || 'e.g. DLK'}
+                      value={newTypeCode}
+                      onChange={(e) => setNewTypeCode(e.target.value.toUpperCase())}
+                      className={`${fieldCls} font-mono`}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                      Price / Night (₹) *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="1"
+                      required
+                      placeholder="e.g. 7500"
+                      value={newTypePrice}
+                      onChange={(e) => setNewTypePrice(e.target.value)}
+                      className={fieldCls}
+                    />
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <button
+                      type="submit"
+                      disabled={typeBusy}
+                      className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Type</span>
+                    </button>
+                  </div>
+                </form>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Each room type has one fixed price. When a guest is added to a room, that room&apos;s folio starts with its type price.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+                  Current Room Types ({roomTypes.length})
+                </h3>
+
+                {!currentHotelSlug ? (
+                  <p className="text-xs text-slate-400 py-6 text-center">Open a hotel workspace to manage its room types.</p>
+                ) : typesLoading && roomTypes.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-6 text-center">Loading room types...</p>
+                ) : roomTypes.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-6 text-center">No room types yet. Add your first one above.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {roomTypes.map((t) => {
+                      const isConfirming = confirmDeleteType === t.tag;
+                      const edited = priceEdits[t.tag];
+                      const dirty = edited !== undefined && Number(edited) !== t.price;
+                      const priceNotSet = t.price <= 0;
+
+                      return (
+                        <div
+                          key={t.tag}
+                          className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                            isLight ? 'bg-white border-slate-200' : 'bg-white/[0.02] border-white/10'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-semibold text-xs sm:text-sm truncate">{t.name}</span>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/5 text-slate-400 border border-white/5">
+                                {t.tag}
+                              </span>
+                              {priceNotSet && (
+                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/20">
+                                  Price not set
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] text-slate-400">
+                              <strong className="text-amber-500">{t.roomCount}</strong> room{t.roomCount === 1 ? '' : 's'} use this type
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs text-slate-400">₹</span>
+                              <input
+                                type="number"
+                                min={1}
+                                step="1"
+                                aria-label={`Price per night for ${t.name}`}
+                                value={edited ?? (priceNotSet ? '' : String(t.price))}
+                                placeholder="Set price"
+                                onChange={(e) => setPriceEdits((prev) => ({ ...prev, [t.tag]: e.target.value }))}
+                                className={`w-28 px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+                                  isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
+                                }`}
+                              />
+                              <span className="text-[11px] text-slate-400">/ night</span>
+                              {dirty && (
+                                <button
+                                  type="button"
+                                  disabled={typeBusy}
+                                  onClick={() => handleSavePrice(t)}
+                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer disabled:opacity-60"
+                                >
+                                  Save
+                                </button>
+                              )}
+                            </div>
+
+                            {isConfirming ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={typeBusy}
+                                  onClick={() => handleDeleteType(t)}
+                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer disabled:opacity-60"
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteType(null)}
+                                  className="px-2 py-1 rounded-lg text-xs text-slate-400 hover:text-white cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteType(t.tag)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                title={`Delete room type ${t.name}`}
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================= */}
+          {/* TAB: ROOMS MANAGEMENT                                     */}
           {/* ========================================================= */}
           {activeTab === 'rooms' && (
             <div className="space-y-6">
@@ -395,6 +730,19 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{roomError}</span>
+                  </div>
+                )}
+
+                {roomTypes.length === 0 && !typesLoading && (
+                  <div className="mb-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      No room types yet.{' '}
+                      <button type="button" onClick={() => setActiveTab('types')} className="underline font-semibold cursor-pointer">
+                        Add a room type
+                      </button>{' '}
+                      (with its price) before adding rooms.
+                    </span>
                   </div>
                 )}
 
@@ -430,34 +778,34 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       placeholder="e.g. 601"
                       value={newRoomNo}
                       onChange={(e) => setNewRoomNo(e.target.value)}
-                      className={`w-full px-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 font-mono ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
+                      className={`${fieldCls} font-mono`}
                     />
                   </div>
 
                   {/* Room Type */}
-                  <div className="sm:col-span-3">
+                  <div className="sm:col-span-4">
                     <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
                       Room Type *
                     </label>
                     <select
-                      value={newRoomTypeIdx}
-                      onChange={(e) => setNewRoomTypeIdx(e.target.value)}
-                      className={`w-full px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+                      value={selectedType?.tag ?? ''}
+                      onChange={(e) => setNewRoomTypeTag(e.target.value)}
+                      disabled={roomTypes.length === 0}
+                      className={`w-full px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 disabled:opacity-60 ${
                         isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
                       }`}
                     >
-                      {ROOM_TYPE_OPTIONS.map((opt, i) => (
-                        <option key={i} value={i}>
-                          {opt.label} ({opt.tag})
+                      {roomTypes.length === 0 && <option value="">No room types</option>}
+                      {roomTypes.map((opt) => (
+                        <option key={opt.tag} value={opt.tag}>
+                          {opt.name} ({opt.tag}) · {opt.price > 0 ? `${inr(opt.price)}` : 'price not set'}
                         </option>
                       ))}
                     </select>
                   </div>
 
                   {/* Readiness */}
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
                       Readiness
                     </label>
@@ -476,34 +824,24 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                     </select>
                   </div>
 
-                  {/* Occupied */}
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                      Occupancy
-                    </label>
-                    <select
-                      value={newRoomOccupied}
-                      onChange={(e) => setNewRoomOccupied(e.target.value as 'vacant' | 'occupied')}
-                      className={`w-full px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
-                    >
-                      <option value="vacant">Vacant</option>
-                      <option value="occupied">Occupied</option>
-                    </select>
-                  </div>
-
                   {/* Submit Button */}
                   <div className="sm:col-span-1">
                     <button
                       type="submit"
-                      className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 shadow-sm transition-all cursor-pointer flex items-center justify-center"
+                      disabled={roomTypes.length === 0 || roomBusy}
+                      className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 shadow-sm transition-all cursor-pointer flex items-center justify-center disabled:opacity-60 disabled:cursor-not-allowed"
                       title="Add Room"
                     >
                       <Plus className="w-4 h-4" />
                     </button>
                   </div>
                 </form>
+
+                {selectedType && (
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    {selectedType.name} price: <strong className="text-amber-500">{selectedType.price > 0 ? `${inr(selectedType.price)} / night` : 'not set yet'}</strong> (fixed for every room of this type)
+                  </p>
+                )}
               </div>
 
               {/* Rooms List Filter Controls */}
@@ -560,8 +898,8 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                         <th className="py-2.5 px-4">Room #</th>
                         <th className="py-2.5 px-4">Floor</th>
                         <th className="py-2.5 px-4">Type</th>
+                        <th className="py-2.5 px-4">Price / Night</th>
                         <th className="py-2.5 px-4">Status</th>
-                        <th className="py-2.5 px-4">Occupancy</th>
                         <th className="py-2.5 px-4 text-right">Action</th>
                       </tr>
                     </thead>
@@ -575,6 +913,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       ) : (
                         filteredRooms.map((room) => {
                           const isConfirming = confirmDeleteRoom === room.no;
+                          const typePrice = typeByTag.get((room.typeTag || '').toUpperCase())?.price;
 
                           return (
                             <tr
@@ -598,6 +937,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                 </span>
                               </td>
 
+                              <td className="py-2.5 px-4 text-slate-300 tabular-nums">
+                                {typePrice !== undefined && typePrice > 0 ? inr(typePrice) : <span className="text-slate-500">—</span>}
+                              </td>
+
                               <td className="py-2.5 px-4">
                                 <span
                                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
@@ -613,16 +956,6 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                   }`}
                                 >
                                   {room.readiness.toUpperCase()}
-                                </span>
-                              </td>
-
-                              <td className="py-2.5 px-4">
-                                <span
-                                  className={`text-xs ${
-                                    room.occupied ? 'text-amber-400 font-medium' : 'text-slate-400'
-                                  }`}
-                                >
-                                  {room.occupied ? 'Occupied' : 'Vacant'}
                                 </span>
                               </td>
 
@@ -675,7 +1008,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
         >
           <div className="flex items-center gap-2 text-slate-400">
             <span>
-              Total: <strong>{floors.length}</strong> Floors &middot; <strong>{allRooms.length}</strong> Rooms
+              Total: <strong>{floors.length}</strong> Floors &middot; <strong>{allRooms.length}</strong> Rooms &middot; <strong>{roomTypes.length}</strong> Room Types
             </span>
           </div>
 

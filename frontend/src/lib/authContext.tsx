@@ -6,6 +6,7 @@ import {
   type BackendRole,
   changePasswordWithBackend,
   fetchCurrentSession,
+  fetchCurrentSessionStatus,
   isDevQuickAccessEnabled,
   loginWithBackend,
   logoutFromBackend,
@@ -107,7 +108,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * Immediately clears user state if the HttpOnly cookie was cleared or revoked (e.g. logout/back navigation).
    */
   const revalidateSession = useCallback(async () => {
-    const current = await fetchCurrentSession();
+    const { user: current, transientError } = await fetchCurrentSessionStatus();
+    if (transientError) {
+      return null;
+    }
     setUser(current);
     return current;
   }, []);

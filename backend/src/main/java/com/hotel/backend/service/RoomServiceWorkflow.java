@@ -8,13 +8,17 @@ import com.hotel.backend.dto.RoomServiceDtos.Event;
 import com.hotel.backend.dto.RoomServiceDtos.RequestView;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Department;
+import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomServiceRequest;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.Role;
+import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
+import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import jakarta.persistence.EntityManager;
 import org.springframework.security.access.AccessDeniedException;
@@ -33,16 +37,26 @@ public class RoomServiceWorkflow {
     private final RoomServiceRequestRepository requests;
     private final DepartmentRepository departments;
     private final GuestAuthService guestAuth;
+    private final HotelRepository hotels;
     private final RoomRepository rooms;
+    private final UserRepository users;
+    private final FrontDeskNotificationService notificationService;
+    private final FrontDeskRealtimeService realtimeService;
     private final EntityManager entityManager;
     private final RoomServiceCatalog catalog;
 
     public RoomServiceWorkflow(RoomServiceRequestRepository requests, DepartmentRepository departments,
-                               GuestAuthService guestAuth, RoomRepository rooms, EntityManager entityManager, RoomServiceCatalog catalog) {
+                               GuestAuthService guestAuth, HotelRepository hotels, RoomRepository rooms,
+                               UserRepository users, FrontDeskNotificationService notificationService,
+                               FrontDeskRealtimeService realtimeService, EntityManager entityManager, RoomServiceCatalog catalog) {
         this.requests = requests;
         this.departments = departments;
         this.guestAuth = guestAuth;
+        this.hotels = hotels;
         this.rooms = rooms;
+        this.users = users;
+        this.notificationService = notificationService;
+        this.realtimeService = realtimeService;
         this.entityManager = entityManager;
         this.catalog = catalog;
     }
@@ -69,12 +83,35 @@ public class RoomServiceWorkflow {
             throw new IllegalStateException("The price or free allowance changed. Review the updated price before ordering.");
         }
         var item = quote.item().settings();
-        String description = item.description() + (item.specs().isBlank() ? "" : "\n\n" + item.specs());
+        String description = (item.category() == RoomServiceCatalog.Category.CLEANING ? "Cleaning Services:\n" : "") + item.description() + (item.specs().isBlank() ? "" : "\n\n" + item.specs());
         if (input.note() != null && !input.note().isBlank()) description += "\n\nGuest instructions: " + input.note().strip();
         RoomServiceRequest request = new RoomServiceRequest(input.requestId(), guest.getHotelId(), department.getId(),
                 room.getRoomNumber(), room.getBookingRef(), item.name(), description, input.requestedFor().strip());
         request.recordBilling(input.serviceId(), room.getRoomServiceStayId(), day, quote.nextPriceMinor());
-        return view(requests.saveAndFlush(request), null);
+        RoomServiceRequest saved = requests.saveAndFlush(request);
+
+        if (isGuestCleaningRequest(saved) && room.isOccupied()) {
+            room.setReadiness("cleaning");
+            room.setCleaningCategory("guest_request");
+            room.setBadgeStatus(room.isDnd() ? "DND" : "CLEANING");
+            rooms.save(room);
+
+            Hotel hotel = hotels.findById(guest.getHotelId()).orElse(null);
+            if (hotel != null) {
+                notificationService.createNotification(
+                        hotel,
+                        null,
+                        "GUEST_CLEANING",
+                        "Cleaning Requested · Room " + room.getRoomNumber(),
+                        saved.getTitle(),
+                        room.getRoomNumber(),
+                        room.getGuestName(),
+                        "rooms"
+                );
+            }
+            realtimeService.publishHotelEvent(guest.getHotelId(), "CLEANING_REQUESTED", null);
+        }
+        return view(saved, null);
     }
 
     @Transactional(readOnly = true)
@@ -93,7 +130,9 @@ public class RoomServiceWorkflow {
         requireGuestStay(request, guest);
         requireAction(request, null, input);
         request.transition(Status.CANCELLED, "Guest", null);
-        return view(requests.saveAndFlush(request), null);
+        RoomServiceRequest saved = requests.saveAndFlush(request);
+        syncRoomCleaningAfterTerminalChange(saved);
+        return view(saved, null);
     }
 
     @Transactional(readOnly = true)
@@ -125,15 +164,101 @@ public class RoomServiceWorkflow {
         }
         switch (input.action()) {
             case CLAIM -> request.assign(staff.getUserId(), actor);
-            case START -> request.transition(Status.IN_PROGRESS, actor, null);
-            case COMPLETE -> request.transition(Status.COMPLETED, actor, null);
+            case ASSIGN -> {
+                if (input.assigneeId() == null) {
+                    throw new IllegalArgumentException("A registered staff member must be selected for assignment.");
+                }
+                User target = users.findById(input.assigneeId())
+                        .filter(User::isActive)
+                        .filter(u -> u.getHotel() != null && Objects.equals(u.getHotel().getId(), staff.getHotelId()))
+                        .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), request.getDepartmentId()))
+                        .filter(u -> u.getRole() == Role.FULFILLER || u.getRole() == Role.SUPERVISOR)
+                        .orElseThrow(() -> new IllegalArgumentException("Selected staff member is not active in this department."));
+                request.assign(target.getId(), target.getFullName(), actor, note);
+            }
+            case START -> request.transition(Status.IN_PROGRESS, actor, note);
+            case COMPLETE -> request.transition(Status.COMPLETED, actor, note);
             case ESCALATE -> request.transition(Status.ESCALATED, actor, note);
-            case ACKNOWLEDGE -> request.transition(Status.UNDER_REVIEW, actor, null);
+            case ACKNOWLEDGE -> request.transition(Status.UNDER_REVIEW, actor, note);
             case REQUEUE -> request.requeue(actor, note);
             case RESOLVE -> request.transition(Status.COMPLETED, actor, note);
             case CANCEL -> throw new AccessDeniedException("Only the requesting guest can cancel queued work.");
         }
-        return view(requests.saveAndFlush(request), staff);
+        RoomServiceRequest saved = requests.saveAndFlush(request);
+        if (saved.getStatus() == Status.COMPLETED || saved.getStatus() == Status.CANCELLED) {
+            syncRoomCleaningAfterTerminalChange(saved);
+        }
+        return view(saved, staff);
+    }
+
+    private static boolean isCheckoutDeepCleanRequest(String title) {
+        return title != null && title.toLowerCase(Locale.ROOT).contains("check-out deep cleaning");
+    }
+
+    private static boolean isGuestCleaningRequest(RoomServiceRequest request) {
+        String title = request.getTitle();
+        String description = request.getDescription();
+        if (request.getCatalogServiceId() != null) return description.startsWith("Cleaning Services:\n");
+        String titleLower = title == null ? "" : title.toLowerCase(Locale.ROOT);
+        String descLower = description == null ? "" : description.toLowerCase(Locale.ROOT);
+        if (titleLower.contains("check-out deep cleaning")) {
+            return false;
+        }
+        return descLower.contains("cleaning services:")
+                || titleLower.contains("cleaning")
+                || titleLower.contains("room clean")
+                || titleLower.contains("bed making")
+                || titleLower.contains("linen change")
+                || titleLower.contains("turndown")
+                || titleLower.contains("trash collection");
+    }
+
+    private void syncRoomCleaningAfterTerminalChange(RoomServiceRequest completedReq) {
+        if (isCheckoutDeepCleanRequest(completedReq.getTitle())) {
+            if (completedReq.getStatus() != Status.COMPLETED) {
+                return;
+            }
+            Room room = rooms.findOneByHotelIdAndRoomNumber(completedReq.getHotelId(), completedReq.getRoomNumber())
+                    .orElse(null);
+            if (room != null && !room.isOccupied()) {
+                room.setCleaningCategory(null);
+                room.setCleanerAssigned(null);
+                room.setReadiness("ready");
+                room.setBadgeStatus(room.isDnd() ? "DND" : "READY");
+                rooms.save(room);
+                realtimeService.publishHotelEvent(completedReq.getHotelId(), "ROOM_UPDATED", null);
+            }
+            return;
+        }
+        if (!isGuestCleaningRequest(completedReq)) {
+            return;
+        }
+        Room room = rooms.findOneByHotelIdAndRoomNumber(completedReq.getHotelId(), completedReq.getRoomNumber())
+                .orElse(null);
+        if (room == null) {
+            return;
+        }
+        boolean hasGuestCleaningCategory = "guest_request".equalsIgnoreCase(room.getCleaningCategory());
+        boolean isInHouseCleaning = room.isOccupied() && ("cleaning".equalsIgnoreCase(room.getReadiness()) || "dirty".equalsIgnoreCase(room.getReadiness()));
+        if (!hasGuestCleaningCategory && !isInHouseCleaning) {
+            return;
+        }
+        boolean stillHasOpenCleaning = requests
+                .findByHotelIdAndRoomNumberAndStayRefOrderByCreatedAtDesc(
+                        completedReq.getHotelId(), completedReq.getRoomNumber(), completedReq.getStayRef())
+                .stream()
+                .anyMatch(other -> !other.getId().equals(completedReq.getId())
+                        && other.getStatus() != Status.COMPLETED
+                        && other.getStatus() != Status.CANCELLED
+                        && isGuestCleaningRequest(other));
+        if (!stillHasOpenCleaning) {
+            room.setCleaningCategory(null);
+            room.setCleanerAssigned(null);
+            room.setReadiness("ready");
+            room.setBadgeStatus(room.isDnd() ? "DND" : (room.isOccupied() ? "OCCUPIED" : "READY"));
+            rooms.save(room);
+            realtimeService.publishHotelEvent(completedReq.getHotelId(), "ROOM_UPDATED", null);
+        }
     }
 
     private RoomServiceRequest findForUpdate(UUID id, Long hotelId) {
@@ -181,8 +306,11 @@ public class RoomServiceWorkflow {
         }
         if (staff.getRole() == Role.SUPERVISOR) {
             return switch (status) {
-                case ESCALATED -> List.of(Action.ACKNOWLEDGE);
-                case UNDER_REVIEW -> List.of(Action.REQUEUE, Action.RESOLVE);
+                case QUEUED -> List.of(Action.ASSIGN, Action.START, Action.COMPLETE);
+                case ASSIGNED -> List.of(Action.ASSIGN, Action.START, Action.COMPLETE, Action.REQUEUE);
+                case IN_PROGRESS -> List.of(Action.ASSIGN, Action.COMPLETE, Action.ACKNOWLEDGE);
+                case ESCALATED -> List.of(Action.ACKNOWLEDGE, Action.ASSIGN, Action.RESOLVE);
+                case UNDER_REVIEW -> List.of(Action.REQUEUE, Action.RESOLVE, Action.ASSIGN);
                 default -> List.of();
             };
         }
@@ -196,15 +324,47 @@ public class RoomServiceWorkflow {
             return List.of();
         }
         return switch (status) {
-            case ASSIGNED -> List.of(Action.START, Action.ESCALATE);
+            case ASSIGNED -> List.of(Action.START, Action.COMPLETE, Action.ESCALATE);
             case IN_PROGRESS -> List.of(Action.COMPLETE, Action.ESCALATE);
             default -> List.of();
         };
     }
 
-    private static RequestView view(RoomServiceRequest request, AuthenticatedUserPrincipal staff) {
+    private Department resolveDepartment(Long hotelId, String requestedDepartment) {
+        String clean = requestedDepartment == null ? "" : requestedDepartment.trim().toLowerCase(Locale.ROOT);
+        if (!clean.isEmpty()) {
+            List<Department> activeDepts = departments.findByHotelIdAndActiveTrueOrderByNameAsc(hotelId);
+            for (Department dept : activeDepts) {
+                String name = dept.getName() == null ? "" : dept.getName().toLowerCase(Locale.ROOT);
+                if (name.equals(clean)) {
+                    return dept;
+                }
+                if ((clean.contains("maint") || clean.contains("eng")) && (name.contains("maint") || name.contains("eng"))) {
+                    return dept;
+                }
+                if ((clean.contains("food") || clean.contains("bev") || clean.contains("dining"))
+                        && (name.contains("food") || name.contains("bev") || name.contains("dining"))) {
+                    return dept;
+                }
+                if ((clean.contains("spa") || clean.contains("well")) && (name.contains("spa") || name.contains("well"))) {
+                    return dept;
+                }
+                if (clean.contains("house") && name.contains("house")) {
+                    return dept;
+                }
+            }
+        }
+        return departments.findByHotelIdAndNameIgnoreCase(hotelId, "Housekeeping")
+                .filter(Department::isActive)
+                .orElseThrow(() -> new IllegalStateException("Requested service department is unavailable. Please contact Front Desk."));
+    }
+
+    private RequestView view(RoomServiceRequest request, AuthenticatedUserPrincipal staff) {
         boolean guest = staff == null;
         String reference = "RS-" + request.getId().toString().substring(0, 12).toUpperCase(Locale.ROOT);
+        String deptName = departments.findById(request.getDepartmentId())
+                .map(Department::getName)
+                .orElse(null);
         return new RequestView(request.getId(), reference, request.getRoomNumber(), request.getTitle(),
                 request.getDescription(), request.getRequestedFor(), request.getStatus(),
                 guest ? null : request.getAssigneeName(), request.getCreatedAt(), request.getVersion(),
@@ -212,6 +372,8 @@ public class RoomServiceWorkflow {
                         .map(event -> new Event(event.getStatus(), event.getAt(), guest ? null : event.getActor(),
                                 guest ? null : event.getNote()))
                         .toList(),
-                availableActions(request, staff), request.getChargeMinor());
+                availableActions(request, staff),
+                deptName,
+                guest ? null : request.getAssigneeId(), request.getChargeMinor());
     }
 }
