@@ -105,18 +105,18 @@ function FulfillerAppContent() {
   const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
   const profile: FulfillerProfile = user?.fullName
     ? {
-        ...baseProfile,
-        employeeName: user.fullName,
-        employeeId: user.employeeCode || baseProfile.employeeId,
-        email: user.email || baseProfile.email,
-        departmentName: user.departmentName || baseProfile.departmentName,
-        avatarInitials: user.fullName
-          .split(/\s+/)
-          .filter(Boolean)
-          .slice(0, 2)
-          .map((p) => p[0]?.toUpperCase() || '')
-          .join('') || baseProfile.avatarInitials,
-      }
+      ...baseProfile,
+      employeeName: user.fullName,
+      employeeId: user.employeeCode || baseProfile.employeeId,
+      email: user.email || baseProfile.email,
+      departmentName: user.departmentName || baseProfile.departmentName,
+      avatarInitials: user.fullName
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((p) => p[0]?.toUpperCase() || '')
+        .join('') || baseProfile.avatarInitials,
+    }
     : baseProfile;
 
   // Set persona on mount
