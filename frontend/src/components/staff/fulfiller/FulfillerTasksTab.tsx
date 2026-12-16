@@ -37,6 +37,11 @@ import {
   mapMaintenanceIssueToWorkItem,
   type BackendMaintenanceIssueDto,
 } from '@/lib/maintenanceIssuesApi';
+import {
+  listRoomService,
+  actOnRoomService,
+  type RoomServiceRequest,
+} from '@/lib/roomServiceApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
@@ -148,22 +153,39 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const isLight = state.theme === 'light';
 
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
+  const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
 
   useEffect(() => {
-    if (activeProfile.deptKey !== 'maintenance' || !user?.hotelSlug) {
+    if (!user?.hotelSlug) {
       setDbMaintenanceIssues([]);
+      setDbHousekeepingRequests([]);
       return;
     }
     let active = true;
-    const loadDbMaintenance = () => {
-      fetchHotelMaintenanceIssues(user.hotelSlug!, true).then((issues) => {
-        if (active) setDbMaintenanceIssues(issues);
-      });
+    let controller = new AbortController();
+    const loadDbTasks = () => {
+      if (activeProfile.deptKey === 'maintenance') {
+        fetchHotelMaintenanceIssues(user.hotelSlug!, true).then((issues) => {
+          if (active) setDbMaintenanceIssues(issues);
+        });
+      }
+      if (activeProfile.deptKey === 'housekeeping') {
+        controller.abort();
+        controller = new AbortController();
+        listRoomService(user.hotelSlug!, controller.signal)
+          .then((reqs) => {
+            if (active) setDbHousekeepingRequests(reqs);
+          })
+          .catch(() => {
+            // Ignore transient abort or network errors
+          });
+      }
     };
-    loadDbMaintenance();
-    const timer = window.setInterval(loadDbMaintenance, 5000);
+    loadDbTasks();
+    const timer = window.setInterval(loadDbTasks, 5000);
     return () => {
       active = false;
+      controller.abort();
       window.clearInterval(timer);
     };
   }, [activeProfile.deptKey, user?.hotelSlug]);
@@ -171,6 +193,11 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const dbMaintenanceById = useMemo(
     () => new Map(dbMaintenanceIssues.map((r) => [`db-maint-${r.id}`, r])),
     [dbMaintenanceIssues],
+  );
+
+  const dbHousekeepingById = useMemo(
+    () => new Map(dbHousekeepingRequests.map((r) => [r.id, r])),
+    [dbHousekeepingRequests],
   );
 
   const [breakModalOpen, setBreakModalOpen] = useState(false);
@@ -243,14 +270,65 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
   const allDepartmentTasks = useMemo(() => {
     const rawFulfiller = state.items.task_fulfiller ?? [];
     const ddItems = state.items.department_dispatcher ?? [];
+    const mapHkStatus = (st: RoomServiceRequest['status']) => {
+      if (st === 'QUEUED') return 'Unassigned';
+      if (st === 'ASSIGNED') return 'Assigned';
+      if (st === 'IN_PROGRESS') return 'In progress';
+      if (st === 'UNDER_REVIEW') return 'Awaiting inspection';
+      if (st === 'ESCALATED') return 'Escalated';
+      if (st === 'COMPLETED') return 'Completed';
+      if (st === 'CANCELLED') return 'Cancelled';
+      return 'Unassigned';
+    };
+    const dbHkItems: WorkItem[] =
+      activeProfile.deptKey === 'housekeeping'
+        ? dbHousekeepingRequests
+            .filter((req) => req.status !== 'CANCELLED')
+            .filter(
+              (req) =>
+                req.status === 'QUEUED' ||
+                (user?.userId && req.assigneeId === user.userId) ||
+                (req.assignee &&
+                  req.assignee.toLowerCase() === activeProfile.employeeName.toLowerCase()),
+            )
+            .map((req) => ({
+              id: req.id,
+              title: req.title,
+              meta: `Room Service · Room ${req.roomNumber}`,
+              status: mapHkStatus(req.status),
+              chip: mapHkStatus(req.status),
+              tone: req.status === 'COMPLETED' ? 'success' : req.status === 'ESCALATED' ? 'danger' : 'info',
+              room: req.roomNumber,
+              guest: true,
+              category: 'housekeeping',
+              department: 'Housekeeping',
+              description: req.description,
+              ref: req.reference,
+              assignee: req.assignee || undefined,
+              assigneeId:
+                req.status !== 'QUEUED' && ((user?.userId && req.assigneeId === user.userId) || req.assignee)
+                  ? activeProfile.employeeId
+                  : undefined,
+              createdAt: req.createdAt,
+              history: (req.history ?? []).map((h) => ({
+                at: h.at,
+                status: mapHkStatus(h.status),
+                actor: h.actor || undefined,
+                note: h.note || undefined,
+              })),
+            }))
+        : [];
     const dbMaintItems: WorkItem[] =
       activeProfile.deptKey === 'maintenance'
         ? dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem)
         : [];
-    const dbMaintIds = new Set(dbMaintItems.map((t) => t.id));
-    const combined = [...dbMaintItems, ...rawFulfiller.filter((t) => !dbMaintIds.has(t.id)), ...ddItems].filter(
-      (t, i, arr) => arr.findIndex((x) => x.id === t.id) === i,
-    );
+    const dbIds = new Set([...dbMaintItems.map((t) => t.id), ...dbHkItems.map((t) => t.id)]);
+    const combined = [
+      ...dbMaintItems,
+      ...dbHkItems,
+      ...rawFulfiller.filter((t) => !dbIds.has(t.id)),
+      ...ddItems,
+    ].filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
 
     return combined
       .filter((t) => !t.id.startsWith('sup-'))
@@ -259,10 +337,13 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
       .filter((t) => {
         // For Dining & Maintenance, strictly show only tasks assigned to this fulfiller
         const isUnassigned = !isAssignedOnlyDept && isQueueTaskUnassigned(t);
-        const isAssignedToMe = dbMaintIds.has(t.id) || isTaskAssignedToProfile(t, activeProfile);
+        const isAssignedToMe =
+          dbMaintItems.some((m) => m.id === t.id) ||
+          dbHkItems.some((h) => h.id === t.id && h.status !== 'Unassigned') ||
+          isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, dbHousekeepingRequests, user?.userId]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -394,6 +475,18 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
       });
       return;
     }
+    const dbHk = dbHousekeepingById.get(task.id);
+    if (dbHk && user?.hotelSlug) {
+      actOnRoomService(dbHk, 'START', `Accepted & started by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${task.ref || task.title} accepted · Work in progress.`);
+        })
+        .catch(() => {
+          notify('Unable to accept task right now. Refresh and try again.');
+        });
+      return;
+    }
     advance('task_fulfiller', task.id, {
       label: 'Accept',
       next: 'Accepted',
@@ -417,6 +510,18 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
         notify(`${task.ref || task.title} marked In Progress.`);
       });
+      return;
+    }
+    const dbHk = dbHousekeepingById.get(task.id);
+    if (dbHk && user?.hotelSlug) {
+      actOnRoomService(dbHk, 'START', `Started by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${task.ref || task.title} marked In Progress.`);
+        })
+        .catch(() => {
+          notify('Unable to start task right now. Refresh and try again.');
+        });
       return;
     }
     advance('task_fulfiller', task.id, {
@@ -446,6 +551,21 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         }
         notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
       });
+      setPhotoModalTask(null);
+      setPhotoModalPreview(null);
+      setPhotoModalError(null);
+      return;
+    }
+    const dbHk = dbHousekeepingById.get(photoModalTask.id);
+    if (dbHk && user?.hotelSlug) {
+      actOnRoomService(dbHk, 'COMPLETE', `Completed by ${activeProfile.employeeName}`, user.hotelSlug)
+        .then((updated) => {
+          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
+        })
+        .catch(() => {
+          notify('Unable to complete task right now. Refresh and try again.');
+        });
       setPhotoModalTask(null);
       setPhotoModalPreview(null);
       setPhotoModalError(null);
@@ -1029,7 +1149,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             const isAwaitingInspection = task.status === 'Awaiting inspection';
             const isReassignPending = task.status === 'Reassignment requested' || task.reassignPending;
             const isUnassigned = isQueueTaskUnassigned(task);
-            const isAssignedToMe = dbMaintenanceById.has(task.id) || isTaskAssignedToProfile(task, activeProfile);
+            const isAssignedToMe =
+              dbMaintenanceById.has(task.id) ||
+              (dbHousekeepingById.has(task.id) && task.status !== 'Unassigned') ||
+              isTaskAssignedToProfile(task, activeProfile);
             const isUrgent = task.priority === 'urgent' && !isCompleted && !isAwaitingInspection && !isReassignPending;
 
             return (
@@ -1303,6 +1426,20 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         onClick={() => {
                           if (isOnBreak || isOffDuty) {
                             notify('Cannot claim tasks while on break. Switch to On Duty first.');
+                            return;
+                          }
+                          const dbHk = dbHousekeepingById.get(task.id);
+                          if (dbHk && user?.hotelSlug) {
+                            actOnRoomService(dbHk, 'CLAIM', '', user.hotelSlug)
+                              .then((updated) => {
+                                setDbHousekeepingRequests((prev) =>
+                                  prev.map((r) => (r.id === updated.id ? updated : r)),
+                                );
+                                notify(`${task.ref || task.title} claimed · Added to My Tasks.`);
+                              })
+                              .catch(() => {
+                                notify('Unable to claim task right now. Refresh and try again.');
+                              });
                             return;
                           }
                           claimTask(task.id, activeProfile.employeeId, activeProfile.employeeName);
