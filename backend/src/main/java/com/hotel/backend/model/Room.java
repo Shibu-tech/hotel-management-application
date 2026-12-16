@@ -53,6 +53,12 @@ public class Room {
     @Column(nullable = false)
     private boolean dnd = false;
 
+    @Column(name = "dnd_duration", length = 120)
+    private String dndDuration;
+
+    @Column(name = "dnd_instructions", length = 1000)
+    private String dndInstructions;
+
     @Column(name = "badge_status", length = 40)
     private String badgeStatus = "READY";
 
@@ -258,6 +264,12 @@ public class Room {
 
     public boolean isDnd() { return dnd; }
     public void setDnd(boolean dnd) { this.dnd = dnd; }
+
+    public String getDndDuration() { return dndDuration; }
+    public void setDndDuration(String dndDuration) { this.dndDuration = dndDuration; }
+
+    public String getDndInstructions() { return dndInstructions; }
+    public void setDndInstructions(String dndInstructions) { this.dndInstructions = dndInstructions; }
 
     public String getBadgeStatus() { return badgeStatus; }
     public void setBadgeStatus(String badgeStatus) { this.badgeStatus = badgeStatus; }

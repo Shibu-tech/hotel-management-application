@@ -37,6 +37,12 @@ public class Hotel {
     @Column(name = "address", length = 255)
     private String address;
 
+    @Column(name = "fd_categories_seeded", nullable = false)
+    private boolean fdCategoriesSeeded = false;
+
+    @Column(name = "enabled_staff_roles", length = 120)
+    private String enabledStaffRoles = "FRONT_DESK,SUPERVISOR,FULFILLER";
+
     @JsonIgnore
     @OneToMany(mappedBy = "hotel", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<User> users = new ArrayList<>();
@@ -117,6 +123,12 @@ public class Hotel {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public boolean isFdCategoriesSeeded() { return fdCategoriesSeeded; }
+    public void setFdCategoriesSeeded(boolean fdCategoriesSeeded) { this.fdCategoriesSeeded = fdCategoriesSeeded; }
+
+    public String getEnabledStaffRoles() { return enabledStaffRoles; }
+    public void setEnabledStaffRoles(String enabledStaffRoles) { this.enabledStaffRoles = enabledStaffRoles; }
 
     public List<User> getUsers() { return users; }
     public void setUsers(List<User> users) { this.users = users; }

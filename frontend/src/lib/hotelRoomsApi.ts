@@ -31,8 +31,11 @@ export interface CreateRoomPayload {
 }
 
 export interface UpdateRoomStatusPayload {
-  readiness: 'ready' | 'cleaning' | 'dirty' | 'inspection_pending' | 'inspection_failed' | 'out_of_order';
+  readiness?: 'ready' | 'cleaning' | 'dirty' | 'inspection_pending' | 'inspection_failed' | 'out_of_order';
   cleanerAssigned?: string;
+  dnd?: boolean;
+  dndDuration?: string;
+  dndInstructions?: string;
   /** Only used when the room was never saved in the database (seeded demo rooms). */
   floor?: number;
   typeTag?: string;

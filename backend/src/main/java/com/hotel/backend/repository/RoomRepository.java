@@ -20,6 +20,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<Room> findOneByHotelIdAndRoomNumber(Long hotelId, String roomNumber);
 
+    Optional<Room> findByHotelIdAndRoomNumber(Long hotelId, String roomNumber);
+
     boolean existsByHotelAndRoomNumber(Hotel hotel, String roomNumber);
 
     long countByHotel(Hotel hotel);

@@ -1,0 +1,498 @@
+package com.hotel.backend.service;
+
+import com.hotel.backend.dto.CreateGuestReminderRequest;
+import com.hotel.backend.dto.GuestReminderDto;
+import com.hotel.backend.dto.GuestSessionResponse;
+import com.hotel.backend.dto.UpdateGuestReminderRequest;
+import com.hotel.backend.exception.ResourceNotFoundException;
+import com.hotel.backend.model.GuestReminder;
+import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.Room;
+import com.hotel.backend.repository.GuestReminderRepository;
+import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.RoomRepository;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+@Service
+public class GuestReminderService {
+
+    private static final Set<String> VALID_PRIORITIES = Set.of("normal", "urgent", "vip");
+    private static final Set<String> VALID_STATUSES = Set.of("pending", "completed", "dismissed");
+    private static final Set<String> VALID_ALARM_STATES = Set.of("unscheduled", "scheduled", "ringing", "snoozed", "acknowledged", "completed");
+
+    private final GuestReminderRepository reminderRepository;
+    private final HotelRepository hotelRepository;
+    private final RoomRepository roomRepository;
+    private final GuestAuthService guestAuthService;
+
+    public GuestReminderService(
+            GuestReminderRepository reminderRepository,
+            HotelRepository hotelRepository,
+            RoomRepository roomRepository,
+            GuestAuthService guestAuthService) {
+        this.reminderRepository = reminderRepository;
+        this.hotelRepository = hotelRepository;
+        this.roomRepository = roomRepository;
+        this.guestAuthService = guestAuthService;
+    }
+
+    // -------------------------------------------------------------------------
+    // Guest Portal operations (bound to verified HttpOnly hotel_guest_token)
+    // -------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<GuestReminderDto> listForGuest(String guestToken) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = findHotelByIdOrThrow(session.getHotelId());
+
+        return reminderRepository.findByHotelAndRoomNumberOrderByCreatedAtDescIdDesc(hotel, session.getRoomNumber())
+                .stream()
+                .filter(rem -> belongsToGuestStay(rem, session))
+                .map(GuestReminderDto::fromEntity)
+                .toList();
+    }
+
+    @Transactional
+    public GuestReminderDto createForGuest(String guestToken, CreateGuestReminderRequest req) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = findHotelByIdOrThrow(session.getHotelId());
+
+        String title = cleanRequired(req.getTitle(), "Reminder title is required.");
+        TimeFields timeFields = resolveTimeFields(req.getDueDateTime(), req.getDueDate(), req.getDueTime(), "Tomorrow");
+        String dueDateTime = timeFields.dueDateTime();
+        String dueDate = timeFields.dueDate();
+        String dueTime = timeFields.dueTime();
+
+        String notes = cleanOptional(req.getSpecialInstructions());
+        if (notes == null) {
+            notes = cleanOptional(req.getNotes());
+        }
+        String description = cleanOptional(req.getText());
+        if (description == null) {
+            description = dueDateTime != null ? title + " scheduled for " + dueDateTime : title;
+        }
+
+        GuestReminder entity = new GuestReminder();
+        entity.setHotel(hotel);
+        entity.setRoomNumber(session.getRoomNumber());
+        entity.setGuestName(session.getGuestName() != null && !session.getGuestName().isBlank()
+                ? session.getGuestName()
+                : "Guest");
+        entity.setBookingRef(cleanOptional(session.getBookingRef()));
+        entity.setTitle(title);
+        entity.setDescription(description);
+        entity.setSpecialInstructions(notes);
+        entity.setDueDateTime(dueDateTime);
+        entity.setDueDate(dueDate);
+        entity.setDueTime(dueTime);
+        entity.setStatus("pending");
+        entity.setPriority(normalizePriority(req.getPriority()));
+        entity.setCategory(cleanOptional(req.getCategory()) != null ? cleanOptional(req.getCategory()) : "front_desk_guest");
+        entity.setCreatedBy(entity.getGuestName() + " (Guest Portal)");
+        entity.setAssignedTo(cleanOptional(req.getAssignedTo()) != null ? cleanOptional(req.getAssignedTo()) : "Front Desk Team");
+        // Guest requests do NOT auto-start an alarm; Front Desk manually sets the alarm.
+        TimerFields timerFields = resolveTimers(req.getRequestedAtMs(), null, dueDate, dueTime, 0);
+        entity.setLeadMinutes(null);
+        entity.setRequestedAtMs(timerFields.requestedAtMs());
+        entity.setAlertAtMs(null);
+        entity.setCaseRef(cleanOptional(req.getCaseRef()));
+        entity.setAlarmState("unscheduled");
+        entity.setSnoozeCount(0);
+
+        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+    }
+
+    @Transactional
+    public GuestReminderDto updateStatusForGuest(String guestToken, Long id, String rawStatus) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = findHotelByIdOrThrow(session.getHotelId());
+
+        GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
+                .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
+        if (!belongsToGuestStay(entity, session)) {
+            throw new AccessDeniedException("You do not have permission to modify this reminder.");
+        }
+
+        applyStatusUpdate(entity, rawStatus);
+        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+    }
+
+    @Transactional
+    public void deleteForGuest(String guestToken, Long id) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = findHotelByIdOrThrow(session.getHotelId());
+
+        GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
+                .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
+        if (!belongsToGuestStay(entity, session)) {
+            throw new AccessDeniedException("You do not have permission to delete this reminder.");
+        }
+
+        reminderRepository.delete(entity);
+    }
+
+    // -------------------------------------------------------------------------
+    // Front Desk / Hotel Staff operations (protected by @PreAuthorize tenantAuth)
+    // -------------------------------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<GuestReminderDto> listForHotel(String slug) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+        return reminderRepository.findByHotelOrderByCreatedAtDescIdDesc(hotel)
+                .stream()
+                .map(GuestReminderDto::fromEntity)
+                .toList();
+    }
+
+    @Transactional
+    public GuestReminderDto createForHotel(String slug, CreateGuestReminderRequest req) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+        String title = cleanRequired(req.getTitle(), "Reminder title is required.");
+        String roomNo = cleanOptional(req.getRoom()) != null ? cleanOptional(req.getRoom()) : "General";
+
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, roomNo).orElse(null);
+        String guestName = cleanOptional(req.getGuestName());
+        if (guestName == null && room != null && room.isOccupied() && room.getGuestName() != null) {
+            guestName = room.getGuestName();
+        }
+        if (guestName == null) {
+            guestName = "In-House Guest";
+        }
+        String bookingRef = (room != null && room.isOccupied()) ? cleanOptional(room.getBookingRef()) : null;
+
+        TimeFields timeFields = resolveTimeFields(req.getDueDateTime(), req.getDueDate(), req.getDueTime(), "Today");
+        String dueTime = timeFields.dueTime();
+        String dueDate = timeFields.dueDate();
+        String dueDateTime = timeFields.dueDateTime();
+
+        String notes = cleanOptional(req.getSpecialInstructions());
+        if (notes == null) {
+            notes = cleanOptional(req.getNotes());
+        }
+        String description = cleanOptional(req.getText());
+        if (description == null) {
+            description = "Attend to guest service at scheduled time.";
+        }
+
+        GuestReminder entity = new GuestReminder();
+        entity.setHotel(hotel);
+        entity.setRoomNumber(roomNo);
+        entity.setGuestName(guestName);
+        entity.setBookingRef(bookingRef);
+        entity.setTitle(title);
+        entity.setDescription(description);
+        entity.setSpecialInstructions(notes);
+        entity.setDueDate(dueDate);
+        entity.setDueTime(dueTime);
+        entity.setDueDateTime(dueDateTime);
+        entity.setStatus("pending");
+        entity.setPriority(normalizePriority(req.getPriority()));
+        entity.setCategory(cleanOptional(req.getCategory()) != null ? cleanOptional(req.getCategory()) : "front_desk_guest");
+        entity.setCreatedBy("Front Desk Coordinator");
+        entity.setAssignedTo(cleanOptional(req.getAssignedTo()) != null ? cleanOptional(req.getAssignedTo()) : "Front Desk Coordinator");
+        int leadMins = (req.getLeadMinutes() != null && req.getLeadMinutes() >= 0) ? req.getLeadMinutes() : 0;
+        TimerFields timerFields = resolveTimers(req.getRequestedAtMs(), req.getAlertAtMs(), dueDate, dueTime, leadMins);
+        entity.setLeadMinutes(leadMins);
+        entity.setRequestedAtMs(timerFields.requestedAtMs());
+        entity.setAlertAtMs(timerFields.alertAtMs());
+        entity.setCaseRef(cleanOptional(req.getCaseRef()));
+        entity.setAlarmState(timerFields.alertAtMs() != null ? "scheduled" : "unscheduled");
+        entity.setSnoozeCount(0);
+
+        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+    }
+
+    @Transactional
+    public GuestReminderDto updateForHotel(String slug, Long id, UpdateGuestReminderRequest req) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+        GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
+                .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
+
+        if (req.getTitle() != null && !req.getTitle().isBlank()) {
+            entity.setTitle(req.getTitle().trim());
+        }
+        if (req.getText() != null) {
+            entity.setDescription(cleanOptional(req.getText()));
+        }
+        if (req.getRoom() != null && !req.getRoom().isBlank()) {
+            String newRoomNo = req.getRoom().trim();
+            entity.setRoomNumber(newRoomNo);
+            roomRepository.findByHotelAndRoomNumber(hotel, newRoomNo).ifPresent(r -> {
+                if (r.isOccupied()) {
+                    entity.setBookingRef(cleanOptional(r.getBookingRef()));
+                }
+            });
+        }
+        if (req.getGuestName() != null && !req.getGuestName().isBlank()) {
+            entity.setGuestName(req.getGuestName().trim());
+        }
+        if (req.getAssignedTo() != null) {
+            entity.setAssignedTo(cleanOptional(req.getAssignedTo()));
+        }
+        if (req.getDueDate() != null) {
+            String cleanedDate = cleanOptional(req.getDueDate());
+            if (cleanedDate != null && !looksLikeTimeOnly(cleanedDate)) {
+                entity.setDueDate(cleanedDate);
+            }
+        }
+        if (req.getDueTime() != null) {
+            entity.setDueTime(cleanOptional(req.getDueTime()));
+        }
+        if (req.getDueDateTime() != null) {
+            TimeFields updated = resolveTimeFields(
+                    req.getDueDateTime(),
+                    req.getDueDate() != null ? req.getDueDate() : entity.getDueDate(),
+                    req.getDueTime() != null ? req.getDueTime() : entity.getDueTime(),
+                    entity.getDueDate() != null ? entity.getDueDate() : "Today"
+            );
+            entity.setDueDate(updated.dueDate());
+            entity.setDueTime(updated.dueTime());
+            entity.setDueDateTime(updated.dueDateTime());
+        } else if (req.getDueTime() != null && entity.getDueTime() != null) {
+            String day = (entity.getDueDate() != null && !looksLikeTimeOnly(entity.getDueDate()))
+                    ? entity.getDueDate()
+                    : "Today";
+            entity.setDueDate(day);
+            entity.setDueDateTime(day + ", " + entity.getDueTime());
+        }
+        if (req.getPriority() != null) {
+            entity.setPriority(normalizePriority(req.getPriority()));
+        }
+        if (req.getStatus() != null) {
+            applyStatusUpdate(entity, req.getStatus());
+        }
+        if (req.getLeadMinutes() != null && req.getLeadMinutes() >= 0) {
+            entity.setLeadMinutes(req.getLeadMinutes());
+        }
+        if (req.getRequestedAtMs() != null) {
+            entity.setRequestedAtMs(req.getRequestedAtMs());
+        }
+        if (req.getAlertAtMs() != null) {
+            entity.setAlertAtMs(req.getAlertAtMs());
+        } else if (req.getDueDate() != null || req.getDueTime() != null || req.getDueDateTime() != null || req.getLeadMinutes() != null) {
+            int leadMins = entity.getLeadMinutes() != null ? entity.getLeadMinutes() : 0;
+            TimerFields timerFields = resolveTimers(
+                    entity.getRequestedAtMs(),
+                    null,
+                    entity.getDueDate(),
+                    entity.getDueTime(),
+                    leadMins
+            );
+            if (req.getRequestedAtMs() == null && timerFields.requestedAtMs() != null) {
+                entity.setRequestedAtMs(timerFields.requestedAtMs());
+            }
+            if (timerFields.alertAtMs() != null) {
+                entity.setAlertAtMs(timerFields.alertAtMs());
+            }
+        }
+        if (req.getSpecialInstructions() != null) {
+            entity.setSpecialInstructions(cleanOptional(req.getSpecialInstructions()));
+        }
+        if (req.getAlarmState() != null && !req.getAlarmState().isBlank()) {
+            String alarm = req.getAlarmState().trim().toLowerCase();
+            if (!VALID_ALARM_STATES.contains(alarm)) {
+                throw new IllegalArgumentException("Invalid alarm state: " + req.getAlarmState());
+            }
+            entity.setAlarmState(alarm);
+        }
+        if (req.getAlarmFiredAtMs() != null) {
+            entity.setAlarmFiredAtMs(req.getAlarmFiredAtMs());
+        }
+        if (req.getSnoozeCount() != null && req.getSnoozeCount() >= 0) {
+            entity.setSnoozeCount(req.getSnoozeCount());
+        }
+
+        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+    }
+
+    @Transactional
+    public GuestReminderDto updateStatusForHotel(String slug, Long id, String rawStatus) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+        GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
+                .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
+        applyStatusUpdate(entity, rawStatus);
+        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+    }
+
+    @Transactional
+    public void deleteForHotel(String slug, Long id) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+        GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
+                .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
+        reminderRepository.delete(entity);
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers
+    // -------------------------------------------------------------------------
+
+    private boolean belongsToGuestStay(GuestReminder rem, GuestSessionResponse session) {
+        if (rem.getRoomNumber() == null || !rem.getRoomNumber().equalsIgnoreCase(session.getRoomNumber())) {
+            return false;
+        }
+        String remRef = rem.getBookingRef();
+        String sessionRef = session.getBookingRef();
+        if (remRef != null && !remRef.isBlank() && sessionRef != null && !sessionRef.isBlank()) {
+            return remRef.equals(sessionRef);
+        }
+        return true;
+    }
+
+    private void applyStatusUpdate(GuestReminder entity, String rawStatus) {
+        String normalized = normalizeStatus(rawStatus);
+        entity.setStatus(normalized);
+        if ("completed".equals(normalized) || "dismissed".equals(normalized)) {
+            entity.setAlarmState("completed");
+        } else if ("pending".equals(normalized)) {
+            entity.setAlarmState(entity.getAlertAtMs() != null ? "scheduled" : "unscheduled");
+        }
+    }
+
+    private Hotel findHotelByIdOrThrow(Long hotelId) {
+        return hotelRepository.findById(hotelId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
+    }
+
+    private Hotel findHotelBySlugOrThrow(String slug) {
+        if (slug == null || slug.isBlank()) {
+            throw new ResourceNotFoundException("Hotel slug is required.");
+        }
+        return hotelRepository.findBySlug(slug.trim().toLowerCase())
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with slug: " + slug));
+    }
+
+    private String normalizePriority(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "normal";
+        }
+        String p = raw.trim().toLowerCase();
+        if (!VALID_PRIORITIES.contains(p)) {
+            throw new IllegalArgumentException("Invalid priority: " + raw);
+        }
+        return p;
+    }
+
+    private String normalizeStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("Status is required.");
+        }
+        String s = raw.trim().toLowerCase();
+        if (!VALID_STATUSES.contains(s)) {
+            throw new IllegalArgumentException("Invalid reminder status: " + raw);
+        }
+        return s;
+    }
+
+    private String cleanRequired(String value, String message) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(message);
+        }
+        return value.trim();
+    }
+
+    private String cleanOptional(String value) {
+        return (value != null && !value.isBlank()) ? value.trim() : null;
+    }
+
+    private record TimeFields(String dueDate, String dueTime, String dueDateTime) {}
+
+    private TimeFields resolveTimeFields(String rawDueDateTime, String rawDueDate, String rawDueTime, String defaultDay) {
+        String dueDateTime = cleanOptional(rawDueDateTime);
+        String dueDate = cleanOptional(rawDueDate);
+        String dueTime = cleanOptional(rawDueTime);
+
+        if (dueDate != null && looksLikeTimeOnly(dueDate)) {
+            if (dueTime == null) {
+                dueTime = dueDate;
+            }
+            dueDate = null;
+        }
+
+        if (dueDateTime != null && dueDateTime.contains(",")) {
+            String[] parts = dueDateTime.split(",", 2);
+            String prefix = cleanOptional(parts[0]);
+            String suffix = cleanOptional(parts[1]);
+            if (dueDate == null && prefix != null && !looksLikeTimeOnly(prefix)) {
+                dueDate = prefix;
+            }
+            if (dueTime == null && suffix != null) {
+                dueTime = suffix;
+            }
+        } else if (dueDateTime != null && dueTime == null) {
+            dueTime = dueDateTime;
+        }
+
+        if (dueDate == null) {
+            dueDate = defaultDay;
+        }
+        if (dueTime != null && (dueDateTime == null || !dueDateTime.contains(","))) {
+            dueDateTime = dueDate + ", " + dueTime;
+        } else if (dueDateTime == null && dueDate != null) {
+            dueDateTime = dueDate;
+        }
+
+        return new TimeFields(dueDate, dueTime, dueDateTime);
+    }
+
+    private boolean looksLikeTimeOnly(String value) {
+        return value != null && value.trim().matches("^\\d{1,2}:\\d{2}(\\s*(?i)(AM|PM))?$");
+    }
+
+    private static final Pattern TIME_PATTERN = Pattern.compile("(\\d{1,2}):(\\d{2})\\s*(AM|PM)?", Pattern.CASE_INSENSITIVE);
+
+    private record TimerFields(Long requestedAtMs, Long alertAtMs) {}
+
+    private TimerFields resolveTimers(
+            Long rawRequestedAtMs,
+            Long rawAlertAtMs,
+            String dueDate,
+            String dueTime,
+            int leadMinutes) {
+        long leadMs = Math.max(0, leadMinutes) * 60_000L;
+        if (rawRequestedAtMs != null) {
+            long alertMs = rawAlertAtMs != null ? rawAlertAtMs : (rawRequestedAtMs - leadMs);
+            return new TimerFields(rawRequestedAtMs, alertMs);
+        }
+
+        if (dueTime == null || dueTime.isBlank()) {
+            return new TimerFields(null, rawAlertAtMs);
+        }
+
+        Matcher m = TIME_PATTERN.matcher(dueTime.trim());
+        if (!m.find()) {
+            return new TimerFields(null, rawAlertAtMs);
+        }
+
+        int h = Integer.parseInt(m.group(1));
+        int min = Integer.parseInt(m.group(2));
+        String ampm = m.group(3);
+        if (ampm != null) {
+            if ("PM".equalsIgnoreCase(ampm) && h < 12) h += 12;
+            if ("AM".equalsIgnoreCase(ampm) && h == 12) h = 0;
+        }
+        if (h < 0 || h > 23 || min < 0 || min > 59) {
+            return new TimerFields(null, rawAlertAtMs);
+        }
+
+        LocalDate baseDate = LocalDate.now();
+        if (dueDate != null && "tomorrow".equalsIgnoreCase(dueDate.trim())) {
+            baseDate = baseDate.plusDays(1);
+        }
+        long reqMs = baseDate.atTime(LocalTime.of(h, min))
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli();
+        long alertMs = rawAlertAtMs != null ? rawAlertAtMs : (reqMs - leadMs);
+        return new TimerFields(reqMs, alertMs);
+    }
+}

@@ -5,6 +5,8 @@ import com.hotel.backend.dto.CreateGuestIdTypeRequest;
 import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.LoginRequest;
 import com.hotel.backend.dto.MoveStayRequest;
+import com.hotel.backend.dto.RoomDndDtos.UpdateGuestDndRequest;
+import com.hotel.backend.dto.UpdateRoomStatusRequest;
 import com.hotel.backend.dto.UpdateStayContactRequest;
 import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
@@ -15,15 +17,18 @@ import com.hotel.backend.model.RoomType;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.FrontDeskNotificationRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.repository.VipGuestRepository;
 import com.hotel.backend.security.LoginRateLimiter;
 import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -60,6 +65,8 @@ class GuestStayAndQrAuthIntegrationTest {
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private GuestOrderRepository guestOrderRepository;
     @Autowired private VipGuestRepository vipGuestRepository;
+    @Autowired private RoomDndLogRepository roomDndLogRepository;
+    @Autowired private FrontDeskNotificationRepository frontDeskNotificationRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private LoginRateLimiter loginRateLimiter;
 
@@ -73,6 +80,8 @@ class GuestStayAndQrAuthIntegrationTest {
         loginRateLimiter.clearAll();
         vipGuestRepository.deleteAll();
         guestOrderRepository.deleteAll();
+        frontDeskNotificationRepository.deleteAll();
+        roomDndLogRepository.deleteAll();
         roomRepository.deleteAll();
         roomTypeRepository.deleteAll();
         guestIdTypeRepository.deleteAll();
@@ -112,6 +121,21 @@ class GuestStayAndQrAuthIntegrationTest {
                 .hotel(hotelB)
                 .active(true)
                 .build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        vipGuestRepository.deleteAll();
+        guestOrderRepository.deleteAll();
+        frontDeskNotificationRepository.deleteAll();
+        roomDndLogRepository.deleteAll();
+        roomRepository.deleteAll();
+        roomTypeRepository.deleteAll();
+        guestIdTypeRepository.deleteAll();
+        floorRepository.deleteAll();
+        userRepository.deleteAll();
+        departmentRepository.deleteAll();
+        hotelRepository.deleteAll();
     }
 
     private AuthPair signInStaff(String email) throws Exception {
@@ -584,5 +608,231 @@ class GuestStayAndQrAuthIntegrationTest {
                 .andExpect(jsonPath("$.typeFull").value("Skyline Villa"))
                 .andExpect(jsonPath("$.folioBalance").value("₹12000.00"))
                 .andExpect(jsonPath("$.idVerified").value(true));
+
+        // Vacated source Room 401 automatically moves under Required Inspection
+        Room movedFrom = roomRepository.findByHotelAndRoomNumber(hotelA, "401").orElseThrow();
+        assertFalse(movedFrom.isOccupied());
+        assertEquals("inspection_pending", movedFrom.getReadiness());
+        assertEquals("REQUIRED INSPECTION", movedFrom.getBadgeStatus());
+    }
+
+    @Test
+    @DisplayName("Guest Portal DND syncs to DB/FD and checkout clears DND and sets checkout deep clean")
+    void guestDndAndCheckoutCleaningWorkflow() throws Exception {
+        AuthPair fd = signInStaff("fd.a@horizon.test");
+
+        UpsertStayRequest stayReq = new UpsertStayRequest();
+        stayReq.setRoomNumber("305");
+        stayReq.setGuestName("Nikhil Verma");
+        stayReq.setGuestPhone("9811122233");
+        stayReq.setGuestEmail("nikhil@stay.test");
+        stayReq.setCategory("in_house");
+        stayReq.setIdDocType("Passport");
+        stayReq.setIdDocNumber("Z123456");
+
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(stayReq)))
+                .andExpect(status().isOk());
+
+        // Guest logs into QR portal and enables DND
+        MvcResult guestLoginRes = mockMvc.perform(post("/api/guest-auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9811122233"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie guestCookie = guestLoginRes.getResponse().getCookie("hotel_guest_token");
+        Cookie guestXsrf = guestLoginRes.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(guestCookie);
+        assertNotNull(guestXsrf);
+
+        UpdateGuestDndRequest dndOn = new UpdateGuestDndRequest(true, "Until 8:00 AM Tomorrow", "Do not knock before 8 AM");
+        mockMvc.perform(post("/api/guest-auth/dnd")
+                        .cookie(guestCookie, guestXsrf)
+                        .header("X-XSRF-TOKEN", guestXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dndOn)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dnd").value(true))
+                .andExpect(jsonPath("$.duration").value("Until 8:00 AM Tomorrow"));
+
+        mockMvc.perform(get("/api/guest-auth/dnd").cookie(guestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dnd").value(true))
+                .andExpect(jsonPath("$.history.length()").value(1));
+
+        Room dndRoom = roomRepository.findByHotelAndRoomNumber(hotelA, "305").orElseThrow();
+        assertTrue(dndRoom.isDnd());
+        assertEquals("DND", dndRoom.getBadgeStatus());
+        assertFalse(frontDeskNotificationRepository.findByHotelIdAndIsReadFalseOrderByCreatedAtDesc(hotelA.getId()).isEmpty());
+
+        // Occupied room rejects Out of Order and Awaiting Inspection, allows Dirty / Cleaning
+        UpdateRoomStatusRequest invalidOcc = new UpdateRoomStatusRequest();
+        invalidOcc.setReadiness("out_of_order");
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalidOcc)))
+                .andExpect(status().is4xxClientError());
+
+        UpdateRoomStatusRequest occClean = new UpdateRoomStatusRequest();
+        occClean.setReadiness("cleaning");
+        occClean.setDnd(false);
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(occClean)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.badgeStatus").value("CLEANING"));
+
+        // Front Desk clears DND via room status endpoint
+        UpdateRoomStatusRequest clearDnd = new UpdateRoomStatusRequest();
+        clearDnd.setReadiness("ready");
+        clearDnd.setDnd(false);
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(clearDnd)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dnd").value(false));
+
+        // Front Desk checks out stay -> room becomes vacant checkout deep-clean without post_departure
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays/305/check-out")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue()))
+                .andExpect(status().isOk());
+
+        Room checkedOut = roomRepository.findByHotelAndRoomNumber(hotelA, "305").orElseThrow();
+        assertFalse(checkedOut.isOccupied());
+        assertFalse(checkedOut.isDnd());
+        assertEquals("dirty", checkedOut.getReadiness());
+        assertEquals("CLEANING", checkedOut.getBadgeStatus());
+        assertEquals("checkout", checkedOut.getCleaningCategory());
+
+        // Vacant room cycle: DND blocked -> Ready -> Awaiting Inspection -> Out of Order -> Ready
+        UpdateRoomStatusRequest vacantDnd = new UpdateRoomStatusRequest();
+        vacantDnd.setDnd(true);
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(vacantDnd)))
+                .andExpect(status().is4xxClientError());
+
+        UpdateRoomStatusRequest makeReady = new UpdateRoomStatusRequest();
+        makeReady.setReadiness("ready");
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(makeReady)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.badgeStatus").value("READY"));
+
+        // Ready & Vacant cannot jump straight to Out of Order; must move to Awaiting Inspection first
+        UpdateRoomStatusRequest jumpOoo = new UpdateRoomStatusRequest();
+        jumpOoo.setReadiness("out_of_order");
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(jumpOoo)))
+                .andExpect(status().is4xxClientError());
+
+        UpdateRoomStatusRequest awaitingInsp = new UpdateRoomStatusRequest();
+        awaitingInsp.setReadiness("inspection_pending");
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(awaitingInsp)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.badgeStatus").value("REQUIRED INSPECTION"));
+
+        // Front Desk activates DND after re-occupying or Guest turns off DND -> synced cleanly
+        UpsertStayRequest reOcc = new UpsertStayRequest();
+        reOcc.setRoomNumber("305");
+        reOcc.setGuestName("Nikhil Verma");
+        reOcc.setGuestPhone("9811122233");
+        reOcc.setCategory("in_house");
+        reOcc.setIdDocType("Passport");
+        reOcc.setIdDocNumber("Z123456");
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(reOcc)))
+                .andExpect(status().isOk());
+
+        MvcResult reLoginRes = mockMvc.perform(post("/api/guest-auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9811122233"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        Cookie reGuestCookie = reLoginRes.getResponse().getCookie("hotel_guest_token");
+        Cookie reGuestXsrf = reLoginRes.getResponse().getCookie("XSRF-TOKEN");
+
+        UpdateRoomStatusRequest fdSetDnd = new UpdateRoomStatusRequest();
+        fdSetDnd.setDnd(true);
+        fdSetDnd.setDndDuration("Set by Front Desk");
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fdSetDnd)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dnd").value(true))
+                .andExpect(jsonPath("$.badgeStatus").value("DND"));
+
+        // Guest Portal sees FD-set DND active, then Guest turns it off -> FD room clears DND
+        mockMvc.perform(get("/api/guest-auth/dnd").cookie(reGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dnd").value(true));
+
+        UpdateGuestDndRequest guestDndOff = new UpdateGuestDndRequest(false, "Manual release", "");
+        mockMvc.perform(post("/api/guest-auth/dnd")
+                        .cookie(reGuestCookie, reGuestXsrf)
+                        .header("X-XSRF-TOKEN", reGuestXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(guestDndOff)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dnd").value(false));
+
+        Room afterGuestDndOff = roomRepository.findByHotelAndRoomNumber(hotelA, "305").orElseThrow();
+        assertFalse(afterGuestDndOff.isDnd());
+        assertEquals("OCCUPIED", afterGuestDndOff.getBadgeStatus());
+
+        // Checkout clears for Out of Order -> Ready check below
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays/305/check-out")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue()))
+                .andExpect(status().isOk());
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(awaitingInsp)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(jumpOoo)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.badgeStatus").value("OUT_OF_ORDER"));
+
+        mockMvc.perform(patch("/api/hotels/grand-horizon/rooms/305/status")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(makeReady)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.badgeStatus").value("READY"));
     }
 }

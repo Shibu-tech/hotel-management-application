@@ -55,6 +55,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_email VARCHAR(150)");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(40)");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS address VARCHAR(255)");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS fd_categories_seeded BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS enabled_staff_roles VARCHAR(120) DEFAULT 'FRONT_DESK,SUPERVISOR,FULFILLER'");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS departments (
@@ -136,8 +138,27 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in BOOLEAN NOT NULL DEFAULT FALSE");
                 st.execute(
                         "ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0");
-                st.execute(
-                        "ALTER TABLE rooms ADD COLUMN IF NOT EXISTS maintenance_readiness VARCHAR(40) NOT NULL DEFAULT 'ready'");
+                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_duration VARCHAR(120)");
+                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_instructions VARCHAR(1000)");
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS room_dnd_logs (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80),
+                            guest_name VARCHAR(120),
+                            active BOOLEAN NOT NULL,
+                            duration VARCHAR(120),
+                            instructions VARCHAR(1000),
+                            updated_by VARCHAR(120) NOT NULL,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_room_dnd_log_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_dnd_log_hotel_room ON room_dnd_logs (hotel_id, room_number, created_at)");
+                st.execute("UPDATE rooms SET cleaning_category = 'checkout' WHERE cleaning_category = 'post_departure'");
+                st.execute("UPDATE rooms SET cleaning_category = NULL, cleaner_assigned = NULL WHERE (occupied = TRUE OR LOWER(readiness) = 'ready') AND cleaning_category IN ('post_departure', 'checkout')");
+                st.execute("UPDATE rooms SET cleaning_category = NULL, cleaner_assigned = NULL WHERE occupied = FALSE AND cleaning_category = 'guest_request'");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_requests (
@@ -309,9 +330,191 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_vip_guests_hotel_status ON vip_guests (hotel_id, status)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_vip_guests_hotel_room ON vip_guests (hotel_id, room_number)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_vip_guests_stay_ref ON vip_guests (hotel_id, stay_ref)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS front_desk_request_categories (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            name VARCHAR(100) NOT NULL,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_fd_req_cat_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_fd_req_cat_hotel_name UNIQUE (hotel_id, name)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_fd_req_cat_hotel ON front_desk_request_categories (hotel_id)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS front_desk_requests (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            request_ref VARCHAR(40) NOT NULL,
+                            room_number VARCHAR(40),
+                            stay_ref VARCHAR(80),
+                            guest_name VARCHAR(120) NOT NULL,
+                            guest_phone VARCHAR(60),
+                            guest_email VARCHAR(160),
+                            source VARCHAR(32) NOT NULL DEFAULT 'GUEST_PORTAL',
+                            category VARCHAR(100) NOT NULL,
+                            preferred_date_time VARCHAR(120),
+                            description VARCHAR(4000) NOT NULL,
+                            additional_instructions VARCHAR(1000),
+                            attachments_json TEXT,
+                            status VARCHAR(32) NOT NULL DEFAULT 'Submitted',
+                            routed_to VARCHAR(100),
+                            assignee_name VARCHAR(120),
+                            sla_window VARCHAR(80),
+                            routing_instructions VARCHAR(1000),
+                            resolution_notes VARCHAR(2000),
+                            escalation_reason VARCHAR(1000),
+                            history_json TEXT,
+                            replies_json TEXT,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_fd_req_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_fd_req_hotel_created ON front_desk_requests (hotel_id, created_at)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_fd_req_stay ON front_desk_requests (hotel_id, room_number, stay_ref)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_fd_req_ref ON front_desk_requests (hotel_id, request_ref)");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS last_reply_sender VARCHAR(24)");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS fd_unread BOOLEAN NOT NULL DEFAULT TRUE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS guest_unread BOOLEAN NOT NULL DEFAULT FALSE");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS front_desk_notifications (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            request_id BIGINT,
+                            category VARCHAR(48) NOT NULL DEFAULT 'GENERAL',
+                            title VARCHAR(200) NOT NULL,
+                            message VARCHAR(2000) NOT NULL,
+                            room_number VARCHAR(40),
+                            guest_name VARCHAR(120),
+                            action_tab VARCHAR(40) NOT NULL DEFAULT 'requests',
+                            is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_fd_notif_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_fd_notif_hotel_unread ON front_desk_notifications (hotel_id, is_read, created_at)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_fd_notif_req ON front_desk_notifications (hotel_id, request_id)");
+
+                // Guest Reminders & Lost & Found tables
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS guest_reminders (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            guest_name VARCHAR(120) NOT NULL,
+                            booking_ref VARCHAR(80),
+                            title VARCHAR(160) NOT NULL,
+                            description VARCHAR(1000),
+                            special_instructions VARCHAR(1000),
+                            due_date VARCHAR(60),
+                            due_time VARCHAR(60),
+                            due_date_time VARCHAR(120),
+                            status VARCHAR(30) NOT NULL DEFAULT 'pending',
+                            priority VARCHAR(30) NOT NULL DEFAULT 'normal',
+                            category VARCHAR(60),
+                            created_by VARCHAR(120),
+                            assigned_to VARCHAR(120),
+                            lead_minutes INTEGER DEFAULT 15,
+                            requested_at_ms BIGINT,
+                            alert_at_ms BIGINT,
+                            case_ref VARCHAR(60),
+                            alarm_state VARCHAR(30) DEFAULT 'scheduled',
+                            alarm_fired_at_ms BIGINT,
+                            snooze_count INTEGER DEFAULT 0,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_guest_reminders_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("ALTER TABLE guest_reminders ADD COLUMN IF NOT EXISTS requested_at_ms BIGINT");
+                st.execute("ALTER TABLE guest_reminders ADD COLUMN IF NOT EXISTS alert_at_ms BIGINT");
+                st.execute("ALTER TABLE guest_reminders ADD COLUMN IF NOT EXISTS alarm_fired_at_ms BIGINT");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_reminder_hotel ON guest_reminders (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_reminder_hotel_room ON guest_reminders (hotel_id, room_number)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_reminder_status ON guest_reminders (hotel_id, status)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS lost_found_items (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            name VARCHAR(200) NOT NULL,
+                            category VARCHAR(80) NOT NULL DEFAULT 'Other',
+                            found_location VARCHAR(200) NOT NULL,
+                            found_date VARCHAR(80) NOT NULL,
+                            sensitive BOOLEAN NOT NULL DEFAULT FALSE,
+                            photo TEXT,
+                            logged_by VARCHAR(120) DEFAULT 'Front Desk',
+                            lifecycle_status VARCHAR(60) NOT NULL DEFAULT 'Logged / Published',
+                            claimed BOOLEAN NOT NULL DEFAULT FALSE,
+                            claimed_room VARCHAR(40),
+                            claimed_by_name VARCHAR(120),
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_lost_found_items_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_lf_items_hotel ON lost_found_items (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_lf_items_sensitive ON lost_found_items (hotel_id, sensitive)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS lost_found_claims (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            item_id BIGINT NOT NULL,
+                            item_name VARCHAR(200) NOT NULL,
+                            guest_name VARCHAR(120) NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            booking_ref VARCHAR(80),
+                            claim_ref VARCHAR(60),
+                            claim_message VARCHAR(1000),
+                            claimed_date VARCHAR(80) NOT NULL,
+                            status VARCHAR(40) NOT NULL DEFAULT 'pending_verification',
+                            id_type VARCHAR(120) DEFAULT 'Room Key & Photo ID Verification',
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_lf_claims_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT fk_lf_claims_item FOREIGN KEY (item_id) REFERENCES lost_found_items (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_lf_claims_hotel ON lost_found_claims (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_lf_claims_item ON lost_found_claims (item_id)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS guest_lost_reports (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            ref VARCHAR(60) NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            guest_name VARCHAR(120) NOT NULL,
+                            guest_phone VARCHAR(60),
+                            booking_ref VARCHAR(80),
+                            item_name VARCHAR(200) NOT NULL,
+                            category VARCHAR(80) NOT NULL DEFAULT 'Other Items',
+                            description VARCHAR(1200) NOT NULL,
+                            date_lost VARCHAR(80),
+                            time_lost VARCHAR(60),
+                            last_location VARCHAR(200),
+                            photo_url TEXT,
+                            additional_info VARCHAR(1000),
+                            status VARCHAR(40) NOT NULL DEFAULT 'Reported',
+                            submitted_at VARCHAR(80) NOT NULL,
+                            staff_notes VARCHAR(1000),
+                            matched_found_item_id BIGINT,
+                            history_json TEXT,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_guest_lost_reports_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_lost_reports_hotel ON guest_lost_reports (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_lost_reports_hotel_room ON guest_lost_reports (hotel_id, room_number)");
             }
             backfillActiveStayDurationsAndFolios(conn);
-            log.info("Verified PostgreSQL schema migrations and stay folio backfill for room_types, guest_id_types, rooms, room_service_requests, room_service_events, dishes, guest_orders, and vip_guests.");
+            log.info("Verified PostgreSQL schema migrations and stay folio backfill for room_types, guest_id_types, rooms, room_service_requests, room_service_events, dishes, guest_orders, vip_guests, front_desk_requests, and front_desk_notifications.");
         } catch (Exception ex) {
             log.warn("Could not apply PostgreSQL schema bootstrap automatically: {}", ex.getMessage());
         }
