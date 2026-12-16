@@ -547,7 +547,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         user.hotelSlug,
         dbIssue.id,
         'Awaiting inspection',
-        `Repair completed by ${activeProfile.employeeName}. Require Inspection.`,
+        `Repair completed by ${activeProfile.employeeName}. Submitted for inspection by Supervisor ${activeProfile.supervisorName}.`,
       ).then((updated) => {
         if (!updated) {
           notify('Unable to submit repair for inspection right now. Refresh and try again.');
@@ -557,7 +557,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         if (selectedTask?.id === photoModalTask.id) {
           setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
         }
-        notify(`${photoModalTask.ref || photoModalTask.title} submitted for Supervisor inspection.`);
+        notify(`${photoModalTask.ref || photoModalTask.title} submitted for inspection by Supervisor ${activeProfile.supervisorName}.`);
       });
       setPhotoModalTask(null);
       setPhotoModalPreview(null);
