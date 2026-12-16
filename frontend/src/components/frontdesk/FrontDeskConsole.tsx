@@ -633,7 +633,7 @@ export function FrontDeskConsole({
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [tab, isZoomed, visibleTabs.length, counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
+  }, [tab, isZoomed, visibleTabs.length, visibleTabs.map((t) => t.id).join(','), counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (visibleTabs.length === 0) return;
@@ -768,7 +768,22 @@ export function FrontDeskConsole({
           {/* 2. Numeric Overview KPI Row (hidden when zoomed in) */}
           {!isZoomed && (
             <div className="hidden lg:block relative z-30 shrink-0 mb-2 sm:mb-2.5">
-              <div className="fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+              <div
+                className={cn(
+                  'fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5',
+                  kpis.length <= 1
+                    ? 'sm:grid-cols-1 xl:grid-cols-1'
+                    : kpis.length === 2
+                      ? 'sm:grid-cols-2 xl:grid-cols-2'
+                      : kpis.length === 3
+                        ? 'sm:grid-cols-3 xl:grid-cols-3'
+                        : kpis.length === 4
+                          ? 'sm:grid-cols-2 xl:grid-cols-4'
+                          : kpis.length === 5
+                            ? 'sm:grid-cols-3 xl:grid-cols-5'
+                            : 'sm:grid-cols-3 xl:grid-cols-6',
+                )}
+              >
                 {kpis.map((k, i) => {
                   const Icon = k.icon;
                   return (
@@ -832,8 +847,8 @@ export function FrontDeskConsole({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => handleNavigate(t.id)}
                       className={cn(
-                        'fd-tab shrink-0 transition-colors',
-                        selected ? 'text-white bg-white/10 lg:bg-transparent' : 'text-mist-300'
+                        'fd-tab flex-1 justify-center transition-colors',
+                        selected ? 'text-white' : 'text-mist-300'
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" aria-hidden />
@@ -936,7 +951,7 @@ export function FrontDeskConsole({
         {!isZoomed && (
           <aside
             aria-label="Recent activity"
-            className="hidden lg:flex w-[300px] xl:w-[340px] shrink-0 min-h-0 flex-col"
+            className="hidden lg:flex w-[235px] xl:w-[255px] shrink-0 min-h-0 flex-col"
           >
             <div className="panel h-full flex flex-col min-h-0 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">

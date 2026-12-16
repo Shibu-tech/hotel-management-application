@@ -97,12 +97,13 @@
 .fd-tabs {
   position: relative;
   display: flex;
-  gap: 0.35rem;
+  width: 100%;
+  gap: 0.45rem;
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
-  padding: 6px 10px 8px 10px;
+  padding: 6px;
   border-radius: 0.85rem;
   border: 1px solid rgb(var(--white) / 0.1);
   background: rgb(var(--white) / 0.04);
@@ -130,9 +131,9 @@
 .fd-tab-pill {
   position: absolute;
   top: 6px;
-  bottom: 8px;
+  bottom: 6px;
   left: 0;
-  border-radius: 0.65rem;
+  border-radius: 0.85rem;
   background: linear-gradient(135deg, rgb(var(--a) / 0.26), rgb(var(--b) / 0.18));
   border: 1px solid rgb(var(--a) / 0.5);
   box-shadow: 0 10px 28px -14px rgb(var(--a) / 0.8);
@@ -145,22 +146,30 @@
   position: relative;
   z-index: 1;
   display: inline-flex;
-  flex: none;
+  flex: 1 1 0%;
+  min-width: max-content;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: center;
+  gap: 0.4rem;
   white-space: nowrap;
-  padding: 6px 12px;
-  border-radius: 0.65rem;
+  padding: 7px 14px;
+  border-radius: 0.85rem;
+  border: 1px solid rgb(var(--white) / 0.08);
+  background: rgb(var(--white) / 0.03);
   font-size: 13px;
   font-weight: 600;
   color: rgb(var(--mist-300));
-  transition: color 0.2s ease;
+  transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
 }
 .fd-tab:hover {
   color: rgb(var(--white));
+  border-color: rgb(var(--white) / 0.18);
+  background: rgb(var(--white) / 0.06);
 }
 .fd-tab[aria-selected='true'] {
   color: rgb(var(--white));
+  border-color: transparent;
+  background: transparent;
 }
 .fd-tab-count {
   min-width: 1.35rem;
@@ -324,9 +333,15 @@
   border-color: rgba(234, 213, 220, 0.7);
   box-shadow: 0 2px 8px -2px rgba(1, 31, 75, 0.05);
 }
+:root[data-theme='light'] .fd-tab {
+  border-color: rgba(1, 31, 75, 0.08);
+  background: rgba(1, 31, 75, 0.025);
+}
 :root[data-theme='light'] .fd-tab[aria-selected='true'] {
   color: #011f4b;
   font-weight: 700;
+  border-color: transparent;
+  background: transparent;
 }
 :root[data-theme='light'] .fd-tab:hover {
   color: #03396c;
