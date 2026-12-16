@@ -322,6 +322,11 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
       activeProfile.deptKey === 'maintenance'
         ? dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem)
         : [];
+    const isDbOnlyHk = activeProfile.deptKey === 'housekeeping' && Boolean(user?.hotelSlug);
+    if (isDbOnlyHk) {
+      return dbHkItems;
+    }
+
     const dbIds = new Set([...dbMaintItems.map((t) => t.id), ...dbHkItems.map((t) => t.id)]);
     const combined = [
       ...dbMaintItems,
@@ -330,9 +335,11 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
       ...ddItems,
     ].filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
 
+    const excludeSeed = isAssignedOnlyDept || activeProfile.deptKey === 'housekeeping';
+
     return combined
       .filter((t) => !t.id.startsWith('sup-'))
-      .filter((t) => !(isAssignedOnlyDept && seedItemIds.has(t.id)))
+      .filter((t) => !(excludeSeed && seedItemIds.has(t.id)))
       .filter((t) => taskMatchesFulfillerDept(t, activeProfile.deptKey))
       .filter((t) => {
         // For Dining & Maintenance, strictly show only tasks assigned to this fulfiller
@@ -343,7 +350,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, dbHousekeepingRequests, user?.userId]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, dbHousekeepingRequests, user?.userId, user?.hotelSlug]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
