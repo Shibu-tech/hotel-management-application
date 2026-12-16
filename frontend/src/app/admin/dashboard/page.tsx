@@ -28,6 +28,7 @@ import {
   KeyRound,
   Phone,
   MapPin,
+  Sliders,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
@@ -35,6 +36,10 @@ import { apiFetch, ApiError, parseApiJson } from '@/lib/authApi';
 import { useAuth } from '@/lib/authContext';
 import { downloadHotelQrCode, copyHotelLoginUrl, fetchHotelQrDestinationUrl, LIVE_PUBLIC_PORTAL_URL } from '@/lib/hotelQrApi';
 import { HotelQrImage } from '@/components/shared/HotelQrImage';
+import {
+  AdminGlobalKillSwitchPanel,
+  HotelServiceAssignmentModal,
+} from '@/components/admin/AdminServiceControlSection';
 
 interface HotelRecord {
   id: number;
@@ -93,6 +98,9 @@ function AdminDashboardContent() {
   const [qrDestinationUrl, setQrDestinationUrl] = useState('');
   const [copiedQrUrl, setCopiedQrUrl] = useState(false);
 
+  // Per-Hotel Service Assignment Modal State
+  const [servicesModalHotel, setServicesModalHotel] = useState<HotelRecord | null>(null);
+
   // One-time Initial/Reset Credentials Modal
   const [credentialNotice, setCredentialNotice] = useState<OneTimeCredentialNotice | null>(null);
   const [copiedPass, setCopiedPass] = useState(false);
@@ -107,7 +115,7 @@ function AdminDashboardContent() {
   const [gmEmail, setGmEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  const showToast = (msg: string) => setToastMessage(msg);
+  const showToast = useCallback((msg: string) => setToastMessage(msg), []);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -593,6 +601,16 @@ function AdminDashboardContent() {
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <button
                             type="button"
+                            onClick={() => setServicesModalHotel(hotel)}
+                            title="Assign Allowed Services"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-500/30 hover:border-emerald-400/60 text-emerald-400 hover:bg-emerald-500/15 text-[11px] font-semibold cursor-pointer"
+                          >
+                            <Sliders className="w-3.5 h-3.5" />
+                            <span>Services</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => openQrModal(hotel)}
                             title="View Property QR"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-500/30 hover:border-amber-400/60 text-amber-400 hover:bg-amber-500/15 text-[11px] font-semibold cursor-pointer"
@@ -648,6 +666,9 @@ function AdminDashboardContent() {
             </table>
           </div>
         </div>
+
+        {/* Global Service Kill-Switches */}
+        <AdminGlobalKillSwitchPanel isLight={isLight} onNotify={showToast} />
 
         {/* Property QR Scanners Section */}
         {!isLoading && filteredHotels.length > 0 && (
@@ -1133,6 +1154,16 @@ function AdminDashboardContent() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Per-Hotel Service Entitlements Modal */}
+      {servicesModalHotel && (
+        <HotelServiceAssignmentModal
+          hotel={servicesModalHotel}
+          isLight={isLight}
+          onClose={() => setServicesModalHotel(null)}
+          onNotify={showToast}
+        />
       )}
 
       {toastMessage && (

@@ -28,9 +28,12 @@ import { money } from '@/lib/utils';
 import { GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import type { FolioLine } from '@/types/demo';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
   const { state, disputeFolioCharge, expressCheckout } = useDemo();
+  const { isServiceEnabled } = useGuestPortalServices();
+  const diningEnabled = isServiceEnabled('DINING');
 
   const [disputeLine, setDisputeLine] = useState<FolioLine | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
@@ -51,12 +54,17 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
           setLiveSession(res.session);
         }
       });
-      fetchMyActiveGuestOrders().then((orders) => {
-        if (active) {
-          setDbOrders(orders);
-          setDbLoaded(true);
-        }
-      });
+      if (diningEnabled) {
+        fetchMyActiveGuestOrders().then((orders) => {
+          if (active) {
+            setDbOrders(orders);
+            setDbLoaded(true);
+          }
+        });
+      } else {
+        setDbOrders([]);
+        setDbLoaded(true);
+      }
     };
     syncFolioData();
     const timer = window.setInterval(syncFolioData, 5000);
@@ -64,7 +72,7 @@ export function MyFolioSubtab({ room, guestName }: GuestTabProps) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [room]);
+  }, [room, diningEnabled]);
 
   const stay = (state.frontDesk?.stays ?? []).find((s) => s.room === room);
   const storeLines = state.folios?.[room] ?? [];

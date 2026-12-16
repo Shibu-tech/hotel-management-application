@@ -40,6 +40,7 @@ import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
 import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 interface PendingTimelineItem {
   id: string;
@@ -119,9 +120,19 @@ export function HomeDashboard({
     createGuestReminder,
   } = useDemo();
 
+  const { isServiceEnabled } = useGuestPortalServices();
+  const diningEnabled = isServiceEnabled('DINING');
+  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
+  const maintenanceEnabled = isServiceEnabled('MAINTENANCE');
+  const frontDeskEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
+  const remindersEnabled = isServiceEnabled('REMINDER');
+  const lostFoundEnabled = isServiceEnabled('LOST_AND_FOUND');
+  const dndEnabled = isServiceEnabled('DND');
+  const eventsEnabled = isServiceEnabled('EVENT_CELEBRATION');
+
   const prefs = state.guestPreferences?.[room];
-  const guestDnd = useGuestDndSync(room, 'Until 12:00 PM Tomorrow');
-  const isDndActive = guestDnd.isDndActive;
+  const guestDnd = useGuestDndSync(room, 'Until 12:00 PM Tomorrow', { enabled: dndEnabled });
+  const isDndActive = dndEnabled && guestDnd.isDndActive;
 
   // Front Desk Emergency Broadcast (Default active, dismissed upon guest acknowledgement)
   const { alert: emergencyAlert, isBroadcastActive, isAcknowledged, acknowledge } = useEmergencyBroadcast();
@@ -240,16 +251,24 @@ export function HomeDashboard({
   useEffect(() => {
     let active = true;
     const syncOrders = () => {
-      fetchMyActiveGuestOrders().then((orders) => {
-        if (active) setDbActiveOrders(orders);
-      });
-      fetchGuestFrontDeskRequests()
-        .then((reqs) => {
-          if (active) setDbFrontDeskRequests(reqs);
-        })
-        .catch(() => {
-          // Ignore when offline preview without guest session
+      if (diningEnabled) {
+        fetchMyActiveGuestOrders().then((orders) => {
+          if (active) setDbActiveOrders(orders);
         });
+      } else {
+        setDbActiveOrders([]);
+      }
+      if (frontDeskEnabled) {
+        fetchGuestFrontDeskRequests()
+          .then((reqs) => {
+            if (active) setDbFrontDeskRequests(reqs);
+          })
+          .catch(() => {
+            // Ignore when offline preview without guest session
+          });
+      } else {
+        setDbFrontDeskRequests([]);
+      }
     };
     syncOrders();
     const timer = window.setInterval(syncOrders, 4000);
@@ -257,7 +276,7 @@ export function HomeDashboard({
       active = false;
       window.clearInterval(timer);
     };
-  }, [room]);
+  }, [room, diningEnabled, frontDeskEnabled]);
 
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
@@ -528,6 +547,7 @@ export function HomeDashboard({
         {/* 6 Essential Quick Services in a 2-Column Mobile Grid (3 rows x 2 cols on mobile, 6 cols on desktop) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 lg:gap-4">
           {/* 1. Dining */}
+          {diningEnabled && (
           <button
             data-tour="tour-quick-dining"
             type="button"
@@ -552,8 +572,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 2. Room Service */}
+          {roomServiceEnabled && (
           <button
             data-tour="tour-quick-room-service"
             type="button"
@@ -577,8 +599,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 3. Maintenance */}
+          {maintenanceEnabled && (
           <button
             data-tour="tour-quick-maintenance"
             type="button"
@@ -602,8 +626,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 4. Front Desk */}
+          {frontDeskEnabled && (
           <button
             data-tour="tour-front-desk"
             type="button"
@@ -627,8 +653,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 5. Reminders */}
+          {remindersEnabled && (
           <button
             type="button"
             onClick={() => setReminderSheetOpen(true)}
@@ -651,8 +679,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 6. Lost & Found */}
+          {lostFoundEnabled && (
           <button
             type="button"
             onClick={() => onNavigate('lost_found')}
@@ -675,6 +705,7 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
         </div>
       </section>
 
@@ -1223,7 +1254,7 @@ export function HomeDashboard({
       )}
 
       {/* FLOATING ACTION: PLAN AN EVENT */}
-      {state.eventsConfig?.enabled !== false && (
+      {eventsEnabled && state.eventsConfig?.enabled !== false && (
         <button
           type="button"
           onClick={() => onNavigate('services', 'events_celebrations')}

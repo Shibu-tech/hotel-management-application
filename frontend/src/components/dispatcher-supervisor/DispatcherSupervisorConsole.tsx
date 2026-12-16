@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
@@ -134,6 +135,24 @@ export function DispatcherSupervisorConsole() {
     return null;
   })();
   const currentDept: DispatcherDepartment = dbAssignedDept || state.activeDispatcherDept || 'Housekeeping';
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: currentHotelSlug || 'grand-adp',
+  });
+  const diningServiceOn = isServiceEnabled('DINING');
+  const eventsServiceOn = isServiceEnabled('EVENT_CELEBRATION');
+  const roomServiceOn = isServiceEnabled('ROOM_CELEBRATION');
+  const maintenanceServiceOn = isServiceEnabled('MAINTENANCE');
+  const spaServiceOn = isServiceEnabled('SPA');
+
+  const deptPrimaryServiceOn =
+    currentDept === 'Wellness'
+      ? spaServiceOn
+      : currentDept === 'Maintenance & Engineering'
+        ? maintenanceServiceOn
+        : currentDept === 'Food & Beverages'
+          ? diningServiceOn || eventsServiceOn
+          : roomServiceOn;
 
   useEffect(() => {
     if (dbAssignedDept) {
@@ -236,18 +255,24 @@ export function DispatcherSupervisorConsole() {
         .catch(() => {
           // Ignore transient fetch errors
         });
-      fetchAllHotelOrders(currentHotelSlug).then((orders) => {
-        if (active) setDbOrders(orders);
-      });
-      if (currentDept === 'Maintenance & Engineering') {
+      if (diningServiceOn) {
+        fetchAllHotelOrders(currentHotelSlug).then((orders) => {
+          if (active) setDbOrders(orders);
+        });
+      } else {
+        setDbOrders([]);
+      }
+      if (currentDept === 'Maintenance & Engineering' && maintenanceServiceOn) {
         fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
           if (active) setDbMaintenanceIssues(issues);
         });
+      } else if (currentDept === 'Maintenance & Engineering') {
+        setDbMaintenanceIssues([]);
       }
       fetchHotelInventory(currentHotelSlug).then((inv) => {
         if (active && inv?.allRooms) setDbRooms(inv.allRooms);
       });
-      if (currentDept === 'Housekeeping') {
+      if (currentDept === 'Housekeeping' && roomServiceOn) {
         listRoomService(currentHotelSlug, controller.signal)
           .then((reqs) => {
             if (active) setDbHousekeepingRequests(reqs);
@@ -255,6 +280,8 @@ export function DispatcherSupervisorConsole() {
           .catch(() => {
             // Ignore transient abort or network errors
           });
+      } else if (currentDept === 'Housekeeping') {
+        setDbHousekeepingRequests([]);
       }
     };
     loadSupervisorBackendData();
@@ -264,7 +291,7 @@ export function DispatcherSupervisorConsole() {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [currentHotelSlug, currentDept]);
+  }, [currentHotelSlug, currentDept, diningServiceOn, maintenanceServiceOn, roomServiceOn]);
 
   const seedItemIds = useMemo(
     () =>
@@ -748,14 +775,18 @@ export function DispatcherSupervisorConsole() {
       shortLabel: 'Overview',
       icon: LayoutDashboard,
     },
-    {
-      id: 'queue',
-      label: 'Task',
-      shortLabel: 'Task',
-      icon: Layers,
-      badge: unassignedCount > 0 ? unassignedCount : undefined,
-      badgeTone: 'warning',
-    },
+    ...(deptPrimaryServiceOn
+      ? [
+          {
+            id: 'queue' as DispatcherSupervisorTab,
+            label: 'Task',
+            shortLabel: 'Task',
+            icon: Layers,
+            badge: unassignedCount > 0 ? unassignedCount : undefined,
+            badgeTone: 'warning' as const,
+          },
+        ]
+      : []),
     {
       id: 'workload',
       label: 'Team',
@@ -782,7 +813,7 @@ export function DispatcherSupervisorConsole() {
           },
         ]
       : []),
-    ...(currentDept === 'Wellness'
+    ...(currentDept === 'Wellness' && spaServiceOn
       ? [
           {
             id: 'medical_therapy' as DispatcherSupervisorTab,
@@ -794,7 +825,7 @@ export function DispatcherSupervisorConsole() {
           },
         ]
       : []),
-    ...(currentDept === 'Food & Beverages'
+    ...(currentDept === 'Food & Beverages' && diningServiceOn
       ? [
           {
             id: 'menu_orders' as DispatcherSupervisorTab,
@@ -829,6 +860,16 @@ export function DispatcherSupervisorConsole() {
 
 
   ];
+
+  useEffect(() => {
+    if (!deptPrimaryServiceOn && activeTab === 'queue') {
+      setActiveTab('overview');
+    } else if ((!spaServiceOn || currentDept !== 'Wellness') && activeTab === 'medical_therapy') {
+      setActiveTab('overview');
+    } else if ((!diningServiceOn || currentDept !== 'Food & Beverages') && activeTab === 'menu_orders') {
+      setActiveTab('overview');
+    }
+  }, [activeTab, deptPrimaryServiceOn, spaServiceOn, diningServiceOn, currentDept]);
 
   return (
     <div className="w-full pb-16">
@@ -920,6 +961,15 @@ export function DispatcherSupervisorConsole() {
 
         {/* Dynamic Tab Content Area */}
         <div className="flex-1 min-w-0 w-full space-y-6">
+          {!deptPrimaryServiceOn && (
+            <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 flex items-center gap-3 text-xs text-amber-200">
+              <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>
+                The primary service module for <strong>{currentDept}</strong> is currently disabled for this property by management. Linked queues and guest-facing options remain hidden until re-enabled.
+              </span>
+            </div>
+          )}
+
           {activeTab === 'overview' && (
             <DispatcherSupervisorOverviewTab
               activeDept={currentDept}
@@ -932,8 +982,8 @@ export function DispatcherSupervisorConsole() {
             />
           )}
 
-          {currentDept === 'Housekeeping' && activeTab === 'blockers' && <StaffRoomServiceRequests escalationsOnly />}
-          {activeTab === 'queue' && (
+          {currentDept === 'Housekeeping' && roomServiceOn && activeTab === 'blockers' && <StaffRoomServiceRequests escalationsOnly />}
+          {activeTab === 'queue' && deptPrimaryServiceOn && (
             <DispatcherQueueTab
               tasks={allTasks}
               activeDept={currentDept}
@@ -958,7 +1008,7 @@ export function DispatcherSupervisorConsole() {
             />
           )}
 
-          {activeTab === 'medical_therapy' && (
+          {activeTab === 'medical_therapy' && spaServiceOn && (
             <SupervisorMedicalTherapyTab
               tasks={allTasks}
               staffList={staffList}
@@ -966,7 +1016,7 @@ export function DispatcherSupervisorConsole() {
             />
           )}
 
-          {activeTab === 'menu_orders' && <DispatcherMenuOrdersTab />}
+          {activeTab === 'menu_orders' && diningServiceOn && <DispatcherMenuOrdersTab />}
 
           {activeTab === 'workload' && <DispatcherWorkloadTab staffList={staffList} department={currentDept} tasks={allTasks} />}
 

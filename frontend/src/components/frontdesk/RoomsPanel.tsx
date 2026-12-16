@@ -38,6 +38,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/frontdesk/Modal';
 import { useDemo } from '@/lib/store';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors, isScheduledForToday } from '@/lib/inventoryRooms';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
@@ -115,6 +116,12 @@ export interface RoomTileData {
 
 export function RoomsPanel({ canManageInventory = false }: { canManageInventory?: boolean } = {}) {
   const { state, currentHotelSlug, fdAction, notify } = useDemo();
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: currentHotelSlug || 'grand-adp',
+  });
+  const dndEnabled = isServiceEnabled('DND');
+  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<number | 'all'>('all');
@@ -135,6 +142,18 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const [drawerDbOrdersLoaded, setDrawerDbOrdersLoaded] = useState(false);
   const [drawerLiveFolioBalance, setDrawerLiveFolioBalance] = useState<string | null>(null);
   const [drawerEarlyCheckInFee, setDrawerEarlyCheckInFee] = useState<number>(0);
+
+  useEffect(() => {
+    if (!dndEnabled && activeStatusFilter === 'dnd') {
+      setActiveStatusFilter('all');
+    }
+  }, [dndEnabled, activeStatusFilter]);
+
+  useEffect(() => {
+    if (!roomServiceEnabled && cleaningSubfilter === 'guest_request') {
+      setCleaningSubfilter('all');
+    }
+  }, [roomServiceEnabled, cleaningSubfilter]);
 
   useEffect(() => {
     if (!drawerRoomNo || !currentHotelSlug) {
@@ -455,7 +474,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             { id: 'inspection', label: 'Inspection', count: counts.inspection, icon: ShieldCheck, tone: 'text-slate-300' },
             { id: 'checkin', label: 'Check-In', count: counts.checkin, icon: LogIn, tone: 'text-cyan-300' },
             { id: 'checkout', label: 'Check-Out', count: counts.checkout, icon: LogOut, tone: 'text-amber-300' },
-            { id: 'dnd', label: 'DND', count: counts.dnd, icon: MoonStar, tone: 'text-rose-400' },
+            ...(dndEnabled
+              ? [{ id: 'dnd', label: 'DND', count: counts.dnd, icon: MoonStar, tone: 'text-rose-400' }]
+              : []),
           ].map((item) => {
             const Icon = item.icon;
             const isSelected = activeStatusFilter === item.id;
@@ -560,7 +581,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               { id: 'inspection', label: 'Required Inspection', count: counts.inspection, icon: ShieldCheck, tone: 'text-slate-300' },
               { id: 'checkin', label: 'Check-In', count: counts.checkin, icon: LogIn, tone: 'text-cyan-300' },
               { id: 'checkout', label: 'Check-Out', count: counts.checkout, icon: LogOut, tone: 'text-amber-300' },
-              { id: 'dnd', label: 'DND', count: counts.dnd, icon: MoonStar, tone: 'text-rose-400' },
+              ...(dndEnabled
+                ? [{ id: 'dnd', label: 'DND', count: counts.dnd, icon: MoonStar, tone: 'text-rose-400' }]
+                : []),
             ].map((item) => {
               const Icon = item.icon;
               const isSelected = activeStatusFilter === item.id;
@@ -676,7 +699,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">Cleaning Subfilters:</span>
             {([
               { id: 'all', label: 'All Cleaning' },
-              { id: 'guest_request', label: 'On Guest Request' },
+              ...(roomServiceEnabled ? [{ id: 'guest_request' as CleaningSubfilter, label: 'On Guest Request' }] : []),
               { id: 'checkout', label: 'Check-Out (Deep Cleaning)' },
             ] as { id: CleaningSubfilter; label: string }[]).map((sf) => (
               <button
@@ -872,7 +895,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                       ? [
                           { value: 'Occupied', label: 'Occupied (Guest In-House)' },
                           { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                          { value: 'DND', label: 'DND (Do Not Disturb)' },
+                          ...(dndEnabled ? [{ value: 'DND', label: 'DND (Do Not Disturb)' }] : []),
                         ]
                       : drawerRoom.readiness === 'out_of_order'
                         ? [

@@ -160,6 +160,54 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("UPDATE rooms SET cleaning_category = NULL, cleaner_assigned = NULL WHERE (occupied = TRUE OR LOWER(readiness) = 'ready') AND cleaning_category IN ('post_departure', 'checkout')");
                 st.execute("UPDATE rooms SET cleaning_category = NULL, cleaner_assigned = NULL WHERE occupied = FALSE AND cleaning_category = 'guest_request'");
 
+                // V10 hierarchical multi-tenant service visibility tables
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS platform_services (
+                            service_key VARCHAR(64) PRIMARY KEY,
+                            display_name VARCHAR(120) NOT NULL,
+                            description VARCHAR(500),
+                            category VARCHAR(60) NOT NULL DEFAULT 'Operations',
+                            sort_order INTEGER NOT NULL DEFAULT 0,
+                            globally_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                            updated_by VARCHAR(150),
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                        )
+                        """);
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS hotel_service_permissions (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            service_key VARCHAR(64) NOT NULL,
+                            super_admin_allowed BOOLEAN NOT NULL DEFAULT TRUE,
+                            gm_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                            updated_by VARCHAR(150),
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_hsp_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT fk_hsp_service FOREIGN KEY (service_key) REFERENCES platform_services (service_key) ON DELETE CASCADE,
+                            CONSTRAINT uk_hsp_hotel_service UNIQUE (hotel_id, service_key)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_hsp_hotel ON hotel_service_permissions (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_hsp_service ON hotel_service_permissions (service_key)");
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS role_service_mappings (
+                            id BIGSERIAL PRIMARY KEY,
+                            service_key VARCHAR(64) NOT NULL,
+                            role_name VARCHAR(40) NOT NULL,
+                            department_scope VARCHAR(80),
+                            module_key VARCHAR(80) NOT NULL,
+                            module_label VARCHAR(140) NOT NULL,
+                            route_pattern VARCHAR(200),
+                            CONSTRAINT fk_rsm_service FOREIGN KEY (service_key) REFERENCES platform_services (service_key) ON DELETE CASCADE,
+                            CONSTRAINT uk_rsm_service_role_module UNIQUE (service_key, role_name, module_key)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_rsm_service ON role_service_mappings (service_key)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_rsm_role ON role_service_mappings (role_name)");
+                st.execute("DELETE FROM role_service_mappings WHERE service_key = 'FOLIO_EXPRESS_CHECKOUT'");
+                st.execute("DELETE FROM hotel_service_permissions WHERE service_key = 'FOLIO_EXPRESS_CHECKOUT'");
+                st.execute("DELETE FROM platform_services WHERE service_key = 'FOLIO_EXPRESS_CHECKOUT'");
+
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_requests (
                             id UUID PRIMARY KEY,
