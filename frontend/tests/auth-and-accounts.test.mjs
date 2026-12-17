@@ -635,7 +635,7 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.match(modalSrc, /Price \/ Night/);
   });
 
-  it('StaysPanel selects room type then vacant room, enforces ID, Early Check-In folio fee, 10-digit Indian phone & removes QR Portal Active badge', () => {
+  it('StaysPanel selects room type then vacant room, enforces ID, removes Early Check-In toggle, recalculates folio on check-in, & enforces 10-digit Indian phone', () => {
     const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
     const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
     const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
@@ -650,8 +650,9 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.doesNotMatch(staysSrc, /QR Portal Active/);
     assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
     assert.match(staysSrc, /folioBalance:\s*roomChargeForNights/);
+    assert.doesNotMatch(staysSrc, /Early Check-In/);
     assert.match(fdSrc, /Room Tariff/);
-    assert.match(fdSrc, /Early Check-In Fee/);
+    assert.match(fdSrc, /actualCheckInDate = realTodayIso\(\)/);
     assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
     assert.match(storeSrc, /be-folio-/);
     assert.match(roomsSrc, /canManageInventory = false/);

@@ -175,7 +175,7 @@ class VipGuestIntegrationTest {
                 .andExpect(jsonPath("$.vipTag", is("VIP")))
                 .andExpect(jsonPath("$.roomNumber", is("501")))
                 .andExpect(jsonPath("$.duration", is("3 Nights · 1 Guest")))
-                .andExpect(jsonPath("$.folioBalance", is("\u20B946500.00")))
+                .andExpect(jsonPath("$.folioBalance", is("\u20B945000.00")))
                 .andExpect(jsonPath("$.roomPreferences", is("Hypoallergenic Pillows")))
                 .andExpect(jsonPath("$.foodPreferences", is("Pure Jain Vegetarian")))
                 .andExpect(jsonPath("$.notes", is("Executive Summit VIP")));
