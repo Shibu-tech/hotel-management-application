@@ -58,7 +58,7 @@ public class GuestAuthController {
         }
         String clientIp = resolveClientIp(httpRequest);
         GuestAuthService.GuestLoginResult result = guestAuthService.loginWithIdentifier(request, clientIp);
-        setGuestCookie(httpResponse, result.token());
+        setGuestCookie(httpResponse, httpRequest, result.token());
         return ResponseEntity.ok(result.session());
     }
 
@@ -75,7 +75,7 @@ public class GuestAuthController {
             GuestSessionResponse session = guestAuthService.verifyGuestSession(token);
             return ResponseEntity.ok(session);
         } catch (RuntimeException ex) {
-            clearGuestCookie(httpResponse);
+            clearGuestCookie(httpResponse, httpRequest);
             throw ex;
         }
     }
@@ -88,14 +88,17 @@ public class GuestAuthController {
         try {
             guestAuthService.checkoutCurrentGuestSession(token);
         } finally {
-            clearGuestCookie(httpResponse);
+            clearGuestCookie(httpResponse, httpRequest);
         }
         return ResponseEntity.ok(Map.of("message", "Checked out successfully. Room portal access ended."));
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Map<String, String>> logoutGuest(HttpServletResponse httpResponse) {
-        clearGuestCookie(httpResponse);
+    public ResponseEntity<Map<String, String>> logoutGuest(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        guestAuthService.revokeGuestSession(extractGuestCookie(httpRequest));
+        clearGuestCookie(httpResponse, httpRequest);
         return ResponseEntity.ok(Map.of("message", "Guest logged out."));
     }
 
@@ -136,21 +139,21 @@ public class GuestAuthController {
         return null;
     }
 
-    private void setGuestCookie(HttpServletResponse response, String token) {
+    private void setGuestCookie(HttpServletResponse response, HttpServletRequest request, String token) {
         ResponseCookie cookie = ResponseCookie.from(GUEST_COOKIE_NAME, token)
                 .httpOnly(true)
-                .secure(cookieSecure)
+                .secure(cookieSecure || request.isSecure())
                 .path("/")
                 .sameSite(cookieSameSite)
-                .maxAge(Duration.ofDays(7))
+                .maxAge(Duration.ofMillis(guestAuthService.getSessionLifetimeMs()))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
-    private void clearGuestCookie(HttpServletResponse response) {
+    private void clearGuestCookie(HttpServletResponse response, HttpServletRequest request) {
         ResponseCookie cookie = ResponseCookie.from(GUEST_COOKIE_NAME, "")
                 .httpOnly(true)
-                .secure(cookieSecure)
+                .secure(cookieSecure || request.isSecure())
                 .path("/")
                 .sameSite(cookieSameSite)
                 .maxAge(Duration.ZERO)

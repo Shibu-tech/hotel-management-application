@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Globe, Check, ChevronDown, Search, Sparkles } from 'lucide-react';
+import { Globe, Check, ChevronDown, Search } from 'lucide-react';
 import { useI18n, SupportedLocale } from '@/lib/i18n';
 import { translateWholePage } from '@/components/shared/GoogleTranslate';
 import { useDemo } from '@/lib/store';
@@ -198,16 +198,6 @@ export function LanguageSelector({
                 भारतीय भाषाएं (22 Official)
               </span>
             </div>
-            <span
-              className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full"
-              style={{
-                background: isLight ? '#ecfeff' : 'rgba(34, 211, 238, 0.15)',
-                color: isLight ? '#0e7490' : '#38bdf8',
-                border: isLight ? '1px solid #cffafe' : '1px solid rgba(56, 189, 248, 0.25)',
-              }}
-            >
-              <Sparkles className="h-2.5 w-2.5" /> Full Page
-            </span>
           </div>
 
           {/* Search Box */}
@@ -283,17 +273,6 @@ export function LanguageSelector({
                 );
               })
             )}
-          </div>
-
-          {/* Quick Info Footer */}
-          <div
-            className="mt-2 pt-2 border-t px-2 text-[10px] text-center"
-            style={{
-              borderColor: isLight ? '#f1f5f9' : 'rgba(255, 255, 255, 0.08)',
-              color: isLight ? '#94a3b8' : '#64748b',
-            }}
-          >
-            Official Languages of India · Live Translation
           </div>
         </div>
       )}

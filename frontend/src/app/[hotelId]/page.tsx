@@ -14,6 +14,7 @@ import {
 import { GuestQrLoginView } from '@/components/login/GuestQrLoginView';
 import type { LockedHotelInfo } from '@/components/login/PortalLoginView';
 import { getApiBaseUrl } from '@/lib/authApi';
+import { fetchGuestSession } from '@/lib/guestAuthApi';
 
 export default function HotelGuestScanPage() {
   const params = useParams();
@@ -24,6 +25,7 @@ export default function HotelGuestScanPage() {
   const [errorType, setErrorType] = useState<'invalid_id' | 'not_found' | 'inactive' | 'network' | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [hotel, setHotel] = useState<LockedHotelInfo | null>(null);
+  const [roomNumber, setRoomNumber] = useState('');
 
   useEffect(() => {
     if (!rawHotelId) return;
@@ -42,8 +44,11 @@ export default function HotelGuestScanPage() {
     const verifyHotel = async () => {
       setLoading(true);
       setErrorType(null);
+      let redirecting = false;
 
       try {
+        const scannedRoom = new URLSearchParams(window.location.search).get('room')?.trim() || '';
+        if (isMounted) setRoomNumber(scannedRoom);
         const res = await fetch(`${getApiBaseUrl()}/hotels/${parsedId}/public`, {
           headers: { Accept: 'application/json' },
         });
@@ -78,6 +83,16 @@ export default function HotelGuestScanPage() {
           // Verified & Active
           setHotel(data);
           setErrorType(null);
+          const sessionResult = await fetchGuestSession();
+          if (
+            isMounted &&
+            sessionResult.status === 'active' &&
+            sessionResult.session.hotelId === data.id &&
+            (!scannedRoom || sessionResult.session.roomNumber === scannedRoom)
+          ) {
+            redirecting = true;
+            router.replace(sessionResult.session.redirectUrl);
+          }
         }
       } catch (err: any) {
         if (isMounted) {
@@ -85,7 +100,7 @@ export default function HotelGuestScanPage() {
           setErrorMessage('Could not connect to the hotel backend verification service. Please verify your connection.');
         }
       } finally {
-        if (isMounted) {
+        if (isMounted && !redirecting) {
           setLoading(false);
         }
       }
@@ -96,7 +111,7 @@ export default function HotelGuestScanPage() {
     return () => {
       isMounted = false;
     };
-  }, [rawHotelId]);
+  }, [rawHotelId, router]);
 
   // Loading Screen
   if (loading) {
@@ -187,5 +202,5 @@ export default function HotelGuestScanPage() {
   }
 
   // Valid & Active Hotel: render minimal passwordless Guest QR login portal
-  return <GuestQrLoginView hotel={hotel!} />;
+  return <GuestQrLoginView hotel={hotel!} roomNumber={roomNumber || undefined} />;
 }

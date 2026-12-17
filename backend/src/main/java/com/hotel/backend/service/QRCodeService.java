@@ -79,8 +79,16 @@ public class QRCodeService {
     }
 
     public String getDestinationUrlForHotel(Long hotelId, String overrideBaseUrl) {
+        return getDestinationUrlForHotel(hotelId, overrideBaseUrl, null);
+    }
+
+    public String getDestinationUrlForHotel(Long hotelId, String overrideBaseUrl, String roomNumber) {
         Hotel hotel = findHotelOrThrow(hotelId);
-        return resolveEffectiveBaseUrl(overrideBaseUrl) + "/" + hotel.getId();
+        String destination = resolveEffectiveBaseUrl(overrideBaseUrl) + "/" + hotel.getId();
+        if (roomNumber != null && !roomNumber.isBlank()) {
+            destination += "?room=" + java.net.URLEncoder.encode(roomNumber.trim(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return destination;
     }
 
     /**
@@ -98,6 +106,12 @@ public class QRCodeService {
                 .hotelId(hotelId)
                 .url(url)
                 .build();
+    }
+
+    @Transactional(readOnly = true)
+    public HotelQrUrlResponse getHotelQrUrl(Long hotelId, String overrideBaseUrl, String roomNumber) {
+        String url = getDestinationUrlForHotel(hotelId, overrideBaseUrl, roomNumber);
+        return HotelQrUrlResponse.builder().hotelId(hotelId).url(url).build();
     }
 
     /**
@@ -119,6 +133,16 @@ public class QRCodeService {
     @Transactional(readOnly = true)
     public byte[] generateHotelQrCode(Long hotelId, int width, int height, String overrideBaseUrl) {
         String destinationUrl = getDestinationUrlForHotel(hotelId, overrideBaseUrl);
+        return generateHotelQrCodeForDestination(hotelId, destinationUrl, width, height);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] generateHotelQrCode(Long hotelId, int width, int height, String overrideBaseUrl, String roomNumber) {
+        String destinationUrl = getDestinationUrlForHotel(hotelId, overrideBaseUrl, roomNumber);
+        return generateHotelQrCodeForDestination(hotelId, destinationUrl, width, height);
+    }
+
+    private byte[] generateHotelQrCodeForDestination(Long hotelId, String destinationUrl, int width, int height) {
         int finalWidth = width > 0 ? width : defaultWidth;
         int finalHeight = height > 0 ? height : defaultHeight;
 

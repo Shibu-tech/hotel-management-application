@@ -1,18 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import './portal-login.css';
 import {
   Building2,
   Sun,
   Moon,
-  QrCode,
   ArrowRight,
   AlertCircle,
-  ShieldAlert,
-  Sparkles,
   Smartphone,
   Clock,
   CheckCircle2,
@@ -29,14 +25,16 @@ import type { LockedHotelInfo } from '@/components/login/PortalLoginView';
 
 export interface GuestQrLoginViewProps {
   hotel: LockedHotelInfo;
+  roomNumber?: string;
 }
 
-export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
+export function GuestQrLoginView({ hotel, roomNumber }: GuestQrLoginViewProps) {
   const router = useRouter();
   const { state, setTheme, setCurrentHotelSlug } = useDemo();
   const isLight = state.theme === 'light';
 
   const [identifier, setIdentifier] = useState('');
+  const [loginRoomNumber, setLoginRoomNumber] = useState(roomNumber || '');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorTone, setErrorTone] = useState<'error' | 'warning'>('error');
@@ -46,7 +44,11 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
     let active = true;
     fetchGuestSession().then((res) => {
       if (!active) return;
-      if (res.status === 'active' && res.session.hotelId === hotel.id) {
+      if (
+        res.status === 'active' &&
+        res.session.hotelId === hotel.id &&
+        (!roomNumber || res.session.roomNumber === roomNumber)
+      ) {
         setExistingSession(res.session);
       } else {
         setExistingSession(null);
@@ -55,17 +57,17 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
     return () => {
       active = false;
     };
-  }, [hotel.id]);
+  }, [hotel.id, roomNumber]);
 
   const handleToggleTheme = useCallback(() => {
     setTheme(isLight ? 'dark' : 'light');
   }, [isLight, setTheme]);
 
   const handleResumeSession = useCallback(() => {
-    if (!existingSession) return;
+    if (!existingSession || (roomNumber && existingSession.roomNumber !== roomNumber)) return;
     setCurrentHotelSlug(existingSession.hotelSlug, existingSession.hotelName);
     router.replace(existingSession.redirectUrl);
-  }, [existingSession, router, setCurrentHotelSlug]);
+  }, [existingSession, roomNumber, router, setCurrentHotelSlug]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,6 +75,11 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
     setErrorTone('error');
 
     const trimmed = identifier.trim();
+    const verifiedRoomNumber = (roomNumber || loginRoomNumber).trim();
+    if (!verifiedRoomNumber) {
+      setErrorMsg('Please enter your room number or scan the QR code inside your room.');
+      return;
+    }
     if (!trimmed) {
       setErrorMsg('Please enter the phone number or email registered at Front Desk.');
       return;
@@ -80,7 +87,7 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
 
     setSubmitting(true);
     try {
-      const session = await loginGuestWithIdentifier(hotel.id, trimmed);
+      const session = await loginGuestWithIdentifier(hotel.id, trimmed, verifiedRoomNumber);
       setCurrentHotelSlug(session.hotelSlug, session.hotelName);
       router.replace(session.redirectUrl);
     } catch (err) {
@@ -95,7 +102,7 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
           setErrorTone('error');
           setErrorMsg(
             err.message ||
-              'No active checked-in room matches this phone number or email. Access ends automatically at checkout.',
+              'No active checked-in room matches this phone number or email.',
           );
         }
       } else {
@@ -137,9 +144,6 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
             <span className={`font-bold text-[15px] tracking-wide block ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
               {hotel.name}
             </span>
-            <span className={`text-[11px] block -mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-              Guest QR Access · Property #{hotel.id}
-            </span>
           </div>
         </div>
 
@@ -169,27 +173,6 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
               : 'bg-[#0c1424]/90 border border-white/10 shadow-2xl shadow-black/50'
           }`}
         >
-          <div className="flex items-center justify-between gap-2 mb-5">
-            <span
-              className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full ${
-                isLight
-                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                  : 'bg-amber-500/15 text-amber-300 border border-amber-400/25'
-              }`}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              QR Room Check-In
-            </span>
-            <span
-              className={`inline-flex items-center gap-1 text-[11px] font-medium ${
-                isLight ? 'text-emerald-700' : 'text-emerald-400'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              No password needed
-            </span>
-          </div>
-
           <h1
             className={`text-2xl sm:text-3xl font-serif font-bold tracking-tight ${
               isLight ? 'text-slate-900' : 'text-white'
@@ -197,13 +180,6 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
           >
             Welcome to {hotel.name}
           </h1>
-          <p
-            className={`mt-2 text-xs sm:text-sm leading-relaxed ${
-              isLight ? 'text-slate-600' : 'text-slate-300'
-            }`}
-          >
-            Enter the phone number or email address registered with Front Desk to open your room portal.
-          </p>
 
           {existingSession && (
             <div
@@ -233,6 +209,31 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
           )}
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            {!roomNumber && (
+              <div>
+                <label
+                  htmlFor="guest-room-number"
+                  className={`block text-[11px] font-semibold uppercase tracking-wider mb-2 ${
+                    isLight ? 'text-slate-600' : 'text-slate-300'
+                  }`}
+                >
+                  Room Number
+                </label>
+                <input
+                  id="guest-room-number"
+                  name="roomNumber"
+                  type="text"
+                  autoComplete="off"
+                  value={loginRoomNumber}
+                  onChange={(e) => setLoginRoomNumber(e.target.value)}
+                  className={`w-full rounded-xl px-4 py-3 text-sm border outline-none transition-all ${
+                    isLight
+                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
+                      : 'bg-slate-950/70 border-white/15 text-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20'
+                  }`}
+                />
+              </div>
+            )}
             <div>
               <label
                 htmlFor="guest-qr-identifier"
@@ -286,8 +287,6 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
               >
                 {errorTone === 'warning' ? (
                   <Clock className="w-4 h-4 shrink-0 mt-0.5" />
-                ) : errorMsg.toLowerCase().includes('checkout') ? (
-                  <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 ) : (
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 )}
@@ -304,22 +303,6 @@ export function GuestQrLoginView({ hotel }: GuestQrLoginViewProps) {
               {!submitting && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
-
-          <div
-            className={`mt-6 pt-5 border-t flex items-center justify-between text-[11px] ${
-              isLight ? 'border-slate-200/80 text-slate-500' : 'border-white/10 text-slate-400'
-            }`}
-          >
-            <span>Access ends automatically at checkout</span>
-            <Link
-              href="/login"
-              className={`font-semibold hover:underline ${
-                isLight ? 'text-amber-700' : 'text-amber-300'
-              }`}
-            >
-              Staff Portal
-            </Link>
-          </div>
         </div>
       </main>
     </div>

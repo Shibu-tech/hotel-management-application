@@ -654,7 +654,7 @@ export function FrontDeskConsole({
   const activeCount = counts[tab];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
+    <div className="fd-console flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
       {/* 1. Mobile Front Desk App Header with Hamburger Menu (< lg) */}
       <header className="lg:hidden shrink-0 mb-2.5 flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl border border-white/10 bg-ink-900/90 shadow-md backdrop-blur-md">
         <div className="flex items-center gap-2.5 min-w-0">

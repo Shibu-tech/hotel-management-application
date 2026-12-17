@@ -501,3 +501,15 @@ ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS billing_stay_id UUID;
 ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS usage_day DATE;
 ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS charge_minor INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_room_service_usage ON room_service_requests(hotel_id, billing_stay_id, catalog_service_id, usage_day);
+
+-- 15. Persistent, individually revocable guest portal sessions
+CREATE TABLE IF NOT EXISTS guest_portal_sessions (
+    jti VARCHAR(36) PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    room_number VARCHAR(40) NOT NULL,
+    stay_ref VARCHAR(80) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    revoked_at TIMESTAMP WITH TIME ZONE
+);
+CREATE INDEX IF NOT EXISTS idx_guest_portal_sessions_stay
+    ON guest_portal_sessions (hotel_id, room_number, stay_ref);

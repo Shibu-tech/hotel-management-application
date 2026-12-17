@@ -244,9 +244,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await logoutFromBackend();
     setUser(null);
     broadcastAuthEvent('LOGOUT');
+    await logoutFromBackend();
   }, []);
 
   const changePassword = useCallback(
