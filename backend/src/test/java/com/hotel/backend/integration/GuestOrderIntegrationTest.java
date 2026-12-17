@@ -118,6 +118,7 @@ class GuestOrderIntegrationTest {
         GuestLoginRequest req = new GuestLoginRequest();
         req.setHotelId(hotelId);
         req.setIdentifier(identifier);
+        req.setRoomNumber(room.getRoomNumber());
         MvcResult result = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))

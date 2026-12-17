@@ -256,7 +256,7 @@ export function RequestsPanel({
               onClick={() => setView(v.id)}
               className={cn(
                 'rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer',
-                view === v.id ? 'accent-soft' : 'text-mist-400 hover:text-white',
+                view === v.id ? 'accent-soft' : 'fd-request-filter text-mist-400',
               )}
             >
               {v.label} <span className="tabular-nums opacity-70">{counts[v.id]}</span>
@@ -489,12 +489,12 @@ function RequestCard({
         }
       }}
       className={cn(
-        'rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 group flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-sm cursor-pointer text-left',
+        'fd-request-card rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 group flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-sm cursor-pointer text-left',
         isVip
-          ? 'border-orange-400/55 bg-orange-500/[0.12] hover:border-orange-400/80 hover:bg-orange-500/[0.17]'
+          ? 'fd-request-card-vip border-orange-400/55 bg-orange-500/[0.12]'
           : done
-            ? 'border-white/10 bg-white/[0.015] hover:border-emerald-500/30'
-            : 'border-white/10 bg-ink-900/40 hover:border-amber-400/30 hover:bg-white/[0.03]',
+            ? 'fd-request-card-done border-white/10 bg-white/[0.015]'
+            : 'fd-request-card-active border-white/10 bg-ink-900/40',
         isUnseen && (isVip ? 'fd-circular-glow fd-circular-glow-vip' : 'fd-circular-glow'),
       )}
     >

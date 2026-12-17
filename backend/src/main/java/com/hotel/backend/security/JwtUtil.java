@@ -67,7 +67,7 @@ public class JwtUtil {
      * Generates a passwordless HttpOnly session JWT strictly bound to an active hotel room stay.
      * Subject is the verified normalized email or phone digits; stayRef invalidates on checkout or room move.
      */
-    public String generateGuestToken(Hotel hotel, Room room, String normalizedIdentifier) {
+    public String generateGuestToken(Hotel hotel, Room room, String normalizedIdentifier, String jti) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("tokenType", "GUEST_PORTAL");
         claims.put("role", Role.GUEST.name());
@@ -75,12 +75,10 @@ public class JwtUtil {
         claims.put("hotelSlug", hotel.getSlug());
         claims.put("roomNumber", room.getRoomNumber());
         claims.put("stayRef", room.getBookingRef() != null ? room.getBookingRef() : "");
-        claims.put("guestName", room.getGuestName() != null ? room.getGuestName() : "Guest");
+        claims.put("jti", jti);
 
         Date now = new Date();
-        // Guest stay token capped at max(expirationMs, 7 days) since live checkout/room-move revokes immediately
-        long guestValidityMs = Math.max(expirationMs, 7L * 24 * 60 * 60 * 1000);
-        Date expiryDate = new Date(now.getTime() + guestValidityMs);
+        Date expiryDate = new Date(now.getTime() + getGuestExpirationMs());
 
         return Jwts.builder()
                 .subject(normalizedIdentifier)
@@ -134,6 +132,10 @@ public class JwtUtil {
 
     public long getExpirationMs() {
         return expirationMs;
+    }
+
+    public long getGuestExpirationMs() {
+        return 7L * 24 * 60 * 60 * 1000;
     }
 
     /**

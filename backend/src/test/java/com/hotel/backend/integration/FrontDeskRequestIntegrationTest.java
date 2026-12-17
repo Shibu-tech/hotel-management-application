@@ -137,6 +137,10 @@ class FrontDeskRequestIntegrationTest {
         GuestLoginRequest req = new GuestLoginRequest();
         req.setHotelId(hotelId);
         req.setIdentifier(identifier);
+        req.setRoomNumber(roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotelRepository.findById(hotelId).orElseThrow())
+                .stream().filter(r -> identifier.contains("@") ? identifier.equalsIgnoreCase(r.getGuestEmail())
+                        : com.hotel.backend.service.GuestContactHelper.phonesMatch(r.getGuestPhone(), identifier))
+                .map(r -> r.getRoomNumber()).findFirst().orElse("unknown"));
         MvcResult result = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))

@@ -773,13 +773,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     try {
       let initialSlug = 'grand-adp';
       if (typeof window !== 'undefined') {
-        const storedAuth = window.localStorage.getItem('authUser');
-        if (storedAuth) {
-          try {
-            const parsed = JSON.parse(storedAuth);
-            if (parsed.hotelSlug) initialSlug = parsed.hotelSlug;
-          } catch {}
-        }
         // Pathname inspection for direct deep link
         const pathMatch = window.location.pathname.match(/\/hotel\/([^/]+)/);
         if (pathMatch && pathMatch[1]) {

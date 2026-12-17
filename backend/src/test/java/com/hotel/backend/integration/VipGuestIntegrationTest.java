@@ -195,7 +195,7 @@ class VipGuestIntegrationTest {
         // 4. VIP can log in to Guest Portal via phone OR email cleanly without password
         MvcResult guestLoginRes = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), "9876543210"))))
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), "9876543210", "501"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomNumber", is("501")))
                 .andExpect(jsonPath("$.guestName", is("Vikram Singhania")))
@@ -220,7 +220,7 @@ class VipGuestIntegrationTest {
 
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), "vikram@singhania.in"))))
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), "vikram@singhania.in", "501"))))
                 .andExpect(status().isUnauthorized());
     }
 }

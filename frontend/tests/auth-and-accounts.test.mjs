@@ -39,7 +39,8 @@ describe('1. Quick Access Feature Flag & Live Rollout Kill-Switch', () => {
 
   it('authApi.ts checks NEXT_PUBLIC_DEV_QUICK_ACCESS kill-switch and never stores tokens in localStorage', () => {
     const authApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/authApi.ts'), 'utf8');
-    assert.match(authApiSrc, /return process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS !== ['"]false['"];/);
+    assert.match(authApiSrc, /NEXT_PUBLIC_DEV_QUICK_ACCESS/);
+    assert.match(authApiSrc, /NODE_ENV !== ['"]production['"]/);
     assert.match(authApiSrc, /credentials:\s*['"]include['"]/);
     assert.match(authApiSrc, /X-XSRF-TOKEN/);
     assert.doesNotMatch(authApiSrc, /localStorage\.(getItem|setItem|removeItem|clear)/);
@@ -65,7 +66,8 @@ describe('2. Login Page Security, Autofill & No Offline Auth Bypass', () => {
     assert.doesNotMatch(loginSrc, /handleOfflineFallback/);
     assert.doesNotMatch(loginSrc, /localStorage\.setItem\(['"]authToken/);
     assert.doesNotMatch(loginSrc, /cleanEmail\.includes\(['"]admin['"]\)/);
-    assert.match(loginSrc, /process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'\s*\?\s*\[\]/);
+    assert.match(loginSrc, /process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'/);
+    assert.match(loginSrc, /NODE_ENV === 'production'/);
   });
 
   it('DEV QUICK ACCESS autofills email & password ONLY and never auto-submits', () => {
@@ -486,11 +488,11 @@ describe('7. Front Desk Stay Contact, Passwordless Guest QR Login & Auto-Revocat
     const qrLoginSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/login/GuestQrLoginView.tsx'), 'utf8');
 
     assert.match(hotelQrPageSrc, /import \{ GuestQrLoginView \}/);
-    assert.match(hotelQrPageSrc, /return <GuestQrLoginView hotel=\{hotel!\} \/>/);
+    assert.match(hotelQrPageSrc, /return <GuestQrLoginView hotel=\{hotel!\}/);
     assert.doesNotMatch(hotelQrPageSrc, /PortalLoginView lockedHotel/);
 
     assert.match(qrLoginSrc, /id="guest-qr-identifier"/);
-    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed\)/);
+    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed, verifiedRoomNumber\)/);
     assert.match(qrLoginSrc, /router\.replace\(session\.redirectUrl\)/);
     assert.doesNotMatch(qrLoginSrc, /type="password"/);
   });

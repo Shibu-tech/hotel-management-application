@@ -196,10 +196,17 @@ class ServiceVisibilityIntegrationTest {
     private AuthPair signInGuest(Hotel hotel, String identifier) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), identifier))))
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), identifier, roomNumberFor(hotel, identifier)))))
                 .andExpect(status().isOk())
                 .andReturn();
         return new AuthPair(res.getResponse().getCookie("hotel_guest_token"), res.getResponse().getCookie("XSRF-TOKEN"));
+    }
+
+    private String roomNumberFor(Hotel hotel, String identifier) {
+        return roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel).stream()
+                .filter(r -> identifier.contains("@") ? identifier.equalsIgnoreCase(r.getGuestEmail())
+                        : com.hotel.backend.service.GuestContactHelper.phonesMatch(r.getGuestPhone(), identifier))
+                .map(r -> r.getRoomNumber()).findFirst().orElse("unknown");
     }
 
     private void checkInGuest(AuthPair fd, String slug, String room, String name, String email) throws Exception {
@@ -384,7 +391,7 @@ class ServiceVisibilityIntegrationTest {
         // GM Alpha disables DINING, MAINTENANCE, DND, REMINDER, FRONT_DESK_REQUEST, ROOM_CELEBRATION
         for (String svc : new String[]{
                 "DINING", "MAINTENANCE", "DND", "REMINDER",
-                "FRONT_DESK_REQUEST", "ROOM_CELEBRATION"
+                "FRONT_DESK_REQUEST", "ROOM_SERVICE"
         }) {
             mockMvc.perform(patch("/api/hotels/hotel-alpha/services/" + svc)
                             .cookie(gmA.authCookie(), gmA.xsrfCookie())
@@ -483,5 +490,44 @@ class ServiceVisibilityIntegrationTest {
         mockMvc.perform(get("/api/hotels/hotel-beta/front-desk-requests")
                         .cookie(fdB.authCookie(), fdB.xsrfCookie()))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("Concurrent GM /services and /services/effective calls never fail with 409 Conflict during catalog seeding")
+    void concurrentServiceRequestsSeedSafelyWithout409() throws Exception {
+        hotelServicePermissionRepository.deleteAll();
+        roleServiceMappingRepository.deleteAll();
+        platformServiceRepository.deleteAll();
+
+        AuthPair gmA = signInStaff("gm@alpha.test");
+        AuthPair fdA = signInStaff("fd@alpha.test");
+
+        int threads = 8;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch startGate = new java.util.concurrent.CountDownLatch(1);
+        java.util.List<java.util.concurrent.Future<Integer>> futures = new java.util.ArrayList<>();
+
+        for (int i = 0; i < threads; i++) {
+            final boolean isGmServices = (i % 2 == 0);
+            futures.add(pool.submit(() -> {
+                startGate.await();
+                if (isGmServices) {
+                    return mockMvc.perform(get("/api/hotels/hotel-alpha/services")
+                                    .cookie(gmA.authCookie(), gmA.xsrfCookie()))
+                            .andReturn().getResponse().getStatus();
+                } else {
+                    return mockMvc.perform(get("/api/hotels/hotel-alpha/services/effective")
+                                    .cookie(fdA.authCookie(), fdA.xsrfCookie()))
+                            .andReturn().getResponse().getStatus();
+                }
+            }));
+        }
+
+        startGate.countDown();
+        for (var f : futures) {
+            org.junit.jupiter.api.Assertions.assertEquals(200, f.get().intValue(),
+                    "Concurrent /services calls must all return 200 without 409 constraint errors");
+        }
+        pool.shutdown();
     }
 }

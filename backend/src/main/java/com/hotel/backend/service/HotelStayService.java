@@ -21,6 +21,7 @@ import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
+import com.hotel.backend.repository.GuestPortalSessionRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
@@ -41,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.time.Instant;
 import java.util.UUID;
 
 /**
@@ -58,6 +60,7 @@ public class HotelStayService {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
     private final GuestOrderRepository guestOrderRepository;
+    private final GuestPortalSessionRepository guestPortalSessionRepository;
     private final MaintenanceIssueRepository maintenanceIssueRepository;
     private final VipGuestRepository vipGuestRepository;
     private final DepartmentRepository departmentRepository;
@@ -74,6 +77,7 @@ public class HotelStayService {
             RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
             GuestOrderRepository guestOrderRepository,
+            GuestPortalSessionRepository guestPortalSessionRepository,
             MaintenanceIssueRepository maintenanceIssueRepository,
             VipGuestRepository vipGuestRepository,
             DepartmentRepository departmentRepository,
@@ -85,6 +89,7 @@ public class HotelStayService {
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
         this.guestOrderRepository = guestOrderRepository;
+        this.guestPortalSessionRepository = guestPortalSessionRepository;
         this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.vipGuestRepository = vipGuestRepository;
         this.departmentRepository = departmentRepository;
@@ -325,6 +330,7 @@ public class HotelStayService {
         // Clear source room access immediately (old bookingRef/contact wiped and PIN rotated)
         // Moving out of a room puts the vacated room directly under Required Inspection.
         if (source != null) {
+            revokeGuestSessions(hotel.getId(), source.getRoomNumber(), source.getBookingRef());
             clearGuestFieldsAndMarkDirty(source);
             source.setReadiness("inspection_pending");
             source.setBadgeStatus("REQUIRED INSPECTION");
@@ -383,6 +389,7 @@ public class HotelStayService {
         boolean hadActiveGuest = room.isOccupied()
                 || (room.getGuestName() != null && !room.getGuestName().isBlank());
         String previousStayRef = room.getBookingRef();
+        revokeGuestSessions(hotel.getId(), room.getRoomNumber(), previousStayRef);
         clearGuestFieldsAndMarkDirty(room);
         if (hadActiveGuest) {
             createCheckoutDeepCleanTask(hotel, room, previousStayRef);
@@ -532,6 +539,17 @@ public class HotelStayService {
         room.setEarlyCheckIn(false);
         room.setEarlyCheckInFee(BigDecimal.ZERO);
         room.setPin(generateRandomPin());
+    }
+
+    private void revokeGuestSessions(Long hotelId, String roomNumber, String stayRef) {
+        if (hotelId == null || roomNumber == null || stayRef == null || stayRef.isBlank()) return;
+        List<com.hotel.backend.model.GuestPortalSession> sessions =
+                guestPortalSessionRepository.findAllByHotelIdAndRoomNumberAndStayRefAndRevokedAtIsNull(
+                        hotelId, roomNumber, stayRef);
+        if (sessions.isEmpty()) return;
+        Instant revokedAt = Instant.now();
+        sessions.forEach(session -> session.revoke(revokedAt));
+        guestPortalSessionRepository.saveAll(sessions);
     }
 
     @Transactional

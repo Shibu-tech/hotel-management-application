@@ -63,13 +63,15 @@ function resolveLiveBaseOrigin(destinationUrl?: string): string {
   return LIVE_PUBLIC_PORTAL_URL;
 }
 
-function buildQrBaseQuery(destinationUrl?: string): string {
+function buildQrBaseQuery(destinationUrl?: string, roomNumber?: string): string {
   const origin = resolveLiveBaseOrigin(destinationUrl);
-  return `?baseUrl=${encodeURIComponent(origin)}`;
+  const params = new URLSearchParams({ baseUrl: origin });
+  if (roomNumber?.trim()) params.set('roomNumber', roomNumber.trim());
+  return `?${params.toString()}`;
 }
 
-export async function fetchHotelQrDestinationUrl(hotelId: number): Promise<string> {
-  const res = await apiFetch(`/hotels/${hotelId}/qr/url${buildQrBaseQuery()}`);
+export async function fetchHotelQrDestinationUrl(hotelId: number, roomNumber?: string): Promise<string> {
+  const res = await apiFetch(`/hotels/${hotelId}/qr/url${buildQrBaseQuery(undefined, roomNumber)}`);
   if (!res.ok) {
     throw new Error(`Failed to load hotel QR URL (HTTP ${res.status})`);
   }
@@ -84,8 +86,9 @@ export async function fetchHotelQrDestinationUrl(hotelId: number): Promise<strin
 export async function fetchHotelQrCodeBlobUrl(
   hotelId: number,
   destinationUrl?: string,
+  roomNumber?: string,
 ): Promise<string> {
-  const res = await apiFetch(`/hotels/${hotelId}/qr${buildQrBaseQuery(destinationUrl)}`, {
+  const res = await apiFetch(`/hotels/${hotelId}/qr${buildQrBaseQuery(destinationUrl, roomNumber)}`, {
     headers: { Accept: 'image/png' },
   });
   if (!res.ok) {
@@ -98,8 +101,9 @@ export async function fetchHotelQrCodeBlobUrl(
 export async function downloadHotelQrCode(
   hotelId: number,
   destinationUrl?: string,
+  roomNumber?: string,
 ): Promise<void> {
-  const res = await apiFetch(`/hotels/${hotelId}/qr/download${buildQrBaseQuery(destinationUrl)}`, {
+  const res = await apiFetch(`/hotels/${hotelId}/qr/download${buildQrBaseQuery(destinationUrl, roomNumber)}`, {
     headers: { Accept: 'image/png' },
   });
   if (!res.ok) {
@@ -110,7 +114,9 @@ export async function downloadHotelQrCode(
   const objectUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = objectUrl;
-  a.download = `hotel-${hotelId}-qr.png`;
+  a.download = roomNumber?.trim()
+    ? `hotel-${hotelId}-room-${roomNumber.trim().replace(/[^A-Za-z0-9_-]/g, '_')}-qr.png`
+    : `hotel-${hotelId}-qr.png`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

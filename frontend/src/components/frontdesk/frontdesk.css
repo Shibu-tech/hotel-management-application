@@ -346,6 +346,61 @@
 :root[data-theme='light'] .fd-tab:hover {
   color: #03396c;
 }
+:root[data-theme='light'] .fd-console .fd-request-filter:hover {
+  color: #03396c;
+  background-color: rgba(3, 57, 108, 0.08);
+}
+:root[data-theme='light'] .fd-console .fd-request-card {
+  color: #0b1f36;
+  box-shadow: 0 4px 14px -8px rgba(1, 31, 75, 0.2);
+}
+:root[data-theme='light'] .fd-console .fd-request-card .text-white {
+  color: #0b1f36;
+}
+:root[data-theme='light'] .fd-console .fd-request-card-active {
+  background: #ffffff;
+  border-color: rgba(100, 151, 177, 0.38);
+}
+:root[data-theme='light'] .fd-console .fd-request-card-active:hover {
+  background: #eef6fc;
+  border-color: #4f91bd;
+  box-shadow: 0 8px 20px -10px rgba(3, 57, 108, 0.3);
+}
+:root[data-theme='light'] .fd-console .fd-request-card-done {
+  background: #f4faf7;
+  border-color: rgba(5, 150, 105, 0.25);
+}
+:root[data-theme='light'] .fd-console .fd-request-card-done:hover {
+  background: #e7f6ef;
+  border-color: #34a77c;
+}
+:root[data-theme='light'] .fd-console .fd-request-card-vip {
+  background: #fff7ed;
+  border-color: rgba(234, 88, 12, 0.45);
+}
+:root[data-theme='light'] .fd-console .fd-request-card-vip:hover {
+  background: #ffedd5;
+  border-color: #ea580c;
+}
+:root[data-theme='light'] .fd-console .text-white:not([class*='bg-']) {
+  color: #0b1f36 !important;
+}
+:root[data-theme='light'] .fd-console [class*='bg-black/']:not(.fd-request-card),
+:root[data-theme='light'] .fd-console [class*='bg-white/']:not(.fd-request-card) {
+  background-color: rgba(3, 57, 108, 0.045);
+}
+:root[data-theme='dark'] .fd-console .fd-request-card-active:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+:root[data-theme='dark'] .fd-console .fd-request-card-done:hover {
+  background: rgba(16, 185, 129, 0.09);
+  border-color: rgba(16, 185, 129, 0.48);
+}
+:root[data-theme='dark'] .fd-console .fd-request-card-vip:hover {
+  background: rgba(249, 115, 22, 0.22);
+  border-color: rgba(251, 146, 60, 0.85);
+}
 :root[data-theme='light'] .swipe-bg-right {
   color: #047857;
 }
