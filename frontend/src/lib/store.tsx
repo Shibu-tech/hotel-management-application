@@ -14,6 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { CircleCheck } from 'lucide-react';
+import { usePathname } from 'next/navigation';
 import {
   fetchHotelInventory,
   addHotelRoomWithResult,
@@ -29,6 +30,8 @@ import {
   deleteHotelDish,
 } from '@/lib/hotelDishesApi';
 import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
+import { isScheduledForToday } from '@/lib/inventoryRooms';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession, recordGuestServiceFolioCharge } from '@/lib/guestAuthApi';
 import {
@@ -737,6 +740,8 @@ const ORDER_LIFECYCLE: LifecycleStep[] = [
 ];
 
 export function DemoProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname() || '';
+  const skipTenantBackendSync = pathname.startsWith('/admin') || pathname === '/login';
   const [currentHotelSlug, setCurrentHotelSlugState] = useState<string>('grand-adp');
   const [currentHotelName, setCurrentHotelNameState] = useState<string>('The Grand ADP');
   const [remindersBackendMode, setRemindersBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
@@ -768,13 +773,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     try {
       let initialSlug = 'grand-adp';
       if (typeof window !== 'undefined') {
-        const storedAuth = window.localStorage.getItem('authUser');
-        if (storedAuth) {
-          try {
-            const parsed = JSON.parse(storedAuth);
-            if (parsed.hotelSlug) initialSlug = parsed.hotelSlug;
-          } catch {}
-        }
         // Pathname inspection for direct deep link
         const pathMatch = window.location.pathname.match(/\/hotel\/([^/]+)/);
         if (pathMatch && pathMatch[1]) {
@@ -952,40 +950,51 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   // Synchronize rooms and floors from Neon PostgreSQL backend for current hotel tenant
   useEffect(() => {
-    if (!hydrated || !currentHotelSlug) return;
-    fetchHotelInventory(currentHotelSlug).then((inv) => {
-      if (!inv) return;
-      setState((prev) => {
-        const backendRooms: CustomRoomSpec[] = (inv.allRooms || []).map((r) => ({
-          no: r.no,
-          floor: r.floor,
-          typeTag: r.typeTag,
-          typeFull: r.typeFull,
-          readiness: r.readiness as Readiness,
-          occupied: r.occupied,
-          dnd: r.dnd,
-          badgeStatus: r.badgeStatus,
-          guestName: r.guestName,
-          guestPhone: r.guestPhone,
-          guestEmail: r.guestEmail,
-          bookingRef: r.bookingRef,
-          checkInDate: r.checkInDate,
-          checkOutDate: r.checkOutDate,
-          duration: r.duration,
-          guestsCount: r.guestsCount,
-          vipTier: r.vipTier,
-          folioBalance: r.folioBalance,
-          preferences: r.preferences,
-          cleanerAssigned: r.cleanerAssigned,
-          cleaningCategory: r.cleaningCategory,
-          vip: r.vip,
-          pin: r.pin,
-          idDocType: r.idDocType,
-          idDocNumber: r.idDocNumber,
-          idVerified: r.idVerified,
-          earlyCheckIn: r.earlyCheckIn,
-          earlyCheckInFee: r.earlyCheckInFee,
-        }));
+    if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
+    let active = true;
+    const syncInventory = () => {
+      fetchHotelInventory(currentHotelSlug).then((inv) => {
+        if (!active || !inv) return;
+        setState((prev) => {
+        const backendRooms: CustomRoomSpec[] = (inv.allRooms || []).map((r) => {
+          const rawCategory = (r as { cleaningCategory?: string }).cleaningCategory;
+          const normalizedCategory =
+            rawCategory === 'post_departure'
+              ? 'checkout'
+              : (rawCategory as CustomRoomSpec['cleaningCategory']);
+          return {
+            no: r.no,
+            floor: r.floor,
+            typeTag: r.typeTag,
+            typeFull: r.typeFull,
+            readiness: r.readiness as Readiness,
+            occupied: r.occupied,
+            dnd: r.dnd,
+            dndDuration: (r as { dndDuration?: string }).dndDuration,
+            dndInstructions: (r as { dndInstructions?: string }).dndInstructions,
+            badgeStatus: r.badgeStatus,
+            guestName: r.guestName,
+            guestPhone: r.guestPhone,
+            guestEmail: r.guestEmail,
+            bookingRef: r.bookingRef,
+            checkInDate: r.checkInDate,
+            checkOutDate: r.checkOutDate,
+            duration: r.duration,
+            guestsCount: r.guestsCount,
+            vipTier: r.vipTier,
+            folioBalance: r.folioBalance,
+            preferences: r.preferences,
+            cleanerAssigned: r.cleanerAssigned,
+            cleaningCategory: normalizedCategory,
+            vip: r.vip,
+            pin: r.pin,
+            idDocType: r.idDocType,
+            idDocNumber: r.idDocNumber,
+            idVerified: r.idVerified,
+            earlyCheckIn: r.earlyCheckIn,
+            earlyCheckInFee: r.earlyCheckInFee,
+          };
+        });
 
         const backendFloors: CustomFloorInfo[] = Object.values(inv.floorInfo || {}).map((f) => ({
           floor: f.floor,
@@ -1028,7 +1037,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           const staysCopy = [...baseStays];
           for (const br of backendRooms) {
             const badge = String(br.badgeStatus || '');
-            const hasActiveBackendStay = Boolean(br.occupied) || (badge === 'EXPECTED' && Boolean(br.guestName));
+            const hasActiveBackendStay =
+              Boolean(br.occupied) ||
+              ((badge === 'EXPECTED' || badge === 'BOOKED') && Boolean(br.guestName));
             const activeIdx = staysCopy.findIndex(
               (s) => s.room === br.no && s.status !== 'checked_out',
             );
@@ -1036,6 +1047,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             if (hasActiveBackendStay) {
               const parsedNights = inferStayNights(br.duration, br.checkInDate, br.checkOutDate, 1);
               const nextStatus = br.occupied ? ('in_house' as const) : ('expected' as const);
+              const departsToday = isScheduledForToday(br.checkOutDate);
               if (activeIdx >= 0) {
                 const existing = staysCopy[activeIdx];
                 staysCopy[activeIdx] = {
@@ -1047,6 +1059,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   roomType: br.typeFull || br.typeTag || existing.roomType,
                   arrival: br.checkInDate || existing.arrival,
                   departure: br.checkOutDate || existing.departure,
+                  departsToday,
                   nights: parsedNights,
                   vip: br.vip ?? existing.vip,
                   vipTier: br.vipTier ?? existing.vipTier,
@@ -1071,6 +1084,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   roomType: br.typeFull || br.typeTag || 'Deluxe King',
                   arrival: br.checkInDate || 'Today',
                   departure: br.checkOutDate || 'Tomorrow',
+                  departsToday,
                   nights: parsedNights,
                   status: nextStatus,
                   vip: Boolean(br.vip),
@@ -1121,7 +1135,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         const nextFolios: Record<string, FolioLine[]> = {};
         for (const br of backendRooms) {
           const badge = String(br.badgeStatus || '');
-          const hasActiveBackendStay = Boolean(br.occupied) || (badge === 'EXPECTED' && Boolean(br.guestName));
+          const hasActiveBackendStay =
+            Boolean(br.occupied) ||
+            ((badge === 'EXPECTED' || badge === 'BOOKED') && Boolean(br.guestName));
           if (!hasActiveBackendStay) continue;
           const existingLines = prev.folios?.[br.no] ?? [];
           const numericBalance = parseFloat(String(br.folioBalance || '').replace(/[^0-9.]/g, ''));
@@ -1166,11 +1182,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           }
         }
 
+        const nextGuestPreferences = { ...(prev.guestPreferences ?? {}) };
+        for (const br of backendRooms) {
+          const prevPref = nextGuestPreferences[br.no] ?? {
+            allergies: [],
+            dietaryRestrictions: [],
+            personalInstructions: '',
+            specialRequests: [],
+            dnd: false,
+          };
+          nextGuestPreferences[br.no] = {
+            ...prevPref,
+            dnd: Boolean(br.dnd),
+            personalInstructions:
+              br.dndInstructions !== undefined ? br.dndInstructions : prevPref.personalInstructions,
+          };
+        }
+
         if (currentHotelSlug !== 'grand-adp') {
           return {
             ...prev,
             revokedRooms: nextRevoked,
             folios: nextFolios,
+            guestPreferences: nextGuestPreferences,
             customRooms: backendRooms,
             customFloors: backendFloors,
             frontDesk: reconcileFrontDesk(prev.frontDesk, false),
@@ -1181,17 +1215,30 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           ...prev,
           revokedRooms: nextRevoked,
           folios: nextFolios,
+          guestPreferences: nextGuestPreferences,
           customRooms: backendRooms.length > 0 ? backendRooms : prev.customRooms,
           customFloors: backendFloors.length > 0 ? backendFloors : prev.customFloors,
           frontDesk: backendRooms.length > 0 ? reconcileFrontDesk(prev.frontDesk, true) : prev.frontDesk,
         };
+        });
       });
-    });
-  }, [hydrated, currentHotelSlug, setState]);
+    };
+    syncInventory();
+    const onRoomsSync = () => syncInventory();
+    window.addEventListener('fd-rooms-sync', onRoomsSync);
+    const unsubStream = subscribeHotelFrontDeskStream(currentHotelSlug, syncInventory);
+    const timer = window.setInterval(syncInventory, 6000);
+    return () => {
+      active = false;
+      window.removeEventListener('fd-rooms-sync', onRoomsSync);
+      unsubStream();
+      window.clearInterval(timer);
+    };
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
   // Synchronize dining dishes from PostgreSQL backend for current hotel tenant
   useEffect(() => {
-    if (!hydrated || !currentHotelSlug) return;
+    if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
     fetchHotelDishes(currentHotelSlug).then((dishes) => {
       if (!isMounted || !dishes) return;
@@ -1203,11 +1250,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [hydrated, currentHotelSlug, setState]);
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
   // Synchronize VIP guest registry & preferences from PostgreSQL backend
   useEffect(() => {
-    if (!hydrated || !currentHotelSlug) return;
+    if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
     fetchHotelVipGuests(currentHotelSlug)
       .then((vips) => {
@@ -1300,7 +1347,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [hydrated, currentHotelSlug, setState]);
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
   // Keep the whole site on one theme: mirror it onto <html data-theme> and class.
   useEffect(() => {

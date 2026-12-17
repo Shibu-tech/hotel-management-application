@@ -5,9 +5,11 @@ import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.exception.TooManyRequestsException;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.GuestPortalSession;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomType;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.GuestPortalSessionRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.security.JwtUtil;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
@@ -39,6 +42,7 @@ public class GuestAuthService {
     private final HotelStayService hotelStayService;
     private final JwtUtil jwtUtil;
     private final LoginRateLimiter rateLimiter;
+    private final GuestPortalSessionRepository guestSessionRepository;
 
     public GuestAuthService(
             HotelRepository hotelRepository,
@@ -46,13 +50,15 @@ public class GuestAuthService {
             RoomTypeRepository roomTypeRepository,
             HotelStayService hotelStayService,
             JwtUtil jwtUtil,
-            LoginRateLimiter rateLimiter) {
+            LoginRateLimiter rateLimiter,
+            GuestPortalSessionRepository guestSessionRepository) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.hotelStayService = hotelStayService;
         this.jwtUtil = jwtUtil;
         this.rateLimiter = rateLimiter;
+        this.guestSessionRepository = guestSessionRepository;
     }
 
     @Transactional(noRollbackFor = {BadCredentialsException.class, AccessDeniedException.class})
@@ -63,8 +69,7 @@ public class GuestAuthService {
         }
 
         String ipKey = "guest-ip:" + (clientIp != null ? clientIp : "unknown");
-        String idKey = "guest-id:" + rawIdentifier.toLowerCase();
-        if (!rateLimiter.isAllowed(ipKey) || !rateLimiter.isAllowed(idKey)) {
+        if (!rateLimiter.isAllowed(ipKey)) {
             throw new TooManyRequestsException("Too many verification attempts. Please wait a moment before trying again.");
         }
 
@@ -78,29 +83,37 @@ public class GuestAuthService {
         String normalizedEmail = isEmailLookup ? GuestContactHelper.normalizeEmail(rawIdentifier) : null;
         String normalizedPhone = !isEmailLookup ? GuestContactHelper.normalizePhone(rawIdentifier) : null;
         String canonicalSubject = isEmailLookup ? normalizedEmail : GuestContactHelper.extractDigits(normalizedPhone);
+        if (!rateLimiter.isAllowed("guest-id:" + canonicalSubject)) {
+            throw new TooManyRequestsException("Too many verification attempts. Please wait a moment before trying again.");
+        }
 
-        List<Room> rooms = roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel);
+        String requestedRoom = request.getRoomNumber() == null ? null : request.getRoomNumber().trim();
+        if (requestedRoom == null || requestedRoom.isEmpty()) {
+            throw new BadCredentialsException("Scan the QR code for your room and enter your registered email or phone number.");
+        }
 
-        Room matchedActiveRoom = rooms.stream()
-                .filter(Room::isOccupied)
-                .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
-                .findFirst()
-                .orElse(null);
+        Room matchedActiveRoom = roomRepository.findByHotelAndRoomNumber(hotel, requestedRoom)
+                    .filter(Room::isOccupied)
+                    .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
+                    .orElse(null);
 
         if (matchedActiveRoom != null) {
             if (matchedActiveRoom.getBookingRef() == null || matchedActiveRoom.getBookingRef().isBlank()) {
                 matchedActiveRoom.setBookingRef("STAY-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase());
                 matchedActiveRoom = roomRepository.save(matchedActiveRoom);
             }
-            String token = jwtUtil.generateGuestToken(hotel, matchedActiveRoom, canonicalSubject);
+            String jti = UUID.randomUUID().toString();
+            Instant expiresAt = Instant.now().plusMillis(jwtUtil.getGuestExpirationMs());
+            String token = jwtUtil.generateGuestToken(hotel, matchedActiveRoom, canonicalSubject, jti);
+            guestSessionRepository.save(new GuestPortalSession(
+                    jti, hotel.getId(), matchedActiveRoom.getRoomNumber(), matchedActiveRoom.getBookingRef(), expiresAt));
             return new GuestLoginResult(toSessionResponse(hotel, matchedActiveRoom), token);
         }
 
         // Provide clear feedback when a reservation is registered for arrival but Front Desk hasn't checked them in yet
-        Room matchedExpectedRoom = rooms.stream()
-                .filter(r -> !r.isOccupied() && "EXPECTED".equalsIgnoreCase(r.getBadgeStatus()))
-                .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
-                .findFirst()
+        Room matchedExpectedRoom = roomRepository.findByHotelAndRoomNumber(hotel, requestedRoom)
+                    .filter(r -> !r.isOccupied() && "EXPECTED".equalsIgnoreCase(r.getBadgeStatus()))
+                    .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
                 .orElse(null);
 
         if (matchedExpectedRoom != null) {
@@ -134,11 +147,20 @@ public class GuestAuthService {
         Number hotelIdNum = claims.get("hotelId", Number.class);
         String roomNumber = claims.get("roomNumber", String.class);
         String stayRef = claims.get("stayRef", String.class);
+        String jti = claims.get("jti", String.class);
         String subjectIdentifier = claims.getSubject();
 
         if (hotelIdNum == null || roomNumber == null || roomNumber.isBlank()
-                || stayRef == null || stayRef.isBlank() || subjectIdentifier == null) {
+                || stayRef == null || stayRef.isBlank() || subjectIdentifier == null
+                || jti == null || jti.isBlank()) {
             throw new BadCredentialsException("Incomplete guest session.");
+        }
+
+        GuestPortalSession guestSession = guestSessionRepository.findById(jti)
+                .orElseThrow(() -> new BadCredentialsException("Guest session has been revoked."));
+        if (!guestSession.isActiveAt(Instant.now())
+                || !guestSession.matches(hotelIdNum.longValue(), roomNumber, stayRef)) {
+            throw new BadCredentialsException("Guest session has expired or been revoked.");
         }
 
         Hotel hotel = hotelRepository.findById(hotelIdNum.longValue())
@@ -177,6 +199,24 @@ public class GuestAuthService {
         Hotel hotel = hotelRepository.findById(session.getHotelId())
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found."));
         hotelStayService.checkOutStayByHotelAndRoom(hotel, session.getRoomNumber());
+    }
+
+    @Transactional
+    public void revokeGuestSession(String token) {
+        if (token == null || token.isBlank()) return;
+        try {
+            Claims claims = jwtUtil.extractAllClaims(token);
+            if (!jwtUtil.isGuestToken(claims)) return;
+            String jti = claims.get("jti", String.class);
+            if (jti == null || jti.isBlank()) return;
+            guestSessionRepository.findById(jti).ifPresent(session -> session.revoke(Instant.now()));
+        } catch (JwtException | IllegalArgumentException ignored) {
+            // Always allow the controller to clear an invalid or expired browser cookie.
+        }
+    }
+
+    public long getSessionLifetimeMs() {
+        return jwtUtil.getGuestExpirationMs();
     }
 
     private boolean matchesContact(Room room, boolean isEmailLookup, String normalizedEmail, String normalizedPhone) {

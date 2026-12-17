@@ -134,10 +134,17 @@ class LostFoundIntegrationTest {
     private AuthPair signInGuest(Hotel hotel, String identifier) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), identifier))))
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotel.getId(), identifier, roomNumberFor(hotel, identifier)))))
                 .andExpect(status().isOk())
                 .andReturn();
         return new AuthPair(res.getResponse().getCookie("hotel_guest_token"), res.getResponse().getCookie("XSRF-TOKEN"));
+    }
+
+    private String roomNumberFor(Hotel hotel, String identifier) {
+        return roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel).stream()
+                .filter(r -> identifier.contains("@") ? identifier.equalsIgnoreCase(r.getGuestEmail())
+                        : com.hotel.backend.service.GuestContactHelper.phonesMatch(r.getGuestPhone(), identifier))
+                .map(r -> r.getRoomNumber()).findFirst().orElse("unknown");
     }
 
     private void registerInHouseStay(AuthPair staff, String slug, String room, String guestName, String email) throws Exception {

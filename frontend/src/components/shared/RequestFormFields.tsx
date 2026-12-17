@@ -294,13 +294,6 @@ export function PreferredDateTimeField({
             <Zap className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">Immediately</span>
           </span>
-          <button
-            type="button"
-            onClick={() => updateScheduled(datePart || todayIso, timePart || '14:00')}
-            className="text-[11px] font-medium text-mist-400 hover:text-white underline shrink-0 cursor-pointer"
-          >
-            Pick time
-          </button>
         </div>
       ) : (
         <div id={id} className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-2 gap-2">

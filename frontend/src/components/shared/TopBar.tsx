@@ -90,7 +90,12 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
     roleId === 'department_dispatcher' ||
     roleId === 'department_supervisor';
 
-  const shouldHideGestureButton = hideGestureButton || isDispatcherSupervisor;
+  const shouldHideGestureButton =
+    hideGestureButton ||
+    isDispatcherSupervisor ||
+    roleId === 'front_desk_coordinator' ||
+    roleId === 'general_manager' ||
+    roleId === 'executive_viewer';
 
   // Active employee record from shared staff roster
   const staff = roleId

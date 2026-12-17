@@ -113,6 +113,17 @@ class QRCodeServiceTest {
     }
 
     @Test
+    @DisplayName("Room QR destination carries both the hotel and scanned room identifiers")
+    void testRoomSpecificDestinationUrl() {
+        when(hotelRepository.findById(101L)).thenReturn(Optional.of(hotel101));
+
+        HotelQrUrlResponse response = qrCodeService.getHotelQrUrl(
+                101L, "https://hotel.example", "Room 4A");
+
+        assertEquals("https://hotel.example/101?room=Room+4A", response.getUrl());
+    }
+
+    @Test
     @DisplayName("Verify custom dimensions support for QR generation")
     void testCustomDimensions() {
         when(hotelRepository.findById(101L)).thenReturn(Optional.of(hotel101));

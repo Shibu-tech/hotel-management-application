@@ -568,14 +568,14 @@ export function moveRoom(
           movedFrom: from,
           roomType: roomType?.trim() || roomTypeById[roomByNo[toRoom]?.typeId ?? '']?.name || stay.roomType,
         }),
-        rooms: patchRoom(patchRoom(s.frontDesk.rooms, from, { occupied: false, readiness: 'dirty', dnd: false }), toRoom, { occupied: true }),
+        rooms: patchRoom(patchRoom(s.frontDesk.rooms, from, { occupied: false, readiness: 'inspection_pending', dnd: false }), toRoom, { occupied: true }),
       },
       customRooms: patchCustomRoom(
         patchCustomRoom(s.customRooms, from, {
           occupied: false,
-          readiness: 'dirty',
+          readiness: 'inspection_pending',
           dnd: false,
-          badgeStatus: 'CLEANING',
+          badgeStatus: 'REQUIRED INSPECTION',
           guestName: undefined,
           guestPhone: undefined,
           guestEmail: undefined,

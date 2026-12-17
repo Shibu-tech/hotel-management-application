@@ -44,11 +44,20 @@ public class Room {
     @Column(nullable = false, length = 40)
     private String readiness = "ready"; // ready, dirty, cleaning, inspection_pending, out_of_order
 
+    @Column(name = "maintenance_readiness", nullable = false, length = 40)
+    private String maintenanceReadiness = "ready"; // ready, dirty, cleaning, inspection_pending
+
     @Column(nullable = false)
     private boolean occupied = false;
 
     @Column(nullable = false)
     private boolean dnd = false;
+
+    @Column(name = "dnd_duration", length = 120)
+    private String dndDuration;
+
+    @Column(name = "dnd_instructions", length = 1000)
+    private String dndInstructions;
 
     @Column(name = "badge_status", length = 40)
     private String badgeStatus = "READY";
@@ -243,11 +252,24 @@ public class Room {
     public String getReadiness() { return readiness; }
     public void setReadiness(String readiness) { this.readiness = readiness; }
 
+    public String getMaintenanceReadiness() { return maintenanceReadiness; }
+    public void setMaintenanceReadiness(String maintenanceReadiness) {
+        this.maintenanceReadiness = (maintenanceReadiness != null && !maintenanceReadiness.isBlank())
+                ? maintenanceReadiness
+                : "ready";
+    }
+
     public boolean isOccupied() { return occupied; }
     public void setOccupied(boolean occupied) { this.occupied = occupied; }
 
     public boolean isDnd() { return dnd; }
     public void setDnd(boolean dnd) { this.dnd = dnd; }
+
+    public String getDndDuration() { return dndDuration; }
+    public void setDndDuration(String dndDuration) { this.dndDuration = dndDuration; }
+
+    public String getDndInstructions() { return dndInstructions; }
+    public void setDndInstructions(String dndInstructions) { this.dndInstructions = dndInstructions; }
 
     public String getBadgeStatus() { return badgeStatus; }
     public void setBadgeStatus(String badgeStatus) { this.badgeStatus = badgeStatus; }
@@ -260,6 +282,12 @@ public class Room {
 
     public String getGuestEmail() { return guestEmail; }
     public void setGuestEmail(String guestEmail) { this.guestEmail = guestEmail; }
+
+    @Column(name = "room_service_stay_id")
+    private java.util.UUID roomServiceStayId;
+
+    public java.util.UUID getRoomServiceStayId() { return roomServiceStayId; }
+    public void setRoomServiceStayId(java.util.UUID id) { this.roomServiceStayId = id; }
 
     public String getBookingRef() { return bookingRef; }
     public void setBookingRef(String bookingRef) { this.bookingRef = bookingRef; }

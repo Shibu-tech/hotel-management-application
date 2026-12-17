@@ -20,6 +20,8 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 @Configuration
 @EnableWebSecurity
@@ -49,7 +51,7 @@ public class SecurityConfig {
         CookieCsrfTokenRepository csrfRepo = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrfRepo.setCookiePath("/");
         csrfRepo.setCookieCustomizer(cookie -> cookie
-                .secure(cookieSecure)
+                .secure(cookieSecure || isCurrentRequestSecure())
                 .sameSite(cookieSameSite));
 
         CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
@@ -101,8 +103,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/forgot-password").permitAll()
                 // Guest QR Portal passwordless auth (verifies active room stay & HttpOnly hotel_guest_token cookie)
                 .requestMatchers(HttpMethod.POST, "/api/guest-auth/login", "/api/guest-auth/checkout", "/api/guest-auth/logout").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/folio-charges", "/api/guest-auth/room-service", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-stream", "/api/guest-auth/request-categories").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/guest-auth/folio-charges", "/api/guest-auth/room-service", "/api/guest-auth/room-service/*/actions", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-requests/*/reply", "/api/guest-auth/front-desk-requests/*/read").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/folio-charges", "/api/guest-auth/room-service/catalog", "/api/guest-auth/room-service/folio", "/api/guest-auth/services", "/api/guest-auth/room-service", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-stream", "/api/guest-auth/request-categories", "/api/guest-auth/dnd").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/guest-auth/folio-charges", "/api/guest-auth/room-service", "/api/guest-auth/room-service/*/actions", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-requests/*/reply", "/api/guest-auth/front-desk-requests/*/read", "/api/guest-auth/dnd").permitAll()
                 // Guest Portal reminders & lost-and-found (authenticated inside controllers via HttpOnly hotel_guest_token cookie)
                 .requestMatchers("/api/guest-reminders", "/api/guest-reminders/**").permitAll()
                 .requestMatchers("/api/guest-lost-found", "/api/guest-lost-found/**").permitAll()
@@ -124,5 +126,11 @@ public class SecurityConfig {
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private boolean isCurrentRequestSecure() {
+        var attributes = RequestContextHolder.getRequestAttributes();
+        return attributes instanceof ServletRequestAttributes servletAttributes
+                && servletAttributes.getRequest().isSecure();
     }
 }

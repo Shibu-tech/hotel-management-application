@@ -71,6 +71,12 @@ Room service goes to the Housekeeping fulfiller queue. Other categorized guest r
 
 Code references. frontend/src/components/dispatcher-supervisor, components/dispatcher, components/supervisor, components/staff/fulfiller and lib/{store,department-insights,policies}.
 
+## GM room services catalogue and guest billing
+
+The General Manager can add, edit, activate, deactivate, and remove Room Services and Room Cleaning Services for their own hotel, including custom descriptions, specs and photos. Properties begin with an empty catalogue until their GM adds and activates items.
+
+Guests see the active items and their current complimentary allowance or exact price. The backend supports unlimited complimentary service, a daily or per-stay quota with paid requests after the limit, and paid service from the first request. Paid requests post their configured price to the guest folio. The guest portal continues to track fulfillment and escalation for those requests.
+
 ## General manager operations and delivery limits
 
 | Feature area | Delivery | Implemented behavior |
@@ -85,6 +91,6 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 
 ### Integration boundaries
 
-Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Room service workflow records and history use the backend. Room service catalogue price summaries are quotes. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
+Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Room service workflow records and history use the backend. The server posts catalogue prices to the current stay’s guest folio. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
 
 Code references. frontend/src/components/executive, components/shared/{LanguageSelector,GoogleTranslate,GestureGuideModal}.tsx and lib/{store,financialClaims,emergencyBroadcast,i18n}. Code review establishes these behaviors. The frontend auth/account suite passed 30 checks using source assertions and mocked requests.

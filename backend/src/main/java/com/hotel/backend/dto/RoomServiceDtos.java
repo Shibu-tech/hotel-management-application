@@ -18,10 +18,10 @@ public final class RoomServiceDtos {
     }
 
     public record CreateRequest(@NotNull UUID requestId,
-                                @NotBlank @Size(max = 240) String title,
-                                @NotBlank @Size(max = 4000) String description,
-                                @NotBlank @Size(max = 100) String requestedFor,
-                                @Size(max = 80) String department) {}
+                                @NotNull UUID serviceId,
+                                @NotNull @PositiveOrZero Integer expectedPriceMinor,
+                                @Size(max = 500) String note,
+                                @NotBlank @Size(max = 100) String requestedFor) {}
 
     public record ActionRequest(@NotNull Action action, @NotNull @PositiveOrZero Long version,
                                 @Size(max = 500) String note, Long assigneeId) {}
@@ -31,5 +31,5 @@ public final class RoomServiceDtos {
     public record RequestView(UUID id, String reference, String roomNumber, String title, String description,
                               String requestedFor, Status status, String assignee, Instant createdAt, long version,
                               List<Event> history, List<Action> availableActions,
-                              String departmentName, Long assigneeId) {}
+                              String departmentName, Long assigneeId, int chargeMinor) {}
 }

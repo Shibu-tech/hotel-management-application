@@ -1,6 +1,6 @@
 'use client';
 
-import { isActiveRoomService, roomServiceStatusLabels, useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
+import { isActiveRoomService, roomServiceStatusLabels } from '@/components/shared/RoomServiceRequests';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 
 import { useState, useMemo, useEffect } from 'react';
@@ -30,6 +30,7 @@ import {
   PartyPopper,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { useI18n } from '@/lib/i18n';
@@ -39,6 +40,7 @@ import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
 import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 
 interface PendingTimelineItem {
   id: string;
@@ -109,7 +111,6 @@ function getStatusStyle(status: string) {
 export function HomeDashboard({
   room, guestName, onNavigate, roomServiceRequests,
 }: GuestTabProps & { roomServiceRequests?: RoomServiceRequest[] | null }) {
-  const roomServiceSubmission = useRoomServiceSubmission();
   const { t, formatMoney } = useI18n();
   const {
     state,
@@ -118,7 +119,19 @@ export function HomeDashboard({
     createGuestReminder,
   } = useDemo();
 
+  const { isServiceEnabled } = useGuestPortalServices();
+  const diningEnabled = isServiceEnabled('DINING');
+  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
+  const maintenanceEnabled = isServiceEnabled('MAINTENANCE');
+  const frontDeskEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
+  const remindersEnabled = isServiceEnabled('REMINDER');
+  const lostFoundEnabled = isServiceEnabled('LOST_AND_FOUND');
+  const dndEnabled = isServiceEnabled('DND');
+  const eventsEnabled = isServiceEnabled('EVENT_CELEBRATION');
+
   const prefs = state.guestPreferences?.[room];
+  const guestDnd = useGuestDndSync(room, 'Until 12:00 PM Tomorrow', { enabled: dndEnabled });
+  const isDndActive = dndEnabled && guestDnd.isDndActive;
 
   // Front Desk Emergency Broadcast (Default active, dismissed upon guest acknowledgement)
   const { alert: emergencyAlert, isBroadcastActive, isAcknowledged, acknowledge } = useEmergencyBroadcast();
@@ -133,9 +146,6 @@ export function HomeDashboard({
   const [fdSubject, setFdSubject] = useState('Luggage assistance request');
   const [fdMessage, setFdMessage] = useState('');
 
-  const [hkSheetOpen, setHkSheetOpen] = useState(false);
-  const [hkService, setHkService] = useState('Extra towels & bath sheets');
-  const [hkInstructions, setHkInstructions] = useState('');
 
   const [reminderSheetOpen, setReminderSheetOpen] = useState(false);
   const [remTitle, setRemTitle] = useState('Wake-up Call');
@@ -152,10 +162,16 @@ export function HomeDashboard({
     setTimeout(() => setToastMessage(null), 4000);
   }
 
-  function handleToggleDnd(enable: boolean) {
-    updateDndStatus(room, enable, enable ? dndDuration : undefined, enable ? dndNote : undefined);
+  async function handleToggleDnd(enable: boolean) {
+    const ok = await guestDnd.setDnd(
+      enable,
+      enable ? dndDuration : 'Manual release',
+      enable ? dndNote : undefined,
+    );
     setDndSheetOpen(false);
-    showToast(enable ? 'Do Not Disturb activated' : 'DND deactivated');
+    if (ok) {
+      showToast(enable ? 'Do Not Disturb activated' : 'DND deactivated');
+    }
   }
 
   function handleSendFdMessage(e: React.FormEvent) {
@@ -165,19 +181,6 @@ export function HomeDashboard({
     setFdSheetOpen(false);
     setFdMessage('');
     showToast('Message sent to Front Desk');
-  }
-
-  async function handleSendHkRequest(e: React.SyntheticEvent) {
-    e.preventDefault();
-    const request = await roomServiceSubmission.send({
-      title: hkService,
-      description: hkInstructions.trim() || 'Requested via Quick Services',
-      requestedFor: 'As soon as possible',
-    });
-    if (!request) return;
-    setHkSheetOpen(false);
-    setHkInstructions('');
-    showToast(`Room Service request submitted (${request.reference})`);
   }
 
   function handleSendReminder(e: React.FormEvent) {
@@ -231,16 +234,24 @@ export function HomeDashboard({
   useEffect(() => {
     let active = true;
     const syncOrders = () => {
-      fetchMyActiveGuestOrders().then((orders) => {
-        if (active) setDbActiveOrders(orders);
-      });
-      fetchGuestFrontDeskRequests()
-        .then((reqs) => {
-          if (active) setDbFrontDeskRequests(reqs);
-        })
-        .catch(() => {
-          // Ignore when offline preview without guest session
+      if (diningEnabled) {
+        fetchMyActiveGuestOrders().then((orders) => {
+          if (active) setDbActiveOrders(orders);
         });
+      } else {
+        setDbActiveOrders([]);
+      }
+      if (frontDeskEnabled) {
+        fetchGuestFrontDeskRequests()
+          .then((reqs) => {
+            if (active) setDbFrontDeskRequests(reqs);
+          })
+          .catch(() => {
+            // Ignore when offline preview without guest session
+          });
+      } else {
+        setDbFrontDeskRequests([]);
+      }
     };
     syncOrders();
     const timer = window.setInterval(syncOrders, 4000);
@@ -248,7 +259,7 @@ export function HomeDashboard({
       active = false;
       window.clearInterval(timer);
     };
-  }, [room]);
+  }, [room, diningEnabled, frontDeskEnabled]);
 
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
@@ -472,12 +483,17 @@ export function HomeDashboard({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {prefs?.dnd && (
-            <span className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold">
+          {isDndActive && (
+            <button
+              type="button"
+              onClick={() => setDndSheetOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 text-[11px] sm:text-xs font-bold transition cursor-pointer"
+              title="Do Not Disturb is Active — click to manage"
+            >
               <span className="h-2 w-2 rounded-full bg-rose-400 animate-pulse" />
               <MoonStar className="h-3.5 w-3.5" />
               <span>{t('guest.dndActive')}</span>
-            </span>
+            </button>
           )}
           <button
             type="button"
@@ -514,6 +530,7 @@ export function HomeDashboard({
         {/* 6 Essential Quick Services in a 2-Column Mobile Grid (3 rows x 2 cols on mobile, 6 cols on desktop) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 lg:gap-4">
           {/* 1. Dining */}
+          {diningEnabled && (
           <button
             data-tour="tour-quick-dining"
             type="button"
@@ -538,8 +555,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 2. Room Service */}
+          {roomServiceEnabled && (
           <button
             data-tour="tour-quick-room-service"
             type="button"
@@ -563,8 +582,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 3. Maintenance */}
+          {maintenanceEnabled && (
           <button
             data-tour="tour-quick-maintenance"
             type="button"
@@ -588,8 +609,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 4. Front Desk */}
+          {frontDeskEnabled && (
           <button
             data-tour="tour-front-desk"
             type="button"
@@ -613,8 +636,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 5. Reminders */}
+          {remindersEnabled && (
           <button
             type="button"
             onClick={() => setReminderSheetOpen(true)}
@@ -637,8 +662,10 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
 
           {/* 6. Lost & Found */}
+          {lostFoundEnabled && (
           <button
             type="button"
             onClick={() => onNavigate('lost_found')}
@@ -661,6 +688,7 @@ export function HomeDashboard({
               </p>
             </div>
           </button>
+          )}
         </div>
       </section>
 
@@ -850,19 +878,21 @@ export function HomeDashboard({
           onClose={() => setDndSheetOpen(false)}
           footer={
             <div className="flex items-center gap-2 w-full">
-              {prefs?.dnd ? (
+              {isDndActive ? (
                 <button
                   type="button"
-                  onClick={() => handleToggleDnd(false)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white/10 text-white hover:bg-white/20 text-xs font-bold"
+                  disabled={guestDnd.isUpdating}
+                  onClick={() => void handleToggleDnd(false)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-white/10 text-white hover:bg-white/20 text-xs font-bold disabled:opacity-50"
                 >
                   Deactivate DND &amp; Allow Service
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={() => handleToggleDnd(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-rose-500 text-white hover:bg-rose-600 text-xs font-bold shadow-md"
+                  disabled={guestDnd.isUpdating}
+                  onClick={() => void handleToggleDnd(true)}
+                  className="w-full py-2.5 px-3 rounded-xl bg-rose-500 text-white hover:bg-rose-600 text-xs font-bold shadow-md disabled:opacity-50"
                 >
                   Activate Do Not Disturb
                 </button>
@@ -875,16 +905,16 @@ export function HomeDashboard({
               <div>
                 <p className="text-[10px] uppercase font-semibold text-mist-400">Current Status</p>
                 <p className="text-sm font-bold text-white">
-                  {prefs?.dnd ? 'Privacy Active (DND Enabled)' : 'Ready for Service (DND Off)'}
+                  {isDndActive ? 'Privacy Active (DND Enabled)' : 'Ready for Service (DND Off)'}
                 </p>
               </div>
               <span
                 className={cn(
                   'px-2.5 py-1 rounded-full text-xs font-bold',
-                  prefs?.dnd ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-400/20 text-emerald-300'
+                  isDndActive ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-400/20 text-emerald-300'
                 )}
               >
-                {prefs?.dnd ? 'Active' : 'Off'}
+                {isDndActive ? 'Active' : 'Off'}
               </span>
             </div>
 
@@ -996,80 +1026,6 @@ export function HomeDashboard({
                 value={fdMessage}
                 onChange={(e) => setFdMessage(e.target.value)}
                 placeholder="How can our Front Desk coordinator assist you?"
-                className="guest-field w-full px-3 py-2 text-xs text-white"
-              />
-            </div>
-          </form>
-        </GuestSheet>
-      )}
-
-      {/* QUICK ROOM SERVICE SHEET */}
-      {hkSheetOpen && (
-        <GuestSheet
-          title="Request Room Service"
-          onClose={() => setHkSheetOpen(false)}
-          footer={
-            <div className="flex items-center gap-2 w-full">
-              <button
-                type="button"
-                onClick={() => setHkSheetOpen(false)}
-                className="flex-1 py-2.5 px-3 rounded-xl border border-white/10 text-xs font-semibold text-mist-300 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSendHkRequest}
-                disabled={roomServiceSubmission.submitting}
-                className="flex-2 py-2.5 px-3 rounded-xl bg-cyan-400 text-ink-950 text-xs font-bold hover:bg-cyan-300 shadow-md flex items-center justify-center gap-1.5"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{roomServiceSubmission.submitting ? 'Sending…' : 'Submit Request'}</span>
-              </button>
-            </div>
-          }
-        >
-          <form onSubmit={handleSendHkRequest} className="space-y-3.5 text-xs">
-            {roomServiceSubmission.error && <p role="alert" className="text-red-400">{roomServiceSubmission.error}</p>}
-            <div className="space-y-1">
-              <label htmlFor="qhk-srv" className="text-mist-300 font-semibold block">
-                Service / Supplies
-              </label>
-              <select
-                id="qhk-srv"
-                value={hkService}
-                onChange={(e) => setHkService(e.target.value)}
-                className="guest-field w-full px-3 py-2 text-xs text-white"
-              >
-                <option value="Extra towels & bath sheets" className="bg-ink-900 text-white">
-                  Extra towels &amp; bath sheets
-                </option>
-                <option value="Full room refresh & cleaning" className="bg-ink-900 text-white">
-                  Full room refresh &amp; cleaning
-                </option>
-                <option value="Toiletries refill" className="bg-ink-900 text-white">
-                  Toiletries refill
-                </option>
-                <option value="Bed linen change" className="bg-ink-900 text-white">
-                  Bed linen change
-                </option>
-                <option value="Evening turndown service" className="bg-ink-900 text-white">
-                  Evening turndown service
-                </option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="qhk-note" className="text-mist-300 font-semibold block">
-                Special Delivery Instructions (Optional)
-              </label>
-              <textarea
-                id="qhk-note"
-                rows={2}
-                maxLength={500}
-                value={hkInstructions}
-                onChange={(e) => setHkInstructions(e.target.value)}
-                placeholder="e.g. Leave package by vanity table, please knock softly..."
                 className="guest-field w-full px-3 py-2 text-xs text-white"
               />
             </div>
@@ -1207,7 +1163,7 @@ export function HomeDashboard({
       )}
 
       {/* FLOATING ACTION: PLAN AN EVENT */}
-      {state.eventsConfig?.enabled !== false && (
+      {eventsEnabled && state.eventsConfig?.enabled !== false && (
         <button
           type="button"
           onClick={() => onNavigate('services', 'events_celebrations')}

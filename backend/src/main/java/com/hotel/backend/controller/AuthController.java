@@ -56,7 +56,7 @@ public class AuthController {
         }
         String clientIp = resolveClientIp(httpRequest);
         AuthService.LoginResult result = authService.login(request, clientIp);
-        setAuthCookie(httpResponse, result.token());
+        setAuthCookie(httpResponse, httpRequest, result.token());
         return ResponseEntity.ok(result.response());
     }
 
@@ -74,9 +74,10 @@ public class AuthController {
     @PostMapping("/logout")
     public ResponseEntity<Map<String, String>> logout(
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+            HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
         authService.logout(principal);
-        clearAuthCookie(httpResponse);
+        clearAuthCookie(httpResponse, httpRequest);
         return ResponseEntity.ok(Map.of("message", "Logged out successfully."));
     }
 
@@ -84,13 +85,14 @@ public class AuthController {
     public ResponseEntity<AuthResponse> changePassword(
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
             @Valid @RequestBody ChangePasswordRequest request,
+            HttpServletRequest httpRequest,
             HttpServletResponse httpResponse,
             CsrfToken csrfToken) {
         if (csrfToken != null) {
             csrfToken.getToken();
         }
         AuthService.LoginResult result = authService.changePassword(principal, request);
-        setAuthCookie(httpResponse, result.token());
+        setAuthCookie(httpResponse, httpRequest, result.token());
         return ResponseEntity.ok(result.response());
     }
 
@@ -103,10 +105,10 @@ public class AuthController {
         ));
     }
 
-    private void setAuthCookie(HttpServletResponse response, String token) {
+    private void setAuthCookie(HttpServletResponse response, HttpServletRequest request, String token) {
         ResponseCookie cookie = ResponseCookie.from(cookieName, token)
                 .httpOnly(true)
-                .secure(cookieSecure)
+                .secure(cookieSecure || request.isSecure())
                 .path("/")
                 .sameSite(cookieSameSite)
                 .maxAge(Duration.ofMillis(jwtUtil.getExpirationMs()))
@@ -114,10 +116,10 @@ public class AuthController {
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
-    private void clearAuthCookie(HttpServletResponse response) {
+    private void clearAuthCookie(HttpServletResponse response, HttpServletRequest request) {
         ResponseCookie cookie = ResponseCookie.from(cookieName, "")
                 .httpOnly(true)
-                .secure(cookieSecure)
+                .secure(cookieSecure || request.isSecure())
                 .path("/")
                 .sameSite(cookieSameSite)
                 .maxAge(Duration.ZERO)

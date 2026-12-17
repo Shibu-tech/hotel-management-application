@@ -64,7 +64,10 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     rejectTaskReassignRequest,
   } = useDemo();
 
-  const isRegisteredOnlyDept = department === 'Food & Beverages' || department === 'Maintenance & Engineering';
+  const isRegisteredOnlyDept =
+    department === 'Food & Beverages' ||
+    department === 'Maintenance & Engineering' ||
+    department === 'Housekeeping';
 
   // Top Section Switcher: 'requests' vs 'workload' (default to 'workload' for Dining & Maintenance to show registered team)
   const [activeSubTab, setActiveSubTab] = useState<'requests' | 'workload'>(

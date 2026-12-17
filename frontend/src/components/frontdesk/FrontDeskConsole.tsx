@@ -60,6 +60,8 @@ import type { FocusedVipTarget } from '@/components/vip/VipGuestsBoard';
 import { FrontDeskPoliciesPanel } from '@/components/frontdesk/FrontDeskPoliciesPanel';
 import { FrontDeskMobileDashboard } from '@/components/frontdesk/FrontDeskMobileDashboard';
 import { CountUp, spotlight } from '@/lib/gestures';
+import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import {
   fetchHotelFrontDeskRequests,
   fetchHotelNotifications,
@@ -116,6 +118,14 @@ export function FrontDeskConsole({
     updateGuestReminderStatus,
   } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: currentHotelSlug || 'grand-adp',
+  });
+  const requestsEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
+  const lostFoundEnabled = isServiceEnabled('LOST_AND_FOUND');
+  const remindersEnabled = isServiceEnabled('REMINDER');
+  const dndEnabled = isServiceEnabled('DND');
   const [localZoomed, setLocalZoomed] = useState(false);
   const isZoomed = controlledZoomed ?? localZoomed;
   const handleToggleZoom = onToggleZoom ?? (() => setLocalZoomed((z) => !z));
@@ -166,21 +176,21 @@ export function FrontDeskConsole({
 
   useEffect(() => {
     if (!currentHotelSlug) return;
-    void syncGuestReminders('staff', currentHotelSlug);
-    void syncLostFound('staff', currentHotelSlug);
+    if (remindersEnabled) void syncGuestReminders('staff', currentHotelSlug);
+    if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
     const onFocus = () => {
-      void syncGuestReminders('staff', currentHotelSlug);
-      void syncLostFound('staff', currentHotelSlug);
+      if (remindersEnabled) void syncGuestReminders('staff', currentHotelSlug);
+      if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
-        void syncGuestReminders('staff', currentHotelSlug);
-        void syncLostFound('staff', currentHotelSlug);
+        if (remindersEnabled) void syncGuestReminders('staff', currentHotelSlug);
+        if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
       }
     };
     const interval = window.setInterval(() => {
-      void syncGuestReminders('staff', currentHotelSlug);
-      void syncLostFound('staff', currentHotelSlug);
+      if (remindersEnabled) void syncGuestReminders('staff', currentHotelSlug);
+      if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
     }, 5_000);
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
@@ -189,16 +199,26 @@ export function FrontDeskConsole({
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [currentHotelSlug, syncGuestReminders, syncLostFound]);
+  }, [currentHotelSlug, remindersEnabled, lostFoundEnabled, syncGuestReminders, syncLostFound]);
 
   useEffect(() => {
-    if (tab === 'reminders' && currentHotelSlug) {
+    if (tab === 'reminders' && remindersEnabled && currentHotelSlug) {
       void syncGuestReminders('staff', currentHotelSlug);
     }
-    if (tab === 'lostfound' && currentHotelSlug) {
+    if (tab === 'lostfound' && lostFoundEnabled && currentHotelSlug) {
       void syncLostFound('staff', currentHotelSlug);
     }
-  }, [tab, currentHotelSlug, syncGuestReminders, syncLostFound]);
+  }, [tab, currentHotelSlug, remindersEnabled, lostFoundEnabled, syncGuestReminders, syncLostFound]);
+
+  useEffect(() => {
+    if (tab === 'requests' && !requestsEnabled) {
+      setTab('stays');
+    } else if (tab === 'lostfound' && !lostFoundEnabled) {
+      setTab('stays');
+    } else if (tab === 'reminders' && !remindersEnabled) {
+      setTab('stays');
+    }
+  }, [tab, requestsEnabled, lostFoundEnabled, remindersEnabled]);
 
   // Unlock browser Web Audio on first Front Desk user interaction so scheduled alarms always ring
   useEffect(() => {
@@ -359,20 +379,22 @@ export function FrontDeskConsole({
     let active = true;
     const syncCount = async () => {
       const [reqsResult, notifsResult] = await Promise.allSettled([
-        fetchHotelFrontDeskRequests(slug),
+        requestsEnabled ? fetchHotelFrontDeskRequests(slug) : Promise.resolve([]),
         fetchHotelNotifications(slug),
       ]);
       if (!active) return;
 
       const reqs = reqsResult.status === 'fulfilled' ? reqsResult.value : null;
       if (reqs) {
-        setDbRequestsCount(reqs.filter((r) => !isFrontDeskRequestDone(r.status)).length);
+        setDbRequestsCount(
+          requestsEnabled ? reqs.filter((r) => r.seen === false || Boolean(r.fdUnread)).length : 0,
+        );
       }
 
       let notifCount = 0;
       if (notifsResult.status === 'fulfilled') {
         notifCount = notifsResult.value.length;
-      } else if (reqs) {
+      } else if (reqs && requestsEnabled) {
         notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
       }
       setDbUnreadNotifCount(notifCount);
@@ -391,7 +413,7 @@ export function FrontDeskConsole({
       unsubscribeStream();
       window.clearInterval(timer);
     };
-  }, [currentHotelSlug]);
+  }, [currentHotelSlug, requestsEnabled]);
 
   const { stays = [], rooms = [], complaints = [] } = state.frontDesk ?? {};
   const queue = state.items.front_desk_coordinator ?? [];
@@ -399,7 +421,8 @@ export function FrontDeskConsole({
   const inHouse = stays.filter((st) => st.status === 'in_house');
   const departing = inHouse.filter((st) => st.departsToday);
   const actionable = queue.filter(needsAction);
-  const readyRooms = rooms.filter((r) => !r.occupied && r.readiness === 'ready');
+  const { allRooms: computedRooms } = getComputedRoomsAndFloors(state, undefined, currentHotelSlug);
+  const readyRooms = computedRooms.filter((r) => !r.occupied && !r.stay && !r.dnd && r.readiness === 'ready');
   const pendingLfClaims = (state.lostFoundClaims ?? []).filter((c) => c.status === 'pending_verification').length;
   const openLfReports = (state.guestLostReports ?? []).filter(
     (r) => r.status !== 'Returned to Guest' && r.status !== 'Closed' && r.status !== 'Not Found',
@@ -407,7 +430,17 @@ export function FrontDeskConsole({
   const claims = queue.filter((i) => i.category === 'lost_found' && !isDone(i));
   const lostFoundBadgeCount = lostFoundBackendConnected ? pendingLfClaims + openLfReports : claims.length;
   const vipCount = stays.filter((s) => s.vip && s.status !== 'checked_out').length;
+  const vipInHouseCount = stays.filter((s) => s.vip && s.status === 'in_house').length;
   const pendingReminders = (state.guestReminders ?? []).filter((r) => r.status === 'pending');
+  const roomsNeedingAction = computedRooms.filter(
+    (r) =>
+      r.readiness === 'dirty' ||
+      r.readiness === 'cleaning' ||
+      r.readiness === 'inspection_pending' ||
+      r.readiness === 'inspection_failed' ||
+      (r.occupied && r.cleaningCategory === 'guest_request'),
+  ).length;
+  const dndRoomsCount = computedRooms.filter((r) => r.dnd).length;
 
   const notifBadgeCount = dbUnreadNotifCount;
 
@@ -415,7 +448,7 @@ export function FrontDeskConsole({
     dashboard: { n: 0, alert: false },
     stays: { n: arrivals.length, alert: arrivals.some((a) => !a.idChecked) },
     vip: { n: vipCount, alert: false },
-    rooms: { n: rooms.filter((r) => r.readiness === 'dirty').length, alert: false },
+    rooms: { n: roomsNeedingAction, alert: false },
     requests: { n: dbRequestsCount, alert: dbRequestsCount > 0 },
     lostfound: { n: lostFoundBadgeCount, alert: lostFoundBadgeCount > 0 },
     reminders: { n: pendingReminders.length, alert: Boolean(ringingReminder) },
@@ -433,54 +466,73 @@ export function FrontDeskConsole({
     options?: { reqSourceTab?: RequestSourceTab; staysFilter?: StaysFilterType; reminderTab?: ReminderTab };
   }> = [
     {
-      label: 'New Submissions',
-      value: dbRequestsCount,
-      note: 'Awaiting review',
-      icon: Inbox,
-      tab: 'requests',
-      options: { reqSourceTab: 'guest_requests' },
+      label: 'Check-Ins Pending',
+      value: arrivals.length,
+      note:
+        departing.length > 0
+          ? `${departing.length} departing · ${inHouse.length} in-house`
+          : `${inHouse.length} in-house stays`,
+      icon: LogIn,
+      tab: 'stays',
+      options: { staysFilter: arrivals.length > 0 ? 'arrivals' : 'all' },
     },
     {
-      label: 'Pending Requests',
-      value: dbRequestsCount,
-      note: 'Active service tickets',
-      icon: Layers,
-      tab: 'requests',
-      options: { reqSourceTab: 'guest_requests' },
+      label: 'VIP Guests',
+      value: vipCount,
+      note: `${vipInHouseCount} in-house · Priority care`,
+      icon: Crown,
+      tab: 'vip',
     },
     {
-      label: 'Open Complaints',
-      value: queue.filter((i) => (i.complaintId || /^(?:GC|CMP)-/.test(i.ref ?? '')) && !isDone(i)).length,
-      note: 'Service recovery queue',
-      icon: CircleAlert,
-      tab: 'requests',
-      options: { reqSourceTab: 'complaints' },
+      label: 'Rooms Needing Action',
+      value: roomsNeedingAction,
+      note: dndEnabled ? `${readyRooms.length} ready · ${dndRoomsCount} DND` : `${readyRooms.length} ready`,
+      icon: BedDouble,
+      tab: 'rooms',
     },
-    {
-      label: 'Upcoming Events',
-      value: queue.filter((i) => i.isEventRequest && !isDone(i)).length,
-      note: 'Banquet & celebrations',
-      icon: Calendar,
-      tab: 'requests',
-      options: { reqSourceTab: 'event_requests' },
-    },
-    {
-      label: 'Overdue Cases',
-      value: queue.filter((i) => !isDone(i) && (i.chip?.toLowerCase().includes('overdue') || i.meta?.toLowerCase().includes('overdue'))).length,
-      note: 'Breached SLA response',
-      icon: Clock,
-      tab: 'requests',
-      options: { reqSourceTab: 'fulfiller_escalations' },
-    },
-    {
-      label: 'Upcoming Reminders',
-      value: remindersBackendConnected ? pendingReminders.length : isDemoHotel ? (pendingReminders.length || 2) : pendingReminders.length,
-      note: 'Manual guest alarms',
-      icon: Bell,
-      tab: 'reminders',
-      options: { reminderTab: 'upcoming' },
-    },
+    ...(requestsEnabled
+      ? [
+          {
+            label: 'Guest Requests',
+            value: dbRequestsCount,
+            note: dbUnreadNotifCount > 0 ? `${dbUnreadNotifCount} unread alerts` : 'Active desk requests',
+            icon: Inbox,
+            tab: 'requests' as TabId,
+            options: { reqSourceTab: 'guest_requests' as RequestSourceTab },
+          },
+        ]
+      : []),
+    ...(lostFoundEnabled
+      ? [
+          {
+            label: 'Lost & Found',
+            value: lostFoundBadgeCount,
+            note: `${openLfReports} reports · ${pendingLfClaims} claims`,
+            icon: PackageSearch,
+            tab: 'lostfound' as TabId,
+          },
+        ]
+      : []),
+    ...(remindersEnabled
+      ? [
+          {
+            label: 'Active Reminders',
+            value: pendingReminders.length,
+            note: ringingReminder ? 'Alarm ringing now' : 'Scheduled guest alarms',
+            icon: Bell,
+            tab: 'reminders' as TabId,
+            options: { reminderTab: 'upcoming' as ReminderTab },
+          },
+        ]
+      : []),
   ];
+
+  const visibleTabs = TABS.filter((t) => {
+    if (t.id === 'requests' && !requestsEnabled) return false;
+    if (t.id === 'lostfound' && !lostFoundEnabled) return false;
+    if (t.id === 'reminders' && !remindersEnabled) return false;
+    return true;
+  });
 
   // -------------------------------------------------------------
   // RELIABLE BROWSER & MOBILE HISTORY NAVIGATION (Prevents Logout)
@@ -565,7 +617,7 @@ export function FrontDeskConsole({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const idx = TABS.findIndex((t) => t.id === tab);
+  const idx = visibleTabs.findIndex((t) => t.id === tab);
   const swap = idx >= prev.current ? 'fd-swap-right' : 'fd-swap-left';
   useEffect(() => {
     prev.current = idx;
@@ -581,27 +633,28 @@ export function FrontDeskConsole({
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [tab, isZoomed, counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
+  }, [tab, isZoomed, visibleTabs.length, visibleTabs.map((t) => t.id).join(','), counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    let next = idx;
-    if (e.key === 'ArrowRight') next = (idx + 1) % TABS.length;
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + TABS.length) % TABS.length;
+    if (visibleTabs.length === 0) return;
+    let next = idx < 0 ? 0 : idx;
+    if (e.key === 'ArrowRight') next = (next + 1) % visibleTabs.length;
+    else if (e.key === 'ArrowLeft') next = (next - 1 + visibleTabs.length) % visibleTabs.length;
     else if (e.key === 'Home') next = 0;
-    else if (e.key === 'End') next = TABS.length - 1;
+    else if (e.key === 'End') next = visibleTabs.length - 1;
     else return;
     e.preventDefault();
-    const target = TABS[next];
+    const target = visibleTabs[next];
     handleNavigate(target.id);
     refs.current[target.id]?.focus();
   }
 
-  const activeTabObj = tab === 'dashboard' ? DASHBOARD_TAB : (TABS.find((t) => t.id === tab) ?? TABS[0]);
+  const activeTabObj = tab === 'dashboard' ? DASHBOARD_TAB : (visibleTabs.find((t) => t.id === tab) ?? visibleTabs[0] ?? TABS[0]);
   const ActiveIcon = activeTabObj.icon;
   const activeCount = counts[tab];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
+    <div className="fd-console flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
       {/* 1. Mobile Front Desk App Header with Hamburger Menu (< lg) */}
       <header className="lg:hidden shrink-0 mb-2.5 flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl border border-white/10 bg-ink-900/90 shadow-md backdrop-blur-md">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -715,7 +768,22 @@ export function FrontDeskConsole({
           {/* 2. Numeric Overview KPI Row (hidden when zoomed in) */}
           {!isZoomed && (
             <div className="hidden lg:block relative z-30 shrink-0 mb-2 sm:mb-2.5">
-              <div className="fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+              <div
+                className={cn(
+                  'fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5',
+                  kpis.length <= 1
+                    ? 'sm:grid-cols-1 xl:grid-cols-1'
+                    : kpis.length === 2
+                      ? 'sm:grid-cols-2 xl:grid-cols-2'
+                      : kpis.length === 3
+                        ? 'sm:grid-cols-3 xl:grid-cols-3'
+                        : kpis.length === 4
+                          ? 'sm:grid-cols-2 xl:grid-cols-4'
+                          : kpis.length === 5
+                            ? 'sm:grid-cols-3 xl:grid-cols-5'
+                            : 'sm:grid-cols-3 xl:grid-cols-6',
+                )}
+              >
                 {kpis.map((k, i) => {
                   const Icon = k.icon;
                   return (
@@ -761,7 +829,7 @@ export function FrontDeskConsole({
                 }}
               >
                 <span className="fd-tab-pill hidden lg:block" style={{ transform: `translateX(${pill.left}px)`, width: pill.width }} aria-hidden />
-                {TABS.map((t) => {
+                {visibleTabs.map((t) => {
                   const Icon = t.icon;
                   const c = counts[t.id];
                   const selected = tab === t.id;
@@ -779,8 +847,8 @@ export function FrontDeskConsole({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => handleNavigate(t.id)}
                       className={cn(
-                        'fd-tab shrink-0 transition-colors',
-                        selected ? 'text-white bg-white/10 lg:bg-transparent' : 'text-mist-300'
+                        'fd-tab flex-1 justify-center transition-colors',
+                        selected ? 'text-white' : 'text-mist-300'
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" aria-hidden />
@@ -817,6 +885,11 @@ export function FrontDeskConsole({
                       complaints={complaints}
                       guestReminders={state.guestReminders ?? []}
                       kpis={kpis}
+                      enabledModules={{
+                        requests: requestsEnabled,
+                        lostfound: lostFoundEnabled,
+                        reminders: remindersEnabled,
+                      }}
                       onNavigate={handleNavigate}
                       onOpenLiveActivity={() => setMobileActivityOpen(true)}
                     />
@@ -843,19 +916,19 @@ export function FrontDeskConsole({
                   />
                 )}
                 {tab === 'rooms' && <RoomsPanel />}
-                {tab === 'requests' && (
+                {tab === 'requests' && requestsEnabled && (
                   <RequestsPanel
                     initialCategory={reqCategory}
                     initialSourceTab={reqSourceTab}
                     onRequestsCountChange={setDbRequestsCount}
                   />
                 )}
-                {tab === 'lostfound' && (
+                {tab === 'lostfound' && lostFoundEnabled && (
                   <FrontDeskLostFoundPanel
                     onOpenRequests={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}
                   />
                 )}
-                {tab === 'reminders' && (
+                {tab === 'reminders' && remindersEnabled && (
                   <GuestRemindersPanel
                     alarmTone={alarmTone}
                     alarmMuted={alarmMuted}
@@ -878,7 +951,7 @@ export function FrontDeskConsole({
         {!isZoomed && (
           <aside
             aria-label="Recent activity"
-            className="hidden lg:flex w-[300px] xl:w-[340px] shrink-0 min-h-0 flex-col"
+            className="hidden lg:flex w-[273px] shrink-0 min-h-0 flex-col"
           >
             <div className="panel h-full flex flex-col min-h-0 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">
@@ -1149,6 +1222,8 @@ export function FrontDeskConsole({
                   </button>
 
                   {/* Requests & Cases */}
+                  {requestsEnabled && (
+                    <>
                   <button
                     type="button"
                     onClick={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}
@@ -1190,16 +1265,20 @@ export function FrontDeskConsole({
                       {complaints.length || 2}
                     </span>
                   </button>
+                    </>
+                  )}
                 </div>
               </div>
 
               {/* GROUP 2: Front Desk Services */}
+              {(lostFoundEnabled || remindersEnabled) && (
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1 px-2.5">
                   Guest Services &amp; Recovery
                 </p>
                 <div className="space-y-0.5">
                   {/* Lost & Found */}
+                  {lostFoundEnabled && (
                   <button
                     type="button"
                     onClick={() => handleNavigate('lostfound')}
@@ -1220,8 +1299,10 @@ export function FrontDeskConsole({
                       </span>
                     )}
                   </button>
+                  )}
 
                   {/* Reminders */}
+                  {remindersEnabled && (
                   <button
                     type="button"
                     onClick={() => handleNavigate('reminders')}
@@ -1242,8 +1323,10 @@ export function FrontDeskConsole({
                       </span>
                     )}
                   </button>
+                  )}
                 </div>
               </div>
+              )}
 
               {/* GROUP 3: Administration & Knowledge */}
               <div>

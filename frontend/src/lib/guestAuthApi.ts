@@ -41,12 +41,14 @@ export type GuestSessionCheckResult =
 export async function loginGuestWithIdentifier(
   hotelId: number,
   identifier: string,
+  roomNumber?: string,
 ): Promise<GuestSessionInfo> {
   const res = await apiFetch('/guest-auth/login', {
     method: 'POST',
     body: JSON.stringify({
       hotelId,
       identifier: identifier.trim(),
+      ...(roomNumber?.trim() ? { roomNumber: roomNumber.trim() } : {}),
     }),
   });
   return parseApiJson<GuestSessionInfo>(res);
@@ -83,10 +85,19 @@ export async function checkoutGuestPortalSession(): Promise<void> {
 }
 
 export async function logoutGuestPortalSession(): Promise<void> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 3000) : null;
   try {
-    await apiFetch('/guest-auth/logout', { method: 'POST' });
+    const res = await apiFetch('/guest-auth/logout', {
+      method: 'POST',
+      keepalive: true,
+      signal: controller?.signal,
+    });
+    await parseApiJson(res);
   } catch {
-    // Ignore transient network errors on logout
+    // Ignore transient network errors or timeout on logout
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }
 

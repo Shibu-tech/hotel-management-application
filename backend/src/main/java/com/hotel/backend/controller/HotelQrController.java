@@ -30,11 +30,14 @@ public class HotelQrController {
             @RequestParam(name = "width", required = false, defaultValue = "0") int width,
             @RequestParam(name = "height", required = false, defaultValue = "0") int height,
             @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            @RequestParam(name = "roomNumber", required = false) String roomNumber,
             HttpServletRequest request) {
         String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
-        byte[] qrBytes = publicOrigin != null
-                ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin)
-                : qrCodeService.generateHotelQrCode(hotelId, width, height);
+        byte[] qrBytes = roomNumber != null && !roomNumber.isBlank()
+                ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin, roomNumber)
+                : publicOrigin != null
+                    ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin)
+                    : qrCodeService.generateHotelQrCode(hotelId, width, height);
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
                 .body(qrBytes);
@@ -45,11 +48,14 @@ public class HotelQrController {
     public ResponseEntity<HotelQrUrlResponse> getHotelQrUrl(
             @PathVariable Long hotelId,
             @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            @RequestParam(name = "roomNumber", required = false) String roomNumber,
             HttpServletRequest request) {
         String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
-        HotelQrUrlResponse response = publicOrigin != null
-                ? qrCodeService.getHotelQrUrl(hotelId, publicOrigin)
-                : qrCodeService.getHotelQrUrl(hotelId);
+        HotelQrUrlResponse response = roomNumber != null && !roomNumber.isBlank()
+                ? qrCodeService.getHotelQrUrl(hotelId, publicOrigin, roomNumber)
+                : publicOrigin != null
+                    ? qrCodeService.getHotelQrUrl(hotelId, publicOrigin)
+                    : qrCodeService.getHotelQrUrl(hotelId);
         return ResponseEntity.ok(response);
     }
 
@@ -60,12 +66,17 @@ public class HotelQrController {
             @RequestParam(name = "width", required = false, defaultValue = "0") int width,
             @RequestParam(name = "height", required = false, defaultValue = "0") int height,
             @RequestParam(name = "baseUrl", required = false) String baseUrl,
+            @RequestParam(name = "roomNumber", required = false) String roomNumber,
             HttpServletRequest request) {
         String publicOrigin = extractPublicHttpsOrigin(request, baseUrl);
-        byte[] qrBytes = publicOrigin != null
-                ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin)
-                : qrCodeService.generateHotelQrCode(hotelId, width, height);
-        String filename = "hotel-" + hotelId + "-qr.png";
+        byte[] qrBytes = roomNumber != null && !roomNumber.isBlank()
+                ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin, roomNumber)
+                : publicOrigin != null
+                    ? qrCodeService.generateHotelQrCode(hotelId, width, height, publicOrigin)
+                    : qrCodeService.generateHotelQrCode(hotelId, width, height);
+        String filename = roomNumber == null || roomNumber.isBlank()
+                ? "hotel-" + hotelId + "-qr.png"
+                : "hotel-" + hotelId + "-room-" + roomNumber.replaceAll("[^A-Za-z0-9_-]", "_") + "-qr.png";
         return ResponseEntity.ok()
                 .contentType(MediaType.IMAGE_PNG)
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

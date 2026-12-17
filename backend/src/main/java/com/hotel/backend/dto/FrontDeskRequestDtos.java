@@ -76,6 +76,9 @@ public final class FrontDeskRequestDtos {
             String lastReplySender,
             boolean fdUnread,
             boolean guestUnread,
+            boolean vip,
+            String priority,
+            boolean seen,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {}

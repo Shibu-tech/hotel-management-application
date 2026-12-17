@@ -76,12 +76,13 @@ export function getApiBaseUrl(): string {
 
 /**
  * Testing/demo Quick Access autofill panel flag.
- * Enabled by default while testing (both local and Vercel deployments).
- * Set NEXT_PUBLIC_DEV_QUICK_ACCESS=false before live hotel rollout to hide it completely.
+ * Enabled by default in non-production builds for local testing. Production builds keep it
+ * disabled unless NEXT_PUBLIC_DEV_QUICK_ACCESS=true is explicitly set.
  * NOTE: Quick Access ONLY autofills email & password inputs — all logins still go through full backend auth.
  */
 export function isDevQuickAccessEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS !== 'false';
+  return process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'true'
+    || (process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS !== 'false' && process.env.NODE_ENV !== 'production');
 }
 
 export function readCookie(name: string): string | null {
@@ -200,26 +201,46 @@ export async function loginWithBackend(email: string, password: string): Promise
   return parseApiJson<AuthSessionUser>(res);
 }
 
-export async function fetchCurrentSession(): Promise<AuthSessionUser | null> {
+export async function fetchCurrentSessionStatus(): Promise<{
+  user: AuthSessionUser | null;
+  transientError: boolean;
+}> {
   try {
     const res = await apiFetch('/auth/me', { method: 'GET' });
     if (res.status === 401 || res.status === 403) {
-      return null;
+      return { user: null, transientError: false };
+    }
+    if (res.status >= 500) {
+      return { user: null, transientError: true };
     }
     if (!res.ok) {
-      return null;
+      return { user: null, transientError: false };
     }
-    return await parseApiJson<AuthSessionUser>(res);
+    const user = await parseApiJson<AuthSessionUser>(res);
+    return { user, transientError: false };
   } catch {
-    return null;
+    return { user: null, transientError: true };
   }
 }
 
+export async function fetchCurrentSession(): Promise<AuthSessionUser | null> {
+  const { user } = await fetchCurrentSessionStatus();
+  return user;
+}
+
 export async function logoutFromBackend(): Promise<void> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 3000) : null;
   try {
-    await apiFetch('/auth/logout', { method: 'POST' });
+    await apiFetch('/auth/logout', {
+      method: 'POST',
+      keepalive: true,
+      signal: controller?.signal,
+    });
   } catch {
-    // Even if network fails, client clears in-memory session state
+    // Even if network fails or times out, client clears in-memory session state
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }
 

@@ -92,8 +92,9 @@ public class FrontDeskNotificationService {
         }
         List<FrontDeskRequest> requests = requestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId());
         for (FrontDeskRequest req : requests) {
-            if (req.isFdUnread()) {
+            if (req.isFdUnread() || !req.isSeen()) {
                 req.setFdUnread(false);
+                req.setSeen(true);
                 requestRepository.save(req);
             }
         }
@@ -116,8 +117,9 @@ public class FrontDeskNotificationService {
 
     private void markRequestReadInternal(Long hotelId, Long requestId) {
         requestRepository.findByIdAndHotelId(requestId, hotelId).ifPresent(req -> {
-            if (req.isFdUnread()) {
+            if (req.isFdUnread() || !req.isSeen()) {
                 req.setFdUnread(false);
+                req.setSeen(true);
                 requestRepository.save(req);
             }
         });

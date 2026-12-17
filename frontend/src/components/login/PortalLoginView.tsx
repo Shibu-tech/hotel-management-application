@@ -89,11 +89,12 @@ const DEFAULT_PUBLIC_HOTELS: HotelOption[] = [
 
 /**
  * Baseline autofill entries for testing/demo Quick Access panel.
- * Stripped when NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false' (for live hotel rollout).
+ * Enabled for local testing and explicitly opt-in only on production builds.
  * Strictly populates email & password inputs — NEVER bypasses backend BCrypt/JWT authentication.
  */
 const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
-  process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'
+  process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false' ||
+  (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS !== 'true')
     ? []
     : [
       {

@@ -1339,10 +1339,13 @@ export interface CustomRoomSpec {
   typeTag: string;
   typeFull: string;
   readiness?: Readiness;
+  maintenanceReadiness?: Readiness;
   occupied?: boolean;
   dnd?: boolean;
+  dndDuration?: string;
+  dndInstructions?: string;
   pin?: string;
-  badgeStatus?: 'READY' | 'OCCUPIED' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER';
+  badgeStatus?: 'READY' | 'OCCUPIED' | 'BOOKED' | 'REQUIRED INSPECTION' | 'INSPECTION PENDING' | 'CLEANING' | 'OUT_OF_ORDER' | 'DND';
   guestName?: string;
   guestPhone?: string;
   guestEmail?: string;
@@ -1355,6 +1358,8 @@ export interface CustomRoomSpec {
   vipTier?: string;
   folioBalance?: string;
   preferences?: string;
+  cleanerAssigned?: string;
+  cleaningCategory?: 'guest_request' | 'cycle' | 'checkout';
   idDocType?: string;
   idDocNumber?: string;
   idVerified?: boolean;

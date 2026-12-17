@@ -3,10 +3,8 @@ package com.hotel.backend.controller;
 import com.hotel.backend.dto.CreateEmployeeRequest;
 import com.hotel.backend.dto.EmployeeCredentialResponse;
 import com.hotel.backend.dto.EmployeeDto;
-import com.hotel.backend.dto.HotelRoleOptionDto;
 import com.hotel.backend.dto.ResetPasswordRequest;
 import com.hotel.backend.dto.UpdateEmployeeRequest;
-import com.hotel.backend.dto.UpdateHotelRolesRequest;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import com.hotel.backend.service.HotelEmployeeService;
 import jakarta.validation.Valid;
@@ -27,19 +25,6 @@ public class HotelEmployeeController {
 
     public HotelEmployeeController(HotelEmployeeService employeeService) {
         this.employeeService = employeeService;
-    }
-
-    @GetMapping("/roles")
-    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
-    public ResponseEntity<List<HotelRoleOptionDto>> listRoleOptions(@PathVariable String slug) {
-        return ResponseEntity.ok(employeeService.getHotelRoleOptions(slug));
-    }
-
-    @PutMapping("/roles")
-    public ResponseEntity<List<HotelRoleOptionDto>> updateRoleOptions(
-            @PathVariable String slug,
-            @Valid @RequestBody UpdateHotelRolesRequest request) {
-        return ResponseEntity.ok(employeeService.updateHotelRoleOptions(slug, request));
     }
 
     @GetMapping

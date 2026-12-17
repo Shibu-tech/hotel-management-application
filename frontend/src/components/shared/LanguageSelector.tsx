@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Globe, Check, ChevronDown, Search, Sparkles } from 'lucide-react';
+import { Globe, Check, ChevronDown, Search } from 'lucide-react';
 import { useI18n, SupportedLocale } from '@/lib/i18n';
 import { translateWholePage } from '@/components/shared/GoogleTranslate';
 import { useDemo } from '@/lib/store';
@@ -65,9 +65,18 @@ export function LanguageSelector({
   }, [isOpen]);
 
   const handleSelect = (code: SupportedLocale) => {
+    setIsOpen(false);
+    if (code === locale) {
+      return;
+    }
     setLocale(code);
     translateWholePage(code);
-    setIsOpen(false);
+    // Google Translate's DOM-level translation and several server/client rendered
+    // strings only fully apply after a fresh render, so auto-refresh once, right
+    // after the new locale is persisted, instead of requiring a manual reload.
+    if (typeof window !== 'undefined') {
+      window.setTimeout(() => window.location.reload(), 120);
+    }
   };
 
   const filteredLocales = useMemo(() => {
@@ -157,11 +166,16 @@ export function LanguageSelector({
           role="listbox"
           aria-label="Indian Languages"
           className={cn(
-            'absolute right-0 top-full mt-2 w-72 rounded-2xl border p-2 shadow-2xl backdrop-blur-2xl z-50 animate-in fade-in zoom-in-95',
+            'absolute right-0 top-full mt-2 w-72 rounded-2xl border p-2 shadow-2xl z-[999] animate-in fade-in zoom-in-95',
             isLight
-              ? 'border-slate-200 bg-[#ffffff]/98 text-slate-900 shadow-slate-900/15'
-              : 'border-white/15 bg-[#0a1224]/95 text-slate-100 shadow-black/80',
+              ? 'border-slate-300 bg-white text-slate-900 shadow-slate-900/20'
+              : 'border-white/20 bg-[#0a1224] text-slate-100 shadow-black/90',
           )}
+          style={{
+            backgroundColor: isLight ? '#ffffff' : '#0a1224',
+            color: isLight ? '#0f172a' : '#f1f5f9',
+            borderColor: isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.2)',
+          }}
         >
           {/* Header with Title and Auto-Translate Badge */}
           <div
@@ -184,16 +198,6 @@ export function LanguageSelector({
                 भारतीय भाषाएं (22 Official)
               </span>
             </div>
-            <span
-              className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full"
-              style={{
-                background: isLight ? '#ecfeff' : 'rgba(34, 211, 238, 0.15)',
-                color: isLight ? '#0e7490' : '#38bdf8',
-                border: isLight ? '1px solid #cffafe' : '1px solid rgba(56, 189, 248, 0.25)',
-              }}
-            >
-              <Sparkles className="h-2.5 w-2.5" /> Full Page
-            </span>
           </div>
 
           {/* Search Box */}
@@ -210,9 +214,9 @@ export function LanguageSelector({
               placeholder="Search Indian language..."
               className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs outline-none transition-all"
               style={{
-                background: isLight ? '#f8fafc' : 'rgba(255, 255, 255, 0.05)',
+                backgroundColor: isLight ? '#f1f5f9' : '#111c33',
                 color: isLight ? '#0f172a' : '#f8fafc',
-                border: isLight ? '1px solid #e2e8f0' : '1px solid rgba(255, 255, 255, 0.1)',
+                border: isLight ? '1px solid #cbd5e1' : '1px solid rgba(255, 255, 255, 0.16)',
               }}
             />
           </div>
@@ -240,11 +244,11 @@ export function LanguageSelector({
                       'w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer text-left',
                       isSelected
                         ? isLight
-                          ? 'bg-amber-50 text-amber-900 font-bold border border-amber-200'
-                          : 'bg-amber-400/15 text-amber-300 font-bold border border-amber-400/30'
+                          ? 'bg-amber-100 text-amber-950 font-bold border border-amber-300'
+                          : 'bg-amber-500/20 text-amber-200 font-bold border border-amber-400/40'
                         : isLight
-                          ? 'text-slate-700 hover:bg-slate-100/80 hover:text-slate-950'
-                          : 'text-mist-200 hover:bg-white/[0.08] hover:text-white',
+                          ? 'text-slate-800 hover:bg-slate-100 hover:text-slate-950'
+                          : 'text-slate-200 hover:bg-slate-800/90 hover:text-white',
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -269,17 +273,6 @@ export function LanguageSelector({
                 );
               })
             )}
-          </div>
-
-          {/* Quick Info Footer */}
-          <div
-            className="mt-2 pt-2 border-t px-2 text-[10px] text-center"
-            style={{
-              borderColor: isLight ? '#f1f5f9' : 'rgba(255, 255, 255, 0.08)',
-              color: isLight ? '#94a3b8' : '#64748b',
-            }}
-          >
-            Official Languages of India · Live Translation
           </div>
         </div>
       )}

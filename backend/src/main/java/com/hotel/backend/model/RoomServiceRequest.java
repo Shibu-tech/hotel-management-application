@@ -3,6 +3,7 @@ package com.hotel.backend.model;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -37,6 +38,13 @@ public class RoomServiceRequest {
 
     @Column(nullable = false, length = 100)
     private String requestedFor;
+
+    private UUID catalogServiceId;
+    private UUID billingStayId;
+    private LocalDate usageDay;
+
+    @Column(nullable = false)
+    private int chargeMinor;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
@@ -73,6 +81,17 @@ public class RoomServiceRequest {
         this.createdAt = Instant.now();
         transition(Status.QUEUED, "Guest", null);
     }
+
+    public void recordBilling(UUID serviceId, UUID stayId, LocalDate day, int amount) {
+        catalogServiceId = serviceId;
+        billingStayId = stayId;
+        usageDay = day;
+        chargeMinor = amount;
+    }
+
+    public UUID getCatalogServiceId() { return catalogServiceId; }
+
+    public int getChargeMinor() { return chargeMinor; }
 
     public void assign(Long userId, String name) {
         assign(userId, name, name, null);

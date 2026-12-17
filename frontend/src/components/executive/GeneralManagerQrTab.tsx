@@ -28,6 +28,7 @@ export function GeneralManagerQrTab() {
   const [error, setError] = useState<string | null>(null);
   const [assignedHotel, setAssignedHotel] = useState<GmAssignedHotel | null>(null);
   const [destinationUrl, setDestinationUrl] = useState<string>('');
+  const [roomNumber, setRoomNumber] = useState('');
   const [downloading, setDownloading] = useState(false);
 
   const loadGmHotelData = useCallback(async () => {
@@ -69,11 +70,26 @@ export function GeneralManagerQrTab() {
     loadGmHotelData();
   }, [loadGmHotelData]);
 
+  useEffect(() => {
+    if (!assignedHotel) return;
+    let active = true;
+    fetchHotelQrDestinationUrl(assignedHotel.hotelId, roomNumber)
+      .then((url) => {
+        if (active) setDestinationUrl(url);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : 'Unable to build the room QR URL.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [assignedHotel, roomNumber]);
+
   const handleDownload = async () => {
     if (!assignedHotel) return;
     setDownloading(true);
     try {
-      await downloadHotelQrCode(assignedHotel.hotelId, destinationUrl);
+      await downloadHotelQrCode(assignedHotel.hotelId, destinationUrl, roomNumber);
     } catch (err: unknown) {
       alert(err instanceof Error ? err.message : 'Download failed');
     } finally {
@@ -182,8 +198,31 @@ export function GeneralManagerQrTab() {
           />
         </div>
 
-        {/* Test Link & Download Row */}
+        {/* Room Binding (optional), Test Link & Download Row */}
         <div className="max-w-2xl mx-auto space-y-4">
+          <div className="space-y-1.5">
+            <label
+              htmlFor="guest-qr-room"
+              style={{ color: isLight ? '#475569' : '#94a3b8' }}
+              className="block text-xs font-semibold uppercase tracking-wider"
+            >
+              Room number (optional)
+            </label>
+            <input
+              id="guest-qr-room"
+              value={roomNumber}
+              onChange={(event) => setRoomNumber(event.target.value)}
+              placeholder="Leave blank for a hotel-wide QR code"
+              maxLength={40}
+              style={{
+                backgroundColor: isLight ? '#f8fafc' : '#0f172a',
+                borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.16)',
+                color: isLight ? '#1e293b' : '#f1f5f9',
+              }}
+              className="w-full px-4 py-2.5 rounded-xl border text-xs sm:text-sm outline-none"
+            />
+          </div>
+
           <div
             style={{
               backgroundColor: isLight ? '#f8fafc' : '#0f172a',
@@ -194,7 +233,7 @@ export function GeneralManagerQrTab() {
           >
             <span className="truncate select-all font-medium">{destinationUrl}</span>
             <a
-              href={`/${assignedHotel.hotelId}`}
+              href={destinationUrl || `/${assignedHotel.hotelId}`}
               target="_blank"
               rel="noopener noreferrer"
               className="text-amber-500 hover:text-amber-400 shrink-0 flex items-center gap-1.5 text-xs sm:text-sm font-sans font-semibold"

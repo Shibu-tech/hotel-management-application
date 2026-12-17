@@ -18,37 +18,44 @@ import {
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { guestRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 import { money } from '@/lib/utils';
 import type { GuestTabProps } from '@/components/guest/types';
 import type { FolioLine } from '@/types/demo';
 
 export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: GuestTabProps) {
   const { state } = useDemo();
+  const { isServiceEnabled } = useGuestPortalServices();
+  const diningEnabled = isServiceEnabled('DINING');
 
   const [liveSession, setLiveSession] = useState<GuestSessionInfo | null>(null);
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbServiceCharges, setDbServiceCharges] = useState<GuestServiceChargeDto[]>([]);
+  const [dbCatalogCharges, setDbCatalogCharges] = useState<RoomServiceCharge[]>([]);
   const [dbLoaded, setDbLoaded] = useState(false);
 
   const syncProfileAndFolio = useCallback(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     Promise.all([
       fetchGuestSession(),
-      fetchMyActiveGuestOrders(),
+      diningEnabled ? fetchMyActiveGuestOrders() : Promise.resolve([] as BackendGuestOrderDto[]),
       fetchMyGuestServiceCharges(),
-    ]).then(([sessionRes, orders, serviceCharges]) => {
-      if (cancelled) return;
+      guestRoomServiceFolio(controller.signal).catch(() => [] as RoomServiceCharge[]),
+    ]).then(([sessionRes, orders, serviceCharges, catalogCharges]) => {
+      if (controller.signal.aborted) return;
       if (sessionRes.status === 'active') {
         setLiveSession(sessionRes.session);
       }
       setDbOrders(orders);
       setDbServiceCharges(serviceCharges);
+      setDbCatalogCharges(Array.isArray(catalogCharges) ? catalogCharges : []);
       setDbLoaded(true);
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, []);
+  }, [diningEnabled]);
 
   useEffect(() => {
     const cancel = syncProfileAndFolio();
@@ -106,15 +113,23 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
       date: chg.createdAt,
     }));
 
+    const dbCatalogLines: FolioLine[] = dbCatalogCharges.map((chg) => ({
+      id: `catalog-${chg.id}`,
+      label: chg.title,
+      amount: Math.round((chg.amountMinor / 100) * 100) / 100,
+      date: chg.date ? new Date(chg.date).toLocaleString() : 'Today',
+    }));
+
     if (!dbLoaded) {
-      return [...dbOrderLines, ...dbServiceLines];
+      return [...dbOrderLines, ...dbServiceLines, ...dbCatalogLines];
     }
 
     const ordersTotal = Math.round(dbOrderLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
     const servicesTotal = Math.round(dbServiceLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
+    const catalogTotal = Math.round(dbCatalogLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
     const stayBaseBalance = Math.max(
       0,
-      Math.round((liveNumericBalance - ordersTotal - servicesTotal) * 100) / 100,
+      Math.round((liveNumericBalance - ordersTotal - servicesTotal - catalogTotal) * 100) / 100,
     );
 
     const stayLines: FolioLine[] = [];
@@ -141,8 +156,8 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
       }
     }
 
-    return [...stayLines, ...dbOrderLines, ...dbServiceLines];
-  }, [liveSession, dbOrders, dbServiceCharges, dbLoaded, storeLines, room, stay?.roomType, stay?.arrival]);
+    return [...stayLines, ...dbOrderLines, ...dbServiceLines, ...dbCatalogLines];
+  }, [liveSession, dbOrders, dbServiceCharges, dbCatalogCharges, dbLoaded, storeLines, room, stay?.roomType, stay?.arrival]);
 
   const totalFolioBalance = useMemo(
     () => Math.round(folioLines.reduce((sum, l) => sum + (Number(l.amount) || 0), 0) * 100) / 100,
@@ -159,6 +174,7 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
         l.id.startsWith('be-folio-') ||
         (!l.id.startsWith('db-order-') &&
           !l.id.startsWith('db-svc-') &&
+          !l.id.startsWith('catalog-') &&
           /room|suite|tariff|night/i.test(l.label)),
     );
     if (tariffLine && tariffLine.amount > 0) {

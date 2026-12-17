@@ -72,13 +72,11 @@ export interface DepartmentPerformanceMetric {
 }
 
 interface ExecutiveOverviewTabProps {
-  permissionMode: 'viewer' | 'approver';
   onNavigateTab: (tabId: string, filter?: Record<string, string>) => void;
   onOpenApprovalDetail?: (item: WorkItem) => void;
 }
 
 export function ExecutiveOverviewTab({
-  permissionMode,
   onNavigateTab,
 }: ExecutiveOverviewTabProps) {
   const { state, currentHotelSlug } = useDemo();
@@ -753,15 +751,6 @@ export function ExecutiveOverviewTab({
               <h2 className="text-base font-bold text-navy-950 dark:text-white">
                 Executive Operations Command
               </h2>
-              <span
-                className={`text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${
-                  permissionMode === 'approver'
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
-                    : 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30'
-                }`}
-              >
-                {permissionMode === 'approver' ? 'Approver Authority' : 'Viewer Audit Mode'}
-              </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-mist-400">
               Live property metrics, SLA benchmarks, and beyond-manager approval authorizations.
