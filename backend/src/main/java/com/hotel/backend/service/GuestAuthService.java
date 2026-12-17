@@ -88,14 +88,21 @@ public class GuestAuthService {
         }
 
         String requestedRoom = request.getRoomNumber() == null ? null : request.getRoomNumber().trim();
-        if (requestedRoom == null || requestedRoom.isEmpty()) {
-            throw new BadCredentialsException("Scan the QR code for your room and enter your registered email or phone number.");
-        }
+        boolean roomSpecified = requestedRoom != null && !requestedRoom.isEmpty();
 
-        Room matchedActiveRoom = roomRepository.findByHotelAndRoomNumber(hotel, requestedRoom)
+        Room matchedActiveRoom;
+        if (roomSpecified) {
+            matchedActiveRoom = roomRepository.findByHotelAndRoomNumber(hotel, requestedRoom)
                     .filter(Room::isOccupied)
                     .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
                     .orElse(null);
+        } else {
+            matchedActiveRoom = roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel).stream()
+                    .filter(Room::isOccupied)
+                    .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
+                    .findFirst()
+                    .orElse(null);
+        }
 
         if (matchedActiveRoom != null) {
             if (matchedActiveRoom.getBookingRef() == null || matchedActiveRoom.getBookingRef().isBlank()) {
@@ -111,10 +118,19 @@ public class GuestAuthService {
         }
 
         // Provide clear feedback when a reservation is registered for arrival but Front Desk hasn't checked them in yet
-        Room matchedExpectedRoom = roomRepository.findByHotelAndRoomNumber(hotel, requestedRoom)
+        Room matchedExpectedRoom;
+        if (roomSpecified) {
+            matchedExpectedRoom = roomRepository.findByHotelAndRoomNumber(hotel, requestedRoom)
                     .filter(r -> !r.isOccupied() && "EXPECTED".equalsIgnoreCase(r.getBadgeStatus()))
                     .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
-                .orElse(null);
+                    .orElse(null);
+        } else {
+            matchedExpectedRoom = roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel).stream()
+                    .filter(r -> !r.isOccupied() && "EXPECTED".equalsIgnoreCase(r.getBadgeStatus()))
+                    .filter(r -> matchesContact(r, isEmailLookup, normalizedEmail, normalizedPhone))
+                    .findFirst()
+                    .orElse(null);
+        }
 
         if (matchedExpectedRoom != null) {
             throw new AccessDeniedException(
