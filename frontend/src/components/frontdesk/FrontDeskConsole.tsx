@@ -133,7 +133,7 @@ export function FrontDeskConsole({
   // YouTube-style zoom shortcut: "F" zooms in to full screen, "Esc" zooms back out.
   // Ignored while the person is typing in a field so it never hijacks normal text entry.
   useEffect(() => {
-    function onZoomShortcut(e: KeyboardEvent) {
+    function onZoomShortcut(e: globalThis.KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName;
       const isTyping =
