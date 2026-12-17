@@ -182,7 +182,14 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       typeFull: selectedType.name,
       readiness: newRoomReadiness,
       occupied: false,
-      badgeStatus: newRoomReadiness === 'out_of_order' ? 'OUT_OF_ORDER' : 'READY',
+      badgeStatus:
+        newRoomReadiness === 'out_of_order'
+          ? 'OUT_OF_ORDER'
+          : newRoomReadiness === 'inspection_pending'
+          ? 'INSPECTION PENDING'
+          : newRoomReadiness === 'dirty' || newRoomReadiness === 'cleaning'
+          ? 'CLEANING'
+          : 'READY',
     };
 
     setRoomBusy(true);
@@ -804,10 +811,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                     </select>
                   </div>
 
-                  {/* Readiness */}
+                  {/* Room Status */}
                   <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                      Readiness
+                      Room Status
                     </label>
                     <select
                       value={newRoomReadiness}
@@ -817,9 +824,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       }`}
                     >
                       <option value="ready">Ready</option>
-                      <option value="clean">Clean</option>
-                      <option value="dirty">Needs Clean</option>
-                      <option value="inspecting">Inspecting</option>
+                      <option value="dirty">Dirty</option>
+                      <option value="cleaning">Dirty / Cleaning</option>
+                      <option value="inspection_pending">Required Inspection</option>
+                      <option value="inspection_failed">Inspection Failed</option>
                       <option value="out_of_order">Out of Order</option>
                     </select>
                   </div>
