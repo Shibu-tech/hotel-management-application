@@ -21,11 +21,10 @@ export type GuestServicesSubtab =
   | 'reminders'
   | 'dnd'
   | 'complaints'
-  | 'lost_found'
-  | 'folio';
+  | 'lost_found';
 
 export type GuestNotificationsSubtab = 'personal' | 'alerts';
-export type GuestProfileSubtab = 'profile_info' | 'bookings' | 'folio';
+export type GuestProfileSubtab = 'profile_info';
 export type GuestLostFoundSubtab = 'lost' | 'found';
 
 export type GuestTabId =

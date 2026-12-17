@@ -338,6 +338,21 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_ref ON guest_orders (hotel_id, order_ref)");
 
                 st.execute("""
+                        CREATE TABLE IF NOT EXISTS guest_service_charges (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80),
+                            reference VARCHAR(60),
+                            label VARCHAR(240) NOT NULL,
+                            amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_guest_svc_charges_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_svc_charges_stay ON guest_service_charges (hotel_id, room_number, stay_ref)");
+
+                st.execute("""
                         CREATE TABLE IF NOT EXISTS maintenance_issues (
                             id BIGSERIAL PRIMARY KEY,
                             hotel_id BIGINT NOT NULL,

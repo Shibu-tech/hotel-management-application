@@ -35,7 +35,6 @@ import { ToFrontDeskSubtab } from './ToFrontDeskSubtab';
 import { RemindersSubtab } from './RemindersSubtab';
 import { DndSubtab } from './DndSubtab';
 import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
-import { MyFolioSubtab } from './MyFolioSubtab';
 import { BookServiceSubtab } from './BookServiceSubtab';
 import { HousekeepingCatalogueSection } from './HousekeepingCatalogueSection';
 import { MaintenanceTab } from './MaintenanceTab';
@@ -239,9 +238,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
         )}
         {activeSubView === 'dnd' && (
           <DndSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
-        )}
-        {activeSubView === 'folio' && (
-          <MyFolioSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
         )}
         {activeSubView === 'maintenance' && (
           <MaintenanceTab

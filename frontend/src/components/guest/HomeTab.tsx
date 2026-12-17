@@ -28,7 +28,6 @@ const TILES = [
   { tab: 'room_service' as const, label: 'Room service', hint: 'Order food & drinks', icon: UtensilsCrossed },
   { tab: 'maintenance' as const, label: 'Maintenance', hint: 'Report an issue', icon: Wrench },
   { tab: 'spa' as const, label: 'Spa & concierge', hint: 'Treatments, bookings', icon: Flower2 },
-  { tab: 'folio' as const, label: 'Folio & checkout', hint: 'Bill, express checkout', icon: CircleDollarSign },
   { tab: 'lost_found' as const, label: 'Lost & found', hint: 'Report or claim an item', icon: PackageSearch },
 ];
 

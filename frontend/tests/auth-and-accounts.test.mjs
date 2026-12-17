@@ -970,7 +970,7 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     const allSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/AllServicesSection.tsx'), 'utf8');
     const reqSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/RequestServiceSection.tsx'), 'utf8');
     const profileSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ProfileSection.tsx'), 'utf8');
-    const folioSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/MyFolioSubtab.tsx'), 'utf8');
+    const guestProfileSubtabSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/GuestProfileSubtab.tsx'), 'utf8');
 
     for (const key of [
       'EVENT_CELEBRATION',
@@ -1013,8 +1013,9 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.doesNotMatch(allSvcSrc, /Folio & Express Checkout/);
     assert.match(reqSvcSrc, /visibleSubtabs/);
     assert.doesNotMatch(profileSrc, /FOLIO_EXPRESS_CHECKOUT/);
-    assert.match(profileSrc, /My Folio & Invoice/);
-    assert.doesNotMatch(folioSrc, /FOLIO_EXPRESS_CHECKOUT/);
-    assert.match(folioSrc, /Express Checkout/);
+    assert.doesNotMatch(profileSrc, /My Folio & Invoice|My Bookings/);
+    assert.doesNotMatch(guestProfileSubtabSrc, /FOLIO_EXPRESS_CHECKOUT/);
+    assert.match(guestProfileSubtabSrc, /Folio Details/);
+    assert.match(guestProfileSubtabSrc, /useGuestPortalServices/);
   });
 });
