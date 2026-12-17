@@ -34,7 +34,6 @@ export function GuestQrLoginView({ hotel, roomNumber }: GuestQrLoginViewProps) {
   const isLight = state.theme === 'light';
 
   const [identifier, setIdentifier] = useState('');
-  const [loginRoomNumber, setLoginRoomNumber] = useState(roomNumber || '');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [errorTone, setErrorTone] = useState<'error' | 'warning'>('error');
@@ -75,11 +74,6 @@ export function GuestQrLoginView({ hotel, roomNumber }: GuestQrLoginViewProps) {
     setErrorTone('error');
 
     const trimmed = identifier.trim();
-    const verifiedRoomNumber = (roomNumber || loginRoomNumber).trim();
-    if (!verifiedRoomNumber) {
-      setErrorMsg('Please enter your room number or scan the QR code inside your room.');
-      return;
-    }
     if (!trimmed) {
       setErrorMsg('Please enter the phone number or email registered at Front Desk.');
       return;
@@ -87,7 +81,7 @@ export function GuestQrLoginView({ hotel, roomNumber }: GuestQrLoginViewProps) {
 
     setSubmitting(true);
     try {
-      const session = await loginGuestWithIdentifier(hotel.id, trimmed, verifiedRoomNumber);
+      const session = await loginGuestWithIdentifier(hotel.id, trimmed, roomNumber);
       setCurrentHotelSlug(session.hotelSlug, session.hotelName);
       router.replace(session.redirectUrl);
     } catch (err) {
@@ -209,31 +203,6 @@ export function GuestQrLoginView({ hotel, roomNumber }: GuestQrLoginViewProps) {
           )}
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {!roomNumber && (
-              <div>
-                <label
-                  htmlFor="guest-room-number"
-                  className={`block text-[11px] font-semibold uppercase tracking-wider mb-2 ${
-                    isLight ? 'text-slate-600' : 'text-slate-300'
-                  }`}
-                >
-                  Room Number
-                </label>
-                <input
-                  id="guest-room-number"
-                  name="roomNumber"
-                  type="text"
-                  autoComplete="off"
-                  value={loginRoomNumber}
-                  onChange={(e) => setLoginRoomNumber(e.target.value)}
-                  className={`w-full rounded-xl px-4 py-3 text-sm border outline-none transition-all ${
-                    isLight
-                      ? 'bg-slate-50 border-slate-300 text-slate-900 focus:bg-white focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20'
-                      : 'bg-slate-950/70 border-white/15 text-white focus:border-amber-400 focus:ring-2 focus:ring-amber-400/20'
-                  }`}
-                />
-              </div>
-            )}
             <div>
               <label
                 htmlFor="guest-qr-identifier"

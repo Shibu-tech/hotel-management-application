@@ -297,6 +297,18 @@ input:-webkit-autofill:focus {
   transition: background-color 5000s ease-in-out 0s;
 }
 
+/* Ensure the guest QR / staff login screens always scroll on mobile, even when
+   the viewport is shorter than the card content (long error messages, on-screen
+   keyboard, etc). Desktop is unaffected. */
+@media (max-width: 767px) {
+  .portal-login-root {
+    min-height: 100dvh;
+    height: auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 /* Demo credentials trigger override */
 .demo-credentials-trigger {
   display: inline-flex;
