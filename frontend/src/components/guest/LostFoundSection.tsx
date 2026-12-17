@@ -181,7 +181,13 @@ function buildReportTimelineSteps(report: GuestLostItemRecord): TimelineStep[] {
 }
 
 export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
-  const { state, lostFoundBackendConnected, submitGuestLostItemReport, submitGuestFoundItemClaim } = useDemo();
+  const {
+    state,
+    lostFoundBackendConnected,
+    syncLostFound,
+    submitGuestLostItemReport,
+    submitGuestFoundItemClaim,
+  } = useDemo();
 
   const [activeTab, setActiveTab] = useState<GuestLostFoundSubtab>(
     (initialSubtab as GuestLostFoundSubtab) === 'found' ? 'found' : 'lost',
@@ -192,6 +198,12 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
       setActiveTab(initialSubtab);
     }
   }, [initialSubtab]);
+
+  useEffect(() => {
+    if (lostFoundBackendConnected) {
+      void syncLostFound('guest');
+    }
+  }, [lostFoundBackendConnected, syncLostFound]);
 
   // Search & filter for found items
   const [searchQuery, setSearchQuery] = useState('');
@@ -245,13 +257,36 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
     return matchesSearch && matchesCategory;
   });
 
-  // Handle Photo Attachment
+  // Handle Photo Attachment (resize large photos so backend & proxy saves always succeed)
   function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      setPhotoPreview(reader.result as string);
+      const dataUrl = reader.result as string;
+      if (file.size <= 350_000 || typeof Image === 'undefined') {
+        setPhotoPreview(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 900;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setPhotoPreview(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        setPhotoPreview(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => setPhotoPreview(dataUrl);
+      img.src = dataUrl;
     };
     reader.readAsDataURL(file);
   }
@@ -523,14 +558,16 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                 const timingLabel =
                   report.dateLost && report.timeLost && !report.dateLost.includes(report.timeLost)
                     ? `${report.dateLost} · ${report.timeLost}`
-                    : report.dateLost || report.timeLost || report.submittedAt;
+                    : report.dateLost === 'Today' && !report.timeLost
+                      ? report.submittedAt
+                      : report.dateLost || report.timeLost || report.submittedAt;
 
                 return (
                   <div
                     key={report.id}
                     className="guest-card overflow-hidden transition-all hover:border-amber-400/50"
                   >
-                    {/* Minimal Row: Lost Item Name + Right Arrow */}
+                    {/* Minimal Row: Icon + Lost Item Name + Right Arrow */}
                     <button
                       type="button"
                       onClick={() => setExpandedReportId(isExpanded ? null : report.ref)}
@@ -538,9 +575,14 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                       aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${report.itemName}`}
                       className="w-full px-4 py-3.5 text-left flex items-center justify-between gap-3 cursor-pointer"
                     >
-                      <span className="text-sm font-semibold text-[var(--gs-text)] truncate">
-                        {report.itemName}
-                      </span>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/15 text-amber-500 shrink-0">
+                          <PackageSearch className="h-4 w-4" />
+                        </span>
+                        <span className="text-sm font-semibold text-[var(--gs-text)] truncate">
+                          {report.itemName}
+                        </span>
+                      </div>
 
                       <span className="guest-surface-2 grid h-8 w-8 place-items-center rounded-lg shrink-0">
                         {isExpanded ? (
@@ -560,12 +602,12 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                             <img
                               src={report.photoUrl}
                               alt={report.itemName}
-                              className="h-24 w-24 rounded-xl object-cover border guest-border shrink-0"
+                              className="h-28 w-28 rounded-xl object-cover border guest-border shrink-0"
                             />
                           ) : (
-                            <div className="guest-surface-2 guest-muted h-24 w-24 rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 shrink-0">
+                            <div className="guest-surface-2 guest-muted h-28 w-28 rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 shrink-0">
                               <ImageOff className="h-4 w-4" />
-                              <span className="text-[10px]">No image</span>
+                              <span className="text-[10px]">No image uploaded</span>
                             </div>
                           )}
 
@@ -574,11 +616,16 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                             <div className="guest-muted space-y-1.5">
                               <p className="flex items-center gap-1.5">
                                 <MapPin className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                                <span>{report.lastLocation || 'Hotel Property'}</span>
+                                <span>
+                                  <strong className="text-[var(--gs-text)]">Location:</strong>{' '}
+                                  {report.lastLocation || 'Hotel Property'}
+                                </span>
                               </p>
                               <p className="flex items-center gap-1.5">
                                 <Clock className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-                                <span>{timingLabel}</span>
+                                <span>
+                                  <strong className="text-[var(--gs-text)]">Timing:</strong> {timingLabel}
+                                </span>
                               </p>
                             </div>
                           </div>
