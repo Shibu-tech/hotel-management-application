@@ -21,6 +21,7 @@ import com.hotel.backend.repository.FrontDeskNotificationRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.GuestPortalSessionRepository;
+import com.hotel.backend.repository.GuestServiceChargeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
@@ -66,6 +67,7 @@ class GuestStayAndQrAuthIntegrationTest {
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private GuestOrderRepository guestOrderRepository;
     @Autowired private GuestPortalSessionRepository guestPortalSessionRepository;
+    @Autowired private GuestServiceChargeRepository guestServiceChargeRepository;
     @Autowired private VipGuestRepository vipGuestRepository;
     @Autowired private RoomDndLogRepository roomDndLogRepository;
     @Autowired private FrontDeskNotificationRepository frontDeskNotificationRepository;
@@ -81,6 +83,7 @@ class GuestStayAndQrAuthIntegrationTest {
     void setUp() {
         loginRateLimiter.clearAll();
         vipGuestRepository.deleteAll();
+        guestServiceChargeRepository.deleteAll();
         guestOrderRepository.deleteAll();
         guestPortalSessionRepository.deleteAll();
         frontDeskNotificationRepository.deleteAll();
@@ -486,6 +489,27 @@ class GuestStayAndQrAuthIntegrationTest {
         Cookie xsrfCookie = guestLogin.getResponse().getCookie("XSRF-TOKEN");
         assertNotNull(guestCookie);
         assertNotNull(xsrfCookie);
+
+        // Session exposes ID number + guest can post and read live service folio charges
+        mockMvc.perform(get("/api/guest-auth/session").cookie(guestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idDocNumber").value("Z9911223"));
+
+        mockMvc.perform(post("/api/guest-auth/folio-charges")
+                        .cookie(guestCookie, xsrfCookie)
+                        .header("X-XSRF-TOKEN", xsrfCookie.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reference\":\"SPA-402-1\",\"label\":\"Spa · Swedish Massage\",\"amount\":3500.00}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.label").value("Spa · Swedish Massage"))
+                .andExpect(jsonPath("$.updatedRoomFolioBalance").value("₹3500.00"));
+
+        mockMvc.perform(get("/api/guest-auth/folio-charges").cookie(guestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].label").value("Spa · Swedish Massage"));
+
+        guestServiceChargeRepository.deleteAll();
 
         // Guest triggers Express Checkout -> cuts own email/phone access immediately
         mockMvc.perform(post("/api/guest-auth/checkout")
