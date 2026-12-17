@@ -63,8 +63,8 @@ Code references. frontend/src/components/shared/GuestPortalPreview.tsx, componen
 | Department dispatch | Browser-local | View department queues and workload, create and triage tasks, assign or reassign, run auto-assignment, redistribute pending work, link duplicates and escalate. View SLA and routing policy screens. |
 | Supervisor operations | Browser-local | Review assigned work and blockers, handle escalations, review staffing and reassignment, act on resource or handover items and inspect room results. Approve an inspection or reopen it with corrective instructions. |
 | Department-specific views | Browser-local | Room oversight for housekeeping, menu orders for food and beverage, and medical/therapy work views when available to the department. View reports and policy information. |
-| Fulfiller task work | Browser-local | View assigned jobs and eligible open-pool work, claim tasks, transition their status, add photo evidence, report blockers, request reassignment and track notifications. |
-| Fulfiller availability | Browser-local | Set availability, submit break or emergency shift-change requests, view work and performance, and use the role-specific notifications, policy and profile views. |
+| Fulfiller task work | Browser-local | View assigned jobs and eligible open-pool work with compact card fronts (opening task metadata in the Details modal), claim tasks, transition their status, add photo evidence, report blockers, request reassignment and track notifications. |
+| Fulfiller availability | Browser-local | Manage duty/break requests from the navbar duty status control, submit emergency shift-change requests in Profile, view work and performance, and use role-specific notifications, policy, and profile views. Navbar displays a building icon, dynamic hotel and authenticated employee identity, real-time duty/shift status badge (On Duty, Off Duty, On Break, Pending Duty Request, and shift states), inline department/location context, Sign Out, and a Settings popup card containing task chime sound, scoped English/Hindi/Odia language switcher, and theme controls. |
 | Operational visibility | Browser-local | Local work history, shared task references, notifications/chimes, performance and SLA summaries, queue filters and audit views. |
 
 Room service goes to the Housekeeping fulfiller queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. These cross-role workflows share the state of the current browser profile.
@@ -81,7 +81,7 @@ Guests see the active items and their current complimentary allowance or exact p
 
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
-| Property overview | Hybrid | Landing views for property activity and performance, plus QR, staff roster and shared room management. The latter property administration surfaces call the backend. |
+| Property overview | Hybrid | Landing views for property activity and performance, plus QR, staff roster, shared room management, and dual-mode Spa service pricing (Case 1 Uniform vs. Case 2 Room-Type-Specific custom pricing synced live to the Guest Portal). The latter property administration surfaces call the backend. |
 | VIP and incident oversight | Browser-local | View VIP stays and front-desk operations, review elevated tasks and incidents, add comments or directives and track their status. |
 | Dining and workflow setup | Browser-local | Add or edit dining menu items and categories, toggle availability, configure workflow rules and view dual-SLA settings. |
 | Broadcasts | Browser-local | Configure and send in-app emergency broadcasts and track safety alert validation, approvals, acknowledgements and resolution. |

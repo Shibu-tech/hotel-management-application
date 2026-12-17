@@ -41,7 +41,15 @@ import { SpaConciergeTab } from './SpaConciergeTab';
 import { EventsCelebrationsSection } from './EventsCelebrationsSection';
 import { GUEST_SUBTAB_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServiceVisibility';
 
-export function AllServicesSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
+export function AllServicesSection({
+  room,
+  roomType,
+  hotelSlug,
+  isAuthenticatedGuest,
+  guestName,
+  onNavigate,
+  initialSubtab,
+}: GuestTabProps) {
   const { state } = useDemo();
   const { isServiceEnabled } = useGuestPortalServices();
   const dndEnabled = isServiceEnabled('DND');
@@ -238,6 +246,9 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
         {(activeSubView === 'spa' || activeSubView === 'concierge' || activeSubView === 'recreation') && (
           <SpaConciergeTab
             room={room}
+            roomType={roomType}
+            hotelSlug={hotelSlug}
+            isAuthenticatedGuest={isAuthenticatedGuest}
             guestName={guestName}
             onNavigate={onNavigate}
             initialSubtab={activeSubView}

@@ -12,6 +12,7 @@ import {
   Clock,
   Crown,
   FileSpreadsheet,
+  Flower2,
   Gauge,
   History,
   Lock,
@@ -39,6 +40,7 @@ import { GeneralManagerRoomsTab } from '@/components/executive/GeneralManagerRoo
 import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab';
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
+import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
 import {
@@ -60,6 +62,7 @@ export type ExecutiveTabId =
   | 'room-service-catalog'
   | 'services-control'
   | 'dining-menu'
+  | 'spa-pricing'
   | 'dual-sla'
   | 'front-desk-ops'
   | 'performance'
@@ -74,6 +77,7 @@ export type ExecutiveTabId =
   | 'users'
   | 'dining'
   | 'services'
+  | 'spa'
   | 'workflow';
 
 interface NavItem {
@@ -310,6 +314,12 @@ export function ExecutiveConsole() {
         ]
       : []),
     {
+      id: 'spa-pricing',
+      label: 'Spa Services & Pricing',
+      shortLabel: 'Spa Pricing',
+      icon: Flower2,
+    },
+    {
       id: 'dual-sla',
       label: 'Dual SLAs & Workflows',
       shortLabel: 'Workflows',
@@ -382,6 +392,11 @@ export function ExecutiveConsole() {
 
     if (tabId === 'dining' || tabId === 'dining-menu') {
       setActiveTab(isServiceEnabled('DINING') ? 'dining-menu' : 'overview');
+      return;
+    }
+
+    if (tabId === 'spa' || tabId === 'spa-pricing') {
+      setActiveTab('spa-pricing');
       return;
     }
 
@@ -759,6 +774,9 @@ export function ExecutiveConsole() {
           {/* DINING & KITCHEN MENU */}
           {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
           {activeTab === 'dining-menu' && isServiceEnabled('DINING') && <AdminDiningTab />}
+
+          {/* SPA SERVICES & PRICING */}
+          {activeTab === 'spa-pricing' && <AdminSpaTab />}
 
           {/* DUAL SLAS & WORKFLOWS */}
           {activeTab === 'dual-sla' && <WorkflowConfigTab />}

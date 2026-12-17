@@ -50,6 +50,9 @@ export type GuestTabId =
 
 export interface GuestTabProps {
   room: string;
+  roomType?: string | null;
+  hotelSlug?: string | null;
+  isAuthenticatedGuest?: boolean;
   guestName: string;
   guestEmail?: string | null;
   guestPhone?: string | null;

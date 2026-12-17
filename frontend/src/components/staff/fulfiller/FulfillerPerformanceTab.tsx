@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Clock,
   Gauge,
-  HelpCircle,
   MessageSquare,
   ShieldCheck,
   Star,
@@ -17,8 +16,10 @@ import {
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { type FulfillerProfile, taskMatchesFulfillerDept, isTaskAssignedToProfile } from './fulfillerProfiles';
+import { useFulfillerI18n } from './fulfillerI18n';
 
 export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfile } = {}) {
+  const { tr, trPhrase } = useFulfillerI18n();
   const { state } = useDemo();
   const isLight = state.theme === 'light';
 
@@ -83,10 +84,10 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
       <div>
         <h2 className={cn('text-sm font-bold flex items-center gap-2', isLight ? 'text-[#353229]' : 'text-white')}>
           <Activity className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-500')} />
-          Shift Performance Metrics
+          {tr('shiftPerformanceMetrics')}
         </h2>
         <p className={cn('text-[11px] mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-          Live statistics computed from today&apos;s active tasks, SLA logs, and verified guest ratings
+          {tr('shiftPerformanceSubtitle')}
         </p>
       </div>
 
@@ -102,13 +103,13 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
         <div className="flex items-center justify-between">
           <div>
             <p className={cn('text-[11px] font-bold uppercase tracking-wider', isLight ? 'text-[#686252]' : 'text-emerald-300')}>
-              Shift Completion
+              {tr('shiftCompletion')}
             </p>
             <h3 className={cn('mt-1 text-3xl font-display font-extrabold', isLight ? 'text-[#353229]' : 'text-white')}>
               {completionPct}%
             </h3>
             <p className={cn('mt-0.5 text-xs', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-              {completed} of {total} assigned tasks completed today
+              {tr('tasksCompletedToday', { completed, total })}
             </p>
           </div>
           <div
@@ -135,9 +136,9 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
             />
           </div>
           <div className={cn('mt-2 flex justify-between text-[10px] font-medium', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-            <span>{completed} Completed</span>
-            <span>{inProgress} Active / In Progress</span>
-            <span>{pending} Pending</span>
+            <span>{tr('completedStat', { count: completed })}</span>
+            <span>{tr('activeInProgressStat', { count: inProgress })}</span>
+            <span>{tr('pendingStat', { count: pending })}</span>
           </div>
         </div>
       </div>
@@ -155,7 +156,7 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
         >
           <div className="flex items-center justify-between">
             <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-              On-Time SLA
+              {tr('onTimeSla')}
             </span>
             <Gauge className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
           </div>
@@ -163,7 +164,7 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
             {onTimePct}%
           </p>
           <p className={cn('text-[10px] mt-0.5', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
-            {overdue === 0 ? 'Zero breached tasks' : `${overdue} overdue task`}
+            {overdue === 0 ? tr('zeroBreachedTasks') : tr('overdueTaskCount', { count: overdue })}
           </p>
         </div>
 
@@ -178,15 +179,15 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
         >
           <div className="flex items-center justify-between">
             <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-              Avg Completion
+              {tr('avgCompletion')}
             </span>
             <Clock className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-sky-400')} />
           </div>
           <p className={cn('mt-2 text-xl font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
-            11m 40s
+            {tr('avgCompletionValue')}
           </p>
           <p className={cn('text-[10px] mt-0.5 font-medium', isLight ? 'text-[#686252]' : 'text-emerald-300')}>
-            −2m vs shift average
+            {tr('vsShiftAverage')}
           </p>
         </div>
 
@@ -201,7 +202,7 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
         >
           <div className="flex items-center justify-between">
             <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-              Quality Pass
+              {tr('qualityPass')}
             </span>
             <Award className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-amber-400')} />
           </div>
@@ -209,7 +210,7 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
             100%
           </p>
           <p className={cn('text-[10px] mt-0.5', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
-            Zero supervisor reopenings
+            {tr('zeroReopenings')}
           </p>
         </div>
 
@@ -224,7 +225,7 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
         >
           <div className="flex items-center justify-between">
             <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-              Performance
+              {tr('performanceLabel')}
             </span>
             <TrendingUp className={cn('h-4 w-4', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')} />
           </div>
@@ -237,7 +238,7 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
             </span>
           </div>
           <p className={cn('text-[10px] mt-0.5 font-medium', isLight ? 'text-[#686252]' : 'text-emerald-300')}>
-            98% Positive Feedback
+            {tr('positiveFeedbackPct')}
           </p>
         </div>
       </div>
@@ -263,10 +264,10 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
             </div>
             <div>
               <h3 className={cn('text-xs sm:text-sm font-bold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
-                Guest Feedback & Service Ratings
+                {tr('guestFeedbackRatings')}
               </h3>
               <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
-                Direct remarks and star evaluations submitted by room guests
+                {tr('guestFeedbackSubtitle')}
               </p>
             </div>
           </div>
@@ -305,10 +306,10 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
                         : 'bg-[rgba(200,169,110,0.15)] text-[#dfc187] border border-[rgba(165,130,95,0.3)]',
                     )}
                   >
-                    {rev.room}
+                    {trPhrase(rev.room)}
                   </span>
                   <span className={cn('text-[10px]', isLight ? 'text-[#686252]' : 'text-[#a89f91]')}>
-                    · {rev.service}
+                    · {trPhrase(rev.service)}
                   </span>
                 </div>
 
@@ -320,45 +321,27 @@ export function FulfillerPerformanceTab({ profile }: { profile?: FulfillerProfil
                     {rev.rating.toFixed(1)}
                   </span>
                   <span className={cn('text-[10px] ml-1', isLight ? 'text-[#8c8472]' : 'text-[#a89f91]')}>
-                    {rev.date}
+                    {trPhrase(rev.date)}
                   </span>
                 </div>
               </div>
 
               <p className={cn('mt-2 text-xs leading-relaxed italic', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
-                &ldquo;{rev.comment}&rdquo;
+                &ldquo;{trPhrase(rev.comment)}&rdquo;
               </p>
 
               <div className={cn('mt-2 pt-2 border-t flex items-center justify-between text-[10px]', isLight ? 'border-[#e7e2d7]' : 'border-inherit')}>
                 <span className={cn('flex items-center gap-1 font-semibold', isLight ? 'text-[#353229]' : 'text-emerald-400')}>
                   <UserCheck className="h-3 w-3" />
-                  Verified Guest Stay
+                  {tr('verifiedGuestStay')}
                 </span>
                 <span className={cn(isLight ? 'text-[#8c8472]' : 'text-[#a89f91]')}>
-                  Grand Azure Quality System
+                  {tr('qualitySystemName')}
                 </span>
               </div>
             </div>
           ))}
         </div>
-      </div>
-
-      {/* Transparent Calculation Explainer */}
-      <div
-        className={cn(
-          'rounded-2xl border p-3.5 text-xs transition-colors',
-          isLight
-            ? 'border-[#e7e2d7] bg-[#fbfaf7] text-[#686252]'
-            : 'border-white/10 bg-white/[0.02] text-mist-400',
-        )}
-      >
-        <div className={cn('flex items-center gap-2 font-semibold', isLight ? 'text-[#353229]' : 'text-mist-300')}>
-          <HelpCircle className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
-          Calculation Methodology
-        </div>
-        <p className="mt-1.5 text-[11px] leading-relaxed">
-          Metrics are computed in real time from your shift tasks (<strong className={isLight ? 'text-[#353229]' : 'text-white'}>{total} items</strong>) and verified guest rating submissions. As tasks complete and guest reviews arrive, your score updates live.
-        </p>
       </div>
     </div>
   );
