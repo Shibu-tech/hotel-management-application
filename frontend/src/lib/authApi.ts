@@ -76,13 +76,12 @@ export function getApiBaseUrl(): string {
 
 /**
  * Testing/demo Quick Access autofill panel flag.
- * Enabled by default in non-production builds for local testing. Production builds keep it
- * disabled unless NEXT_PUBLIC_DEV_QUICK_ACCESS=true is explicitly set.
+ * Enabled by default for local & staging/Vercel testing.
+ * Set NEXT_PUBLIC_DEV_QUICK_ACCESS=false (or gate on NODE_ENV !== 'production') to hide on live rollout.
  * NOTE: Quick Access ONLY autofills email & password inputs — all logins still go through full backend auth.
  */
 export function isDevQuickAccessEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'true'
-    || (process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS !== 'false' && process.env.NODE_ENV !== 'production');
+  return process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS !== 'false';
 }
 
 export function readCookie(name: string): string | null {
