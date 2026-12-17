@@ -709,7 +709,7 @@ function TabPanel({
     case 'dnd':
       return <AllServicesSection {...tabProps} initialSubtab="dnd" />;
     case 'folio':
-      return <ProfileSection {...tabProps} initialSubtab="folio" />;
+      return <ProfileSection {...tabProps} />;
     case 'requests':
       return <ActivitySection {...tabProps} roomService={roomService} />;
 

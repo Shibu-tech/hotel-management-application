@@ -420,7 +420,7 @@ export function GuestSupportAssistant({
         // Free-text resolution does NOT display the 8-topic choices grid underneath the message bubble
         choices: undefined,
         action: isBillQuery
-          ? { label: 'View Full Bill', targetTab: 'profile', targetSubtab: 'folio' }
+          ? { label: 'View Profile & Folio', targetTab: 'profile' }
           : isContactQuery
           ? { label: 'Message Front Desk', targetTab: 'services', targetSubtab: 'front_desk' }
           : suggestedAction || resolvedNode.action,

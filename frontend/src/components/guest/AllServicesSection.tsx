@@ -11,7 +11,6 @@ import {
   MoonStar,
   HeartHandshake,
   PackageSearch,
-  Receipt,
   Search,
   CheckCircle2,
   Clock,
@@ -23,7 +22,6 @@ import {
   Scale,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { money } from '@/lib/utils';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps, GuestTabId, GuestServicesSubtab } from '@/components/guest/types';
 import { DEFAULT_EVENTS_CARD_IMAGE } from './eventsData';
@@ -36,7 +34,6 @@ import { LostFoundSection } from './LostFoundSection';
 import { ToFrontDeskSubtab } from './ToFrontDeskSubtab';
 import { RemindersSubtab } from './RemindersSubtab';
 import { DndSubtab } from './DndSubtab';
-import { MyFolioSubtab } from './MyFolioSubtab';
 import { BookServiceSubtab } from './BookServiceSubtab';
 import { HousekeepingCatalogueSection } from './HousekeepingCatalogueSection';
 import { MaintenanceTab } from './MaintenanceTab';
@@ -46,11 +43,9 @@ import { EventsCelebrationsSection } from './EventsCelebrationsSection';
 export function AllServicesSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
   const { state, updateDndStatus } = useDemo();
   const prefs = state.guestPreferences?.[room];
-  const folioLines = state.folios?.[room] ?? [];
-  const currentBalance = folioLines.reduce((sum, l) => sum + l.amount, 0);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategory, setActiveCategory] = useState<'all' | 'room' | 'dining' | 'desk' | 'finance'>('all');
+  const [activeCategory, setActiveCategory] = useState<'all' | 'room' | 'dining' | 'desk'>('all');
   const [activeSubView, setActiveSubView] = useState<GuestServicesSubtab | null>(
     (initialSubtab as GuestServicesSubtab) && initialSubtab !== 'all' ? (initialSubtab as GuestServicesSubtab) : null,
   );
@@ -180,18 +175,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       highlights: ['Search cataloged turn-ins', 'Ownership verification', 'File lost report', 'Security vault protection'],
       actionText: 'Open Lost & Found',
     },
-    {
-      id: 'folio' as const,
-      name: 'Folio & Express Checkout',
-      category: 'finance',
-      categoryBadge: 'Billing & Folio',
-      bannerImage: 'https://images.unsplash.com/photo-1554224155-8d04cb21cd6c?auto=format&fit=crop&w=800&q=80',
-      icon: Receipt,
-      color: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/30',
-      tagline: 'Itemised charges, GST tax invoice & card settlement',
-      highlights: ['Live balance calculation', 'Download official tax invoice', 'Charge dispute submission', 'Express digital checkout'],
-      actionText: `View Folio (${money(currentBalance)})`,
-    },
   ];
 
   const filteredServices = useMemo(() => {
@@ -241,9 +224,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
         )}
         {activeSubView === 'dnd' && (
           <DndSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
-        )}
-        {activeSubView === 'folio' && (
-          <MyFolioSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
         )}
         {activeSubView === 'maintenance' && (
           <MaintenanceTab
@@ -352,17 +332,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
           >
             Front Desk &amp; Care ({SERVICES.filter((s) => s.category === 'desk').length})
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveCategory('finance')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeCategory === 'finance'
-                ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
-                : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            Billing &amp; Folio ({SERVICES.filter((s) => s.category === 'finance').length})
-          </button>
         </div>
       </div>
 
@@ -444,12 +413,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
                         <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
                           <MoonStar className="h-3.5 w-3.5 animate-pulse" />
                           <span>Active</span>
-                        </span>
-                      )}
-
-                      {svc.id === 'folio' && (
-                        <span className="text-xs font-mono font-bold text-amber-300">
-                          Due: {money(currentBalance)}
                         </span>
                       )}
 

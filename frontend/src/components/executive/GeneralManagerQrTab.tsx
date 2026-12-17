@@ -4,19 +4,14 @@ import React, { useEffect, useState, useCallback } from 'react';
 import {
   QrCode,
   Download,
-  Copy,
-  Check,
   Building2,
   ExternalLink,
-  ShieldCheck,
   AlertTriangle,
   RefreshCw,
-  Sparkles,
 } from 'lucide-react';
 import {
   fetchHotelQrDestinationUrl,
   downloadHotelQrCode,
-  copyHotelLoginUrl,
   type GmAssignedHotel,
 } from '@/lib/hotelQrApi';
 import { apiFetch } from '@/lib/authApi';
@@ -33,17 +28,13 @@ export function GeneralManagerQrTab() {
   const [error, setError] = useState<string | null>(null);
   const [assignedHotel, setAssignedHotel] = useState<GmAssignedHotel | null>(null);
   const [destinationUrl, setDestinationUrl] = useState<string>('');
-  const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [qrLoaded, setQrLoaded] = useState(false);
 
   const loadGmHotelData = useCallback(async () => {
     setLoading(true);
     setError(null);
-    setQrLoaded(false);
 
     try {
-      // Check if authenticated session user has an assigned hotel
       if (!user || !user.hotelId) {
         setAssignedHotel(null);
         setLoading(false);
@@ -51,8 +42,6 @@ export function GeneralManagerQrTab() {
       }
 
       const hotelId = Number(user.hotelId);
-
-      // Fetch verified hotel details from backend
       const res = await apiFetch(`/hotels/${hotelId}/public`);
 
       if (!res.ok) {
@@ -67,7 +56,6 @@ export function GeneralManagerQrTab() {
         active: hotelData.active,
       });
 
-      // Fetch dynamic destination URL
       const url = await fetchHotelQrDestinationUrl(hotelId);
       setDestinationUrl(url);
     } catch (err: unknown) {
@@ -81,15 +69,6 @@ export function GeneralManagerQrTab() {
     loadGmHotelData();
   }, [loadGmHotelData]);
 
-  const handleCopy = async () => {
-    if (!destinationUrl) return;
-    const ok = await copyHotelLoginUrl(destinationUrl);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    }
-  };
-
   const handleDownload = async () => {
     if (!assignedHotel) return;
     setDownloading(true);
@@ -102,32 +81,25 @@ export function GeneralManagerQrTab() {
     }
   };
 
-  // State 1: Loading
   if (loading) {
     return (
-      <div className="py-20 flex flex-col items-center justify-center text-center space-y-4">
+      <div className="min-h-[60vh] flex flex-col items-center justify-center text-center space-y-4">
         <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 animate-pulse">
           <QrCode className="w-7 h-7" />
         </div>
-        <div>
-          <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">
-            Generating Property QR Code...
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Retrieving assigned hotel tenant details from PostgreSQL
-          </p>
-        </div>
+        <h3 className={`text-base font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>
+          Generating Property QR Code...
+        </h3>
         <RefreshCw className="w-5 h-5 animate-spin text-amber-500" />
       </div>
     );
   }
 
-  // State 2: No Hotel Assigned to this GM account
   if (!assignedHotel) {
     return (
-      <div className="py-16 max-w-xl mx-auto">
+      <div className="min-h-[60vh] flex items-center justify-center py-8">
         <div
-          className={`rounded-3xl p-8 border text-center space-y-4 shadow-xl ${
+          className={`max-w-md w-full rounded-3xl p-8 border text-center space-y-4 shadow-xl ${
             isLight
               ? 'bg-amber-50/70 border-amber-200 text-amber-950'
               : 'bg-amber-950/20 border-amber-500/20 text-amber-100'
@@ -138,9 +110,8 @@ export function GeneralManagerQrTab() {
           </div>
           <div>
             <h3 className="text-lg font-serif font-bold">No Hotel Property Assigned</h3>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-2 leading-relaxed">
+            <p className={`text-xs sm:text-sm mt-2 leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
               Your General Manager account does not currently have an assigned hotel property ID.
-              Contact the Global Platform Administrator to link your profile to a registered hotel tenant.
             </p>
           </div>
         </div>
@@ -148,18 +119,17 @@ export function GeneralManagerQrTab() {
     );
   }
 
-  // State 3: API Error State
   if (error) {
     return (
-      <div className="py-16 max-w-xl mx-auto">
-        <div className="rounded-3xl p-8 border border-rose-500/20 bg-rose-500/10 text-center space-y-4">
+      <div className="min-h-[60vh] flex items-center justify-center py-8">
+        <div className="max-w-md w-full rounded-3xl p-8 border border-rose-500/20 bg-rose-500/10 text-center space-y-4">
           <AlertTriangle className="w-8 h-8 mx-auto text-rose-500" />
           <h3 className="text-base font-bold text-rose-400">Failed to Load QR Information</h3>
-          <p className="text-xs text-slate-400">{error}</p>
+          <p className={`text-xs ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>{error}</p>
           <button
             type="button"
             onClick={loadGmHotelData}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/20 text-white transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 transition-all cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Try Again</span>
@@ -169,139 +139,81 @@ export function GeneralManagerQrTab() {
     );
   }
 
-  // State 4: Normal GM Hotel QR Code View
   return (
-    <div className="space-y-8 animate-in fade-in duration-200">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 pb-6 border-b border-slate-200 dark:border-white/10">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold">
-              <QrCode className="w-4.5 h-4.5" />
-            </div>
-            <h2 className="text-xl sm:text-2xl font-serif font-bold tracking-tight text-slate-900 dark:text-slate-100">
-              My Hotel QR Code
-            </h2>
-          </div>
-          <p className={`text-xs sm:text-sm mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-            Unique dynamic QR code dedicated to your property. Guests scanning this code in-room or in the lobby are routed straight to your hotel&apos;s digital portal.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold bg-amber-500/10 border border-amber-500/30 text-amber-500">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Assigned Property #{assignedHotel.hotelId}</span>
-          </span>
-        </div>
-      </div>
-
-      {/* QR Card */}
-      <div className="max-w-xl">
+    <div className="w-full py-1 sm:py-2 animate-in fade-in duration-200">
+      <div
+        style={{
+          backgroundColor: isLight ? '#ffffff' : '#0b1426',
+          borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.14)',
+        }}
+        className="w-full rounded-3xl border p-6 sm:p-10 shadow-xl transition-all"
+      >
+        {/* Wide Horizontal Hotel Name Header */}
         <div
-          className={`rounded-3xl border p-6 sm:p-8 shadow-xl transition-all relative overflow-hidden ${
-            isLight
-              ? 'bg-white border-slate-200 shadow-slate-200/50'
-              : 'bg-[#0b1426] border-white/10 shadow-black/60'
-          }`}
+          style={{
+            borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.12)',
+          }}
+          className="flex items-center justify-center gap-3 pb-6 border-b"
         >
-          {/* Header with Property Name and Badges */}
-          <div className="flex items-start justify-between gap-4 pb-5 border-b border-slate-100 dark:border-white/5">
-            <div className="flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold flex-shrink-0">
-                <Building2 className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-lg sm:text-xl font-serif font-bold text-slate-900 dark:text-slate-100">
-                  {assignedHotel.hotelName}
-                </h3>
-                <div className="flex items-center gap-2 mt-1">
-                  <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 border border-slate-200 dark:border-white/10">
-                    ID #{assignedHotel.hotelId}
-                  </span>
-                  <span className="text-xs text-slate-400">&bull;</span>
-                  <span className="font-mono text-xs text-slate-400">
-                    {assignedHotel.hotelSlug}
-                  </span>
-                </div>
-              </div>
-            </div>
+          <div className="w-11 h-11 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+            <Building2 className="w-6 h-6" />
+          </div>
+          <h2
+            style={{ color: isLight ? '#0f172a' : '#ffffff' }}
+            className="text-xl sm:text-2xl lg:text-3xl font-serif font-bold tracking-tight text-center"
+          >
+            {assignedHotel.hotelName}
+          </h2>
+        </div>
 
-            <span
-              className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full font-medium ${
-                assignedHotel.active !== false
-                  ? 'text-emerald-500 bg-emerald-500/10 border border-emerald-500/20'
-                  : 'text-rose-400 bg-rose-500/10 border border-rose-500/20'
-              }`}
+        {/* QR Code */}
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.18)',
+          }}
+          className="my-8 p-6 sm:p-8 rounded-2xl border flex flex-col items-center justify-center max-w-2xl mx-auto"
+        >
+          <HotelQrImage
+            hotelId={assignedHotel.hotelId}
+            destinationUrl={destinationUrl}
+            size={240}
+            showBadge={false}
+          />
+        </div>
+
+        {/* Test Link & Download Row */}
+        <div className="max-w-2xl mx-auto space-y-4">
+          <div
+            style={{
+              backgroundColor: isLight ? '#f8fafc' : '#0f172a',
+              borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.16)',
+              color: isLight ? '#1e293b' : '#f1f5f9',
+            }}
+            className="px-4 py-3 rounded-xl border font-mono text-xs sm:text-sm flex items-center justify-between gap-3"
+          >
+            <span className="truncate select-all font-medium">{destinationUrl}</span>
+            <a
+              href={`/${assignedHotel.hotelId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-amber-500 hover:text-amber-400 shrink-0 flex items-center gap-1.5 text-xs sm:text-sm font-sans font-semibold"
+              title="Test Scan in new tab"
             >
-              <span className={`w-1.5 h-1.5 rounded-full ${assignedHotel.active !== false ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-              {assignedHotel.active !== false ? 'Active' : 'Suspended'}
-            </span>
+              <span>Test Link</span>
+              <ExternalLink className="w-4 h-4" />
+            </a>
           </div>
 
-          {/* QR Code Container */}
-          <div className="my-6 p-6 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 flex flex-col items-center justify-center group">
-            <HotelQrImage
-              hotelId={assignedHotel.hotelId}
-              destinationUrl={destinationUrl}
-              size={220}
-              showBadge={true}
-            />
-          </div>
-
-          {/* Destination URL Display */}
-          <div className="mb-6 space-y-1.5">
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Hotel-Specific Login URL
-            </label>
-            <div
-              className={`px-3.5 py-2.5 rounded-xl border font-mono text-xs flex items-center justify-between gap-3 ${
-                isLight
-                  ? 'bg-slate-50 border-slate-200 text-slate-800'
-                  : 'bg-black/40 border-white/10 text-slate-200'
-              }`}
-            >
-              <span className="truncate select-all font-medium">{destinationUrl}</span>
-              <a
-                href={`/${assignedHotel.hotelId}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-amber-500 hover:text-amber-400 flex-shrink-0 flex items-center gap-1 text-xs font-sans font-semibold"
-                title="Test Scan in new tab"
-              >
-                <span>Test Link</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          </div>
-
-          {/* Actions: Download & Copy Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-slate-100 dark:border-white/5">
-            <button
-              type="button"
-              onClick={handleDownload}
-              disabled={downloading}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-lg shadow-amber-900/20 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
-            >
-              <Download className="w-4 h-4" />
-              <span>{downloading ? 'Downloading...' : 'Download QR Code'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCopy}
-              className={`flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-xs sm:text-sm border transition-all cursor-pointer ${
-                copied
-                  ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40 shadow-sm'
-                  : isLight
-                  ? 'bg-slate-100 border-slate-200 text-slate-800 hover:bg-slate-200'
-                  : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
-              }`}
-            >
-              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-              <span>{copied ? 'Copied to Clipboard!' : 'Copy Login URL'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleDownload}
+            disabled={downloading}
+            className="w-full flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-lg shadow-amber-900/20 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+          >
+            <Download className="w-4 h-4" />
+            <span>{downloading ? 'Downloading...' : 'Download QR Code'}</span>
+          </button>
         </div>
       </div>
     </div>

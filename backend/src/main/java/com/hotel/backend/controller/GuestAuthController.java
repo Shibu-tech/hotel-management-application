@@ -1,8 +1,11 @@
 package com.hotel.backend.controller;
 
+import com.hotel.backend.dto.CreateGuestServiceChargeRequest;
 import com.hotel.backend.dto.GuestLoginRequest;
+import com.hotel.backend.dto.GuestServiceChargeDto;
 import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.service.GuestAuthService;
+import com.hotel.backend.service.GuestServiceChargeService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,14 +27,17 @@ public class GuestAuthController {
     public static final String GUEST_COOKIE_NAME = "hotel_guest_token";
 
     private final GuestAuthService guestAuthService;
+    private final GuestServiceChargeService guestServiceChargeService;
     private final boolean cookieSecure;
     private final String cookieSameSite;
 
     public GuestAuthController(
             GuestAuthService guestAuthService,
+            GuestServiceChargeService guestServiceChargeService,
             @Value("${app.cookie.secure:false}") boolean cookieSecure,
             @Value("${app.cookie.same-site:Lax}") String cookieSameSite) {
         this.guestAuthService = guestAuthService;
+        this.guestServiceChargeService = guestServiceChargeService;
         this.cookieSecure = cookieSecure;
         this.cookieSameSite = cookieSameSite;
     }
@@ -67,6 +73,21 @@ public class GuestAuthController {
             clearGuestCookie(httpResponse);
             throw ex;
         }
+    }
+
+    @GetMapping("/folio-charges")
+    public ResponseEntity<java.util.List<GuestServiceChargeDto>> getFolioCharges(HttpServletRequest httpRequest) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.ok(guestServiceChargeService.getChargesForGuest(token));
+    }
+
+    @PostMapping("/folio-charges")
+    public ResponseEntity<GuestServiceChargeDto> addFolioCharge(
+            HttpServletRequest httpRequest,
+            @Valid @RequestBody CreateGuestServiceChargeRequest request) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(guestServiceChargeService.addChargeForGuest(token, request));
     }
 
     @PostMapping("/checkout")

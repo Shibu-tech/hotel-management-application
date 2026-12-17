@@ -30,7 +30,7 @@ import {
 } from '@/lib/hotelDishesApi';
 import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
-import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
+import { checkoutGuestPortalSession, recordGuestServiceFolioCharge } from '@/lib/guestAuthApi';
 import {
   fetchMyGuestReminders,
   createMyGuestReminder,
@@ -1636,6 +1636,28 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         return next;
       });
 
+      if (input.folioCharge && input.folioCharge.amount > 0 && typeof window !== 'undefined') {
+        void recordGuestServiceFolioCharge({
+          reference: ref,
+          label: input.folioCharge.label,
+          amount: input.folioCharge.amount,
+        }).then((saved) => {
+          if (saved?.updatedRoomFolioBalance) {
+            setState((prev) => ({
+              ...prev,
+              customRooms: (prev.customRooms ?? []).map((cr) =>
+                cr.no === input.room
+                  ? { ...cr, folioBalance: saved.updatedRoomFolioBalance ?? cr.folioBalance }
+                  : cr,
+              ),
+            }));
+          }
+          window.dispatchEvent(new CustomEvent('guest-folio-updated'));
+        });
+      } else if (typeof window !== 'undefined' && input.folioCharge) {
+        window.dispatchEvent(new CustomEvent('guest-folio-updated'));
+      }
+
       notify(`Request sent · Reference ${ref}`);
       return ref;
     },
@@ -2593,6 +2615,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   : cr,
               ),
             }));
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('guest-folio-updated'));
           }
         });
 

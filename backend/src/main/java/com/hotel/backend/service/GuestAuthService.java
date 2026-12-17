@@ -6,8 +6,10 @@ import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.exception.TooManyRequestsException;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomType;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.security.JwtUtil;
 import com.hotel.backend.security.LoginRateLimiter;
 import io.jsonwebtoken.Claims;
@@ -33,6 +35,7 @@ public class GuestAuthService {
 
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
+    private final RoomTypeRepository roomTypeRepository;
     private final HotelStayService hotelStayService;
     private final JwtUtil jwtUtil;
     private final LoginRateLimiter rateLimiter;
@@ -40,11 +43,13 @@ public class GuestAuthService {
     public GuestAuthService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
+            RoomTypeRepository roomTypeRepository,
             HotelStayService hotelStayService,
             JwtUtil jwtUtil,
             LoginRateLimiter rateLimiter) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
+        this.roomTypeRepository = roomTypeRepository;
         this.hotelStayService = hotelStayService;
         this.jwtUtil = jwtUtil;
         this.rateLimiter = rateLimiter;
@@ -184,6 +189,17 @@ public class GuestAuthService {
     private GuestSessionResponse toSessionResponse(Hotel hotel, Room room) {
         String encodedRoom = URLEncoder.encode(room.getRoomNumber(), StandardCharsets.UTF_8);
         String redirectUrl = "/hotel/" + hotel.getSlug() + "/guest?room=" + encodedRoom;
+        RoomType roomType = (room.getTypeTag() != null && !room.getTypeTag().isBlank())
+                ? roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag()).orElse(null)
+                : null;
+        java.math.BigDecimal roomPrice = roomType != null && roomType.getPrice() != null
+                ? roomType.getPrice()
+                : null;
+        int nights = StayDurationHelper.resolveNights(
+                null, room.getDuration(), room.getCheckInDate(), room.getCheckOutDate());
+        java.math.BigDecimal stayTariff = roomPrice != null
+                ? roomPrice.multiply(java.math.BigDecimal.valueOf(nights))
+                : null;
         return GuestSessionResponse.builder()
                 .hotelId(hotel.getId())
                 .hotelName(hotel.getName())
@@ -201,6 +217,11 @@ public class GuestAuthService {
                 .folioBalance(room.getFolioBalance())
                 .earlyCheckIn(room.isEarlyCheckIn())
                 .earlyCheckInFee(room.getEarlyCheckInFee())
+                .idDocType(room.getIdDocType())
+                .idDocNumber(room.getIdDocNumber())
+                .roomPrice(roomPrice)
+                .nights(nights)
+                .stayTariff(stayTariff)
                 .build();
     }
 }
