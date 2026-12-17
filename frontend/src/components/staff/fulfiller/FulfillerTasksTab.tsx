@@ -35,6 +35,7 @@ import { cn, statusTone } from '@/lib/utils';
 import type { WorkItem } from '@/types/demo';
 import { BreakRequestModal } from './BreakRequestModal';
 import { useBreakRequest, type DutyRequestType } from './breakRequests';
+import { useFulfillerI18n } from './fulfillerI18n';
 
 type PrimaryView = 'my_tasks' | 'all_tasks';
 type MyTasksFilter = 'all' | 'pending' | 'in_progress' | 'blocked' | 'overdue' | 'completed';
@@ -133,6 +134,7 @@ interface FulfillerTasksTabProps {
 }
 
 export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
+  const { tr, trPhrase, trRoom } = useFulfillerI18n();
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
   const { state, advance, attachTaskPhoto, requestTaskReassignment, claimTask, notify, setFulfillerAvailability } = useDemo();
   const isLight = state.theme === 'light';
@@ -289,7 +291,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      setPhotoError('Image size exceeds 5MB. Please choose a smaller photo.');
+      setPhotoError(tr('imageTooLarge'));
       return;
     }
 
@@ -361,7 +363,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
       );
     }
 
-    notify(`Work submitted with photo. Pending inspection by Supervisor ${activeProfile.supervisorName}.`);
+    notify(tr('notifyWorkSubmitted', { supervisor: activeProfile.supervisorName }));
     setPhotoModalTask(null);
     setPhotoModalPreview(null);
     setPhotoModalError(null);
@@ -371,7 +373,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     if (!blockerModalTask) return;
     const finalReason =
       blockerReason === 'Others'
-        ? (customBlockerReason.trim() ? `Others: ${customBlockerReason.trim()}` : 'Other reason')
+        ? (customBlockerReason.trim() ? tr('othersPrefix', { text: customBlockerReason.trim() }) : tr('otherReason'))
         : blockerReason;
     advance(
       'task_fulfiller',
@@ -387,7 +389,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     if (blockerPhotoPreview) {
       attachTaskPhoto('task_fulfiller', blockerModalTask.id, blockerPhotoPreview);
     }
-    notify(`Task placed on hold: "${finalReason}"${blockerPhotoPreview ? ' with photo evidence' : ''}`);
+    notify(`${tr('notifyTaskOnHold', { reason: trPhrase(finalReason) })}${blockerPhotoPreview ? tr('notifyWithPhotoEvidence') : ''}`);
     setBlockerModalTask(null);
     setBlockerPhotoPreview(null);
     setBlockerPhotoError(null);
@@ -401,7 +403,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
     if (!reassignModalTask) return;
     const finalReason =
       reassignReason === 'Others'
-        ? (customReassignReason.trim() ? `Others: ${customReassignReason.trim()}` : 'Other reason')
+        ? (customReassignReason.trim() ? tr('othersPrefix', { text: customReassignReason.trim() }) : tr('otherReason'))
         : reassignReason;
     requestTaskReassignment(reassignModalTask.id, finalReason);
     setReassignModalTask(null);
@@ -423,7 +425,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 5 * 1024 * 1024) {
-            setBlockerPhotoError('Image size exceeds 5MB. Please choose a smaller photo.');
+            setBlockerPhotoError(tr('imageTooLarge'));
             return;
           }
           setBlockerPhotoError(null);
@@ -447,7 +449,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 5 * 1024 * 1024) {
-            setBlockerPhotoError('Image size exceeds 5MB. Please choose a smaller photo.');
+            setBlockerPhotoError(tr('imageTooLarge'));
             return;
           }
           setBlockerPhotoError(null);
@@ -472,7 +474,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 5 * 1024 * 1024) {
-            setPhotoModalError('Image size exceeds 5MB. Please choose a smaller photo.');
+            setPhotoModalError(tr('imageTooLarge'));
             return;
           }
           setPhotoModalError(null);
@@ -497,7 +499,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           const file = e.target.files?.[0];
           if (!file) return;
           if (file.size > 5 * 1024 * 1024) {
-            setPhotoModalError('Image size exceeds 5MB. Please choose a smaller photo.');
+            setPhotoModalError(tr('imageTooLarge'));
             return;
           }
           setPhotoModalError(null);
@@ -536,7 +538,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           )}
         >
           <User className="h-3.5 w-3.5" />
-          <span>My Tasks</span>
+          <span>{tr('myTasks')}</span>
           <span
             className={cn(
               'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
@@ -568,7 +570,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           )}
         >
           <Layers className="h-3.5 w-3.5" />
-          <span>Open to Claim</span>
+          <span>{tr('openToClaim')}</span>
           <span
             className={cn(
               'px-1.5 py-0.2 rounded-full text-[10px] font-mono font-bold',
@@ -603,7 +605,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   : 'border border-white/10 bg-white/[0.04] text-[#d9cebe] hover:text-white hover:bg-white/[0.08]',
             )}
           >
-            Active
+            {tr('filterActive')}
             <span
               className={cn(
                 'rounded-full px-1.5 py-0.2 text-[10px] font-bold',
@@ -630,7 +632,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   : 'border border-white/10 bg-white/[0.04] text-[#d9cebe] hover:text-white hover:bg-white/[0.08]',
             )}
           >
-            Pending
+            {tr('filterPending')}
             {pendingCount > 0 && (
               <span
                 className={cn(
@@ -659,7 +661,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   : 'border border-white/10 bg-white/[0.04] text-[#d9cebe] hover:text-white hover:bg-white/[0.08]',
             )}
           >
-            In Progress
+            {tr('filterInProgress')}
             {inProgressCount > 0 && (
               <span
                 className={cn(
@@ -688,7 +690,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   : 'border border-white/10 bg-white/[0.04] text-[#d9cebe] hover:text-white hover:bg-white/[0.08]',
             )}
           >
-            Completed
+            {tr('filterCompleted')}
             <span
               className={cn(
                 'rounded-full px-1.5 py-0.2 text-[10px] font-bold border',
@@ -715,7 +717,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   : 'border border-white/10 bg-white/[0.04] text-[#d9cebe] hover:text-white hover:bg-white/[0.08]',
             )}
           >
-            Overdue
+            {tr('filterOverdue')}
             {overdueCount > 0 && (
               <span
                 className={cn(
@@ -747,7 +749,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                     : 'border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:text-white',
               )}
             >
-              Blocked
+              {tr('filterBlocked')}
               <span className="rounded-full bg-rose-600 px-1.5 py-0.2 text-[10px] font-bold text-white">
                 {blockedCount}
               </span>
@@ -771,7 +773,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
           <div className="flex items-center gap-2 min-w-0">
             <Coffee className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
             <span className="truncate">
-              You are currently <strong>On Break</strong>. Claiming tasks is paused.
+              {tr('onBreakPausePrefix')} <strong>{tr('onBreak')}</strong>{tr('onBreakPauseSuffix')}
             </span>
           </div>
           <button
@@ -788,7 +790,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 : 'bg-[#c8a96e] text-[#14120e] hover:bg-[#dfc187]',
             )}
           >
-            End Break & Resume Duty
+            {tr('endBreakResumeDuty')}
           </button>
         </div>
       )}
@@ -807,10 +809,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             <Clock className="h-4 w-4 shrink-0 text-amber-600 animate-spin" />
             <div className="min-w-0">
               <span className="font-bold truncate block">
-                Duty Request Pending: {breakRequest.title || breakRequest.reason}
+                {tr('dutyRequestPendingLabel')} {trPhrase(breakRequest.title || breakRequest.reason)}
               </span>
               <span className="text-[10px] text-amber-800">
-                Awaiting approval from Supervisor {activeProfile.supervisorName}
+                {tr('awaitingApprovalFrom', { supervisor: activeProfile.supervisorName })}
               </span>
             </div>
           </div>
@@ -820,7 +822,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               onClick={() => setBreakModalOpen(true)}
               className="rounded-xl border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-50 cursor-pointer"
             >
-              View
+              {tr('view')}
             </button>
             <button
               type="button"
@@ -832,9 +834,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 else if (targetType === 'break') setFulfillerAvailability('break');
               }}
               className="rounded-xl bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600 cursor-pointer"
-              title="Simulate supervisor approval for testing"
+              title={tr('simulateApprovalTitle')}
             >
-              Approve (Demo)
+              {tr('approveDemo')}
             </button>
           </div>
         </div>
@@ -854,10 +856,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             <Power className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')} />
             <div className="min-w-0">
               <span className="font-bold block">
-                You are currently Off Duty
+                {tr('currentlyOffDuty')}
               </span>
               <span className={cn('text-[10px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                Shift status managed by Supervisor {activeProfile.supervisorName}
+                {tr('shiftManagedBy', { supervisor: activeProfile.supervisorName })}
               </span>
             </div>
           </div>
@@ -875,12 +877,12 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 : 'bg-[#dfc187] text-[#14120e] hover:bg-[#e8cf9a] border-transparent',
             )}
           >
-            Request On Duty
+            {tr('requestOnDuty')}
           </button>
         </div>
       )}
 
-      {/* Task List Rendering: Mobile 1-col, Tablet 2-col, Desktop 3-to-4 col */}
+      {/* Task List Rendering */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5 sm:gap-4">
         {(primaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).length === 0 ? (
           <div
@@ -898,12 +900,12 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               <CheckCircle2 className={cn('h-6 w-6', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
             </span>
             <p className={cn('mt-3 text-sm font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-              {primaryView === 'all_tasks' ? 'No tasks open to claim' : 'All clear'}
+              {primaryView === 'all_tasks' ? tr('noTasksOpenToClaim') : tr('allClear')}
             </p>
             <p className={cn('mt-1 text-xs max-w-xs', isLight ? 'text-[#686252]' : 'text-mist-400')}>
               {primaryView === 'all_tasks'
-                ? `All ${activeProfile.departmentName} tasks are currently assigned.`
-                : 'No tasks currently in this view.'}
+                ? tr('allDeptTasksAssigned', { dept: trPhrase(activeProfile.departmentName) })
+                : tr('noTasksInView')}
             </p>
           </div>
         ) : (
@@ -980,7 +982,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'text-emerald-400',
                         )}
                       />
-                      {task.room ? `Room ${task.room}` : task.location ?? 'Floor 4'}
+                      {trRoom(task.room, task.location)}
                     </span>
 
                     {isUnassigned && (
@@ -992,7 +994,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                             : 'border-amber-400/30 bg-amber-400/20 text-amber-300',
                         )}
                       >
-                        Open Pool
+                        {tr('openPool')}
                       </span>
                     )}
                   </div>
@@ -1035,10 +1037,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                     )}
                   >
                     {isUnassigned
-                      ? 'Unassigned'
+                      ? trPhrase('Unassigned')
                       : isAwaitingInspection
-                        ? 'Pending Inspection'
-                        : task.status}
+                        ? trPhrase('Pending Inspection')
+                        : trPhrase(task.status)}
                   </span>
                 </div>
 
@@ -1053,7 +1055,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <AlertTriangle className={cn('h-3.5 w-3.5 shrink-0', isLight ? 'text-rose-600' : 'text-rose-400')} />
-                      <span className="truncate"><strong>Blocked:</strong> {task.blockerReason}</span>
+                      <span className="truncate"><strong>{tr('blockedPrefix')}</strong> {trPhrase(task.blockerReason)}</span>
                     </div>
                     {task.photoUrl && (
                       <button
@@ -1070,13 +1072,13 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         )}
                       >
                         <Camera className="h-3 w-3" />
-                        <span>Photo Proof</span>
+                        <span>{tr('photoProof')}</span>
                       </button>
                     )}
                   </div>
                 )}
 
-                {/* Title & Metadata */}
+                {/* Title */}
                 <div className="mt-2.5 cursor-pointer" onClick={() => setSelectedTask(task)}>
                   <h3
                     className={cn(
@@ -1090,22 +1092,8 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           : 'text-white group-hover:text-[#dfc187]',
                     )}
                   >
-                    {task.title}
+                    {trPhrase(task.title)}
                   </h3>
-                  <p
-                    className={cn(
-                      'mt-0.5 text-xs line-clamp-1',
-                      isUrgent
-                        ? isLight
-                          ? 'text-rose-800/80 font-medium'
-                          : 'text-rose-300/80'
-                        : isLight
-                          ? 'text-[#686252]'
-                          : 'text-mist-300',
-                    )}
-                  >
-                    {task.meta}
-                  </p>
                 </div>
 
                 {/* SLA & Details strip */}
@@ -1142,7 +1130,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'text-mist-400',
                         )}
                       />
-                      Target: {task.slaDue}
+                      {tr('targetPrefix')} {trPhrase(task.slaDue)}
                     </span>
                   )}
 
@@ -1156,13 +1144,13 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       )}
                     >
                       <ImageIcon className="h-3 w-3" />
-                      <span>Photo attached</span>
+                      <span>{tr('photoAttached')}</span>
                     </button>
                   )}
 
                   {task.reassignPending && (
                     <span className={cn('text-[11px] font-medium', isLight ? 'text-[#8b7550]' : 'text-amber-300')}>
-                      Supervisor review pending ({task.reassignReason})
+                      {tr('supervisorReviewPending', { reason: trPhrase(task.reassignReason) })}
                     </span>
                   )}
 
@@ -1174,7 +1162,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       isLight ? 'text-[#353229] hover:text-[#8b7550]' : 'text-mist-400 hover:text-white',
                     )}
                   >
-                    <Eye className="h-3 w-3" /> Details
+                    <Eye className="h-3 w-3" /> {tr('details')}
                   </button>
                 </div>
 
@@ -1189,7 +1177,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         disabled={isOnBreak || isOffDuty}
                         onClick={() => {
                           if (isOnBreak || isOffDuty) {
-                            notify('Cannot claim tasks while on break. Switch to On Duty first.');
+                            notify(tr('cannotClaimWhileBreak'));
                             return;
                           }
                           claimTask(task.id, activeProfile.employeeId, activeProfile.employeeName);
@@ -1206,14 +1194,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         {isOnBreak ? (
                           <>
                             <Coffee className="h-3.5 w-3.5 text-amber-400" />
-                            <span>On Break</span>
+                            <span>{tr('onBreak')}</span>
                           </>
                         ) : isOffDuty ? (
-                          <span>Off Duty</span>
+                          <span>{tr('offDuty')}</span>
                         ) : (
                           <>
                             <Sparkles className="h-3.5 w-3.5" />
-                            <span>Claim Task</span>
+                            <span>{tr('claimTask')}</span>
                           </>
                         )}
                       </button>
@@ -1239,7 +1227,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         )}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        Accept Task
+                        {tr('acceptTask')}
                       </button>
                     )}
 
@@ -1262,7 +1250,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          Start
+                          {tr('start')}
                         </button>
                         <button
                           type="button"
@@ -1276,7 +1264,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Complete
+                          {tr('complete')}
                         </button>
                         <button
                           type="button"
@@ -1288,7 +1276,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'border-white/10 bg-white/[0.03] text-[#d9cebe] hover:text-white hover:bg-white/[0.06]',
                           )}
                         >
-                          Reassign
+                          {tr('reassign')}
                         </button>
                       </div>
                     )}
@@ -1307,7 +1295,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
-                          Mark Completed
+                          {tr('markCompleted')}
                         </button>
 
                         <button
@@ -1320,7 +1308,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20',
                           )}
                         >
-                          Blocker
+                          {tr('blocker')}
                         </button>
 
                         <button
@@ -1333,7 +1321,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'border-white/10 bg-white/[0.03] text-[#d9cebe] hover:text-white hover:bg-white/[0.06]',
                           )}
                         >
-                          Reassign
+                          {tr('reassign')}
                         </button>
                       </div>
                     )}
@@ -1358,14 +1346,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
-                          Resume Work
+                          {tr('resumeWork')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setReassignModalTask(task)}
                           className="rounded-xl border border-[rgba(165,130,95,0.25)] bg-white/[0.04] px-3 py-2 text-xs font-medium text-[#ded6c9] hover:text-[#f7f4ed] transition-colors cursor-pointer"
                         >
-                          Request Reassign
+                          {tr('requestReassign')}
                         </button>
                       </>
                     )}
@@ -1382,10 +1370,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         >
                           <div className={cn('flex items-center gap-2 font-semibold', isLight ? 'text-[#353229]' : 'text-[#dfc187]')}>
                             <Clock className={cn('h-4 w-4 shrink-0 animate-pulse', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')} />
-                            <span>Pending at Supervisor Inspection</span>
+                            <span>{tr('pendingSupervisorInspection')}</span>
                           </div>
                           <span className={cn('text-[11px] italic', isLight ? 'text-[#686252]' : 'text-[#ded6c9]/80')}>
-                            Supervisor: {activeProfile.supervisorName}
+                            {tr('supervisorPrefix', { supervisor: activeProfile.supervisorName })}
                           </span>
                         </div>
                       </div>
@@ -1393,16 +1381,21 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   </div>
                 )}
 
-                {/* Completed State Banner & Guest Feedback (Shortly) */}
+                {/* Completed State Banner & Guest Feedback */}
                 {isCompleted && (() => {
-                  const guestFeedback = task.feedback || {
-                    rating: 5,
-                    comment: (task.category as string) === 'turndown' || task.title.toLowerCase().includes('turndown')
-                      ? 'Room turndown was pristine and restful. Spotless linen.'
-                      : task.title.toLowerCase().includes('towel') || task.title.toLowerCase().includes('amenit')
-                        ? 'Towels & amenities delivered promptly with wonderful courtesy.'
-                        : 'Spotless room turnover and prompt service. 5-star standard!',
-                  };
+                  const guestFeedback = task.feedback
+                    ? {
+                        rating: task.feedback.rating,
+                        comment: trPhrase(task.feedback.comment),
+                      }
+                    : {
+                        rating: 5,
+                        comment: (task.category as string) === 'turndown' || task.title.toLowerCase().includes('turndown')
+                          ? tr('feedbackTurndownFallback')
+                          : task.title.toLowerCase().includes('towel') || task.title.toLowerCase().includes('amenit')
+                            ? tr('feedbackTowelFallback')
+                            : tr('feedbackDefaultFallback'),
+                      };
 
                   return (
                     <div
@@ -1421,7 +1414,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>Task Completed</span>
+                          <span>{tr('taskCompleted')}</span>
                         </div>
                         <div className="flex items-center gap-2">
                           {task.photoUrl && (
@@ -1431,7 +1424,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                                 isLight ? 'text-[#686252]' : 'text-emerald-300/80',
                               )}
                             >
-                              <Camera className="h-3 w-3" /> Photo proof
+                              <Camera className="h-3 w-3" /> {tr('photoProofLower')}
                             </span>
                           )}
                           <span
@@ -1441,13 +1434,13 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                             )}
                           >
                             {task.history?.filter((h) => h.status === 'Completed').slice(-1)[0]?.at
-                              ? `Finished at ${task.history.filter((h) => h.status === 'Completed').slice(-1)[0].at}`
-                              : 'Completed'}
+                              ? tr('finishedAt', { time: task.history.filter((h) => h.status === 'Completed').slice(-1)[0].at })
+                              : tr('completedLabel')}
                           </span>
                         </div>
                       </div>
 
-                      {/* Guest Feedback (Shortly) */}
+                      {/* Guest Feedback */}
                       <div
                         className={cn(
                           'flex items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px]',
@@ -1459,7 +1452,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         <Star className={cn('h-3 w-3 shrink-0 mt-0.5', isLight ? 'text-[#8b7550] fill-[#8b7550]' : 'text-amber-400 fill-amber-400')} />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className={cn('font-bold', isLight ? 'text-[#353229]' : 'text-[#dfc187]')}>Guest Feedback</span>
+                            <span className={cn('font-bold', isLight ? 'text-[#353229]' : 'text-[#dfc187]')}>{tr('guestFeedback')}</span>
                             <span className={cn('text-[10px] font-mono font-semibold', isLight ? 'text-[#8b7550]' : 'text-amber-300')}>({guestFeedback.rating.toFixed(1)} ★)</span>
                           </div>
                           <p className={cn('text-[11px] mt-0.5 italic line-clamp-2 leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-200')}>
@@ -1476,14 +1469,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         )}
       </div>
 
-      {/* Evidence Photo Lightbox Modal (In-Mobile Shell) */}
+      {/* Evidence Photo Lightbox Modal */}
       {viewPhotoUrl && (
         <FulfillerModalPortal>
           <div className="absolute inset-0 z-[65] flex flex-col justify-between bg-black/95 backdrop-blur-xl p-4 animate-in fade-in duration-150">
             <div className="flex items-center justify-between border-b border-white/10 pb-3 pt-2">
               <div className="flex items-center gap-2">
                 <Camera className="h-4 w-4 text-emerald-400" />
-                <span className="text-xs font-bold text-white">Completion Evidence Photo</span>
+                <span className="text-xs font-bold text-white">{tr('completionEvidencePhoto')}</span>
               </div>
               <button
                 type="button"
@@ -1497,7 +1490,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={viewPhotoUrl}
-                alt="Task completion evidence preview"
+                alt={tr('completionEvidencePhoto')}
                 className="max-w-full max-h-[60vh] object-contain rounded-2xl border border-white/20 shadow-2xl"
               />
             </div>
@@ -1507,14 +1500,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 onClick={() => setViewPhotoUrl(null)}
                 className="w-full rounded-xl bg-white/10 py-2.5 text-xs font-bold text-white hover:bg-white/20"
               >
-                Close Photo
+                {tr('closePhoto')}
               </button>
             </div>
           </div>
         </FulfillerModalPortal>
       )}
 
-      {/* Task Details & Chronological Timeline Modal (Mobile Sheet / Tablet & Desktop Centered Modal) */}
+      {/* Task Details & Chronological Timeline Modal */}
       {selectedTask && (
         <FulfillerModalPortal>
           <div className="absolute inset-0 z-50 flex flex-col justify-end sm:items-center sm:justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
@@ -1543,7 +1536,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           : 'bg-emerald-500/20 text-emerald-300 border-transparent',
                       )}
                     >
-                      {selectedTask.room ? `Room ${selectedTask.room}` : selectedTask.location || 'Location'}
+                      {trRoom(selectedTask.room, selectedTask.location)}
                     </span>
                     {selectedTask.priority === 'urgent' && (
                       <span
@@ -1554,7 +1547,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                             : 'border-rose-500/40 bg-rose-500/20 text-rose-200',
                         )}
                       >
-                        <AlertCircle className="h-3 w-3 text-rose-600" /> Urgent Priority
+                        <AlertCircle className="h-3 w-3 text-rose-600" /> {tr('urgentPriority')}
                       </span>
                     )}
                     {selectedTask.priority === 'vip' && (
@@ -1566,7 +1559,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                             : 'border-amber-400/30 bg-amber-400/20 text-amber-200',
                         )}
                       >
-                        <Crown className="h-3 w-3" /> VIP Guest
+                        <Crown className="h-3 w-3" /> {tr('vipGuest')}
                       </span>
                     )}
                     <span
@@ -1586,14 +1579,18 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       )}
                     >
                       {selectedTask.status === 'Awaiting inspection'
-                        ? 'Pending Inspection'
-                        : selectedTask.status}
+                        ? trPhrase('Pending Inspection')
+                        : trPhrase(selectedTask.status)}
                     </span>
                   </div>
                   <h3 className={cn('mt-2 text-base font-bold leading-snug', isLight ? 'text-[#353229]' : 'text-white')}>
-                    {selectedTask.title}
+                    {trPhrase(selectedTask.title)}
                   </h3>
-                  <p className={cn('text-xs mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-300')}>{selectedTask.meta}</p>
+                  {selectedTask.meta && (
+                    <p className={cn('text-xs mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-300')}>
+                      {trPhrase(selectedTask.meta)}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1612,7 +1609,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 </button>
               </div>
 
-              {/* Content Body (Scrollable inside sheet) */}
+              {/* Content Body */}
               <div className="mt-3 flex-1 overflow-y-auto pr-1 space-y-3.5 no-scrollbar text-xs">
                 {/* Description */}
                 {selectedTask.description && (
@@ -1623,9 +1620,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                     )}
                   >
                     <h4 className={cn('font-semibold mb-1 flex items-center gap-1.5', isLight ? 'text-[#353229]' : 'text-mist-200')}>
-                      <FileText className={cn('h-3.5 w-3.5', isLight ? 'text-[#353229]' : 'text-emerald-400')} /> Instructions & Notes
+                      <FileText className={cn('h-3.5 w-3.5', isLight ? 'text-[#353229]' : 'text-emerald-400')} /> {tr('instructionsNotes')}
                     </h4>
-                    <p className={cn('leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-300')}>{selectedTask.description}</p>
+                    <p className={cn('leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-300')}>{trPhrase(selectedTask.description)}</p>
                   </div>
                 )}
 
@@ -1654,16 +1651,16 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         )}
                       >
                         <ShieldAlert className="h-3.5 w-3.5" />
-                        <span>Guest Service Preferences & Reference</span>
+                        <span>{tr('guestPreferencesHeader')}</span>
                       </div>
                       {isDnd && (
                         <p className={cn('font-bold text-[11px]', isLight ? 'text-rose-700' : 'text-rose-300')}>
-                          ⛔ Do Not Disturb active on room
+                          {tr('dndActiveRoom')}
                         </p>
                       )}
                       {hasAllergies && (
                         <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-200')}>
-                          <strong className={isLight ? 'text-[#353229]' : 'text-amber-200'}>Food Allergies (F&B Alert):</strong> {prefs.allergies.join(', ')}
+                          <strong className={isLight ? 'text-[#353229]' : 'text-amber-200'}>{tr('foodAllergiesLabel')}</strong> {prefs.allergies.join(', ')}
                         </p>
                       )}
                       {hasInstructions && (
@@ -1687,15 +1684,15 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   >
                     <div className="flex items-center gap-2 font-bold text-xs text-rose-600">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
-                      <span>Task Blocker Active</span>
+                      <span>{tr('taskBlockerActive')}</span>
                     </div>
                     <p className="mt-1 text-xs">
-                      <strong>Reason:</strong> {selectedTask.blockerReason || 'Work held on room'}
+                      <strong>{tr('reasonLabel')}</strong> {selectedTask.blockerReason ? trPhrase(selectedTask.blockerReason) : tr('workHeldOnRoom')}
                     </p>
                   </div>
                 )}
 
-                {/* Photo Evidence (Read-only if attached) */}
+                {/* Photo Evidence */}
                 {selectedTask.photoUrl && (
                   <div
                     className={cn(
@@ -1706,7 +1703,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                     <div className="flex items-center justify-between">
                       <h4 className={cn('font-semibold flex items-center gap-1.5', isLight ? 'text-[#353229]' : 'text-mist-200')}>
                         <Camera className={cn('h-3.5 w-3.5', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />{' '}
-                        {selectedTask.status === 'Blocked' ? 'Blocker Photo Proof' : 'Attached Photo Evidence'}
+                        {selectedTask.status === 'Blocked' ? tr('blockerPhotoProof') : tr('attachedPhotoEvidence')}
                       </h4>
                       <span
                         className={cn(
@@ -1720,7 +1717,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'text-emerald-300 bg-emerald-500/10 border-emerald-500/20',
                         )}
                       >
-                        {selectedTask.status === 'Blocked' ? 'Blocker Evidence' : 'Verified'}
+                        {selectedTask.status === 'Blocked' ? tr('blockerEvidence') : tr('verified')}
                       </span>
                     </div>
 
@@ -1731,28 +1728,33 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={selectedTask.photoUrl}
-                        alt="Task completion evidence preview"
+                        alt={tr('attachedPhotoEvidence')}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                       />
                       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent p-2 flex justify-between items-center">
                         <span className="text-[10px] text-white font-semibold flex items-center gap-1">
-                          <Eye className="h-3 w-3" /> Tap to view full size
+                          <Eye className="h-3 w-3" /> {tr('tapToViewFullSize')}
                         </span>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Guest Feedback (if task is completed) */}
+                {/* Guest Feedback */}
                 {selectedTask.status === 'Completed' && (() => {
-                  const guestFeedback = selectedTask.feedback || {
-                    rating: 5,
-                    comment: (selectedTask.category as string) === 'turndown' || selectedTask.title.toLowerCase().includes('turndown')
-                      ? 'Room turndown was pristine and restful. Spotless linen.'
-                      : selectedTask.title.toLowerCase().includes('towel') || selectedTask.title.toLowerCase().includes('amenit')
-                        ? 'Towels & amenities delivered promptly with wonderful courtesy.'
-                        : 'Spotless room turnover and prompt service. 5-star standard!',
-                  };
+                  const guestFeedback = selectedTask.feedback
+                    ? {
+                        rating: selectedTask.feedback.rating,
+                        comment: trPhrase(selectedTask.feedback.comment),
+                      }
+                    : {
+                        rating: 5,
+                        comment: (selectedTask.category as string) === 'turndown' || selectedTask.title.toLowerCase().includes('turndown')
+                          ? tr('feedbackTurndownFallback')
+                          : selectedTask.title.toLowerCase().includes('towel') || selectedTask.title.toLowerCase().includes('amenit')
+                            ? tr('feedbackTowelFallback')
+                            : tr('feedbackDefaultFallback'),
+                      };
 
                   return (
                     <div
@@ -1771,7 +1773,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       >
                         <span className="flex items-center gap-1.5">
                           <Star className="h-3.5 w-3.5 text-amber-500 fill-amber-500" />
-                          Guest Feedback Received
+                          {tr('guestFeedbackReceived')}
                         </span>
                         <span className={cn('font-mono text-xs font-semibold', isLight ? 'text-[#8b7550]' : 'text-amber-400')}>
                           ★ {guestFeedback.rating.toFixed(1)} / 5.0
@@ -1784,7 +1786,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   );
                 })()}
 
-                {/* Chronological Task Work Timeline (Actual Shared State) */}
+                {/* Chronological Task Work Timeline */}
                 <div
                   className={cn(
                     'rounded-xl border p-3.5 space-y-3 transition-colors',
@@ -1799,10 +1801,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   >
                     <h4 className={cn('font-semibold flex items-center gap-1.5', isLight ? 'text-[#353229]' : 'text-mist-200')}>
                       <Clock className={cn('h-3.5 w-3.5', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
-                      Task Work Timeline
+                      {tr('taskWorkTimeline')}
                     </h4>
                     <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-500')}>
-                      {selectedTask.history?.length ?? 1} events logged
+                      {tr('eventsLogged', { count: selectedTask.history?.length ?? 1 })}
                     </span>
                   </div>
 
@@ -1833,12 +1835,12 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               )}
                             />
                             <div className="flex items-center justify-between gap-2">
-                              <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>{entry.status}</span>
+                              <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>{trPhrase(entry.status)}</span>
                               <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{entry.at}</span>
                             </div>
                             {(entry.actor || entry.role) && (
                               <span className={cn('text-[10px] font-medium block', isLight ? 'text-[#686252]' : 'text-emerald-400')}>
-                                By: {entry.actor ?? 'Attendant'} {entry.role ? `(${entry.role})` : ''}
+                                {tr('byActor', { actor: entry.actor ?? tr('onDuty') })} {entry.role ? `(${trPhrase(entry.role)})` : ''}
                               </span>
                             )}
                             {entry.note && (
@@ -1850,7 +1852,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                                     : 'bg-white/[0.02] text-mist-300 border-white/5',
                                 )}
                               >
-                                {entry.note}
+                                {trPhrase(entry.note)}
                               </p>
                             )}
                           </div>
@@ -1860,10 +1862,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       <div className={cn('relative pl-5 border-l-2', isLight ? 'border-[#e7e2d7]' : 'border-white/10')}>
                         <span className={cn('absolute -left-[5px] top-0.5 h-2 w-2 rounded-full bg-emerald-500', isLight ? 'ring-2 ring-white' : 'ring-2 ring-ink-900')} />
                         <div className="flex items-center justify-between gap-2">
-                          <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>Task Created</span>
-                          <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{selectedTask.createdAt || 'Today'}</span>
+                          <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>{tr('taskCreated')}</span>
+                          <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{selectedTask.createdAt || tr('today')}</span>
                         </div>
-                        <p className={cn('text-[11px] mt-0.5', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>Task registered in Grand Azure central dispatch.</p>
+                        <p className={cn('text-[11px] mt-0.5', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{tr('taskRegisteredDispatch')}</p>
                       </div>
                     )}
                   </div>
@@ -1890,7 +1892,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       : 'border-white/10 bg-white/[0.05] hover:bg-white/[0.08] text-white',
                   )}
                 >
-                  Close
+                  {tr('close')}
                 </button>
                 {selectedTask.status !== 'Completed' && isTaskAssignedToProfile(selectedTask, activeProfile) && (
                   selectedTask.status === 'Awaiting inspection' ? (
@@ -1903,7 +1905,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       )}
                     >
                       <Clock className={cn('h-3.5 w-3.5 animate-pulse', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                      <span>Pending at Supervisor Inspection</span>
+                      <span>{tr('pendingSupervisorInspection')}</span>
                     </div>
                   ) : (
                     <button
@@ -1918,7 +1920,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       )}
                     >
                       <CheckCircle2 className="h-4 w-4" />
-                      Mark Completed
+                      {tr('markCompleted')}
                     </button>
                   )
                 )}
@@ -1945,7 +1947,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 <div className="flex items-center gap-2 text-rose-500">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
-                    Report Task Blocker
+                    {tr('reportTaskBlocker')}
                   </h3>
                 </div>
                 <button
@@ -1966,7 +1968,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               </div>
 
               <p className={cn('mt-2 text-xs', isLight ? 'text-[#686252]' : 'text-[#d9cebe]')}>
-                Specify why work cannot proceed on <strong className={isLight ? 'text-[#353229]' : 'text-white'}>{blockerModalTask.title}</strong>:
+                {tr('specifyWhyBlockedPrefix')} <strong className={isLight ? 'text-[#353229]' : 'text-white'}>{trPhrase(blockerModalTask.title)}</strong>:
               </p>
 
               {/* Scrollable reasons & photo upload */}
@@ -1974,7 +1976,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                 {/* Reason Selection */}
                 <div className="space-y-1.5">
                   <label className={cn('text-[11px] font-semibold tracking-wide uppercase block', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
-                    Select Blocker Reason
+                    {tr('selectBlockerReason')}
                   </label>
                   {BLOCKER_REASONS.map((reason) => {
                     const isSelected = blockerReason === reason;
@@ -1999,7 +2001,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           onChange={() => setBlockerReason(reason)}
                           className="accent-rose-500 h-3.5 w-3.5"
                         />
-                        <span className="text-[11px] leading-tight">{reason}</span>
+                        <span className="text-[11px] leading-tight">{trPhrase(reason)}</span>
                       </label>
                     );
                   })}
@@ -2009,7 +2011,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       <textarea
                         value={customBlockerReason}
                         onChange={(e) => setCustomBlockerReason(e.target.value)}
-                        placeholder="Describe the issue causing the delay..."
+                        placeholder={tr('describeIssuePlaceholder')}
                         rows={2}
                         className={cn(
                           'w-full rounded-xl border p-2.5 text-xs focus:outline-none transition-colors resize-none',
@@ -2033,9 +2035,9 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   <div className="flex items-center justify-between">
                     <span className={cn('text-[11px] font-semibold tracking-wide uppercase flex items-center gap-1.5', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                       <Camera className="h-3.5 w-3.5 text-rose-500" />
-                      <span>Photo Evidence</span>
+                      <span>{tr('photoEvidence')}</span>
                       <span className={cn('text-[10px] font-normal lowercase tracking-normal', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
-                        (optional)
+                        {tr('optionalParen')}
                       </span>
                     </span>
                     {blockerPhotoPreview && (
@@ -2047,7 +2049,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                             : 'border-rose-500/30 bg-rose-500/20 text-rose-300',
                         )}
                       >
-                        Attached
+                        {tr('attached')}
                       </span>
                     )}
                   </div>
@@ -2062,7 +2064,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={blockerPhotoPreview}
-                          alt="Blocker evidence preview"
+                          alt={tr('blockerEvidence')}
                           className="w-full h-full object-cover"
                         />
                       </div>
@@ -2077,7 +2079,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'border-white/10 bg-white/[0.05] text-[#ded6c9] hover:text-white',
                           )}
                         >
-                          Change
+                          {tr('change')}
                         </button>
                         <button
                           type="button"
@@ -2092,7 +2094,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                               : 'border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20',
                           )}
                         >
-                          Remove
+                          {tr('remove')}
                         </button>
                       </div>
                     </div>
@@ -2110,7 +2112,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <Camera className="h-3.5 w-3.5" />
-                          <span>Take Photo</span>
+                          <span>{tr('takePhoto')}</span>
                         </button>
                         <button
                           type="button"
@@ -2123,14 +2125,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                           )}
                         >
                           <ImageIcon className="h-3.5 w-3.5" />
-                          <span>Upload File</span>
+                          <span>{tr('uploadFile')}</span>
                         </button>
                       </div>
 
                       {/* Quick Blocker Samples */}
                       <div className="mt-2 pt-2 border-t border-inherit">
                         <span className={cn('text-[10px] block mb-1.5', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
-                          Quick sample evidence:
+                          {tr('quickSampleEvidence')}
                         </span>
                         <div className="flex flex-wrap gap-1.5">
                           {SAMPLE_BLOCKER_PHOTOS.map((sample) => (
@@ -2145,7 +2147,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                                   : 'border-white/10 bg-white/[0.04] text-[#d9cebe] hover:text-white hover:bg-white/[0.08]',
                               )}
                             >
-                              + {sample.label}
+                              + {trPhrase(sample.label)}
                             </button>
                           ))}
                         </div>
@@ -2177,14 +2179,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       : 'border-white/10 text-mist-300 hover:text-white hover:bg-white/[0.04]',
                   )}
                 >
-                  Cancel
+                  {tr('cancel')}
                 </button>
                 <button
                   type="button"
                   onClick={handleBlockerSubmit}
                   className="rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-all cursor-pointer"
                 >
-                  Confirm Blocker
+                  {tr('confirmBlocker')}
                 </button>
               </div>
             </div>
@@ -2192,7 +2194,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         </FulfillerModalPortal>
       )}
 
-      {/* Request Reassignment Modal (In-Mobile Dialog) */}
+      {/* Request Reassignment Modal */}
       {reassignModalTask && (
         <FulfillerModalPortal>
           <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150">
@@ -2206,10 +2208,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
             >
               <div className="flex items-center gap-2.5 text-amber-500">
                 <RotateCcw className="h-5 w-5" />
-                <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-white')}>Request Task Reassignment</h3>
+                <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-white')}>{tr('requestTaskReassignment')}</h3>
               </div>
               <p className={cn('mt-1 text-xs', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-                This request will be routed to Supervisor <strong>{activeProfile.supervisorName}</strong> for decision. The task remains assigned to you until approved.
+                {tr('reassignRoutingNote', { supervisor: activeProfile.supervisorName })}
               </p>
 
               <div className="mt-3 space-y-2 max-h-[48vh] overflow-y-auto no-scrollbar">
@@ -2234,19 +2236,19 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       onChange={() => setReassignReason(reason)}
                       className={isLight ? 'accent-[#353229]' : 'accent-amber-400'}
                     />
-                    <span className="text-[11px]">{reason}</span>
+                    <span className="text-[11px]">{trPhrase(reason)}</span>
                   </label>
                 ))}
 
                 {reassignReason === 'Others' && (
                   <div className="pt-1.5 animate-in fade-in duration-150">
                     <label className={cn('block text-[11px] font-semibold mb-1', isLight ? 'text-[#353229]' : 'text-mist-200')}>
-                      Type Reason for Reassignment:
+                      {tr('typeReassignReason')}
                     </label>
                     <textarea
                       value={customReassignReason}
                       onChange={(e) => setCustomReassignReason(e.target.value)}
-                      placeholder="Type the specific reason here..."
+                      placeholder={tr('typeSpecificReasonPlaceholder')}
                       rows={3}
                       className={cn(
                         'w-full rounded-xl border p-2.5 text-xs focus:outline-none focus:ring-1 resize-none',
@@ -2279,7 +2281,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       : 'border-white/10 text-mist-300 hover:text-white',
                   )}
                 >
-                  Cancel
+                  {tr('cancel')}
                 </button>
                 <button
                   type="button"
@@ -2292,7 +2294,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       : 'bg-amber-400 text-ink-950 shadow-amber-400/30 hover:bg-amber-300',
                   )}
                 >
-                  Send Request
+                  {tr('sendRequest')}
                 </button>
               </div>
             </div>
@@ -2300,7 +2302,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
         </FulfillerModalPortal>
       )}
 
-      {/* Complete Task & Upload Photo Modal (In-Mobile Dialog) */}
+      {/* Complete Task & Upload Photo Modal */}
       {photoModalTask && (
         <FulfillerModalPortal>
           <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150">
@@ -2320,7 +2322,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
               >
                 <div className="flex items-center gap-2">
                   <Camera className={cn('h-5 w-5', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                  <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>Complete Task & Upload Photo</h3>
+                  <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{tr('completeTaskUploadPhoto')}</h3>
                 </div>
                 <button
                   type="button"
@@ -2340,7 +2342,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
 
               <div className="mt-3">
                 <p className={cn('text-xs leading-relaxed', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
-                  Provide evidence photo of completed work. Once submitted, task moves to supervisor inspection.
+                  {tr('completePhotoHelp')}
                 </p>
                 <div
                   className={cn(
@@ -2350,10 +2352,10 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       : 'border-[rgba(165,130,95,0.25)] bg-[rgba(200,169,110,0.05)]',
                   )}
                 >
-                  <div className={cn('font-semibold line-clamp-1', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{photoModalTask.title}</div>
+                  <div className={cn('font-semibold line-clamp-1', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{trPhrase(photoModalTask.title)}</div>
                   <div className={cn('text-[11px] mt-0.5 flex items-center justify-between', isLight ? 'text-[#686252]' : 'text-[#d4b896]')}>
-                    <span>{photoModalTask.room ? `Room ${photoModalTask.room}` : photoModalTask.location || 'Floor 4'}</span>
-                    <span>Supervisor: {activeProfile.supervisorName}</span>
+                    <span>{trRoom(photoModalTask.room, photoModalTask.location)}</span>
+                    <span>{tr('supervisorPrefix', { supervisor: activeProfile.supervisorName })}</span>
                   </div>
                 </div>
               </div>
@@ -2370,7 +2372,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={photoModalPreview}
-                      alt="Uploaded task photo preview"
+                      alt={tr('photoAttachedBadge')}
                       className="w-full h-40 object-contain bg-black/70"
                     />
                     <div
@@ -2379,7 +2381,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         isLight ? 'bg-[#353229] text-white' : 'bg-[#c8a96e] text-[#14120e]',
                       )}
                     >
-                      <Check className="h-3 w-3" /> Photo Attached
+                      <Check className="h-3 w-3" /> {tr('photoAttachedBadge')}
                     </div>
                     <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
                       <button
@@ -2387,14 +2389,14 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         onClick={() => galleryFileInputRef.current?.click()}
                         className="rounded-lg bg-black/80 border border-white/20 px-2.5 py-1 text-[10px] font-medium text-white hover:bg-black cursor-pointer"
                       >
-                        Change
+                        {tr('change')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setPhotoModalPreview(null)}
                         className="rounded-lg bg-rose-500/80 px-2.5 py-1 text-[10px] font-medium text-white hover:bg-rose-500 cursor-pointer"
                       >
-                        Remove
+                        {tr('remove')}
                       </button>
                     </div>
                   </div>
@@ -2408,8 +2410,8 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                     )}
                   >
                     <Camera className={cn('h-7 w-7 mb-1', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                    <p className={cn('text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>Attach Evidence Photo</p>
-                    <p className={cn('text-[10px] mt-0.5', isLight ? 'text-[#8c8472]' : 'text-[#ded6c9]')}>Select image file or capture with device camera</p>
+                    <p className={cn('text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{tr('attachEvidencePhoto')}</p>
+                    <p className={cn('text-[10px] mt-0.5', isLight ? 'text-[#8c8472]' : 'text-[#ded6c9]')}>{tr('selectOrCapturePhoto')}</p>
 
                     <div className="mt-3 flex flex-col w-full gap-2">
                       <button
@@ -2423,7 +2425,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         )}
                       >
                         <ImageIcon className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                        Upload from Device / Gallery
+                        {tr('uploadFromGallery')}
                       </button>
 
                       <button
@@ -2437,7 +2439,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         )}
                       >
                         <Camera className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                        Take Photo with Camera
+                        {tr('takePhotoCamera')}
                       </button>
 
                       <button
@@ -2456,7 +2458,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                         )}
                       >
                         <Sparkles className={cn('h-3.5 w-3.5', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                        Use Sample Department Photo
+                        {tr('useSampleDeptPhoto')}
                       </button>
                     </div>
                   </div>
@@ -2487,7 +2489,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                       : 'border-[rgba(165,130,95,0.25)] text-[#ded6c9] hover:text-[#f7f4ed]',
                   )}
                 >
-                  Cancel
+                  {tr('cancel')}
                 </button>
                 <button
                   type="button"
@@ -2501,7 +2503,7 @@ export function FulfillerTasksTab({ profile }: FulfillerTasksTabProps) {
                   )}
                 >
                   <Check className="h-3.5 w-3.5" />
-                  Submit for Inspection
+                  {tr('submitForInspection')}
                 </button>
               </div>
             </div>

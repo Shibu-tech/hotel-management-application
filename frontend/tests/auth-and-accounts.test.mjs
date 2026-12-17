@@ -325,12 +325,12 @@ describe('6. Browser Back/Forward Navigation, Logout Revocation & bfcache Harden
     assert.match(loginSrc, /router\.replace\(targetUrl\)/);
   });
 
-  it('FulfillerProfileTab revokes backend session via await logout() and uses router.replace(/login)', () => {
+  it('FulfillerApp navbar revokes backend session via await logout() and uses router.replace(/login)', () => {
     const fulfillerSrc = fs.readFileSync(
-      path.join(FRONTEND_SRC, 'components/staff/fulfiller/FulfillerProfileTab.tsx'),
+      path.join(FRONTEND_SRC, 'components/staff/fulfiller/FulfillerApp.tsx'),
       'utf8',
     );
-    assert.match(fulfillerSrc, /const\s*\{\s*logout\s*\}\s*=\s*useAuth\(\)/);
+    assert.match(fulfillerSrc, /const\s*\{[^}]*\blogout\b[^}]*\}\s*=\s*useAuth\(\)/);
     assert.match(fulfillerSrc, /await logout\(\)/);
     assert.match(fulfillerSrc, /router\.replace\(['"]\/login['"]\)/);
     assert.doesNotMatch(fulfillerSrc, /router\.push\(['"]\/login['"]\)/);

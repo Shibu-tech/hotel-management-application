@@ -11,6 +11,7 @@ import {
   Clock,
   Crown,
   FileSpreadsheet,
+  Flower2,
   Gauge,
   History,
   Lock,
@@ -38,6 +39,7 @@ import { GeneralManagerBroadcastTab } from '@/components/executive/GeneralManage
 import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab';
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
+import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { useDemo } from '@/lib/store';
@@ -51,6 +53,7 @@ export type ExecutiveTabId =
   | 'vip'
   | 'staff-rbac'
   | 'dining-menu'
+  | 'spa-pricing'
   | 'dual-sla'
   | 'broadcast'
   | 'front-desk-ops'
@@ -65,6 +68,7 @@ export type ExecutiveTabId =
   | 'notifications'
   | 'users'
   | 'dining'
+  | 'spa'
   | 'workflow';
 
 interface NavItem {
@@ -262,6 +266,12 @@ export function ExecutiveConsole() {
       badgeTone: 'info',
     },
     {
+      id: 'spa-pricing',
+      label: 'Spa Services & Pricing',
+      shortLabel: 'Spa Pricing',
+      icon: Flower2,
+    },
+    {
       id: 'dual-sla',
       label: 'Dual SLAs & Workflows',
       shortLabel: 'Workflows',
@@ -332,6 +342,11 @@ export function ExecutiveConsole() {
 
     if (tabId === 'dining' || tabId === 'dining-menu') {
       setActiveTab('dining-menu');
+      return;
+    }
+
+    if (tabId === 'spa' || tabId === 'spa-pricing') {
+      setActiveTab('spa-pricing');
       return;
     }
 
@@ -917,6 +932,9 @@ export function ExecutiveConsole() {
 
           {/* DINING & KITCHEN MENU */}
           {activeTab === 'dining-menu' && <AdminDiningTab />}
+
+          {/* SPA SERVICES & PRICING */}
+          {activeTab === 'spa-pricing' && <AdminSpaTab permissionMode={permissionMode} />}
 
           {/* DUAL SLAS & WORKFLOWS */}
           {activeTab === 'dual-sla' && <WorkflowConfigTab />}

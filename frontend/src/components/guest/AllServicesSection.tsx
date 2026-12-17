@@ -43,7 +43,15 @@ import { MaintenanceTab } from './MaintenanceTab';
 import { SpaConciergeTab } from './SpaConciergeTab';
 import { EventsCelebrationsSection } from './EventsCelebrationsSection';
 
-export function AllServicesSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
+export function AllServicesSection({
+  room,
+  roomType,
+  hotelSlug,
+  isAuthenticatedGuest,
+  guestName,
+  onNavigate,
+  initialSubtab,
+}: GuestTabProps) {
   const { state, updateDndStatus } = useDemo();
   const prefs = state.guestPreferences?.[room];
   const folioLines = state.folios?.[room] ?? [];
@@ -255,6 +263,9 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
         {(activeSubView === 'spa' || activeSubView === 'concierge' || activeSubView === 'recreation') && (
           <SpaConciergeTab
             room={room}
+            roomType={roomType}
+            hotelSlug={hotelSlug}
+            isAuthenticatedGuest={isAuthenticatedGuest}
             guestName={guestName}
             onNavigate={onNavigate}
             initialSubtab={activeSubView}

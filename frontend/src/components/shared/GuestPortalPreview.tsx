@@ -35,6 +35,7 @@ import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { GuestConfirm, GuestPill } from '@/components/guest/guestUi';
 import type { GuestTabId, GuestMainSection } from '@/components/guest/types';
 import { guests } from '@/lib/mockData';
+import { BASE_ROOM_INVENTORY_27 } from '@/lib/inventoryRooms';
 import { useDemo } from '@/lib/store';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -87,7 +88,7 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, setCurrentHotelSlug, currentHotelName } = useDemo();
+  const { state, setTheme, setGuestThemeOption, setCurrentHotelSlug, currentHotelName, currentHotelSlug } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
@@ -282,9 +283,20 @@ export function GuestPortalPreview({
     }
   }
 
+  const resolvedHotelSlug = activeSession?.hotelSlug || hotelSlug || currentHotelSlug || 'grand-adp';
+  const resolvedRoomType =
+    activeSession?.roomType ||
+    stay?.roomType ||
+    (state.customRooms ?? []).find((r) => r.no === room)?.typeFull ||
+    BASE_ROOM_INVENTORY_27.find((r) => r.no === room)?.typeFull ||
+    null;
+
   const tabProps = guest
     ? {
         room,
+        roomType: resolvedRoomType,
+        hotelSlug: resolvedHotelSlug,
+        isAuthenticatedGuest: isAuthenticatedGuestRoute,
         guestName: guest.name,
         guestEmail: activeSession?.guestEmail ?? stay?.guestEmail ?? null,
         guestPhone: activeSession?.guestPhone ?? stay?.guestPhone ?? null,
@@ -607,6 +619,9 @@ function TabPanel({
   subtab?: string;
   tabProps: {
     room: string;
+    roomType?: string | null;
+    hotelSlug?: string | null;
+    isAuthenticatedGuest?: boolean;
     guestName: string;
     guestEmail?: string | null;
     guestPhone?: string | null;

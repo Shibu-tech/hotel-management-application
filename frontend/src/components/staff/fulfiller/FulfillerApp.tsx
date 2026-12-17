@@ -1,16 +1,18 @@
 'use client';
 
 import { Suspense, useState, useEffect, useRef } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Activity,
   ArrowRight,
   Bell,
+  Building2,
   CheckCircle2,
-  House,
+  Globe,
   ListChecks,
+  LogOut,
   Moon,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Sun,
@@ -21,7 +23,6 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
-import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
@@ -29,6 +30,7 @@ import { FulfillerNotificationsTab } from './FulfillerNotificationsTab';
 import { FulfillerPerformanceTab } from './FulfillerPerformanceTab';
 import { FulfillerProfileTab } from './FulfillerProfileTab';
 import { FulfillerPoliciesTab } from './FulfillerPoliciesTab';
+import { useFulfillerI18n } from './fulfillerI18n';
 import {
   FULFILLER_PROFILES,
   type FulfillerDeptKey,
@@ -38,15 +40,144 @@ import {
 } from './fulfillerProfiles';
 import { playChime } from './chime';
 import { BreakRequestModal } from './BreakRequestModal';
-import { useBreakRequest } from './breakRequests';
+import { useBreakRequest, type DutyRequestRecord } from './breakRequests';
+import type { DutyStatusRequest, ShiftScheduleRecord, StaffAccount } from '@/types/demo';
 
 type FulfillerTab = 'tasks' | 'notifications' | 'policies' | 'performance' | 'profile';
 
+type NavbarDutyStatusKey =
+  | 'loading'
+  | 'pending_duty_request'
+  | 'on_duty'
+  | 'on_break'
+  | 'off_duty'
+  | 'scheduled'
+  | 'on_leave'
+  | 'shift_conflict';
+
+interface ResolvedNavbarDutyStatus {
+  key: NavbarDutyStatusKey;
+  pendingTitle?: string;
+}
+
+function matchesEmployeeIdentity(
+  record: {
+    employeeId?: string;
+    employeeCode?: string | null;
+    employeeName?: string;
+    name?: string;
+    email?: string;
+  },
+  employeeCode: string,
+  employeeName: string,
+  employeeEmail: string,
+): boolean {
+  const recCode = (record.employeeCode || record.employeeId || '').trim().toLowerCase();
+  if (employeeCode && recCode && recCode === employeeCode.toLowerCase()) return true;
+  const recEmail = (record.email || '').trim().toLowerCase();
+  if (employeeEmail && recEmail && recEmail === employeeEmail.toLowerCase()) return true;
+  const recName = (record.employeeName || record.name || '').trim().toLowerCase();
+  if (employeeName && recName && recName === employeeName.toLowerCase()) return true;
+  return false;
+}
+
+/**
+ * Resolves the fulfiller's real working status strictly from confirmed availability,
+ * pending/approved/rejected/completed duty requests, and active shift schedule records.
+ * Pending duty requests always take precedence over On Duty so unapproved requests are
+ * never displayed as active On Duty.
+ */
+function resolveNavbarDutyStatus(params: {
+  isLoading: boolean;
+  breakRequest: DutyRequestRecord | null;
+  pendingDutyRequest?: DutyRequestRecord | DutyStatusRequest | null;
+  hasPendingShiftChange: boolean;
+  matchedStaff?: StaffAccount;
+  matchedShift?: ShiftScheduleRecord;
+  globalAvailability?: 'on_duty' | 'break' | 'off_duty';
+}): ResolvedNavbarDutyStatus {
+  const {
+    isLoading,
+    breakRequest,
+    pendingDutyRequest,
+    hasPendingShiftChange,
+    matchedStaff,
+    matchedShift,
+    globalAvailability,
+  } = params;
+
+  if (isLoading) {
+    return { key: 'loading' };
+  }
+
+  // Pending duty request must never be interpreted as confirmed On Duty
+  if (breakRequest?.status === 'pending') {
+    return {
+      key: 'pending_duty_request',
+      pendingTitle: breakRequest.title || breakRequest.reason,
+    };
+  }
+  if (pendingDutyRequest) {
+    const reqStatus = 'requestedStatus' in pendingDutyRequest ? pendingDutyRequest.requestedStatus : undefined;
+    const label =
+      reqStatus === 'break'
+        ? 'Break Requested'
+        : reqStatus === 'off_duty'
+          ? 'Off Duty Requested'
+          : reqStatus === 'on_duty'
+            ? 'On Duty Requested'
+            : 'Duty request';
+    return { key: 'pending_duty_request', pendingTitle: label };
+  }
+  if (hasPendingShiftChange) {
+    return { key: 'pending_duty_request', pendingTitle: 'Emergency Shift Relief' };
+  }
+
+  if (matchedStaff?.status === 'inactive') {
+    return { key: 'off_duty' };
+  }
+
+  // Respect terminal or non-working shift schedule states for the employee
+  if (matchedShift) {
+    if (matchedShift.status === 'completed' || matchedShift.status === 'off') {
+      return { key: 'off_duty' };
+    }
+    if (matchedShift.status === 'leave') {
+      return { key: 'on_leave' };
+    }
+    if (matchedShift.status === 'conflict') {
+      return { key: 'shift_conflict' };
+    }
+  }
+
+  // Confirmed break or off-duty from staff record or active fulfiller state
+  const confirmedAvail = matchedStaff?.availability ?? globalAvailability;
+  if (confirmedAvail === 'break') {
+    return { key: 'on_break' };
+  }
+  if (confirmedAvail === 'off_duty') {
+    return { key: 'off_duty' };
+  }
+
+  if (matchedShift?.status === 'scheduled' && !matchedStaff?.availability) {
+    return { key: 'scheduled' };
+  }
+
+  if (confirmedAvail === 'on_duty') {
+    return { key: 'on_duty' };
+  }
+
+  return { key: 'off_duty' };
+}
+
 function FulfillerAppContent() {
-  const { t } = useI18n();
-  const { user } = useAuth();
+  const { tr, trPhrase } = useFulfillerI18n();
+  const router = useRouter();
+  const { user, loading: authLoading, logout } = useAuth();
   const {
     state,
+    hydrated,
+    currentHotelName,
     setPersona,
     setSoundEnabled,
     setTheme,
@@ -56,8 +187,10 @@ function FulfillerAppContent() {
     markNotificationRead,
   } = useDemo();
   const [activeTab, setActiveTab] = useState<FulfillerTab>('tasks');
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [breakModalOpen, setBreakModalOpen] = useState(false);
+  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
   const { breakRequest } = useBreakRequest();
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevTaskCountRef = useRef<number | null>(null);
@@ -151,11 +284,136 @@ function FulfillerAppContent() {
     notifications.filter((n) => !n.read).length + unacknowledgedSafetyAlerts.length;
 
   const isLight = state.theme === 'light';
+  const lookupEmployeeCode = (user?.employeeCode || (!authLoading && !user ? profile.employeeId : '')).trim();
+  const lookupEmployeeName = (user?.fullName || (!authLoading && !user ? profile.employeeName : '')).trim();
+  const lookupEmployeeEmail = (user?.email || (!authLoading && !user ? profile.email : '')).trim();
+
+  const matchedStaff = (state.staffAccounts ?? []).find((s) =>
+    matchesEmployeeIdentity(s, lookupEmployeeCode, lookupEmployeeName, lookupEmployeeEmail),
+  );
+  const matchedShift = (state.shiftSchedules ?? []).find((s) =>
+    matchesEmployeeIdentity(s, lookupEmployeeCode, lookupEmployeeName, ''),
+  );
+  const pendingRosterDutyReq = (state.dutyStatusRequests ?? []).find(
+    (r) =>
+      r.status === 'pending' &&
+      matchesEmployeeIdentity(r, lookupEmployeeCode, lookupEmployeeName, ''),
+  );
+
+  const hotelDisplayName = (user?.hotelName || (!authLoading ? currentHotelName : '')).trim();
+  const hotelSubtitle = (
+    (user as { hotelSubtitle?: string | null; hotelTagline?: string | null } | null)?.hotelSubtitle ||
+    (user as { hotelTagline?: string | null } | null)?.hotelTagline ||
+    ''
+  ).trim();
+  const employeeDisplayName = (user?.fullName || (!authLoading ? profile.employeeName : '')).trim();
+
+  const resolvedDutyStatus = resolveNavbarDutyStatus({
+    isLoading: (authLoading && !user) || !hydrated,
+    breakRequest,
+    pendingDutyRequest: pendingRosterDutyReq ?? null,
+    hasPendingShiftChange: state.shiftChangeRequest?.status === 'pending',
+    matchedStaff,
+    matchedShift,
+    globalAvailability: state.fulfillerAvailability,
+  });
+
+  const dutyStatusMeta = (() => {
+    switch (resolvedDutyStatus.key) {
+      case 'loading':
+        return {
+          label: tr('loadingStatus'),
+          title: tr('loadingStatus'),
+          badgeClass: isLight
+            ? 'bg-[#f4f4f5] text-[#52525b] border-[#d4d4d8]'
+            : 'bg-[#71717a]/20 text-[#d4d4d8] border-[#a1a1aa]/30',
+          dotClass: isLight ? 'bg-[#71717a] animate-pulse' : 'bg-[#a1a1aa] animate-pulse',
+        };
+      case 'pending_duty_request':
+        return {
+          label: tr('pendingDutyRequest'),
+          title: tr('dutyTitlePending', {
+            title: trPhrase(resolvedDutyStatus.pendingTitle || 'Duty request'),
+            supervisor: profile.supervisorName,
+          }),
+          badgeClass: isLight
+            ? 'bg-[#fffbeb] text-[#b45309] border-[#fcd34d] hover:border-[#f59e0b]'
+            : 'bg-[#f59e0b]/18 text-[#fcd34d] border-[#f59e0b]/45 hover:border-[#fbbf24]/70',
+          dotClass: isLight ? 'bg-[#f59e0b] animate-pulse' : 'bg-[#fbbf24] animate-pulse',
+        };
+      case 'on_break':
+        return {
+          label: tr('onBreak'),
+          title: tr('dutyTitleBreak'),
+          badgeClass: isLight
+            ? 'bg-[#f0f9ff] text-[#0369a1] border-[#7dd3fc] hover:border-[#0ea5e9]'
+            : 'bg-[#0ea5e9]/18 text-[#7dd3fc] border-[#38bdf8]/45 hover:border-[#38bdf8]/70',
+          dotClass: isLight ? 'bg-[#0ea5e9] animate-pulse' : 'bg-[#38bdf8] animate-pulse',
+        };
+      case 'off_duty':
+        return {
+          label: tr('offDuty'),
+          title: tr('dutyTitleOff'),
+          badgeClass: isLight
+            ? 'bg-[#f4f4f5] text-[#52525b] border-[#d4d4d8] hover:border-[#a1a1aa]'
+            : 'bg-[#71717a]/20 text-[#d4d4d8] border-[#a1a1aa]/30 hover:border-[#d4d4d8]/50',
+          dotClass: isLight ? 'bg-[#71717a]' : 'bg-[#a1a1aa]',
+        };
+      case 'scheduled':
+        return {
+          label: tr('statusScheduled'),
+          title: tr('dutyTitleScheduled', { supervisor: profile.supervisorName }),
+          badgeClass: isLight
+            ? 'bg-[#eef2ff] text-[#4338ca] border-[#a5b4fc] hover:border-[#6366f1]'
+            : 'bg-[#818cf8]/18 text-[#c7d2fe] border-[#818cf8]/40 hover:border-[#a5b4fc]/70',
+          dotClass: isLight ? 'bg-[#6366f1]' : 'bg-[#818cf8]',
+        };
+      case 'on_leave':
+        return {
+          label: tr('statusOnLeave'),
+          title: tr('dutyTitleLeave', { supervisor: profile.supervisorName }),
+          badgeClass: isLight
+            ? 'bg-[#f4f4f5] text-[#52525b] border-[#d4d4d8]'
+            : 'bg-[#71717a]/20 text-[#d4d4d8] border-[#a1a1aa]/30',
+          dotClass: isLight ? 'bg-[#71717a]' : 'bg-[#a1a1aa]',
+        };
+      case 'shift_conflict':
+        return {
+          label: tr('statusShiftConflict'),
+          title: tr('dutyTitleConflict', { supervisor: profile.supervisorName }),
+          badgeClass: isLight
+            ? 'bg-[#fff1f2] text-[#be123c] border-[#fda4af] hover:border-[#f43f5e]'
+            : 'bg-[#f43f5e]/18 text-[#fda4af] border-[#f43f5e]/45 hover:border-[#fb7185]/70',
+          dotClass: isLight ? 'bg-[#f43f5e] animate-pulse' : 'bg-[#fb7185] animate-pulse',
+        };
+      case 'on_duty':
+      default:
+        return {
+          label: tr('onDuty'),
+          title: tr('dutyTitleOn', { supervisor: profile.supervisorName }),
+          badgeClass: isLight
+            ? 'bg-[#ecfdf5] text-[#047857] border-[#6ee7b7] hover:border-[#34d399]'
+            : 'bg-[#10b981]/18 text-[#6ee7b7] border-[#10b981]/45 hover:border-[#34d399]/70',
+          dotClass: isLight ? 'bg-[#10b981]' : 'bg-[#34d399]',
+        };
+    }
+  })();
+
+  const activeDeptLabel = trPhrase(user?.departmentName || matchedStaff?.department || profile.departmentName);
+  const activeZoneLabel = trPhrase(matchedStaff?.floorZone || matchedShift?.floorZone || profile.zone);
+  const activeLocationLine = activeZoneLabel ? `${activeDeptLabel} · ${activeZoneLabel}` : activeDeptLabel;
+
+  async function handleLogoutConfirm() {
+    setLogoutModalOpen(false);
+    await logout();
+    router.replace('/login');
+  }
 
   return (
     <div
+      translate="no"
       className={cn(
-        'fulfiller-root fixed inset-0 flex flex-col overflow-hidden transition-colors duration-300',
+        'fulfiller-root notranslate fixed inset-0 flex flex-col overflow-hidden transition-colors duration-300',
         isLight
           ? 'fulfiller-light bg-[#fbfaf7] text-[#353229]'
           : 'fulfiller-dark bg-gradient-to-b from-[#0c0c0e] via-[#121215] to-[#09090b]',
@@ -517,14 +775,14 @@ function FulfillerAppContent() {
               >
                 <CheckCircle2 className={cn('mt-0.5 h-4 w-4 shrink-0', isLight ? 'text-[#353229]' : 'text-[#c8a96e]')} />
                 <div className="min-w-0 flex-1">
-                  <p className={cn('font-bold leading-snug', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{t.text}</p>
+                  <p className={cn('font-bold leading-snug', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{trPhrase(t.text)}</p>
                   <p
                     className={cn(
                       'mt-0.5 text-[10px] uppercase font-mono tracking-wider font-semibold',
                       isLight ? 'text-[#686252]' : 'text-[#a69886]',
                     )}
                   >
-                    Task Notification
+                    {tr('taskNotification')}
                   </p>
                 </div>
               </div>
@@ -535,163 +793,278 @@ function FulfillerAppContent() {
         {/* Responsive Header Bar: Mobile, Tablet & Desktop */}
         <header
           className={cn(
-            'shrink-0 border-b px-4 sm:px-6 lg:px-8 pt-3 pb-3 sm:py-4 z-40 transition-colors duration-300',
+            'shrink-0 border-b px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 z-40 transition-colors duration-300',
             isLight
               ? 'border-[#e7e2d7] bg-[#ffffff]/98 backdrop-blur-xl text-[#353229] shadow-xs'
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#f7f4ed] backdrop-blur-xl',
           )}
         >
           <div className="flex items-center justify-between gap-3">
-            {/* Identity */}
-            <div className="flex items-center gap-3 min-w-0">
-              <div
-                className="grid h-9 w-9 sm:h-10 sm:w-10 place-items-center rounded-xl sm:rounded-2xl shadow-md shrink-0 text-[#141417]"
-              >
+            {/* Top-Left Brand, Employee & Working Status Identity */}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <div
+                  aria-hidden="true"
                   className={cn(
-                    'w-full h-full rounded-xl sm:rounded-2xl flex items-center justify-center bg-gradient-to-br text-[#141417]',
-                    profile.colorGradient,
+                    'grid h-9 w-9 sm:h-10 sm:w-10 place-items-center rounded-xl border shrink-0 shadow-sm transition-colors',
+                    isLight
+                      ? 'border-[#ded6c1] bg-[#f6f3ec] text-[#353229]'
+                      : 'border-[rgba(200,169,110,0.35)] bg-[#23201b] text-[#dfc187]',
                   )}
                 >
-                  {profile.avatarInitials}
+                  <Building2 className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
                 </div>
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1
-                    className={cn(
-                      'text-xs sm:text-sm md:text-base font-bold truncate max-w-[140px] sm:max-w-xs transition-colors',
-                      isLight ? 'text-[#353229]' : 'text-[#f7f4ed]',
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2 min-w-0">
+                    <h1
+                      className={cn(
+                        'text-xs sm:text-sm md:text-base font-bold tracking-tight truncate',
+                        isLight ? 'text-[#353229]' : 'text-[#f7f4ed]',
+                      )}
+                      title={hotelDisplayName || undefined}
+                    >
+                      {hotelDisplayName || tr('loadingProperty')}
+                    </h1>
+                    {hotelSubtitle && (
+                      <span
+                        className={cn(
+                          'hidden md:inline-block shrink-0 text-[10px] font-mono font-semibold uppercase tracking-wider truncate max-w-[180px]',
+                          isLight ? 'text-[#8b7550]' : 'text-[#d4b896]',
+                        )}
+                      >
+                        {trPhrase(hotelSubtitle)}
+                      </span>
                     )}
-                  >
-                    {profile.employeeName}
-                  </h1>
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setBreakModalOpen(true);
-                    }}
-                    className={cn(
-                      'flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold border transition-all cursor-pointer',
-                      breakRequest?.status === 'pending'
-                        ? isLight
-                          ? 'bg-amber-50 text-amber-900 border-amber-300 shadow-2xs'
-                          : 'bg-amber-400/20 text-amber-300 border-amber-400/40'
-                        : currentAvail === 'break'
-                          ? isLight
-                            ? 'bg-[#ebe2cc] text-[#353229] border-[#b7b09e]'
-                            : 'bg-[#dfc187]/20 text-[#e8cf9a] border-[#dfc187]/40'
-                          : currentAvail === 'off_duty'
-                            ? isLight
-                              ? 'bg-[#f6f3ec] text-[#686252] border-[#e7e2d7] hover:border-[#b7b09e]'
-                              : 'bg-white/[0.06] text-[#ded6c9] border-white/10 hover:border-white/20'
-                            : isLight
-                              ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7] hover:border-[#b7b09e]'
-                              : 'bg-[#c8a96e]/20 text-[#dfc187] border-[#c8a96e]/40 hover:border-[#dfc187]',
-                    )}
-                    title={
-                      breakRequest?.status === 'pending'
-                        ? `${breakRequest.title || 'Duty request'} pending approval from Supervisor ${profile.supervisorName} (Click to view)`
-                        : currentAvail === 'break'
-                          ? 'Currently On Break (Click to manage duty status)'
-                          : currentAvail === 'off_duty'
-                            ? 'Currently Off Duty (Click to request On Duty from Supervisor)'
-                            : `On Duty · Managed by Supervisor ${profile.supervisorName} (Click to request Break / Off Duty)`
-                    }
-                  >
+                  <div className="flex items-center gap-2 mt-0.5 min-w-0 flex-wrap">
                     <span
                       className={cn(
-                        'h-1.5 w-1.5 rounded-full shrink-0',
-                        breakRequest?.status === 'pending'
-                          ? 'bg-amber-500 animate-pulse'
-                          : currentAvail === 'break'
-                            ? isLight ? 'bg-[#8b7550] animate-pulse' : 'bg-[#dfc187] animate-pulse'
-                            : currentAvail === 'off_duty'
-                              ? isLight ? 'bg-[#8c8472]' : 'bg-[#a69886]'
-                              : isLight ? 'bg-[#353229]' : 'bg-[#c8a96e]',
+                        'text-[11px] sm:text-xs font-semibold truncate max-w-[140px] sm:max-w-[200px]',
+                        isLight ? 'text-[#353229]' : 'text-[#ded6c9]',
                       )}
-                    />
-                    <span>
-                      {breakRequest?.status === 'pending'
-                        ? breakRequest.requestType === 'on_duty'
-                          ? 'On Duty Requested'
-                          : breakRequest.requestType === 'off_duty'
-                            ? 'Off Duty Requested'
-                            : breakRequest.requestType === 'break'
-                              ? 'Break Requested'
-                              : 'Duty Req Pending'
-                        : currentAvail === 'break'
-                          ? 'On Break'
-                          : currentAvail === 'off_duty'
-                            ? 'Off Duty'
-                            : 'On Duty'}
+                      title={employeeDisplayName || undefined}
+                    >
+                      {employeeDisplayName || tr('loadingEmployee')}
                     </span>
-                    <span className={cn('text-[8px] font-normal opacity-75 hidden sm:inline', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                      {breakRequest?.status === 'pending' ? '(Pending)' : '(Duty Request)'}
-                    </span>
-                  </button>
-                </div>
-                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                  <p
-                    className={cn(
-                      'text-[10px] sm:text-xs truncate font-medium',
-                      isLight ? 'text-[#686252]' : 'text-[#d9cebe]',
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBreakModalOpen(true);
+                      }}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap',
+                        dutyStatusMeta.badgeClass,
+                      )}
+                      title={dutyStatusMeta.title}
+                    >
+                      <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', dutyStatusMeta.dotClass)} />
+                      <span>{dutyStatusMeta.label}</span>
+                    </button>
+
+                    {activeLocationLine && (
+                      <span
+                        className={cn(
+                          'text-[10px] sm:text-[11px] truncate font-medium min-w-0',
+                          isLight ? 'text-[#686252]' : 'text-[#a69886]',
+                        )}
+                        title={activeLocationLine}
+                      >
+                        {activeLocationLine}
+                      </span>
                     )}
-                  >
-                    {user?.departmentName || profile.departmentName} · {profile.zone}
-                  </p>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* Quick Header Actions: Sound, Theme, Notification Symbol, Exit */}
+            {/* Quick Header Actions: Settings Popup, Notification Symbol, Sign Out */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Sound / Chime Toggle */}
-              <button
-                type="button"
-                onClick={() => setSoundEnabled(!isSoundOn)}
-                className={cn(
-                  'grid h-8 w-8 place-items-center rounded-lg border transition-colors',
-                  isLight
-                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
-                    : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
-                )}
-                title={isSoundOn ? 'Mute task chime' : 'Enable task chime'}
-                aria-label="Toggle task chime"
-              >
-                {isSoundOn ? (
-                  <Volume2 className={cn('h-3.5 w-3.5', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                ) : (
-                  <VolumeX className={cn('h-3.5 w-3.5', isLight ? 'text-[#8c8472]' : 'text-[#a69886]')} />
-                )}
-              </button>
+              {/* Settings Button + Popup Card (Sound, Language, Theme) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifDropdownOpen(false);
+                    setSettingsOpen((prev) => !prev);
+                  }}
+                  aria-expanded={settingsOpen}
+                  aria-haspopup="dialog"
+                  aria-label={tr('settings')}
+                  title={tr('settings')}
+                  className={cn(
+                    'grid h-8 w-8 place-items-center rounded-lg border transition-colors cursor-pointer',
+                    settingsOpen
+                      ? isLight
+                        ? 'border-[#b7b09e] bg-[#ebe2cc] text-[#353229] ring-2 ring-[#ded6c1]'
+                        : 'border-[#dfc187] bg-[#c8a96e]/20 text-[#dfc187] ring-2 ring-[#dfc187]/25'
+                      : isLight
+                        ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
+                        : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
+                  )}
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                </button>
 
-              {/* Language Selector */}
-              <LanguageSelector isLight={isLight} variant="compact" />
+                {settingsOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]"
+                      onClick={() => setSettingsOpen(false)}
+                    />
+                    <div
+                      role="dialog"
+                      aria-label={tr('settings')}
+                      className={cn(
+                        'absolute right-0 top-10 z-50 w-72 sm:w-80 rounded-2xl border p-3.5 shadow-2xl transition-all animate-in fade-in slide-in-from-top-2 duration-150',
+                        isLight
+                          ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] shadow-[0_12px_36px_rgba(53,50,41,0.16)]'
+                          : 'border-[rgba(165,130,95,0.35)] bg-[#1a1918] text-[#f7f4ed] shadow-2xl',
+                      )}
+                    >
+                      {/* Popup Header */}
+                      <div className="flex items-center justify-between border-b pb-2 mb-3 border-inherit">
+                        <div className="flex items-center gap-1.5">
+                          <Settings className={cn('h-3.5 w-3.5', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')} />
+                          <span className="text-xs font-bold">{tr('settings')}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSettingsOpen(false)}
+                          className={cn(
+                            'grid h-6 w-6 place-items-center rounded-md text-xs cursor-pointer',
+                            isLight ? 'hover:bg-[#f6f3ec] text-[#8c8472]' : 'hover:bg-white/10 text-[#a89f91]',
+                          )}
+                          title={tr('close')}
+                          aria-label={tr('close')}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
 
-              {/* Theme Change Toggle */}
-              <button
-                type="button"
-                onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                className={cn(
-                  'grid h-8 w-8 place-items-center rounded-lg border transition-colors',
-                  isLight
-                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
-                    : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#dfc187] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
+                      <div className="space-y-3">
+                        {/* 1. Sound / Chime Toggle */}
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {isSoundOn ? (
+                              <Volume2 className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
+                            ) : (
+                              <VolumeX className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#8c8472]' : 'text-[#a69886]')} />
+                            )}
+                            <div className="min-w-0">
+                              <p className={cn('text-xs font-semibold truncate', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
+                                {tr('taskChimeSound')}
+                              </p>
+                              <p className={cn('text-[10px] truncate', isLight ? 'text-[#8c8472]' : 'text-[#a69886]')}>
+                                {tr('playChimeDesc')}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSoundEnabled(!isSoundOn)}
+                            className={cn(
+                              'relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-out',
+                              isSoundOn
+                                ? isLight
+                                  ? 'bg-[#353229]'
+                                  : 'bg-[#c8a96e]'
+                                : isLight
+                                  ? 'bg-[#ded6c1]'
+                                  : 'bg-white/20',
+                            )}
+                            title={isSoundOn ? tr('muteTaskChime') : tr('enableTaskChime')}
+                            aria-label={tr('toggleTaskChime')}
+                            aria-pressed={isSoundOn}
+                          >
+                            <span
+                              className={cn(
+                                'pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-out',
+                                isSoundOn ? 'translate-x-4' : 'translate-x-0',
+                              )}
+                            />
+                          </button>
+                        </div>
+
+                        {/* 2. Language Switch (English, Hindi, Odia) */}
+                        <div
+                          className={cn(
+                            'flex items-center justify-between gap-3 border-t pt-3',
+                            isLight ? 'border-[#e7e2d7]' : 'border-white/[0.08]',
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Globe className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')} />
+                            <div className="min-w-0">
+                              <p className={cn('text-xs font-semibold truncate', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
+                                {tr('languageLabel')}
+                              </p>
+                              <p className={cn('text-[10px] truncate', isLight ? 'text-[#8c8472]' : 'text-[#a69886]')}>
+                                {tr('languageDesc')}
+                              </p>
+                            </div>
+                          </div>
+                          <LanguageSelector
+                            isLight={isLight}
+                            variant="compact"
+                            allowedCodes={['en', 'hi', 'or']}
+                            disableGoogleTranslate
+                          />
+                        </div>
+
+                        {/* 3. Color Theme Toggle */}
+                        <div
+                          className={cn(
+                            'flex items-center justify-between gap-3 border-t pt-3',
+                            isLight ? 'border-[#e7e2d7]' : 'border-white/[0.08]',
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {isLight ? (
+                              <Sun className="h-4 w-4 shrink-0 text-amber-600" />
+                            ) : (
+                              <Moon className="h-4 w-4 shrink-0 text-[#dfc187]" />
+                            )}
+                            <div className="min-w-0">
+                              <p className={cn('text-xs font-semibold truncate', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
+                                {tr('colorTheme')}
+                              </p>
+                              <p className={cn('text-[10px] truncate', isLight ? 'text-[#8c8472]' : 'text-[#a69886]')}>
+                                {isLight ? tr('currentlyLightMode') : tr('currentlyDarkMode')}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setTheme(isLight ? 'dark' : 'light')}
+                            className={cn(
+                              'shrink-0 rounded-xl border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer',
+                              isLight
+                                ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#353229] hover:bg-[#ebe2cc]'
+                                : 'border-[rgba(165,130,95,0.3)] bg-white/[0.04] text-[#ded6c9] hover:text-white',
+                            )}
+                            title={isLight ? tr('switchToDarkMode') : tr('switchToLightMode')}
+                            aria-label={tr('toggleTheme')}
+                          >
+                            {isLight ? tr('switchToDark') : tr('switchToLight')}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
                 )}
-                title={isLight ? 'Switch to Dark Mode' : 'Switch to Light Mode'}
-                aria-label="Toggle theme"
-              >
-                {isLight ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5 text-[#dfc187]" />}
-              </button>
+              </div>
 
               {/* Notification Symbol Button with Recent Messages Dropdown */}
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setNotifDropdownOpen((prev) => !prev)}
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setNotifDropdownOpen((prev) => !prev);
+                  }}
                   className={cn(
                     'relative grid h-8 w-8 place-items-center rounded-lg border transition-colors cursor-pointer',
                     notifDropdownOpen || activeTab === 'notifications'
@@ -702,8 +1075,8 @@ function FulfillerAppContent() {
                         ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
                         : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
                   )}
-                  title={unreadNotifCount > 0 ? `${unreadNotifCount} unread notifications` : 'Notifications & Alerts'}
-                  aria-label="View notifications"
+                  title={unreadNotifCount > 0 ? tr('unreadNotifsTitle', { count: unreadNotifCount }) : tr('notificationsAlertsTitle')}
+                  aria-label={tr('viewNotificationsAria')}
                 >
                   <Bell className="h-3.5 w-3.5" />
                   {unreadNotifCount > 0 && (
@@ -737,7 +1110,7 @@ function FulfillerAppContent() {
                       <div className="flex items-center justify-between border-b pb-2 mb-2 border-inherit">
                         <div className="flex items-center gap-1.5">
                           <Bell className={cn('h-3.5 w-3.5', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')} />
-                          <span className="text-xs font-bold">Recent Messages</span>
+                          <span className="text-xs font-bold">{tr('recentMessages')}</span>
                           {unreadNotifCount > 0 && (
                             <span
                               className={cn(
@@ -745,7 +1118,7 @@ function FulfillerAppContent() {
                                 isLight ? 'bg-[#353229] text-white' : 'bg-[#dfc187] text-[#14120e]',
                               )}
                             >
-                              {unreadNotifCount} new
+                              {tr('newBadge', { count: unreadNotifCount })}
                             </span>
                           )}
                         </div>
@@ -756,7 +1129,7 @@ function FulfillerAppContent() {
                             'grid h-6 w-6 place-items-center rounded-md text-xs cursor-pointer',
                             isLight ? 'hover:bg-[#f6f3ec] text-[#8c8472]' : 'hover:bg-white/10 text-[#a89f91]',
                           )}
-                          title="Close"
+                          title={tr('close')}
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -780,11 +1153,11 @@ function FulfillerAppContent() {
                             <ShieldAlert className="h-4 w-4 shrink-0 text-rose-500 mt-0.5 animate-pulse" />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between">
-                                <span className="font-bold text-[11px] truncate">Security Alert Broadcast</span>
-                                <span className="text-[9px] font-mono uppercase bg-rose-500 text-white px-1.5 py-0.2 rounded font-bold">Live</span>
+                                <span className="font-bold text-[11px] truncate">{tr('securityAlertBroadcast')}</span>
+                                <span className="text-[9px] font-mono uppercase bg-rose-500 text-white px-1.5 py-0.2 rounded font-bold">{tr('live')}</span>
                               </div>
                               <p className="text-[11px] line-clamp-1 mt-0.5">
-                                {unacknowledgedSafetyAlerts[0].description}
+                                {trPhrase(unacknowledgedSafetyAlerts[0].description)}
                               </p>
                             </div>
                           </div>
@@ -794,7 +1167,7 @@ function FulfillerAppContent() {
                           <div className="py-7 text-center">
                             <Bell className="h-6 w-6 mx-auto opacity-30 mb-1" />
                             <p className={cn('text-xs font-medium', isLight ? 'text-[#8c8472]' : 'text-[#a89f91]')}>
-                              No recent messages
+                              {tr('noRecentMessages')}
                             </p>
                           </div>
                         ) : (
@@ -833,10 +1206,10 @@ function FulfillerAppContent() {
                               />
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center justify-between gap-1">
-                                  <span className="text-[11px] font-bold truncate">{notif.title}</span>
+                                  <span className="text-[11px] font-bold truncate">{trPhrase(notif.title)}</span>
                                   <span className="text-[9px] font-mono opacity-70 shrink-0">{notif.timestamp}</span>
                                 </div>
-                                <p className="text-[11px] line-clamp-1 opacity-80 mt-0.5">{notif.message}</p>
+                                <p className="text-[11px] line-clamp-1 opacity-80 mt-0.5">{trPhrase(notif.message)}</p>
                               </div>
                             </div>
                           ))
@@ -857,7 +1230,7 @@ function FulfillerAppContent() {
                             : 'bg-white/[0.05] hover:bg-white/[0.1] text-[#dfc187]',
                         )}
                       >
-                        <span>See All Notifications & Alerts</span>
+                        <span>{tr('seeAllNotificationsAlerts')}</span>
                         <ArrowRight className="h-3 w-3" />
                       </button>
                     </div>
@@ -865,20 +1238,22 @@ function FulfillerAppContent() {
                 )}
               </div>
 
-              {/* Exit to Portals / Public */}
-              <Link
-                href="/login"
+              {/* Sign Out Button in Navbar */}
+              <button
+                type="button"
+                onClick={() => setLogoutModalOpen(true)}
                 className={cn(
-                  'grid h-8 w-8 place-items-center rounded-lg border transition-colors',
+                  'flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
                   isLight
-                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
-                    : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
+                    ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400'
+                    : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200',
                 )}
-                title="Exit to staff login"
-                aria-label="Exit to staff login"
+                title={tr('signOutTooltip')}
+                aria-label={tr('signOut')}
               >
-                <House className="h-3.5 w-3.5" />
-              </Link>
+                <LogOut className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden sm:inline">{tr('signOut')}</span>
+              </button>
             </div>
           </div>
         </header>
@@ -933,7 +1308,7 @@ function FulfillerAppContent() {
                   </span>
                 )}
               </span>
-              <span className="text-[9px] leading-tight">Tasks</span>
+              <span className="text-[9px] leading-tight">{tr('navTasks')}</span>
             </button>
 
             {/* Policies */}
@@ -952,7 +1327,7 @@ function FulfillerAppContent() {
               )}
             >
               <ShieldCheck className="h-4 w-4" />
-              <span className="text-[9px] leading-tight">Policies</span>
+              <span className="text-[9px] leading-tight">{tr('navPolicies')}</span>
             </button>
 
             {/* Performance */}
@@ -971,7 +1346,7 @@ function FulfillerAppContent() {
               )}
             >
               <Activity className="h-4 w-4" />
-              <span className="text-[9px] leading-tight">Stats</span>
+              <span className="text-[9px] leading-tight">{tr('navStats')}</span>
             </button>
 
             {/* Profile */}
@@ -990,7 +1365,7 @@ function FulfillerAppContent() {
               )}
             >
               <User className="h-4 w-4" />
-              <span className="text-[9px] leading-tight">Profile</span>
+              <span className="text-[9px] leading-tight">{tr('navProfile')}</span>
             </button>
           </div>
         </nav>
@@ -1005,6 +1380,56 @@ function FulfillerAppContent() {
           onSetAvailability={setFulfillerAvailability}
           onNotify={notify}
         />
+
+        {/* Navbar Logout Confirmation Modal */}
+        {logoutModalOpen && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150">
+            <div
+              className={cn(
+                'w-full max-w-sm rounded-3xl border p-5 shadow-2xl',
+                isLight
+                  ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229]'
+                  : 'border-rose-500/30 bg-ink-900 text-white',
+              )}
+            >
+              <div className="flex items-center gap-3 text-rose-500">
+                <LogOut className="h-5 w-5" />
+                <h3 className={cn('font-bold text-base', isLight ? 'text-[#353229]' : 'text-white')}>
+                  {tr('signOutModalTitle')}
+                </h3>
+              </div>
+              <p className={cn('mt-2 text-xs', isLight ? 'text-[#686252]' : 'text-mist-300')}>
+                {tr('signOutModalBody', { name: profile.employeeName, dept: activeDeptLabel })}
+              </p>
+              <div
+                className={cn(
+                  'mt-4 flex items-center justify-end gap-2 border-t pt-3',
+                  isLight ? 'border-[#e7e2d7]' : 'border-white/10',
+                )}
+              >
+                <button
+                  type="button"
+                  onClick={() => setLogoutModalOpen(false)}
+                  className={cn(
+                    'rounded-xl border px-3 py-1.5 text-xs cursor-pointer',
+                    isLight
+                      ? 'border-[#e7e2d7] text-[#686252] hover:bg-[#f6f3ec]'
+                      : 'border-white/10 text-mist-300 hover:text-white',
+                  )}
+                >
+                  {tr('cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogoutConfirm}
+                  className="rounded-xl bg-rose-500 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-rose-500/30 hover:bg-rose-600 cursor-pointer"
+                >
+                  {tr('confirmSignOut')}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

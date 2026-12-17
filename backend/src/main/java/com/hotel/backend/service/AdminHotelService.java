@@ -13,7 +13,9 @@ import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.HotelSpaConfigRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.SpaServiceRepository;
 import com.hotel.backend.repository.UserRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -35,6 +37,8 @@ public class AdminHotelService {
     private final DepartmentRepository departmentRepository;
     private final RoomRepository roomRepository;
     private final FloorRepository floorRepository;
+    private final SpaServiceRepository spaServiceRepository;
+    private final HotelSpaConfigRepository hotelSpaConfigRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -43,12 +47,16 @@ public class AdminHotelService {
             DepartmentRepository departmentRepository,
             RoomRepository roomRepository,
             FloorRepository floorRepository,
+            SpaServiceRepository spaServiceRepository,
+            HotelSpaConfigRepository hotelSpaConfigRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.roomRepository = roomRepository;
         this.floorRepository = floorRepository;
+        this.spaServiceRepository = spaServiceRepository;
+        this.hotelSpaConfigRepository = hotelSpaConfigRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -129,6 +137,8 @@ public class AdminHotelService {
     public void deleteHotel(Long hotelId) {
         Hotel hotel = hotelRepository.findById(hotelId)
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
+        spaServiceRepository.deleteByHotelId(hotelId);
+        hotelSpaConfigRepository.deleteByHotelId(hotelId);
         roomRepository.deleteByHotelId(hotelId);
         floorRepository.deleteByHotelId(hotelId);
         userRepository.deleteByHotelId(hotelId);

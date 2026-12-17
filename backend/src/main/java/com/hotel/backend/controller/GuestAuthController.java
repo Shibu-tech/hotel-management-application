@@ -2,7 +2,9 @@ package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.GuestSessionResponse;
+import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.service.GuestAuthService;
+import com.hotel.backend.service.HotelSpaService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -24,14 +26,17 @@ public class GuestAuthController {
     public static final String GUEST_COOKIE_NAME = "hotel_guest_token";
 
     private final GuestAuthService guestAuthService;
+    private final HotelSpaService hotelSpaService;
     private final boolean cookieSecure;
     private final String cookieSameSite;
 
     public GuestAuthController(
             GuestAuthService guestAuthService,
+            HotelSpaService hotelSpaService,
             @Value("${app.cookie.secure:false}") boolean cookieSecure,
             @Value("${app.cookie.same-site:Lax}") String cookieSameSite) {
         this.guestAuthService = guestAuthService;
+        this.hotelSpaService = hotelSpaService;
         this.cookieSecure = cookieSecure;
         this.cookieSameSite = cookieSameSite;
     }
@@ -63,6 +68,21 @@ public class GuestAuthController {
         try {
             GuestSessionResponse session = guestAuthService.verifyGuestSession(token);
             return ResponseEntity.ok(session);
+        } catch (RuntimeException ex) {
+            clearGuestCookie(httpResponse);
+            throw ex;
+        }
+    }
+
+    @GetMapping("/spa-services")
+    public ResponseEntity<SpaCatalogResponse> getAuthenticatedGuestSpaServices(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        String token = extractGuestCookie(httpRequest);
+        try {
+            GuestSessionResponse session = guestAuthService.verifyGuestSession(token);
+            return ResponseEntity.ok(hotelSpaService.getGuestCatalog(
+                    session.getHotelSlug(), session.getRoomNumber(), session.getRoomType()));
         } catch (RuntimeException ex) {
             clearGuestCookie(httpResponse);
             throw ex;

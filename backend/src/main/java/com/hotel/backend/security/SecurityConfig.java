@@ -101,11 +101,12 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/forgot-password").permitAll()
                 // Guest QR Portal passwordless auth (verifies active room stay & HttpOnly hotel_guest_token cookie)
                 .requestMatchers(HttpMethod.POST, "/api/guest-auth/login", "/api/guest-auth/checkout", "/api/guest-auth/logout").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/spa-services").permitAll()
                 // Public hotel directory / basic verification endpoints (non-sensitive)
                 .requestMatchers(HttpMethod.GET, "/api/hotels/public-list").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-spa").permitAll()
                 // Platform Admin endpoints strictly protected by ROLE_ADMIN
                 .requestMatchers("/api/admin/**").hasRole("ADMIN")
                 // All other endpoints (including /api/auth/me, /logout, /change-password,
