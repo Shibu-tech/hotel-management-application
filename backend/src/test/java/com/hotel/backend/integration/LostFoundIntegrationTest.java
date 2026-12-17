@@ -263,6 +263,9 @@ class LostFoundIntegrationTest {
         reportReq.setCategory("Electronics & Gadgets");
         reportReq.setDescription("Left near poolside lounger #4");
         reportReq.setLastLocation("Infinity Pool");
+        reportReq.setDateLost("Today");
+        reportReq.setTimeLost("Afternoon (12:00 - 16:00)");
+        reportReq.setPhotoUrl("data:image/jpeg;base64,guestphoto123");
 
         MvcResult reportRes = mockMvc.perform(post("/api/guest-lost-found/reports")
                         .cookie(guest402.authCookie(), guest402.xsrfCookie())
@@ -272,6 +275,11 @@ class LostFoundIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.room").value("402"))
                 .andExpect(jsonPath("$.status").value("Reported"))
+                .andExpect(jsonPath("$.lastLocation").value("Infinity Pool"))
+                .andExpect(jsonPath("$.timeLost").value("Afternoon (12:00 - 16:00)"))
+                .andExpect(jsonPath("$.photoUrl").value("data:image/jpeg;base64,guestphoto123"))
+                .andExpect(jsonPath("$.history[0].status").value("Reported"))
+                .andExpect(jsonPath("$.history[1].status").value("Searching"))
                 .andReturn();
 
         String reportId = objectMapper.readTree(reportRes.getResponse().getContentAsString()).get("id").asText();
@@ -342,7 +350,8 @@ class LostFoundIntegrationTest {
                         .cookie(guest402.authCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.lostReports[0].status").value("Item Found"))
-                .andExpect(jsonPath("$.lostReports[0].staffNotes").value("Found by pool attendant, ready at reception."));
+                .andExpect(jsonPath("$.lostReports[0].staffNotes").value("Found by pool attendant, ready at reception."))
+                .andExpect(jsonPath("$.lostReports[0].history[2].status").value("Item Found"));
 
         // Front Desk A can also mark a missing report as Not Found -> Guest 402 sees it
         UpdateGuestLostReportRequest notFoundReq = new UpdateGuestLostReportRequest();
@@ -359,6 +368,7 @@ class LostFoundIntegrationTest {
         mockMvc.perform(get("/api/guest-lost-found")
                         .cookie(guest402.authCookie()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.lostReports[0].status").value("Not Found"));
+                .andExpect(jsonPath("$.lostReports[0].status").value("Not Found"))
+                .andExpect(jsonPath("$.lostReports[0].history[3].status").value("Not Found"));
     }
 }

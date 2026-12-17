@@ -173,12 +173,13 @@ describe('Lost & Found Backend API & Guest Portal <-> Front Desk Wiring', () => 
     assert.match(sectionSrc, /Status Timeline/);
     assert.match(sectionSrc, /buildReportTimelineSteps/);
     assert.match(sectionSrc, /label: 'Reported'/);
-    assert.match(sectionSrc, /label: 'Searched'/);
-    assert.match(sectionSrc, /label: 'Found'/);
+    assert.match(sectionSrc, /label: 'Searching'/);
+    assert.match(sectionSrc, /label: 'Item Found'/);
     assert.match(sectionSrc, /label: 'Not Found'/);
     assert.match(sectionSrc, /Front Desk Update/);
-    assert.doesNotMatch(sectionSrc, /report\.lastLocation/);
-    assert.doesNotMatch(sectionSrc, /report\.submittedAt/);
+    assert.match(sectionSrc, /report\.lastLocation/);
+    assert.match(sectionSrc, /report\.timeLost/);
+    assert.match(sectionSrc, /report\.photoUrl/);
     assert.doesNotMatch(sectionSrc, /Lodge a formal lost property ticket/);
     assert.doesNotMatch(sectionSrc, /Your submitted lost item reports and Front Desk updates/);
     assert.match(storeSrc, /createHotelFoundItem/);

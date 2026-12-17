@@ -677,6 +677,7 @@ interface DemoApi {
     category: string;
     description: string;
     dateLost?: string;
+    timeLost?: string;
     lastLocation?: string;
     photoUrl?: string;
     additionalInfo?: string;
@@ -4271,11 +4272,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const timestamp = nowLabel();
       const timelineStatus =
         status === 'Item Found' || status === 'Verification Pending' || status === 'Returned to Guest'
-          ? 'Found'
+          ? 'Item Found'
           : status === 'Not Found' || status === 'Closed'
             ? 'Not Found'
             : status === 'Under Investigation'
-              ? 'Searched'
+              ? 'Searching'
               : 'Reported';
       if (mode === 'staff') {
         setState((prev) => ({
@@ -8022,6 +8023,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           category: input.category,
           description: input.description,
           dateLost: input.dateLost || 'Today',
+          timeLost: input.timeLost,
           lastLocation: input.lastLocation || 'Hotel Property',
           photoUrl: input.photoUrl,
           additionalInfo: input.additionalInfo,
@@ -8063,6 +8065,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         category: input.category,
         description: input.description,
         dateLost: input.dateLost || "Today",
+        timeLost: input.timeLost,
         lastLocation: input.lastLocation || "Hotel Property",
         photoUrl: input.photoUrl,
         additionalInfo: input.additionalInfo,
@@ -8070,7 +8073,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         submittedAt: `Today, ${timestamp}`,
         history: [
           { at: timestamp, status: 'Reported', note: `Last seen: ${input.lastLocation || 'Hotel Property'}` },
-          { at: timestamp, status: 'Searched', note: 'Searching property inventory' },
+          { at: timestamp, status: 'Searching', note: 'Searching property inventory' },
         ],
       };
 
