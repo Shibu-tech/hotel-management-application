@@ -76,9 +76,10 @@ All paths below are relative to **/api**. Method names are listed with their rou
 | --- | --- |
 | /health | GET base returns liveness status, service name, timestamp and message. |
 | /auth | POST /login and /change-password return AuthResponse and set or rotate the cookie. GET /me returns the profile. POST /logout revokes the session and clears the cookie. POST /forgot-password acknowledges the request. |
-| /guest-auth | POST /login takes hotelId and identifier and returns GuestSessionResponse. GET /session verifies the cookie. POST /checkout ends room access. POST /logout clears the guest cookie. |
+| /guest-auth | POST /login takes hotelId and identifier and returns GuestSessionResponse. GET /session verifies the cookie. GET /spa-services returns active hotel spa services with rates resolved for the guest's room type. POST /checkout ends room access. POST /logout clears the guest cookie. |
 | /admin/hotels | GET and POST base list/provision properties. PUT /{id} edits it. DELETE /{id} removes it. PATCH /{id}/toggle-active updates its availability. POST /{id}/reset-gm-password returns temporary credentials. |
-| /hotels | GET /public-list, /{hotelId}/public and /{slug}/public-staff expose property metadata and staff presets. GET /qr lists managed QR metadata. GET /{hotelId}/qr, /{hotelId}/qr/url and /{hotelId}/qr/download return PNG, URL details and attachment respectively. |
+| /hotels | GET /public-list, /{hotelId}/public, /{slug}/public-staff and /{slug}/public-spa expose non-sensitive property metadata, staff presets and active spa catalogs. GET /qr lists managed QR metadata. GET /{hotelId}/qr, /{hotelId}/qr/url and /{hotelId}/qr/download return PNG, URL details and attachment respectively. |
+| /hotels/{slug}/spa/services | GET lists the hotel spa catalog and room types. POST base, PUT /{serviceId}, PATCH /{serviceId}/availability and DELETE /{serviceId} let the General Manager manage spa services and switch between Uniform (Case 1) and Room-Type-Specific (Case 2) pricing. |
 | /hotels/{slug}/employees | GET and POST base list/create employees. GET and PUT /{employeeId} read/update. PATCH /{employeeId}/status toggles the account. POST /{employeeId}/reset-password issues temporary credentials. |
 | /hotels/{slug}/departments | GET and POST base list/create. PUT /{departmentId} updates. PATCH /{departmentId}/status toggles active status. |
 | /hotels/{slug} | GET /rooms returns HotelInventoryResponse with floors and rooms. POST /rooms and /floors create records. DELETE /rooms/{roomNo} and /floors/{floor} remove them. |

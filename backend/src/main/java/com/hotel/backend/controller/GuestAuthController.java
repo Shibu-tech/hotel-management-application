@@ -7,8 +7,10 @@ import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.dto.RoomDndDtos.DndStateResponse;
 import com.hotel.backend.dto.RoomDndDtos.UpdateGuestDndRequest;
 import com.hotel.backend.dto.ServiceVisibilityDtos.EffectiveServicesResponse;
+import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.service.GuestAuthService;
 import com.hotel.backend.service.GuestServiceChargeService;
+import com.hotel.backend.service.HotelSpaService;
 import com.hotel.backend.service.RoomDndService;
 import com.hotel.backend.service.ServiceVisibilityService;
 import jakarta.servlet.http.Cookie;
@@ -35,6 +37,7 @@ public class GuestAuthController {
     private final GuestServiceChargeService guestServiceChargeService;
     private final RoomDndService roomDndService;
     private final ServiceVisibilityService serviceVisibilityService;
+    private final HotelSpaService hotelSpaService;
     private final boolean cookieSecure;
     private final String cookieSameSite;
 
@@ -43,12 +46,14 @@ public class GuestAuthController {
             GuestServiceChargeService guestServiceChargeService,
             RoomDndService roomDndService,
             ServiceVisibilityService serviceVisibilityService,
+            HotelSpaService hotelSpaService,
             @Value("${app.cookie.secure:false}") boolean cookieSecure,
             @Value("${app.cookie.same-site:Lax}") String cookieSameSite) {
         this.guestAuthService = guestAuthService;
         this.guestServiceChargeService = guestServiceChargeService;
         this.roomDndService = roomDndService;
         this.serviceVisibilityService = serviceVisibilityService;
+        this.hotelSpaService = hotelSpaService;
         this.cookieSecure = cookieSecure;
         this.cookieSameSite = cookieSameSite;
     }
@@ -99,6 +104,21 @@ public class GuestAuthController {
         String token = extractGuestCookie(httpRequest);
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
                 .body(guestServiceChargeService.addChargeForGuest(token, request));
+    }
+
+    @GetMapping("/spa-services")
+    public ResponseEntity<SpaCatalogResponse> getAuthenticatedGuestSpaServices(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse) {
+        String token = extractGuestCookie(httpRequest);
+        try {
+            GuestSessionResponse session = guestAuthService.verifyGuestSession(token);
+            return ResponseEntity.ok(hotelSpaService.getGuestCatalog(
+                    session.getHotelSlug(), session.getRoomNumber(), session.getRoomType()));
+        } catch (RuntimeException ex) {
+            clearGuestCookie(httpResponse, httpRequest);
+            throw ex;
+        }
     }
 
     @PostMapping("/checkout")

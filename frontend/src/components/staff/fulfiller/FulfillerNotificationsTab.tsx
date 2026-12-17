@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { playChime } from './chime';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept } from './fulfillerProfiles';
 import type { SafetyAlertRecord } from '@/types/demo';
+import { useFulfillerI18n } from './fulfillerI18n';
 
 interface FulfillerNotificationsTabProps {
   profile?: FulfillerProfile;
@@ -27,6 +28,7 @@ interface FulfillerNotificationsTabProps {
 }
 
 export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: FulfillerNotificationsTabProps) {
+  const { tr, trPhrase } = useFulfillerI18n();
   const {
     state,
     setSoundEnabled,
@@ -134,7 +136,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
           )}
         >
           <Bell className="h-4 w-4 shrink-0" />
-          <span>All Notifications</span>
+          <span>{tr('allNotifications')}</span>
           {updatesUnreadCount > 0 && (
             <span
               className={cn(
@@ -168,7 +170,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
           )}
         >
           <ShieldAlert className="h-4 w-4 shrink-0" />
-          <span>Security Alerts</span>
+          <span>{tr('securityAlerts')}</span>
           {safetyUnreadCount > 0 && (
             <span
               className={cn(
@@ -186,7 +188,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
         </button>
       </div>
 
-      {/* Streamlined Filter & Action Bar (Clean UI without redundant banner card) */}
+      {/* Streamlined Filter & Action Bar */}
       <div
         className={cn(
           'flex items-center justify-between gap-2 p-2.5 rounded-2xl border transition-colors',
@@ -212,8 +214,8 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
             )}
           >
             {mainTab === 'updates'
-              ? `All Notifications (${updateNotifications.length})`
-              : `Security Alerts (${allSafetyAlerts.length})`}
+              ? `${tr('allNotifications')} (${updateNotifications.length})`
+              : `${tr('securityAlerts')} (${allSafetyAlerts.length})`}
           </button>
 
           <button
@@ -231,7 +233,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
             )}
           >
             <Filter className="h-3 w-3" />
-            <span>Unread</span>
+            <span>{tr('unread')}</span>
             {unreadOnly && (
               <span
                 className={cn(
@@ -260,8 +262,8 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                   ? 'border-stone-200 bg-stone-100 text-stone-500'
                   : 'border-white/10 bg-white/[0.04] text-mist-400',
             )}
-            title={isSoundOn ? 'Mute alert chimes' : 'Enable alert chimes'}
-            aria-label="Toggle chime sound"
+            title={isSoundOn ? tr('muteTaskChime') : tr('enableTaskChime')}
+            aria-label={tr('toggleTaskChime')}
           >
             {isSoundOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
           </button>
@@ -276,10 +278,10 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                   ? 'border-stone-200 bg-stone-100 text-stone-800 hover:bg-stone-200'
                   : 'border-[rgba(165,130,95,0.3)] bg-[rgba(200,169,110,0.1)] text-[#dfc187] hover:bg-[rgba(200,169,110,0.2)]',
               )}
-              title="Acknowledge all unread updates"
+              title={tr('ackAllUnreadTitle')}
             >
               <CheckCheck className="h-3 w-3" />
-              <span className="hidden sm:inline">Ack All</span>
+              <span className="hidden sm:inline">{tr('ackAll')}</span>
             </button>
           )}
 
@@ -293,10 +295,10 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                   ? 'border-stone-200 bg-stone-100 text-stone-800 hover:bg-stone-200'
                   : 'border-[rgba(165,130,95,0.3)] bg-[rgba(200,169,110,0.1)] text-[#dfc187] hover:bg-[rgba(200,169,110,0.2)]',
               )}
-              title="Acknowledge all safety alerts"
+              title={tr('ackAllSafetyTitle')}
             >
               <CheckCheck className="h-3 w-3" />
-              <span className="hidden sm:inline">Ack All</span>
+              <span className="hidden sm:inline">{tr('ackAll')}</span>
             </button>
           )}
 
@@ -310,8 +312,8 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                   ? 'border-stone-200 bg-stone-100 text-stone-500 hover:text-rose-700 hover:border-rose-300'
                   : 'border-white/10 bg-white/[0.04] text-[#a89f91] hover:text-rose-400 hover:border-rose-400/30',
               )}
-              title="Clear updates log"
-              aria-label="Clear updates"
+              title={tr('clearUpdatesLog')}
+              aria-label={tr('clearUpdatesLog')}
             >
               <Trash2 className="h-3 w-3" />
             </button>
@@ -319,17 +321,19 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
         </div>
       </div>
 
-      {/* Activity Log Header (matching reference Image 1) */}
+      {/* Activity Log Header */}
       <div className="flex items-center justify-between px-1 pt-0.5">
         <h3 className={cn('text-[11px] font-bold uppercase tracking-wider', isLight ? 'text-[#8b7550]' : 'text-[#dfc187]')}>
-          {mainTab === 'updates' ? 'ACTIVITY LOG' : 'SECURITY ALERTS LOG'}
+          {mainTab === 'updates' ? tr('activityLog') : tr('securityAlertsLog')}
         </h3>
         <p className={cn('text-[11px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
-          {mainTab === 'updates' ? `${displayedUpdates.length} notifications displayed` : `${displayedSafety.length} alerts displayed`}
+          {mainTab === 'updates'
+            ? tr('notificationsDisplayed', { count: displayedUpdates.length })
+            : tr('alertsDisplayed', { count: displayedSafety.length })}
         </p>
       </div>
 
-      {/* Empty State (matching reference Image 1) */}
+      {/* Empty State */}
       {((mainTab === 'updates' && displayedUpdates.length === 0) ||
         (mainTab === 'safety' && displayedSafety.length === 0)) && (
         <div
@@ -352,14 +356,14 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
           </div>
           <div className="space-y-1">
             <p className={cn('text-sm font-bold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
-              {mainTab === 'updates' ? 'No notifications found' : 'No security alerts found'}
+              {mainTab === 'updates' ? tr('noNotificationsFound') : tr('noSecurityAlertsFound')}
             </p>
             <p className={cn('text-xs max-w-sm mx-auto leading-relaxed', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
               {unreadOnly
-                ? 'All alerts have been acknowledged. Turn off "Unread" to view previous activity.'
+                ? tr('allAlertsAckedDesc')
                 : mainTab === 'updates'
-                  ? 'When supervisors assign tasks, dispatch updates, or update your work roster, they will appear here.'
-                  : 'Property-wide broadcasts, emergency alerts, and safety protocols from security will appear here.'}
+                  ? tr('updatesEmptyDesc')
+                  : tr('safetyEmptyDesc')}
             </p>
           </div>
         </div>
@@ -400,7 +404,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                           isLight ? 'text-[#353229]' : 'text-[#f7f4ed]',
                         )}
                       >
-                        {notif.title}
+                        {trPhrase(notif.title)}
                       </h4>
                     </div>
                     <span
@@ -418,7 +422,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                       isLight ? 'text-[#686252]' : 'text-[#ded6c9]',
                     )}
                   >
-                    {notif.message}
+                    {trPhrase(notif.message)}
                   </p>
                 </div>
               </div>
@@ -436,7 +440,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                     isLight ? 'text-[#686252]' : 'text-[#dfc187]/80',
                   )}
                 >
-                  {notif.department || activeProfile.departmentName}
+                  {trPhrase(notif.department || activeProfile.departmentName)}
                 </span>
 
                 <div className="flex items-center gap-1.5">
@@ -454,7 +458,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                           : 'border-[rgba(165,130,95,0.35)] bg-[rgba(200,169,110,0.14)] text-[#dfc187] hover:bg-[rgba(200,169,110,0.24)]',
                       )}
                     >
-                      <span>View Task</span>
+                      <span>{tr('viewTask')}</span>
                       <ArrowRight className="h-3 w-3" />
                     </button>
                   )}
@@ -474,7 +478,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                       )}
                     >
                       <Check className="h-3 w-3" />
-                      <span>Ack</span>
+                      <span>{tr('ack')}</span>
                     </button>
                   ) : (
                     <span
@@ -483,7 +487,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                         isLight ? 'text-[#8c8472]' : 'text-mist-500',
                       )}
                     >
-                      <Check className="h-2.5 w-2.5" /> Read
+                      <Check className="h-2.5 w-2.5" /> {tr('read')}
                     </span>
                   )}
                 </div>
@@ -534,7 +538,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                               : 'bg-[rgba(200,169,110,0.2)] text-[#dfc187] border border-[rgba(165,130,95,0.35)]',
                       )}
                     >
-                      {alert.priority} Priority
+                      {tr('prioritySuffix', { priority: trPhrase(alert.priority) })}
                     </span>
                     <span
                       className={cn(
@@ -560,10 +564,10 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                       )}
                     >
                       {alert.status === 'broadcast_active'
-                        ? 'Broadcast Active'
+                        ? tr('broadcastActive')
                         : alert.status === 'resolved'
-                          ? 'Resolved'
-                          : 'Validating'}
+                          ? tr('resolved')
+                          : tr('validating')}
                     </span>
                     <span
                       className={cn(
@@ -571,7 +575,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                         isLight ? 'text-[#8c8472]' : 'text-[#a89f91]',
                       )}
                     >
-                      {alert.reportedAt}
+                      {trPhrase(alert.reportedAt)}
                     </span>
                   </div>
                 </div>
@@ -590,7 +594,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                         isCritical ? 'text-rose-600' : isUrgent ? 'text-amber-600' : 'text-[#c8a96e]',
                       )}
                     />
-                    <span>{alert.title}</span>
+                    <span>{trPhrase(alert.title)}</span>
                   </h4>
                   <p
                     className={cn(
@@ -600,7 +604,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                         : 'bg-black/25 border-white/5 text-[#ded6c9]',
                     )}
                   >
-                    {alert.description}
+                    {trPhrase(alert.description)}
                   </p>
                 </div>
 
@@ -613,11 +617,11 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                 >
                   <div className="flex items-center gap-1">
                     <MapPin className={cn('h-3.5 w-3.5 shrink-0', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                    <span>{alert.location}</span>
+                    <span>{trPhrase(alert.location)}</span>
                   </div>
                   {alert.affectedFloors && alert.affectedFloors.length > 0 && (
                     <span className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-[#ded6c9]/70')}>
-                      (Floors: {alert.affectedFloors.join(', ')})
+                      {tr('floorsPrefix', { floors: alert.affectedFloors.join(', ') })}
                     </span>
                   )}
                 </div>
@@ -630,7 +634,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                   )}
                 >
                   <span className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-[#a89f91]')}>
-                    Reported by: <strong className={isLight ? 'text-[#353229]' : 'text-[#ded6c9]'}>{alert.reportedBy}</strong>
+                    {tr('reportedByPrefix')} <strong className={isLight ? 'text-[#353229]' : 'text-[#ded6c9]'}>{alert.reportedBy}</strong>
                   </span>
 
                   <div>
@@ -646,7 +650,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                         )}
                       >
                         <Check className="h-3 w-3" />
-                        <span>Acknowledge Alert</span>
+                        <span>{tr('acknowledgeAlert')}</span>
                       </button>
                     ) : (
                       <span
@@ -655,7 +659,7 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
                           isLight ? 'text-emerald-700' : 'text-[#dfc187]',
                         )}
                       >
-                        <Check className="h-3.5 w-3.5" /> Acknowledged ✓
+                        <Check className="h-3.5 w-3.5" /> {tr('acknowledgedCheck')}
                       </span>
                     )}
                   </div>

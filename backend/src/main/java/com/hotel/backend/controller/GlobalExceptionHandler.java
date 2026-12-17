@@ -3,6 +3,7 @@ package com.hotel.backend.controller;
 import com.hotel.backend.exception.AccountLockedException;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.exception.TooManyRequestsException;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -115,6 +116,11 @@ public class GlobalExceptionHandler {
         body.put("message", "Please check the submitted fields.");
         body.put("fieldErrors", fieldErrors);
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(body);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleConstraintViolation(ConstraintViolationException ex) {
+        return build(HttpStatus.BAD_REQUEST, "Bad Request", ex.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

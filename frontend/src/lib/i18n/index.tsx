@@ -19,7 +19,7 @@ export const LOCALE_STORAGE_KEY = 'grand_hotel_locale';
 
 interface I18nContextValue {
   locale: SupportedLocale;
-  setLocale: (locale: SupportedLocale) => void;
+  setLocale: (locale: SupportedLocale, options?: { skipGoogleTranslate?: boolean }) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
   formatMoney: (amount: number) => string;
   formatDate: (date: Date | string | number, options?: Intl.DateTimeFormatOptions) => string;
@@ -67,15 +67,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
 
-  const setLocale = (newLocale: SupportedLocale) => {
+  const setLocale = (newLocale: SupportedLocale, options?: { skipGoogleTranslate?: boolean }) => {
     if (!SUPPORTED_LOCALES.some((l) => l.code === newLocale)) return;
     setLocaleState(newLocale);
     try {
       localStorage.setItem(LOCALE_STORAGE_KEY, newLocale);
       document.documentElement.lang = newLocale;
 
-      // Trigger Google Translate on the entire page
-      if (typeof window !== 'undefined') {
+      // Trigger Google Translate on the entire page unless skipped by native-translated views
+      if (!options?.skipGoogleTranslate && typeof window !== 'undefined') {
         window.__applyGoogleTranslate?.(newLocale);
       }
     } catch {
