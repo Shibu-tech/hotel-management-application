@@ -11,13 +11,13 @@ import {
   LogOut,
   Moon,
   ShieldOff,
+  MoonStar,
   Sun,
   Sparkles,
   ListChecks,
   Bell,
   User,
   Compass,
-  Palette,
   type LucideIcon,
 } from 'lucide-react';
 import { HomeDashboard } from '@/components/guest/HomeDashboard';
@@ -27,11 +27,11 @@ import { ActivitySection } from '@/components/guest/ActivitySection';
 import { NotificationsHubSection } from '@/components/guest/NotificationsHubSection';
 import { ProfileSection } from '@/components/guest/ProfileSection';
 import { GuestInteractiveTour } from '@/components/guest/GuestInteractiveTour';
-import { GuestThemeSelectorModal } from '@/components/guest/GuestThemeSelectorModal';
 import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
 import { GuestSupportAssistant } from '@/components/guest/help/GuestSupportAssistant';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { GuestConfirm, GuestPill } from '@/components/guest/guestUi';
 import type { GuestTabId, GuestMainSection } from '@/components/guest/types';
@@ -93,7 +93,7 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
+  const { state, setTheme, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
@@ -222,7 +222,6 @@ export function GuestPortalPreview({
   const [subtab, setSubtab] = useState<string | undefined>(undefined);
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
-  const [themeSelectorOpen, setThemeSelectorOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const stay = (state.frontDesk?.stays ?? []).find((st) => st.room === room && st.status === 'in_house');
@@ -248,6 +247,24 @@ export function GuestPortalPreview({
     ? sessionState === 'active' && !roomMismatch && Boolean(activeSession) && !localRevoked
     : Boolean(guest) && token === 'demo-token' && !localRevoked;
   const isLight = state.theme === 'light';
+
+  // Top-bar Do Not Disturb quick toggle (mobile). Same backend-synced state as Services -> Do Not Disturb,
+  // so Front Desk's Rooms > DND list updates too.
+  const headerDnd = useGuestDndSync(room, undefined, { enabled: isAuthenticatedGuestRoute && valid });
+  const [dndToast, setDndToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!dndToast) return;
+    const id = window.setTimeout(() => setDndToast(null), 2500);
+    return () => window.clearTimeout(id);
+  }, [dndToast]);
+
+  async function handleHeaderDndToggle() {
+    const next = !headerDnd.isDndActive;
+    const ok = await headerDnd.setDnd(next);
+    setDndToast(
+      ok ? (next ? 'Do Not Disturb is on' : 'Do Not Disturb is off') : 'Could not update Do Not Disturb. Please try again.',
+    );
+  }
 
   // Listen for custom open-guest-tour event
   useEffect(() => {
@@ -516,15 +533,22 @@ export function GuestPortalPreview({
               <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
 
-                {/* Theme Experience Selector Button */}
+                {/* Do Not Disturb quick toggle: minimal moon symbol, mobile only */}
                 <button
                   type="button"
-                  onClick={() => setThemeSelectorOpen(true)}
-                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all guest-theme-btn"
-                  title="Choose Experience Theme"
+                  onClick={() => void handleHeaderDndToggle()}
+                  disabled={headerDnd.isUpdating}
+                  aria-pressed={headerDnd.isDndActive}
+                  aria-label={headerDnd.isDndActive ? 'Turn off Do Not Disturb' : 'Turn on Do Not Disturb'}
+                  title={headerDnd.isDndActive ? 'Do Not Disturb is on. Tap to turn off' : 'Do Not Disturb is off. Tap to turn on'}
+                  className={cn(
+                    'guest-chip-btn md:hidden grid h-8 w-8 place-items-center rounded-full transition-colors disabled:opacity-60',
+                    headerDnd.isDndActive
+                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-400'
+                      : 'text-mist-400 hover:border-amber-400/40 hover:text-amber-300',
+                  )}
                 >
-                  <Palette className="h-4 w-4 text-amber-400" />
-                  <span className="hidden sm:inline">Theme</span>
+                  <MoonStar className={cn('h-4 w-4', headerDnd.isDndActive && 'fill-rose-400/30')} aria-hidden />
                 </button>
 
                 {/* Take Tour Button */}
@@ -559,6 +583,15 @@ export function GuestPortalPreview({
                 </button>
               </div>
             </header>
+
+            {dndToast && (
+              <div
+                role="status"
+                className="pointer-events-none absolute left-1/2 top-16 z-50 -translate-x-1/2 rounded-full border border-white/10 bg-ink-950/90 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg"
+              >
+                {dndToast}
+              </div>
+            )}
 
             {/* MAIN CONTENT AREA */}
             <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
@@ -660,16 +693,6 @@ export function GuestPortalPreview({
             isLight={isLight}
           />
         )}
-
-        {/* THEME SELECTION EXPERIENCE MODAL */}
-        <GuestThemeSelectorModal
-          isOpen={themeSelectorOpen}
-          onClose={() => setThemeSelectorOpen(false)}
-          currentTheme={guestThemeOption}
-          onSelectTheme={(theme) => {
-            setGuestThemeOption(theme);
-          }}
-        />
 
         {/* Sheets and dialogs render here */}
         <div id="guest-overlay-root" />
