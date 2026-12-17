@@ -39,8 +39,7 @@ describe('1. Quick Access Feature Flag & Live Rollout Kill-Switch', () => {
 
   it('authApi.ts checks NEXT_PUBLIC_DEV_QUICK_ACCESS kill-switch and never stores tokens in localStorage', () => {
     const authApiSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/authApi.ts'), 'utf8');
-    assert.match(authApiSrc, /NEXT_PUBLIC_DEV_QUICK_ACCESS/);
-    assert.match(authApiSrc, /NODE_ENV !== ['"]production['"]/);
+    assert.match(authApiSrc, /return process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS !== ['"]false['"];/);
     assert.match(authApiSrc, /credentials:\s*['"]include['"]/);
     assert.match(authApiSrc, /X-XSRF-TOKEN/);
     assert.doesNotMatch(authApiSrc, /localStorage\.(getItem|setItem|removeItem|clear)/);
@@ -66,8 +65,9 @@ describe('2. Login Page Security, Autofill & No Offline Auth Bypass', () => {
     assert.doesNotMatch(loginSrc, /handleOfflineFallback/);
     assert.doesNotMatch(loginSrc, /localStorage\.setItem\(['"]authToken/);
     assert.doesNotMatch(loginSrc, /cleanEmail\.includes\(['"]admin['"]\)/);
-    assert.match(loginSrc, /process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'/);
-    assert.match(loginSrc, /NODE_ENV === 'production'/);
+    assert.match(loginSrc, /process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'\s*\n?\s*\?\s*\[\]/);
+    assert.match(loginSrc, /'mb-6 text-center'/);
+    assert.match(loginSrc, /\{devQuickAccessEnabled && \(\s*\n?\s*<div className="flex flex-col/);
   });
 
   it('DEV QUICK ACCESS autofills email & password ONLY and never auto-submits', () => {
@@ -635,7 +635,7 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.match(modalSrc, /Price \/ Night/);
   });
 
-  it('StaysPanel selects room type then vacant room, enforces ID, Early Check-In folio fee, 10-digit Indian phone & removes QR Portal Active badge', () => {
+  it('StaysPanel selects room type then vacant room, enforces ID, removes Early Check-In toggle, recalculates folio on check-in, & enforces 10-digit Indian phone', () => {
     const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
     const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
     const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
@@ -650,8 +650,9 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.doesNotMatch(staysSrc, /QR Portal Active/);
     assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
     assert.match(staysSrc, /folioBalance:\s*roomChargeForNights/);
+    assert.doesNotMatch(staysSrc, /Early Check-In/);
     assert.match(fdSrc, /Room Tariff/);
-    assert.match(fdSrc, /Early Check-In Fee/);
+    assert.match(fdSrc, /actualCheckInDate = realTodayIso\(\)/);
     assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
     assert.match(storeSrc, /be-folio-/);
     assert.match(roomsSrc, /canManageInventory = false/);
@@ -708,7 +709,7 @@ describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hote
 
     assert.match(staysSrc, /f === 'departures'\)\s*return st\.status === 'checked_out'/);
     assert.match(staysSrc, /function EditContactDialog\(/);
-    assert.match(staysSrc, /updateHotelStayContact\(/);
+    assert.match(staysSrc, /updateStayProfile\(/);
     assert.match(staysSrc, /function MoveDialog[\s\S]*?fetchHotelRoomTypes\(currentHotelSlug\)/);
     assert.match(staysSrc, /toTypeTag:\s*roomTypeTag/);
     assert.match(fdSrc, /export function updateStayContact\(/);

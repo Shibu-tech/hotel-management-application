@@ -129,6 +129,28 @@ export function FrontDeskConsole({
   const [localZoomed, setLocalZoomed] = useState(false);
   const isZoomed = controlledZoomed ?? localZoomed;
   const handleToggleZoom = onToggleZoom ?? (() => setLocalZoomed((z) => !z));
+
+  // YouTube-style zoom shortcut: "F" zooms in to full screen, "Esc" zooms back out.
+  // Ignored while the person is typing in a field so it never hijacks normal text entry.
+  useEffect(() => {
+    function onZoomShortcut(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isTyping =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable);
+      if (isTyping) return;
+
+      if (!isZoomed && (e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handleToggleZoom();
+      } else if (isZoomed && e.key === 'Escape') {
+        e.preventDefault();
+        handleToggleZoom();
+      }
+    }
+    window.addEventListener('keydown', onZoomShortcut);
+    return () => window.removeEventListener('keydown', onZoomShortcut);
+  }, [isZoomed, handleToggleZoom]);
   const [tab, setTab] = useState<TabId>('stays');
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');

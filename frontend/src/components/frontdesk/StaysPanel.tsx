@@ -54,7 +54,6 @@ import {
   checkOut,
   checkoutBlockers,
   confirmFolioLinesPayment,
-  decideEarlyCheckIn,
   effectiveTodayIso,
   inr,
   manualVerifyId,
@@ -63,12 +62,13 @@ import {
   realTodayIso,
   resolveStayFolioLines,
   stayBalance,
+  updateStayProfile,
   updateStayContact,
   validateStayContact,
   type StayCategory,
 } from '@/lib/frontDesk';
 import { addDays, DEMO_TODAY, fmtDay, formatCompactStayRange, nightsBetween, parseDemoDay } from '@/lib/bookings';
-import { EARLY_CHECKIN_FEE, ROOM_TYPES, roomByNo, roomTypeById } from '@/lib/hotelCatalog';
+import { ROOM_TYPES, roomByNo, roomTypeById } from '@/lib/hotelCatalog';
 import { useDemo } from '@/lib/store';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
 import { fetchHotelRoomTypes, type RoomTypeDto } from '@/lib/hotelRoomTypesApi';
@@ -328,6 +328,9 @@ export function StaysPanel({
       {dialog?.kind === 'editContact' && dialogStay && (
         <EditContactDialog
           stay={dialogStay}
+          idTypes={idTypes}
+          onIdTypesChange={setIdTypes}
+          onRefreshIdTypes={refreshIdTypes}
           onClose={() => setDialog(null)}
         />
       )}
@@ -335,6 +338,7 @@ export function StaysPanel({
         <StayDetailDialog
           stay={dialogStay}
           onClose={() => setDialog(null)}
+          onEdit={() => setDialog({ kind: 'editContact', stayId: dialogStay.id })}
           onOpenFolio={() => setDialog({ kind: 'checkout', stayId: dialogStay.id })}
         />
       )}
@@ -392,9 +396,7 @@ function StayRow({
   const arriving = stay.status === 'expected';
   const blocker = arriving ? checkInBlocker(state, stay) : null;
   const hint = checkInHint(stay, room, blocker);
-  const roomReady = Boolean(room && room.readiness === 'ready' && !room.occupied);
   const balance = stayBalance(state, stay);
-  const early = stay.earlyCheckIn && stay.earlyCheckIn.status !== 'declined' ? stay.earlyCheckIn : undefined;
   const verified = idIsVerified(stay);
 
   async function handleCheckInClick() {
@@ -402,6 +404,10 @@ function StayRow({
     setCheckingIn(true);
     try {
       if (currentHotelSlug) {
+        const actualCheckIn = realTodayIso();
+        const revisedNights = stay.departureDate && stay.departureDate > actualCheckIn
+          ? Math.max(1, nightsBetween(actualCheckIn, stay.departureDate))
+          : stay.nights;
         if (!stay.guestEmail && !stay.guestPhone) {
           await checkInHotelStay(currentHotelSlug, stay.room);
         } else {
@@ -414,12 +420,14 @@ function StayRow({
             guestEmail: stay.guestEmail,
             guestPhone: stay.guestPhone,
             category: 'in_house',
+            checkInDate: fmtDay(actualCheckIn),
+            checkOutDate: stay.departureDate ? fmtDay(stay.departureDate) : undefined,
+            nights: revisedNights,
+            duration: `${revisedNights} Night${revisedNights === 1 ? '' : 's'} · 1 Guest`,
             bookingRef: stay.bookingRef,
             vip: Boolean(stay.vip),
             idDocType: stay.idDocType,
             idDocNumber: stay.idDocNumber,
-            earlyCheckIn: Boolean(stay.earlyCheckIn),
-            earlyCheckInFee: stay.earlyCheckIn?.fee,
           });
         }
       }
@@ -494,9 +502,6 @@ function StayRow({
                   {verified ? `ID Verified${stay.idDocType ? ` · ${stay.idDocType}` : ''}` : 'ID Check Needed'}
                 </Badge>
                 {room && <RoomReadinessTag room={room} onMarkReady={() => fdAction((s) => markRoomReady(s, room.no))} />}
-                {early && (
-                  <Badge tone="info">Early check-in · {inr(early.fee)}</Badge>
-                )}
               </>
             )}
             {stay.status === 'in_house' && (
@@ -515,29 +520,10 @@ function StayRow({
         <div className="flex flex-wrap items-start gap-2 lg:justify-end">
           {arriving && (
             <>
-              <Button size="sm" variant="ghost" iconLeft={Pencil} onClick={() => onDialog('editContact')}>
-                Edit contact
-              </Button>
               {!verified && (
                 <Button size="sm" variant="ghost" iconLeft={ShieldCheck} onClick={() => onDialog('verify')}>
                   Verify ID
                 </Button>
-              )}
-              {early?.status === 'pending' && (
-                <>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={!roomReady}
-                    title={roomReady ? undefined : `Room ${stay.room} must be Ready before early check-in can be approved`}
-                    onClick={() => fdAction((s) => decideEarlyCheckIn(s, stay.id, true))}
-                  >
-                    Approve early · {inr(early.fee)}
-                  </Button>
-                  <Button size="sm" variant="subtle" onClick={() => fdAction((s) => decideEarlyCheckIn(s, stay.id, false))}>
-                    Decline early
-                  </Button>
-                </>
               )}
               <div className="flex flex-col items-end gap-1">
                 <Button
@@ -556,9 +542,6 @@ function StayRow({
           )}
           {stay.status === 'in_house' && (
             <>
-              <Button size="sm" variant="ghost" iconLeft={Pencil} onClick={() => onDialog('editContact')}>
-                Edit contact
-              </Button>
               <Button size="sm" variant="ghost" iconLeft={ArrowRightLeft} onClick={() => onDialog('move')}>
                 Move room
               </Button>
@@ -1125,8 +1108,6 @@ function AddStayDialog({
   const [typeTag, setTypeTag] = useState('');
   const [room, setRoom] = useState('');
   const [category, setCategory] = useState<StayCategory>('in_house');
-  const [roomStatus, setRoomStatus] = useState<'ready' | 'inspection_pending'>('ready');
-  const [earlyCheckIn, setEarlyCheckIn] = useState(false);
   const [vip, setVip] = useState(false);
   const [showVipModal, setShowVipModal] = useState(false);
   const [tried, setTried] = useState(false);
@@ -1151,13 +1132,13 @@ function AddStayDialog({
   const roomType = activeType?.name ?? '';
   const roomsForType = typed ? eligible.filter((r) => tagByRoom.get(r.no) === (activeType?.tag ?? '').toUpperCase()) : eligible;
   const activeRoom = roomsForType.some((r) => r.no === room) ? room : (roomsForType[0]?.no ?? '');
-  const dateRangeOk = Boolean(checkInDate && checkOutDate && checkOutDate > checkInDate);
-  const stayNights = dateRangeOk ? Math.max(1, nightsBetween(checkInDate, checkOutDate)) : 1;
+  const effectiveCheckInDate = category === 'in_house' ? realTodayIso() : checkInDate;
+  const dateRangeOk = Boolean(effectiveCheckInDate && checkOutDate && checkOutDate > effectiveCheckInDate);
+  const stayNights = dateRangeOk ? Math.max(1, nightsBetween(effectiveCheckInDate, checkOutDate)) : 1;
   const price = typed ? (activeType?.price ?? 0) : 0;
   const priceMissing = typed && price <= 0;
   const roomChargeForNights = price * stayNights;
-  const earlyFeeAmount = earlyCheckIn ? EARLY_CHECKIN_FEE : 0;
-  const totalRoomFolioCharge = roomChargeForNights + earlyFeeAmount;
+  const totalRoomFolioCharge = roomChargeForNights;
 
   const isArriving = category === 'arriving';
   const guestOk = guest.trim().length >= 2;
@@ -1185,17 +1166,15 @@ function AddStayDialog({
           guestName: guest.trim(),
           guestEmail: contactValidation.email,
           guestPhone: contactValidation.phone,
-          checkInDate: fmtDay(checkInDate),
+          checkInDate: fmtDay(effectiveCheckInDate),
           checkOutDate: fmtDay(checkOutDate),
           duration: `${stayNights} Night${stayNights === 1 ? '' : 's'} · 1 Guest`,
           nights: stayNights,
           category,
-          readiness: category === 'arriving' ? roomStatus : 'ready',
+          readiness: 'ready',
           vip,
           idDocType: activeIdTypeName || undefined,
           idDocNumber: idNumberTrimmed || undefined,
-          earlyCheckIn,
-          earlyCheckInFee: earlyCheckIn ? EARLY_CHECKIN_FEE : undefined,
         })) as { bookingRef?: string } | null;
         backendBookingRef = synced?.bookingRef ?? undefined;
       }
@@ -1208,14 +1187,14 @@ function AddStayDialog({
           bookingRef: backendBookingRef,
           room: activeRoom,
           roomType,
-          arrivalDate: checkInDate,
+          arrivalDate: effectiveCheckInDate,
           departureDate: checkOutDate,
           nights: stayNights,
           category,
-          roomStatus,
+          roomStatus: 'ready',
           idDocType: activeIdTypeName || undefined,
           idDocNumber: idNumberTrimmed || undefined,
-          earlyCheckIn,
+          earlyCheckIn: false,
           folioBalance: roomChargeForNights,
           vip,
         }),
@@ -1262,10 +1241,9 @@ function AddStayDialog({
           checkInDate,
           checkOutDate,
           category,
-          roomStatus,
+          roomStatus: 'ready',
           idDocType: activeIdTypeName,
           idDocNumber,
-          earlyCheckIn,
         }}
         verifiedByLabel="Front Desk"
         idTypes={idTypes}
@@ -1406,11 +1384,14 @@ function AddStayDialog({
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <FieldLabel htmlFor="add-checkin-date">Check-In Date *</FieldLabel>
+                <FieldLabel htmlFor="add-checkin-date">
+                  {isArriving ? 'Scheduled Check-In Date *' : 'Check-In Date (Today) *'}
+                </FieldLabel>
                 <input
                   id="add-checkin-date"
                   type="date"
-                  value={checkInDate}
+                  value={effectiveCheckInDate}
+                  disabled={!isArriving}
                   onChange={(e) => {
                     const nextIn = e.target.value;
                     setCheckInDate(nextIn);
@@ -1418,7 +1399,7 @@ function AddStayDialog({
                       setCheckOutDate(addDays(nextIn, 1));
                     }
                   }}
-                  className="field w-full"
+                  className={cn('field w-full', !isArriving && 'opacity-70 cursor-not-allowed')}
                   aria-invalid={tried && !dateRangeOk}
                 />
               </div>
@@ -1428,7 +1409,7 @@ function AddStayDialog({
                   id="add-checkout-date"
                   type="date"
                   value={checkOutDate}
-                  min={checkInDate ? addDays(checkInDate, 1) : undefined}
+                  min={effectiveCheckInDate ? addDays(effectiveCheckInDate, 1) : undefined}
                   onChange={(e) => setCheckOutDate(e.target.value)}
                   className="field w-full"
                   aria-invalid={tried && !dateRangeOk}
@@ -1446,7 +1427,17 @@ function AddStayDialog({
             <FieldLabel>Stay category</FieldLabel>
             <Seg
               value={category}
-              onChange={(id) => setCategory(id as StayCategory)}
+              onChange={(id) => {
+                const nextCat = id as StayCategory;
+                setCategory(nextCat);
+                if (nextCat === 'in_house') {
+                  const today = realTodayIso();
+                  setCheckInDate(today);
+                  if (!checkOutDate || checkOutDate <= today) {
+                    setCheckOutDate(addDays(today, 1));
+                  }
+                }
+              }}
               options={[
                 { id: 'arriving', label: 'Arriving' },
                 { id: 'in_house', label: 'Arrived' },
@@ -1510,20 +1501,6 @@ function AddStayDialog({
             )}
           </div>
 
-          {isArriving && (
-            <div>
-              <FieldLabel>Initial room status</FieldLabel>
-              <Seg
-                value={roomStatus}
-                onChange={(id) => setRoomStatus(id as typeof roomStatus)}
-                options={[
-                  { id: 'ready', label: 'Ready' },
-                  { id: 'inspection_pending', label: 'Awaiting Inspection' },
-                ]}
-              />
-            </div>
-          )}
-
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <FieldLabel>Room charge (added to folio)</FieldLabel>
@@ -1533,21 +1510,12 @@ function AddStayDialog({
                 </span>
                 <span className="text-[11px] text-mist-400">
                   {price > 0
-                    ? `${inr(price)} × ${stayNights} night${stayNights === 1 ? '' : 's'}${earlyCheckIn ? ` + ${inr(EARLY_CHECKIN_FEE)} early` : ''}`
+                    ? `${inr(price)} × ${stayNights} night${stayNights === 1 ? '' : 's'}`
                     : 'fixed by room type'}
                 </span>
               </div>
             </div>
             <div className="flex flex-col justify-end gap-2.5 pb-1">
-              <label className="flex cursor-pointer items-center gap-2.5 text-xs text-mist-200">
-                <input
-                  type="checkbox"
-                  checked={earlyCheckIn}
-                  onChange={(e) => setEarlyCheckIn(e.target.checked)}
-                  className="h-4 w-4"
-                />
-                <span>Early Check-In (+{inr(EARLY_CHECKIN_FEE)} added to folio)</span>
-              </label>
               <label className="flex cursor-pointer items-center gap-2.5 text-xs text-mist-200">
                 <input
                   type="checkbox"
@@ -1839,10 +1807,12 @@ export function CheckoutDialog({
 function StayDetailDialog({
   stay,
   onClose,
+  onEdit,
   onOpenFolio,
 }: {
   stay: StayRecord;
   onClose: () => void;
+  onEdit: () => void;
   onOpenFolio: () => void;
 }) {
   const { state } = useDemo();
@@ -1863,6 +1833,14 @@ function StayDetailDialog({
   const statusLabel =
     stay.status === 'expected' ? 'Arriving' : stay.status === 'in_house' ? 'Checked-In' : 'Checked out';
 
+  // Folio breakdown: split the night-wise room tariff line from every other add-on / service charge,
+  // so Guest Detail shows "Rate × Nights = Room Total" instead of a single lump figure.
+  const tariffLine = lines.find((l) => /room tariff/i.test(l.label));
+  const addOnLines = lines.filter((l) => l !== tariffLine);
+  const nights = Math.max(1, stay.nights || 1);
+  const nightlyRate = tariffLine ? Math.round((tariffLine.amount / nights) * 100) / 100 : undefined;
+  const addOnsTotal = addOnLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
+
   return (
     <Modal
       title={stay.guest}
@@ -1872,6 +1850,7 @@ function StayDetailDialog({
           <Button variant="subtle" onClick={onClose}>
             Close
           </Button>
+          {stay.status !== 'checked_out' && <Button variant="subtle" iconLeft={Pencil} onClick={onEdit}>Edit</Button>}
           <Button variant="accent" iconLeft={Receipt} onClick={onOpenFolio}>
             Folio
           </Button>
@@ -1908,7 +1887,7 @@ function StayDetailDialog({
               {email}
             </dd>
           </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 col-span-2">
             <dt className="text-mist-400">ID Document</dt>
             <dd className="mt-0.5 font-semibold text-white">
               {stay.idDocType
@@ -1916,23 +1895,64 @@ function StayDetailDialog({
                 : 'Not submitted'}
             </dd>
           </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
-            <dt className="text-mist-400">Folio Balance</dt>
-            <dd className={cn('mt-0.5 font-semibold tabular-nums', balance > 0 ? 'text-amber-300' : 'text-emerald-300')}>
-              {totalCharges > 0 ? `${inr(balance)} due of ${inr(totalCharges)}` : '—'}
-            </dd>
-          </div>
         </dl>
+
+        {/* Folio Breakdown: Rate × Nights, add-on services, and a highlighted Grand Total */}
+        <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-2">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400">Folio Breakdown</p>
+          {tariffLine ? (
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span className="text-mist-300">
+                Room Rate {nightlyRate !== undefined ? inr(nightlyRate) : '—'} × {nights} Night{nights === 1 ? '' : 's'}
+              </span>
+              <span className="font-semibold tabular-nums text-white">{inr(tariffLine.amount)}</span>
+            </div>
+          ) : (
+            <p className="text-xs text-mist-400">No room tariff posted to this folio yet.</p>
+          )}
+          {addOnLines.length > 0 && (
+            <div className="space-y-1 border-t border-white/10 pt-2">
+              {addOnLines.map((l) => (
+                <div key={l.id} className="flex items-center justify-between gap-3 text-xs">
+                  <span className="min-w-0 truncate text-mist-300">{l.label}</span>
+                  <span className="shrink-0 font-medium tabular-nums text-white">{inr(l.amount)}</span>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-3 text-[11px] text-mist-400">
+                <span>Add-ons Subtotal</span>
+                <span className="font-semibold tabular-nums">{inr(addOnsTotal)}</span>
+              </div>
+            </div>
+          )}
+          <p className="text-[11px] text-mist-500">Taxes: not configured for this hotel.</p>
+          <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-2">
+            <span className="text-xs font-bold text-white">Grand Total</span>
+            <span className="text-sm font-bold tabular-nums text-amber-300">{inr(totalCharges)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3 text-xs">
+            <span className="text-mist-400">Balance Due</span>
+            <span className={cn('font-semibold tabular-nums', balance > 0 ? 'text-amber-300' : 'text-emerald-300')}>
+              {inr(balance)}
+            </span>
+          </div>
+        </div>
       </div>
     </Modal>
   );
 }
 
-function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () => void }) {
+function EditContactDialog({ stay, idTypes, onIdTypesChange, onRefreshIdTypes, onClose }: {
+  stay: StayRecord; idTypes: GuestIdTypeDto[]; onIdTypesChange: (next: GuestIdTypeDto[]) => void; onRefreshIdTypes: () => Promise<void>; onClose: () => void;
+}) {
   const { state, fdAction, currentHotelSlug } = useDemo();
   const customRoom = (state.customRooms ?? []).find((cr) => cr.no === stay.room);
   const initialPhone = stay.guestPhone || customRoom?.guestPhone || '';
   const initialEmail = stay.guestEmail || customRoom?.guestEmail || '';
+  const [guestName, setGuestName] = useState(stay.guest);
+  const [checkInDate, setCheckInDate] = useState(stay.arrivalDate || realTodayIso());
+  const [checkOutDate, setCheckOutDate] = useState(stay.departureDate || addDays(realTodayIso(), 1));
+  const [idDocType, setIdDocType] = useState(stay.idDocType || '');
+  const [idDocNumber, setIdDocNumber] = useState(stay.idDocNumber || '');
   const [guestPhone, setGuestPhone] = useState(initialPhone);
   const [guestEmail, setGuestEmail] = useState(initialEmail);
   const [tried, setTried] = useState(false);
@@ -1944,24 +1964,37 @@ function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () =>
     setGuestEmail(initialEmail);
   }, [stay.id, initialPhone, initialEmail]);
 
+  useEffect(() => { void onRefreshIdTypes(); }, [stay.id]);
+
   const contactValidation = validateStayContact(guestEmail, guestPhone);
   const contactOk = !contactValidation.error;
 
   async function save() {
     setTried(true);
     setError(null);
-    if (!contactOk || busy) return;
+    if (!contactOk || !guestName.trim() || !checkInDate || !checkOutDate || checkOutDate <= checkInDate || busy) return;
     setBusy(true);
     try {
       if (currentHotelSlug) {
-        await updateHotelStayContact(currentHotelSlug, stay.room, {
-          guestEmail: contactValidation.email,
-          guestPhone: contactValidation.phone,
+        const nights = Math.max(1, nightsBetween(checkInDate, checkOutDate));
+        if (idDocType && !idTypes.some((item) => item.name === idDocType)) {
+          throw new Error('That ID type is no longer available for this hotel. Refresh and choose an available type.');
+        }
+        await syncHotelStay(currentHotelSlug, {
+          roomNumber: stay.room, guestName: guestName.trim(), guestEmail: contactValidation.email,
+          guestPhone: contactValidation.phone, typeFull: stay.roomType,
+          category: stay.status === 'expected' ? 'arriving' : 'in_house',
+          checkInDate: fmtDay(checkInDate), checkOutDate: fmtDay(checkOutDate), nights,
+          duration: `${nights} Night${nights === 1 ? '' : 's'} · 1 Guest`, bookingRef: stay.bookingRef,
+          vip: Boolean(stay.vip), idDocType: idDocType || undefined, idDocNumber: idDocNumber || undefined,
         });
       }
-      const err = fdAction((s) =>
-        updateStayContact(s, stay.id, contactValidation.email, contactValidation.phone),
-      );
+      const tariffLine = stay.charges?.find((line) => /room tariff/i.test(line.label));
+      const nightlyRate = tariffLine && stay.nights > 0 ? tariffLine.amount / stay.nights : undefined;
+      const err = fdAction((s) => updateStayProfile(s, stay.id, {
+        guest: guestName, guestEmail: contactValidation.email, guestPhone: contactValidation.phone,
+        arrivalDate: checkInDate, departureDate: checkOutDate, idDocType, idDocNumber, nightlyRate,
+      }));
       if (err) setError(err);
       else onClose();
     } catch (err: unknown) {
@@ -1973,7 +2006,7 @@ function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () =>
 
   return (
     <Modal
-      title={`Edit Contact · ${stay.guest}`}
+      title={`Edit Stay · ${stay.guest}`}
       onClose={onClose}
       footer={
         <>
@@ -1981,13 +2014,16 @@ function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () =>
             Cancel
           </Button>
           <Button variant="accent" iconLeft={CircleCheck} onClick={save} disabled={busy}>
-            {busy ? 'Saving...' : 'Save contact'}
+            {busy ? 'Saving...' : 'Save changes'}
           </Button>
         </>
       }
     >
       <div className="space-y-4 text-sm">
         <div className="grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2"><FieldLabel htmlFor="edit-guest-name">Guest name</FieldLabel><input id="edit-guest-name" value={guestName} onChange={(e) => setGuestName(e.target.value)} className="field w-full" /></div>
+          <div><FieldLabel htmlFor="edit-checkin">Check-in date</FieldLabel><input id="edit-checkin" type="date" value={checkInDate} onChange={(e) => setCheckInDate(e.target.value)} className="field w-full" /></div>
+          <div><FieldLabel htmlFor="edit-checkout">Check-out date</FieldLabel><input id="edit-checkout" type="date" value={checkOutDate} min={addDays(checkInDate, 1)} onChange={(e) => setCheckOutDate(e.target.value)} className="field w-full" /></div>
           <div>
             <FieldLabel htmlFor="edit-phone">Phone number</FieldLabel>
             <input
@@ -2012,12 +2048,25 @@ function EditContactDialog({ stay, onClose }: { stay: StayRecord; onClose: () =>
               aria-invalid={tried && !contactOk}
             />
           </div>
+          <div>
+            <IdTypeSelector
+              idPrefix="edit"
+              hotelSlug={currentHotelSlug}
+              idTypes={idTypes}
+              selectedName={idDocType}
+              onSelectName={setIdDocType}
+              onIdTypesChange={onIdTypesChange}
+              onError={setError}
+            />
+          </div>
+          <div><FieldLabel htmlFor="edit-id-number">ID document number</FieldLabel><input id="edit-id-number" value={idDocNumber} onChange={(e) => setIdDocNumber(e.target.value)} className="field w-full" /></div>
         </div>
         {tried && contactValidation.error && (
           <p role="alert" className="text-xs text-rose-400">
             {contactValidation.error}
           </p>
         )}
+        {tried && (!guestName.trim() || !checkInDate || !checkOutDate || checkOutDate <= checkInDate) && <p role="alert" className="text-xs text-rose-400">Enter a guest name and valid check-in/check-out dates.</p>}
         {error && (
           <p role="alert" className="text-xs text-rose-400">
             {error}

@@ -89,12 +89,11 @@ const DEFAULT_PUBLIC_HOTELS: HotelOption[] = [
 
 /**
  * Baseline autofill entries for testing/demo Quick Access panel.
- * Enabled for local testing and explicitly opt-in only on production builds.
+ * Stripped when NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false' (for live hotel rollout).
  * Strictly populates email & password inputs — NEVER bypasses backend BCrypt/JWT authentication.
  */
 const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
-  process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false' ||
-  (process.env.NODE_ENV === 'production' && process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS !== 'true')
+  process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'
     ? []
     : [
       {
@@ -690,7 +689,13 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       {/* Main Content */}
       <main className="relative z-10 flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 flex flex-col justify-center">
         {/* Title & Minimal Top Hotel Selector Toggle */}
-        <div className="mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div
+          className={
+            devQuickAccessEnabled
+              ? 'mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4'
+              : 'mb-6 text-center'
+          }
+        >
           <div>
             <h1
               className={`text-3xl sm:text-4xl font-serif font-bold tracking-tight ${isLight ? 'text-slate-900' : 'text-white'
@@ -700,41 +705,43 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             </h1>
           </div>
 
-          {/* Minimal Hotel Property Toggle Bar (Always visible, reflects newly added hotels) */}
-          <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase text-amber-500">
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Hotel</span>
+          {/* Minimal Hotel Property Toggle Bar (Only shown when Quick Access is enabled) */}
+          {devQuickAccessEnabled && (
+            <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase text-amber-500">
+                <Building2 className="w-3.5 h-3.5" />
+                <span>Hotel</span>
+              </div>
+              <div
+                className={`flex flex-wrap items-center gap-1 p-1 rounded-2xl border backdrop-blur-md transition-all shadow-xs ${isLight ? 'bg-white border-slate-200/90' : 'bg-[#0c1424]/90 border-white/10'
+                  }`}
+              >
+                {availableHotels.map((hotel) => {
+                  const isSelected = selectedHotelSlug === hotel.slug;
+                  return (
+                    <button
+                      key={hotel.slug}
+                      type="button"
+                      onClick={() => {
+                        setSelectedHotelSlug(hotel.slug);
+                        setSelectedQuickId(null);
+                      }}
+                      aria-pressed={isSelected}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${isSelected
+                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-xs'
+                          : isLight
+                            ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                            : 'text-slate-400 hover:text-white hover:bg-white/5'
+                        }`}
+                    >
+                      <span>{hotel.name}</span>
+                      {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div
-              className={`flex flex-wrap items-center gap-1 p-1 rounded-2xl border backdrop-blur-md transition-all shadow-xs ${isLight ? 'bg-white border-slate-200/90' : 'bg-[#0c1424]/90 border-white/10'
-                }`}
-            >
-              {availableHotels.map((hotel) => {
-                const isSelected = selectedHotelSlug === hotel.slug;
-                return (
-                  <button
-                    key={hotel.slug}
-                    type="button"
-                    onClick={() => {
-                      setSelectedHotelSlug(hotel.slug);
-                      setSelectedQuickId(null);
-                    }}
-                    aria-pressed={isSelected}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${isSelected
-                        ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-xs'
-                        : isLight
-                          ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                          : 'text-slate-400 hover:text-white hover:bg-white/5'
-                      }`}
-                  >
-                    <span>{hotel.name}</span>
-                    {isSelected && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Grid Layout */}
