@@ -129,6 +129,14 @@ public class FrontDeskRequestController {
         return ResponseEntity.noContent().build();
     }
 
+    @GetMapping("/hotels/{slug}/front-desk-requests/routing-staff")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<List<RoutingStaffDto>> getRoutingStaff(
+            @PathVariable String slug,
+            @RequestParam(required = false) String department) {
+        return ResponseEntity.ok(frontDeskRequestService.listRoutingStaff(slug, department));
+    }
+
     @GetMapping("/hotels/{slug}/front-desk-requests")
     @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
     public ResponseEntity<List<RequestDto>> getHotelFrontDeskRequests(@PathVariable String slug) {

@@ -136,6 +136,14 @@ public final class FrontDeskRequestDtos {
             String text
     ) {}
 
+    public record RoutingStaffDto(
+            Long id,
+            String fullName,
+            String employeeCode,
+            String role,
+            String departmentName
+    ) {}
+
     public record StaffActionInput(
             @NotBlank(message = "Action is required.")
             String action,
@@ -145,6 +153,8 @@ public final class FrontDeskRequestDtos {
 
             @Size(max = 100)
             String routedTo,
+
+            Long assigneeId,
 
             @Size(max = 120)
             String assigneeName,
@@ -157,5 +167,16 @@ public final class FrontDeskRequestDtos {
 
             @Size(max = 2000)
             String replyText
-    ) {}
+    ) {
+        public StaffActionInput(
+                String action,
+                String note,
+                String routedTo,
+                String assigneeName,
+                String slaWindow,
+                String routingInstructions,
+                String replyText) {
+            this(action, note, routedTo, null, assigneeName, slaWindow, routingInstructions, replyText);
+        }
+    }
 }

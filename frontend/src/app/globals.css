@@ -1971,3 +1971,15 @@ html[data-theme='dark'][data-guest-theme='burgundy'] .guest-stage {
 :root[data-theme='dark'] .guest-stage[data-guest-theme-option='burgundy'] .guest-tile p.text-mist-400 {
   color: #D9B4BC !important;
 }
+@keyframes notification-sheet-in {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+
+.animate-slide-down {
+  animation: notification-sheet-in 200ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide-down { animation: none; }
+}
