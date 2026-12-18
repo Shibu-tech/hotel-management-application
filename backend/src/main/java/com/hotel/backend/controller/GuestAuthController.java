@@ -69,7 +69,7 @@ public class GuestAuthController {
         }
         String clientIp = resolveClientIp(httpRequest);
         GuestAuthService.GuestLoginResult result = guestAuthService.loginWithIdentifier(request, clientIp);
-        setGuestCookie(httpResponse, httpRequest, result.token());
+        setGuestCookie(httpResponse, httpRequest, result.token(), result.lifetimeMs());
         return ResponseEntity.ok(result.session());
     }
 
@@ -180,13 +180,15 @@ public class GuestAuthController {
         return null;
     }
 
-    private void setGuestCookie(HttpServletResponse response, HttpServletRequest request, String token) {
+    private void setGuestCookie(
+            HttpServletResponse response, HttpServletRequest request, String token, long maxAgeMs) {
+        long effectiveMaxAgeMs = maxAgeMs > 0 ? maxAgeMs : guestAuthService.getSessionLifetimeMs();
         ResponseCookie cookie = ResponseCookie.from(GUEST_COOKIE_NAME, token)
                 .httpOnly(true)
                 .secure(cookieSecure || request.isSecure())
                 .path("/")
                 .sameSite(cookieSameSite)
-                .maxAge(Duration.ofMillis(guestAuthService.getSessionLifetimeMs()))
+                .maxAge(Duration.ofMillis(effectiveMaxAgeMs))
                 .build();
         response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
