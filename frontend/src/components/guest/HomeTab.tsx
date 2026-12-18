@@ -12,13 +12,11 @@ import {
   Wrench,
   ShieldAlert,
   Edit3,
-  MoonStar,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
 import { guests } from '@/lib/mockData';
 import { useDemo } from '@/lib/store';
-import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { statusTone } from '@/lib/utils';
 import { GuestPill, GuestSectionHeader, GuestEmptyState, DeliveryTracker } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -35,14 +33,11 @@ export function HomeTab({ room, guestName, onNavigate }: GuestTabProps) {
   const { state, updateGuestPreferences } = useDemo();
   const guest = guests.find((g) => g.room === room);
   const prefs = state.guestPreferences?.[room];
-  const guestDnd = useGuestDndSync(room);
-  const isDndActive = guestDnd.isDndActive;
 
   const [isPrefsOpen, setIsPrefsOpen] = useState(false);
   const [allergiesText, setAllergiesText] = useState((prefs?.allergies ?? []).join(', '));
   const [dietaryText, setDietaryText] = useState((prefs?.dietaryRestrictions ?? []).join(', '));
   const [instructionsText, setInstructionsText] = useState(prefs?.personalInstructions ?? '');
-  const [dndVal, setDndVal] = useState(isDndActive);
 
   // Deduplicate items to prevent duplicate key errors across merged role queues
   const allItems = Object.values(state.items ?? {}).flat();
@@ -67,11 +62,7 @@ export function HomeTab({ room, guestName, onNavigate }: GuestTabProps) {
       allergies: allergiesText.split(',').map((s) => s.trim()).filter(Boolean),
       dietaryRestrictions: dietaryText.split(',').map((s) => s.trim()).filter(Boolean),
       personalInstructions: instructionsText.trim(),
-      dnd: dndVal,
     });
-    if (dndVal !== isDndActive || instructionsText.trim() !== guestDnd.instructions) {
-      await guestDnd.setDnd(dndVal, dndVal ? guestDnd.duration : 'Manual release', instructionsText.trim());
-    }
     setIsPrefsOpen(false);
   };
 
@@ -117,7 +108,6 @@ export function HomeTab({ room, guestName, onNavigate }: GuestTabProps) {
               setAllergiesText((prefs?.allergies ?? []).join(', '));
               setDietaryText((prefs?.dietaryRestrictions ?? []).join(', '));
               setInstructionsText(prefs?.personalInstructions ?? '');
-              setDndVal(isDndActive);
               setIsPrefsOpen(true);
             }}
             className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10 text-[11px] font-semibold text-mist-300 hover:text-white hover:bg-white/[0.05]"
@@ -144,12 +134,6 @@ export function HomeTab({ room, guestName, onNavigate }: GuestTabProps) {
           </div>
         </div>
 
-        {isDndActive && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs font-semibold">
-            <MoonStar className="h-3.5 w-3.5" />
-            <span>Do Not Disturb is currently active for your room</span>
-          </div>
-        )}
       </div>
 
       <div>
@@ -277,16 +261,6 @@ export function HomeTab({ room, guestName, onNavigate }: GuestTabProps) {
                   className="w-full px-3 py-2 rounded-xl border border-white/10 bg-ink-950 text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none"
                 />
               </div>
-
-              <label className="flex items-center gap-2 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={dndVal}
-                  onChange={(e) => setDndVal(e.target.checked)}
-                  className="rounded border-white/20 bg-ink-950 text-amber-400 focus:ring-0"
-                />
-                <span className="text-mist-200">Enable Do Not Disturb (DND)</span>
-              </label>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.08]">
                 <button

@@ -17,7 +17,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
 import { ApiError } from '@/lib/authApi';
-import { addDays, fmtDay, nightsBetween } from '@/lib/bookings';
+import { addDays, fmtDay, fmtLong, nightsBetween } from '@/lib/bookings';
 import {
   addStay,
   inr,
@@ -344,8 +344,8 @@ export function RegisterVipMemberModal({
           typeFull: roomType,
           category: category === 'arriving' ? 'arriving' : 'in_house',
           readiness: category === 'arriving' ? roomStatus : 'ready',
-          checkInDate: fmtDay(checkInDate),
-          checkOutDate: fmtDay(checkOutDate),
+          checkInDate: fmtLong(checkInDate),
+          checkOutDate: fmtLong(checkOutDate),
           duration: `${stayNights} Night${stayNights === 1 ? '' : 's'} · 1 Guest`,
           nights: stayNights,
           bookingRef: prefill?.bookingRef,

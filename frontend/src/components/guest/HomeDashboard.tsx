@@ -12,7 +12,6 @@ import {
   HeartHandshake,
   ListChecks,
   MessageSquare,
-  MoonStar,
   PackageSearch,
   Receipt,
   Sparkles,
@@ -30,7 +29,6 @@ import {
   PartyPopper,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { useI18n } from '@/lib/i18n';
@@ -114,7 +112,6 @@ export function HomeDashboard({
   const { t, formatMoney } = useI18n();
   const {
     state,
-    updateDndStatus,
     submitGuestMessageToFrontDesk,
     createGuestReminder,
   } = useDemo();
@@ -126,21 +123,14 @@ export function HomeDashboard({
   const frontDeskEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
   const remindersEnabled = isServiceEnabled('REMINDER');
   const lostFoundEnabled = isServiceEnabled('LOST_AND_FOUND');
-  const dndEnabled = isServiceEnabled('DND');
   const eventsEnabled = isServiceEnabled('EVENT_CELEBRATION');
 
-  const prefs = state.guestPreferences?.[room];
-  const guestDnd = useGuestDndSync(room, 'Until 12:00 PM Tomorrow', { enabled: dndEnabled });
-  const isDndActive = dndEnabled && guestDnd.isDndActive;
 
   // Front Desk Emergency Broadcast (Default active, dismissed upon guest acknowledgement)
   const { alert: emergencyAlert, isBroadcastActive, isAcknowledged, acknowledge } = useEmergencyBroadcast();
   const [alertDetailModalOpen, setAlertDetailModalOpen] = useState(false);
 
   // Interactive Quick Action Sheet states
-  const [dndSheetOpen, setDndSheetOpen] = useState(false);
-  const [dndDuration, setDndDuration] = useState('Until 12:00 PM Tomorrow');
-  const [dndNote, setDndNote] = useState('Please hold all room service and knock delivery');
 
   const [fdSheetOpen, setFdSheetOpen] = useState(false);
   const [fdSubject, setFdSubject] = useState('Luggage assistance request');
@@ -160,18 +150,6 @@ export function HomeDashboard({
   function showToast(msg: string) {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 4000);
-  }
-
-  async function handleToggleDnd(enable: boolean) {
-    const ok = await guestDnd.setDnd(
-      enable,
-      enable ? dndDuration : 'Manual release',
-      enable ? dndNote : undefined,
-    );
-    setDndSheetOpen(false);
-    if (ok) {
-      showToast(enable ? 'Do Not Disturb activated' : 'DND deactivated');
-    }
   }
 
   function handleSendFdMessage(e: React.FormEvent) {
@@ -483,18 +461,6 @@ export function HomeDashboard({
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {isDndActive && (
-            <button
-              type="button"
-              onClick={() => setDndSheetOpen(true)}
-              className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 text-[11px] sm:text-xs font-bold transition cursor-pointer"
-              title="Do Not Disturb is Active — click to manage"
-            >
-              <span className="h-2 w-2 rounded-full bg-rose-400 animate-pulse" />
-              <MoonStar className="h-3.5 w-3.5" />
-              <span>{t('guest.dndActive')}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => onNavigate('profile')}
@@ -867,95 +833,6 @@ export function HomeDashboard({
               <Check className="h-4 w-4 text-emerald-400" />
               <span>Mark as Read &bull; Acknowledge Notice</span>
             </button>
-          </div>
-        </GuestSheet>
-      )}
-
-      {/* QUICK DND SHEET */}
-      {dndSheetOpen && (
-        <GuestSheet
-          title="Do Not Disturb Setting"
-          onClose={() => setDndSheetOpen(false)}
-          footer={
-            <div className="flex items-center gap-2 w-full">
-              {isDndActive ? (
-                <button
-                  type="button"
-                  disabled={guestDnd.isUpdating}
-                  onClick={() => void handleToggleDnd(false)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-white/10 text-white hover:bg-white/20 text-xs font-bold disabled:opacity-50"
-                >
-                  Deactivate DND &amp; Allow Service
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={guestDnd.isUpdating}
-                  onClick={() => void handleToggleDnd(true)}
-                  className="w-full py-2.5 px-3 rounded-xl bg-rose-500 text-white hover:bg-rose-600 text-xs font-bold shadow-md disabled:opacity-50"
-                >
-                  Activate Do Not Disturb
-                </button>
-              )}
-            </div>
-          }
-        >
-          <div className="space-y-3.5 text-xs">
-            <div className="p-3 rounded-xl bg-white/5 border border-white/5 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] uppercase font-semibold text-mist-400">Current Status</p>
-                <p className="text-sm font-bold text-white">
-                  {isDndActive ? 'Privacy Active (DND Enabled)' : 'Ready for Service (DND Off)'}
-                </p>
-              </div>
-              <span
-                className={cn(
-                  'px-2.5 py-1 rounded-full text-xs font-bold',
-                  isDndActive ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-400/20 text-emerald-300'
-                )}
-              >
-                {isDndActive ? 'Active' : 'Off'}
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="dnd-dur" className="text-mist-300 font-semibold block">
-                Duration
-              </label>
-              <select
-                id="dnd-dur"
-                value={dndDuration}
-                onChange={(e) => setDndDuration(e.target.value)}
-                className="guest-field w-full px-3 py-2 text-xs text-white"
-              >
-                <option value="Until 12:00 PM Tomorrow" className="bg-ink-900 text-white">
-                  Until 12:00 PM Tomorrow
-                </option>
-                <option value="Until 6:00 PM This Evening" className="bg-ink-900 text-white">
-                  Until 6:00 PM This Evening
-                </option>
-                <option value="For 2 Hours" className="bg-ink-900 text-white">
-                  For 2 Hours
-                </option>
-                <option value="Until Further Notice" className="bg-ink-900 text-white">
-                  Until Further Notice
-                </option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label htmlFor="dnd-note" className="text-mist-300 font-semibold block">
-                Delivery Notes
-              </label>
-              <textarea
-                id="dnd-note"
-                rows={2}
-                value={dndNote}
-                onChange={(e) => setDndNote(e.target.value)}
-                placeholder="e.g. Leave newspapers outside, do not ring bell"
-                className="guest-field w-full px-3 py-2 text-xs text-white"
-              />
-            </div>
           </div>
         </GuestSheet>
       )}

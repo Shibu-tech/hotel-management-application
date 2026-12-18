@@ -5,7 +5,7 @@ import type { GuestTabProps } from '@/components/guest/types';
 
 export function ProfileSection({ room, guestName, guestEmail, guestPhone, onNavigate, onLogout }: GuestTabProps) {
   return (
-    <div className="mx-auto w-full max-w-4xl">
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
       <GuestProfileSubtab
         room={room}
         guestName={guestName}

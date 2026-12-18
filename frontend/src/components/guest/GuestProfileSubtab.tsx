@@ -261,26 +261,28 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, on
   ];
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-2.5 text-[color:var(--gs-text)] sm:space-y-4">
-      <section className="guest-card p-3 sm:p-5">
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-bold sm:mb-4 sm:text-base">
-          <User className="h-4 w-4 shrink-0" /> Stay Profile
+    <div className="guest-profile-layout mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 text-[color:var(--gs-text)] sm:gap-4">
+      <section className="guest-profile-card guest-card flex flex-1 flex-col p-4 sm:p-6">
+        <h2 className="mb-2 flex items-center gap-2 text-lg font-bold sm:mb-4 sm:text-xl">
+          <User className="h-5 w-5 shrink-0" /> Stay Profile
         </h2>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4">
+        <dl className="flex flex-1 flex-col justify-between sm:grid sm:grid-cols-2 sm:content-start sm:gap-x-6 sm:gap-y-2 lg:grid-cols-3">
           {fields.map(([label, value]) => (
-            <div key={label} className="min-w-0 border-b border-[var(--gs-border)] pb-1 sm:pb-2">
-              <dt className="text-[10px] font-medium text-[color:var(--gs-muted)] sm:text-xs">{label}</dt>
-              <dd className="break-words text-xs font-semibold leading-tight sm:text-sm">{value}</dd>
+            <div key={label} className="guest-profile-field flex min-w-0 items-baseline justify-between gap-3 border-b border-[var(--gs-border)] py-1.5 sm:block sm:py-2">
+              <dt className="shrink-0 text-sm font-medium text-[color:var(--gs-muted)]">{label}</dt>
+              <dd className="min-w-0 break-words text-right text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-left">{value}</dd>
             </div>
           ))}
         </dl>
       </section>
-      <button ref={folioTrigger} type="button" aria-haspopup="dialog" aria-expanded={folioOpen} onClick={() => setFolioOpen(true)}
-        className="guest-card flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left sm:px-5 sm:py-3">
-        <span className="flex items-center gap-2 text-sm font-bold"><Receipt className="h-4 w-4" /> Folio Details <ChevronDown className="h-3.5 w-3.5 text-[color:var(--gs-muted)]" /></span>
-        <span className="text-sm font-bold tabular-nums">{money(totalFolioBalance)}</span>
-      </button>
-      {onLogout && <button type="button" onClick={onLogout} className="w-full rounded-xl border border-rose-500/40 bg-rose-500/10 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300">Logout</button>}
+      <div className="flex shrink-0 flex-col gap-2">
+        <button ref={folioTrigger} type="button" aria-haspopup="dialog" aria-expanded={folioOpen} onClick={() => setFolioOpen(true)}
+          className="guest-card flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5">
+          <span className="flex items-center gap-2 text-sm font-bold"><Receipt className="h-4 w-4" /> Folio Details <ChevronDown className="h-3.5 w-3.5 text-[color:var(--gs-muted)]" /></span>
+          <span className="text-sm font-bold tabular-nums">{money(totalFolioBalance)}</span>
+        </button>
+        {onLogout && <button type="button" onClick={onLogout} className="min-h-[44px] w-full rounded-xl border border-rose-500/40 bg-rose-500/10 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300">Logout</button>}
+      </div>
       {folioOpen && <div className="fixed inset-0 z-[100]">
         <button type="button" tabIndex={-1} aria-label="Close folio details" onClick={closeFolio}
           className={`absolute inset-0 h-full w-full bg-black/50 transition-opacity duration-200 motion-reduce:transition-none ${folioClosing ? 'opacity-0' : 'opacity-100'}`} />
@@ -290,19 +292,21 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, on
             <h3 className="font-bold">Folio Details</h3>
             <button ref={closeFolioButton} type="button" aria-label="Close folio details" onClick={closeFolio} className="rounded-full p-1.5 text-[color:var(--gs-muted)] hover:bg-black/10"><X className="h-4 w-4" /></button>
           </div>
-          <div tabIndex={0} aria-label="Itemized charges" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            {folioLines.length ? <ul className="divide-y divide-[var(--gs-border)]">
-              {folioLines.map((line) => <li key={line.id} className="flex justify-between gap-3 py-2 text-xs">
-                <span>{line.label}
+          <div tabIndex={0} aria-label="Itemized charges" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2.5">
+            {folioLines.length ? <ul className="flex flex-col gap-2.5">
+              {folioLines.map((line) => <li key={line.id} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--gs-border)] bg-[var(--gs-surface-2)] px-3 py-2.5">
+                <span className="min-w-0 text-sm font-semibold leading-snug">{line.label}
                   {line.id.startsWith('be-folio-') && nightlyRoomPrice > 0 && liveSession?.nights && liveSession.nights > 0 &&
-                    <span className="block text-[color:var(--gs-muted)]">{money(nightlyRoomPrice)} × {liveSession.nights} {liveSession.nights === 1 ? 'night' : 'nights'}</span>}
-                  {line.date && <span className="block text-[color:var(--gs-muted)]">{line.date}</span>}
+                    <span className="mt-0.5 block text-xs font-normal text-[color:var(--gs-muted)]">{money(nightlyRoomPrice)} × {liveSession.nights} {liveSession.nights === 1 ? 'night' : 'nights'}</span>}
+                  {line.date && <span className="mt-0.5 block text-xs font-normal text-[color:var(--gs-muted)]">{line.date}</span>}
                 </span>
-                <span className="shrink-0 font-semibold">{money(line.amount)}</span>
+                <span className="shrink-0 text-right text-sm font-bold tabular-nums">{money(line.amount)}</span>
               </li>)}
             </ul> : <p className="py-3 text-xs text-[color:var(--gs-muted)]">No charges recorded yet.</p>}
           </div>
-          <div className="flex shrink-0 justify-between border-t border-[var(--gs-border)] pt-2 text-sm font-bold"><span>Grand Total</span><span>{money(totalFolioBalance)}</span></div>
+          <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[rgb(var(--a)/0.35)] bg-[rgb(var(--a)/0.12)] px-3 py-2.5 text-sm font-bold">
+            <span>Grand Total</span><span className="text-base tabular-nums">{money(totalFolioBalance)}</span>
+          </div>
         </section>
       </div>}
     </div>

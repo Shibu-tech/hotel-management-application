@@ -122,6 +122,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
     hotelSlug: currentHotelSlug || 'grand-adp',
+    pollIntervalMs: 15000,
   });
   const dndEnabled = isServiceEnabled('DND');
   const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
@@ -804,8 +805,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     'bg-[#ffe4e6] text-[#be123c] border border-[#fecdd3] dark:bg-rose-500/25 dark:text-rose-300 dark:border-rose-500/40',
                 };
 
+                const displayBadge = !dndEnabled && room.badgeStatus === 'DND'
+                  ? (isOccupied ? 'OCCUPIED' : 'READY')
+                  : room.badgeStatus;
                 const badgeClass =
-                  badgeColors[room.badgeStatus ?? 'READY'] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+                  badgeColors[displayBadge ?? 'READY'] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
                 return (
                   <button
@@ -858,7 +862,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             badgeClass
                           )}
                         >
-                          {room.badgeStatus}
+                          {displayBadge}
                         </span>
                         {room.maintenanceReadiness === 'need_to_repair' && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-rose-500/15 text-rose-600 border border-rose-500/30 dark:text-rose-300">
@@ -931,7 +935,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 </span>
                 <select
                   value={
-                    drawerRoom.dnd
+                    dndEnabled && drawerRoom.dnd
                       ? 'DND'
                       : drawerRoom.readiness === 'out_of_order'
                         ? 'Out of Order'
@@ -1358,7 +1362,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   )}
 
                   {/* Active Do Not Disturb (DND) Card */}
-                  {drawerRoom.dnd && (
+                  {dndEnabled && drawerRoom.dnd && (
                     <div className="p-3.5 rounded-xl border border-rose-500/35 bg-rose-500/[0.06] space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] uppercase font-bold tracking-wider text-rose-300 flex items-center gap-1.5">

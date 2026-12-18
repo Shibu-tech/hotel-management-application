@@ -1,137 +1,87 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import {
-  fetchGuestDndState,
-  updateGuestDndState,
-  type DndLogDto,
-} from '@/lib/dndApi';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { fetchGuestDndState, updateGuestDndState, type GuestDndStateResponse } from '@/lib/dndApi';
 import { subscribeGuestFrontDeskStream } from '@/lib/frontDeskRequestsApi';
-import { useDemo } from '@/lib/store';
 
-export const GUEST_DND_SYNC_EVENT = 'guest-dnd-sync';
-
-export interface GuestDndHookState {
-  isDndActive: boolean;
-  dbLoaded: boolean;
-  duration: string;
-  instructions: string;
-  history: DndLogDto[];
-  isUpdating: boolean;
-  error: string | null;
-  refresh: () => Promise<void>;
-  setDnd: (enable: boolean, durationVal?: string, notesVal?: string) => Promise<boolean>;
-}
-
-/**
- * Shared Guest Portal hook syncing room DND state with /api/guest-auth/dnd + SSE + local fallback.
- * Keeps HomeDashboard, AllServicesSection, HomeTab, and DndSubtab consistent across tabs and browsers.
- */
-export function useGuestDndSync(
-  room: string,
-  defaultDuration = 'Until I Turn It Off',
-  options?: { enabled?: boolean },
-): GuestDndHookState {
-  const enabled = options?.enabled ?? true;
-  const { state, updateDndStatus } = useDemo();
-  const roomRecord = (state.frontDesk?.rooms ?? []).find((r) => r.no === room);
-  const prefs = state.guestPreferences?.[room];
-
-  const [dbLoaded, setDbLoaded] = useState(false);
-  const [dbDndActive, setDbDndActive] = useState(false);
-  const [duration, setDuration] = useState<string>(defaultDuration);
-  const [instructions, setInstructions] = useState<string>(prefs?.personalInstructions ?? '');
-  const [history, setHistory] = useState<DndLogDto[]>([]);
+export function useGuestDndSync(room: string) {
+  const [snapshot, setSnapshot] = useState<GuestDndStateResponse | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const revision = useRef(0);
+  const updating = useRef(false);
 
-  const syncFromBackend = useCallback(async () => {
-    if (!enabled) return;
+  const refresh = useCallback(async () => {
+    if (updating.current) return;
+    const request = ++revision.current;
     try {
-      const res = await fetchGuestDndState();
-      setDbLoaded(true);
-      setDbDndActive(Boolean(res.dnd));
-      if (res.duration) setDuration(res.duration);
-      setInstructions(res.instructions || '');
-      setHistory(res.history || []);
+      const next = await fetchGuestDndState();
+      if (request !== revision.current || next.roomNumber !== room) return;
+      setSnapshot(next);
       setError(null);
     } catch {
-      // Unauthenticated preview mode or transient fetch failure falls back cleanly
+      if (request === revision.current) setError('Could not load Do Not Disturb. Please try again.');
     }
-  }, []);
+  }, [room]);
 
   useEffect(() => {
-    if (!enabled) return;
-    void syncFromBackend();
-    const unsub = subscribeGuestFrontDeskStream(() => {
-      void syncFromBackend();
-    });
-    const onSyncEvent = () => {
-      void syncFromBackend();
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener(GUEST_DND_SYNC_EVENT, onSyncEvent);
-    }
-    const timer = window.setInterval(() => {
-      void syncFromBackend();
-    }, 5000);
+    void refresh();
+    const unsubscribe = subscribeGuestFrontDeskStream(() => void refresh());
+    const poll = window.setInterval(() => void refresh(), 15000);
     return () => {
-      unsub();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener(GUEST_DND_SYNC_EVENT, onSyncEvent);
-      }
-      window.clearInterval(timer);
+      revision.current++;
+      unsubscribe();
+      window.clearInterval(poll);
     };
-  }, [enabled, syncFromBackend, room]);
+  }, [refresh]);
 
-  const setDnd = useCallback(
-    async (enable: boolean, durationVal?: string, notesVal?: string): Promise<boolean> => {
-      setIsUpdating(true);
-      setError(null);
-      try {
-        const res = await updateGuestDndState({
-          active: enable,
-          duration: durationVal ?? (enable ? duration : 'Manual release'),
-          instructions: notesVal !== undefined ? notesVal : instructions.trim(),
-        });
-        setDbLoaded(true);
-        setDbDndActive(Boolean(res.dnd));
-        if (res.duration) setDuration(res.duration);
-        setInstructions(res.instructions || '');
-        setHistory(res.history || []);
-        updateDndStatus(room, Boolean(res.dnd), res.duration, res.instructions || '');
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent(GUEST_DND_SYNC_EVENT));
-          window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
-        }
-        return true;
-      } catch (err) {
-        if (!dbLoaded) {
-          updateDndStatus(room, enable, durationVal ?? duration, notesVal ?? instructions.trim());
-          return true;
-        }
-        setError(err instanceof Error ? err.message : 'Unable to update Do Not Disturb.');
-        return false;
-      } finally {
-        setIsUpdating(false);
-      }
-    },
-    [dbLoaded, duration, instructions, room, updateDndStatus],
-  );
+  useEffect(() => {
+    if (!snapshot?.dnd || !snapshot.dndUntil) return;
+    const remaining = Date.parse(snapshot.dndUntil) - Date.now();
+    if (!Number.isFinite(remaining)) return;
+    if (remaining > 2147483000) return; // The periodic refresh handles longer stays.
+    const timer = window.setTimeout(() => {
+      setSnapshot((current) => current ? { ...current, dnd: false, dndUntil: null } : current);
+      void refresh();
+    }, Math.max(1000, Math.min(remaining + 100, 2147483647)));
+    return () => window.clearTimeout(timer);
+  }, [snapshot?.dnd, snapshot?.dndUntil, refresh]);
 
-  const isDndActive = dbLoaded
-    ? dbDndActive
-    : Boolean(prefs?.dnd ?? roomRecord?.dnd ?? false);
+  const setDnd = useCallback(async (active: boolean, dndUntil: string | null = null) => {
+    if (updating.current) return false;
+    updating.current = true;
+    revision.current++;
+    setIsUpdating(true);
+    setError(null);
+    try {
+      const next = await updateGuestDndState({
+        active,
+        dndUntil: active ? dndUntil : null,
+        duration: active ? 'Until I turn off' : 'Manual release',
+        instructions: '',
+      });
+      if (next.roomNumber !== room) throw new Error('Room changed. Please reload the portal.');
+      setSnapshot(next);
+      window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update Do Not Disturb.');
+      return false;
+    } finally {
+      revision.current++;
+      updating.current = false;
+      setIsUpdating(false);
+    }
+  }, [room]);
 
   return {
-    isDndActive,
-    dbLoaded,
-    duration,
-    instructions,
-    history,
+    isDndActive: Boolean(snapshot?.dnd),
+    dndUntil: snapshot?.dndUntil ?? null,
+    checkoutAt: snapshot?.checkoutAt ?? null,
+    loaded: snapshot !== null,
     isUpdating,
     error,
-    refresh: syncFromBackend,
+    refresh,
     setDnd,
   };
 }

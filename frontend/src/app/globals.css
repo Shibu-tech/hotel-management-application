@@ -1983,3 +1983,10 @@ html[data-theme='dark'][data-guest-theme='burgundy'] .guest-stage {
 @media (prefers-reduced-motion: reduce) {
   .animate-slide-down { animation: none; }
 }
+
+@media (max-width: 767px) and (max-height: 650px) {
+  .guest-profile-viewport { padding-block: 0.5rem; }
+  .guest-profile-layout { gap: 0.5rem; }
+  .guest-profile-card { padding: 0.75rem; }
+  .guest-profile-field { padding-block: 0.2rem; }
+}

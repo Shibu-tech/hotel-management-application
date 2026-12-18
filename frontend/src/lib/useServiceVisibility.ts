@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   buildAllEnabledServiceMap,
   EffectiveServicesResponse,
@@ -32,7 +32,6 @@ export const GUEST_SUBTAB_SERVICE_MAP: Record<string, ServiceKey> = {
   complaints: 'FRONT_DESK_REQUEST',
   compensation: 'FRONT_DESK_REQUEST',
   reminders: 'REMINDER',
-  dnd: 'DND',
   lost_found: 'LOST_AND_FOUND',
 };
 
@@ -73,8 +72,9 @@ export function useServiceVisibility(options: {
   scope: ServiceVisibilityScope;
   hotelSlug?: string | null;
   enabled?: boolean;
+  pollIntervalMs?: number;
 }): UseServiceVisibilityResult {
-  const { scope, hotelSlug, enabled = true } = options;
+  const { scope, hotelSlug, enabled = true, pollIntervalMs } = options;
   const cleanSlug = (hotelSlug || '').trim().toLowerCase();
   const cacheKey = `${scope}:${cleanSlug || 'guest'}`;
 
@@ -88,19 +88,22 @@ export function useServiceVisibility(options: {
       matrix: [],
     };
   });
-  const [loaded, setLoaded] = useState<boolean>(() => memoryCache.has(cacheKey));
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const currentKey = useRef(cacheKey);
+  currentKey.current = cacheKey;
 
   const applyResponse = useCallback(
     (res: EffectiveServicesResponse) => {
+      if (currentKey.current !== cacheKey) return;
       const entry: CachedEntry = {
-        services: res.services || buildAllEnabledServiceMap(),
+        services: res.services || {},
         allowedModules: res.allowedModules || [],
         hiddenModules: res.hiddenModules || [],
         matrix: res.matrix || [],
       };
       memoryCache.set(cacheKey, entry);
       setState(entry);
-      setLoaded(true);
+      setLoadedKey(cacheKey);
     },
     [cacheKey],
   );
@@ -135,7 +138,10 @@ export function useServiceVisibility(options: {
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-  }, [enabled, refresh]);
+    if (!pollIntervalMs) return;
+    const poll = window.setInterval(() => void refresh(), pollIntervalMs);
+    return () => window.clearInterval(poll);
+  }, [enabled, refresh, pollIntervalMs]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -156,12 +162,13 @@ export function useServiceVisibility(options: {
 
   const isServiceEnabled = useCallback(
     (key: ServiceKey): boolean => {
+      if (key === 'DND') return loadedKey === cacheKey && state.services.DND === true;
       if (key in state.services) {
         return Boolean(state.services[key]);
       }
       return true;
     },
-    [state.services],
+    [state.services, loadedKey, cacheKey],
   );
 
   const isModuleEnabled = useCallback(
@@ -178,7 +185,7 @@ export function useServiceVisibility(options: {
   );
 
   return {
-    loaded,
+    loaded: loadedKey === cacheKey,
     services: state.services,
     allowedModules: state.allowedModules,
     hiddenModules: state.hiddenModules,
