@@ -21,6 +21,7 @@ import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
+import com.hotel.backend.repository.GuestPortalSessionRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
@@ -41,6 +42,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -58,6 +64,7 @@ public class HotelStayService {
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
     private final GuestOrderRepository guestOrderRepository;
+    private final GuestPortalSessionRepository guestPortalSessionRepository;
     private final MaintenanceIssueRepository maintenanceIssueRepository;
     private final VipGuestRepository vipGuestRepository;
     private final DepartmentRepository departmentRepository;
@@ -74,6 +81,7 @@ public class HotelStayService {
             RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
             GuestOrderRepository guestOrderRepository,
+            GuestPortalSessionRepository guestPortalSessionRepository,
             MaintenanceIssueRepository maintenanceIssueRepository,
             VipGuestRepository vipGuestRepository,
             DepartmentRepository departmentRepository,
@@ -85,6 +93,7 @@ public class HotelStayService {
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
         this.guestOrderRepository = guestOrderRepository;
+        this.guestPortalSessionRepository = guestPortalSessionRepository;
         this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.vipGuestRepository = vipGuestRepository;
         this.departmentRepository = departmentRepository;
@@ -163,17 +172,8 @@ public class HotelStayService {
             room.setIdVerified(false);
         }
 
-        BigDecimal earlyFee = BigDecimal.ZERO;
-        if (req.isEarlyCheckIn()) {
-            earlyFee = (req.getEarlyCheckInFee() != null && req.getEarlyCheckInFee().signum() > 0)
-                    ? req.getEarlyCheckInFee().setScale(2, RoundingMode.HALF_UP)
-                    : new BigDecimal("1500.00");
-            room.setEarlyCheckIn(true);
-            room.setEarlyCheckInFee(earlyFee);
-        } else if (!sameExistingStay) {
-            room.setEarlyCheckIn(false);
-            room.setEarlyCheckInFee(BigDecimal.ZERO);
-        }
+        room.setEarlyCheckIn(false);
+        room.setEarlyCheckInFee(BigDecimal.ZERO);
 
         String stayRef = !requestedRef.isEmpty() ? requestedRef : nextStayRef();
         String readiness = (req.getReadiness() != null && !req.getReadiness().isBlank())
@@ -195,23 +195,32 @@ public class HotelStayService {
         room.setGuestPhone(contact.phone());
         if (!sameExistingStay) room.setRoomServiceStayId(null);
         room.setBookingRef(stayRef);
-        room.setCheckInDate(cleanOptional(req.getCheckInDate()));
+        String previousFolioDigits = (room.getFolioBalance() == null ? "0" : room.getFolioBalance()).replaceAll("[^0-9.]", "");
+        BigDecimal previousFolioTotal = previousFolioDigits.isBlank() ? BigDecimal.ZERO : new BigDecimal(previousFolioDigits);
+        int previousNights = StayDurationHelper.resolveNights(null, room.getDuration(), room.getCheckInDate(), room.getCheckOutDate());
+        String effectiveCheckInStr = cleanOptional(req.getCheckInDate());
+        if (!isExpected && !sameExistingStay) {
+            effectiveCheckInStr = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH));
+        }
+        room.setCheckInDate(effectiveCheckInStr);
         room.setCheckOutDate(cleanOptional(req.getCheckOutDate()));
-        // Folio: start from (fixed room-type nightly price * nights) + early check-in fee (if selected).
+        // Folio: fixed room-type nightly price * nights from actual check-in date.
         int nights = StayDurationHelper.resolveNights(
-                req.getNights(), req.getDuration(), req.getCheckInDate(), req.getCheckOutDate());
+                req.getNights(), req.getDuration(), effectiveCheckInStr, req.getCheckOutDate());
         String duration = cleanOptional(req.getDuration());
         if (duration == null) {
             duration = StayDurationHelper.formatDuration(nights, room.getGuestsCount());
         }
         room.setDuration(duration);
         String requestedFolio = cleanOptional(req.getFolioBalance());
-        if (sameExistingStay && room.getFolioBalance() != null && requestedFolio == null) {
-            // unchanged
-        } else if (roomType != null && roomType.getPrice() != null && roomType.getPrice().signum() > 0) {
+        if (roomType != null && roomType.getPrice() != null && roomType.getPrice().signum() > 0) {
             BigDecimal stayTariff = roomType.getPrice().multiply(BigDecimal.valueOf(nights));
-            BigDecimal totalFolio = stayTariff.add(room.isEarlyCheckIn() ? room.getEarlyCheckInFee() : BigDecimal.ZERO);
-            room.setFolioBalance(StayDurationHelper.formatInr(totalFolio));
+            BigDecimal addOns = sameExistingStay
+                    ? previousFolioTotal.subtract(roomType.getPrice().multiply(BigDecimal.valueOf(Math.max(previousNights, 0)))).max(BigDecimal.ZERO)
+                    : BigDecimal.ZERO;
+            room.setFolioBalance(StayDurationHelper.formatInr(stayTariff.add(addOns)));
+        } else if (sameExistingStay && requestedFolio == null) {
+            // Preserve manually managed folio totals when the room type has no configured nightly rate.
         } else {
             room.setFolioBalance(requestedFolio);
         }
@@ -244,6 +253,25 @@ public class HotelStayService {
 
         if (room.getGuestName() == null || room.getGuestName().isBlank()) {
             throw new IllegalStateException("No expected guest arrival registered for Room " + cleanRoomNo + ".");
+        }
+
+        LocalDate actualCheckIn = LocalDate.now();
+        String formattedCheckIn = actualCheckIn.format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH));
+        room.setCheckInDate(formattedCheckIn);
+
+        LocalDate checkOut = StayDurationHelper.parseFlexibleDate(room.getCheckOutDate());
+        int nights = (checkOut != null && checkOut.isAfter(actualCheckIn))
+                ? (int) Math.min(365, ChronoUnit.DAYS.between(actualCheckIn, checkOut))
+                : 1;
+        room.setDuration(StayDurationHelper.formatDuration(nights, room.getGuestsCount()));
+        room.setEarlyCheckIn(false);
+        room.setEarlyCheckInFee(BigDecimal.ZERO);
+
+        if (room.getTypeTag() != null && !room.getTypeTag().isBlank()) {
+            roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag().trim())
+                    .filter(rt -> rt.getPrice() != null && rt.getPrice().signum() > 0)
+                    .ifPresent(rt -> room.setFolioBalance(
+                            StayDurationHelper.formatInr(rt.getPrice().multiply(BigDecimal.valueOf(nights)))));
         }
 
         room.setOccupied(true);
@@ -325,6 +353,7 @@ public class HotelStayService {
         // Clear source room access immediately (old bookingRef/contact wiped and PIN rotated)
         // Moving out of a room puts the vacated room directly under Required Inspection.
         if (source != null) {
+            revokeGuestSessions(hotel.getId(), source.getRoomNumber(), source.getBookingRef());
             clearGuestFieldsAndMarkDirty(source);
             source.setReadiness("inspection_pending");
             source.setBadgeStatus("REQUIRED INSPECTION");
@@ -383,6 +412,7 @@ public class HotelStayService {
         boolean hadActiveGuest = room.isOccupied()
                 || (room.getGuestName() != null && !room.getGuestName().isBlank());
         String previousStayRef = room.getBookingRef();
+        revokeGuestSessions(hotel.getId(), room.getRoomNumber(), previousStayRef);
         clearGuestFieldsAndMarkDirty(room);
         if (hadActiveGuest) {
             createCheckoutDeepCleanTask(hotel, room, previousStayRef);
@@ -532,6 +562,17 @@ public class HotelStayService {
         room.setEarlyCheckIn(false);
         room.setEarlyCheckInFee(BigDecimal.ZERO);
         room.setPin(generateRandomPin());
+    }
+
+    private void revokeGuestSessions(Long hotelId, String roomNumber, String stayRef) {
+        if (hotelId == null || roomNumber == null || stayRef == null || stayRef.isBlank()) return;
+        List<com.hotel.backend.model.GuestPortalSession> sessions =
+                guestPortalSessionRepository.findAllByHotelIdAndRoomNumberAndStayRefAndRevokedAtIsNull(
+                        hotelId, roomNumber, stayRef);
+        if (sessions.isEmpty()) return;
+        Instant revokedAt = Instant.now();
+        sessions.forEach(session -> session.revoke(revokedAt));
+        guestPortalSessionRepository.saveAll(sessions);
     }
 
     @Transactional

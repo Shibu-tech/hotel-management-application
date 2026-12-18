@@ -118,7 +118,7 @@ public class ServiceAccessInterceptor implements HandlerInterceptor {
             return ServiceKey.DINING;
         }
         if (matchesPrefix(subPath, "/room-service")) {
-            return ServiceKey.ROOM_CELEBRATION;
+            return ServiceKey.ROOM_SERVICE;
         }
         if (matchesPrefix(subPath, "/maintenance-issues")) {
             return ServiceKey.MAINTENANCE;
@@ -143,7 +143,7 @@ public class ServiceAccessInterceptor implements HandlerInterceptor {
             return ServiceKey.DINING;
         }
         if (matchesPrefix(path, "/api/guest-auth/room-service") && !path.equals("/api/guest-auth/room-service/folio")) {
-            return ServiceKey.ROOM_CELEBRATION;
+            return ServiceKey.ROOM_SERVICE;
         }
         if (matchesPrefix(path, "/api/guest-auth/maintenance-issues")) {
             return ServiceKey.MAINTENANCE;

@@ -27,6 +27,7 @@ import {
   type DutyRequestRecord,
 } from './breakRequests';
 import type { FulfillerProfile } from './fulfillerProfiles';
+import { useFulfillerI18n } from './fulfillerI18n';
 
 interface BreakRequestModalProps {
   isOpen: boolean;
@@ -49,6 +50,7 @@ export function BreakRequestModal({
   onNotify,
   initialType,
 }: BreakRequestModalProps) {
+  const { tr, trPhrase } = useFulfillerI18n();
   const {
     breakRequest,
     createDutyRequest,
@@ -129,7 +131,7 @@ export function BreakRequestModal({
     });
 
     if (onNotify) {
-      onNotify(`Request sent to Supervisor ${profile.supervisorName} (${title})`);
+      onNotify(tr('notifyReqSent', { supervisor: profile.supervisorName, title: trPhrase(title) }));
     }
   };
 
@@ -140,15 +142,15 @@ export function BreakRequestModal({
     const targetType = breakRequest.requestType;
     if (targetType === 'on_duty') {
       onSetAvailability('on_duty');
-      if (onNotify) onNotify(`Supervisor ${profile.supervisorName} approved your request. You are now On Duty.`);
+      if (onNotify) onNotify(tr('notifyApprovedOnDuty', { supervisor: profile.supervisorName }));
     } else if (targetType === 'off_duty') {
       onSetAvailability('off_duty');
-      if (onNotify) onNotify(`Supervisor ${profile.supervisorName} approved your request. You are now Off Duty.`);
+      if (onNotify) onNotify(tr('notifyApprovedOffDuty', { supervisor: profile.supervisorName }));
     } else if (targetType === 'break') {
       onSetAvailability('break');
-      if (onNotify) onNotify(`Supervisor ${profile.supervisorName} approved your break request.`);
+      if (onNotify) onNotify(tr('notifyApprovedBreak', { supervisor: profile.supervisorName }));
     } else {
-      if (onNotify) onNotify(`Supervisor ${profile.supervisorName} approved your duty request.`);
+      if (onNotify) onNotify(tr('notifyApprovedDuty', { supervisor: profile.supervisorName }));
     }
     onClose();
   };
@@ -157,7 +159,7 @@ export function BreakRequestModal({
     completeBreakRequest();
     onSetAvailability('on_duty');
     if (onNotify) {
-      onNotify('Break ended. You are now back On Duty.');
+      onNotify(tr('notifyBreakEnded'));
     }
     onClose();
   };
@@ -165,7 +167,7 @@ export function BreakRequestModal({
   const handleCancelRequest = () => {
     cancelBreakRequest();
     if (onNotify) {
-      onNotify('Shift request cancelled.');
+      onNotify(tr('notifyShiftReqCancelled'));
     }
   };
 
@@ -203,13 +205,13 @@ export function BreakRequestModal({
             <div>
               <h3 className={cn('text-sm sm:text-base font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
                 {isPending
-                  ? 'Duty Request Pending Approval'
+                  ? tr('dutyReqPendingApprovalTitle')
                   : isOnBreak
-                    ? 'Active Shift Break'
-                    : 'Supervisor Duty & Shift Request'}
+                    ? tr('activeShiftBreakTitle')
+                    : tr('supervisorDutyModalTitle')}
               </h3>
               <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
-                Supervisor: <strong>{profile.supervisorName}</strong> ({profile.departmentName})
+                {tr('supervisorHeaderLine')} <strong>{profile.supervisorName}</strong> ({trPhrase(profile.departmentName)})
               </p>
             </div>
           </div>
@@ -222,7 +224,7 @@ export function BreakRequestModal({
                 ? 'bg-[#f6f3ec] text-[#686252] hover:text-[#353229]'
                 : 'bg-white/10 text-mist-300 hover:text-white',
             )}
-            title="Close dialog"
+            title={tr('close')}
           >
             <X className="h-4 w-4" />
           </button>
@@ -250,10 +252,10 @@ export function BreakRequestModal({
                 <Coffee className="h-5 w-5 animate-pulse" />
               </div>
               <h4 className={cn('text-sm font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
-                You are currently On Break
+                {tr('youAreCurrentlyOnBreak')}
               </h4>
               <p className={cn('text-xs max-w-sm mx-auto leading-relaxed', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
-                Your break is logged in the department roster. Click below to return to On Duty when ready.
+                {tr('onBreakLoggedDesc')}
               </p>
             </div>
 
@@ -268,7 +270,7 @@ export function BreakRequestModal({
               )}
             >
               <RotateCcw className="h-4 w-4" />
-              <span>End Break & Resume On Duty</span>
+              <span>{tr('endBreakResumeOnDuty')}</span>
             </button>
           </div>
         )}
@@ -287,7 +289,7 @@ export function BreakRequestModal({
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                   <Clock className="h-4 w-4 animate-spin text-amber-700 shrink-0" />
-                  Awaiting Supervisor Approval
+                  {tr('awaitingSupervisorApproval')}
                 </span>
                 <span
                   className={cn(
@@ -297,7 +299,7 @@ export function BreakRequestModal({
                       : 'border-amber-400/40 bg-amber-400/20 text-amber-200',
                   )}
                 >
-                  Pending
+                  {tr('pendingBadge')}
                 </span>
               </div>
 
@@ -309,18 +311,18 @@ export function BreakRequestModal({
               >
                 <div className="flex items-center justify-between">
                   <span className={cn('font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
-                    {breakRequest?.title || 'Duty Request'}
+                    {trPhrase(breakRequest?.title || 'Duty Request')}
                   </span>
                   <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
                     {breakRequest?.requestedAt}
                   </span>
                 </div>
                 <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-                  Reason: <strong>{breakRequest?.reason}</strong>
+                  {tr('reasonLabel')} <strong>{trPhrase(breakRequest?.reason)}</strong>
                 </p>
                 {breakRequest?.durationMinutes && (
                   <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-                    Requested Duration: <strong>{breakRequest.durationMinutes} minutes</strong>
+                    {tr('requestedDurationLabel')} <strong>{tr('minutesUnit', { count: breakRequest.durationMinutes })}</strong>
                   </p>
                 )}
                 {breakRequest?.customReason && (
@@ -331,7 +333,7 @@ export function BreakRequestModal({
               </div>
 
               <p className={cn('text-[11px] leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-                Supervisor <strong>{profile.supervisorName}</strong> has been notified on the department roster. Status remains unchanged until approved.
+                {tr('supervisorNotifiedRoster', { supervisor: profile.supervisorName })}
               </p>
             </div>
 
@@ -346,7 +348,7 @@ export function BreakRequestModal({
                     : 'border-white/10 bg-white/[0.04] text-mist-300 hover:text-white',
                 )}
               >
-                Cancel Request
+                {tr('cancelRequest')}
               </button>
 
               <button
@@ -358,20 +360,20 @@ export function BreakRequestModal({
                     ? 'bg-[#353229] text-white hover:bg-[#484438]'
                     : 'bg-[#dfc187] text-[#14120e] hover:bg-[#e8cf9a]',
                 )}
-                title="Simulate supervisor approval to transition duty status"
+                title={tr('simulateApprovalTitle')}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>Simulate Approval (Demo)</span>
+                <span>{tr('simulateApprovalDemo')}</span>
               </button>
             </div>
           </div>
         ) : !isOnBreak && (
           /* State 3: Duty & Shift Request Form */
           <div className="mt-3.5 flex-1 flex flex-col space-y-3.5 overflow-y-auto no-scrollbar">
-            {/* Request Type Selector: 4 Tabs */}
+            {/* Request Type Selector: 3 Tabs */}
             <div>
               <label className={cn('block text-[11px] font-semibold uppercase tracking-wider mb-1.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                Select Request Type:
+                {tr('selectRequestType')}
               </label>
               <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl border border-inherit bg-white/[0.02]">
                 {/* On Duty */}
@@ -390,7 +392,7 @@ export function BreakRequestModal({
                   )}
                 >
                   <Shield className="h-3.5 w-3.5" />
-                  <span>On Duty</span>
+                  <span>{tr('onDuty')}</span>
                 </button>
 
                 {/* Off Duty */}
@@ -409,7 +411,7 @@ export function BreakRequestModal({
                   )}
                 >
                   <Power className="h-3.5 w-3.5" />
-                  <span>Off Duty</span>
+                  <span>{tr('offDuty')}</span>
                 </button>
 
                 {/* On Break */}
@@ -428,7 +430,7 @@ export function BreakRequestModal({
                   )}
                 >
                   <Coffee className="h-3.5 w-3.5" />
-                  <span>On Break</span>
+                  <span>{tr('onBreak')}</span>
                 </button>
               </div>
             </div>
@@ -437,7 +439,7 @@ export function BreakRequestModal({
             {activeType === 'on_duty' && (
               <div className="space-y-2">
                 <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-                  Select On Duty Reason:
+                  {tr('selectOnDutyReason')}
                 </label>
                 <div className="space-y-1.5 max-h-[38vh] overflow-y-auto no-scrollbar pr-0.5">
                   {ON_DUTY_REASONS.map((opt) => {
@@ -466,10 +468,10 @@ export function BreakRequestModal({
                         />
                         <div className="min-w-0 flex-1">
                           <span className={cn('text-xs font-semibold block', isLight ? 'text-[#353229]' : 'text-white')}>
-                            {opt.label}
+                            {trPhrase(opt.label)}
                           </span>
                           <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                            {opt.desc}
+                            {trPhrase(opt.desc)}
                           </span>
                         </div>
                       </label>
@@ -481,7 +483,7 @@ export function BreakRequestModal({
                       <textarea
                         value={customOnDutyReason}
                         onChange={(e) => setCustomOnDutyReason(e.target.value)}
-                        placeholder="Type custom explanation for requesting On Duty status..."
+                        placeholder={tr('customOnDutyPlaceholder')}
                         rows={2}
                         className={cn(
                           'w-full rounded-xl border p-2 text-xs focus:outline-none resize-none',
@@ -501,7 +503,7 @@ export function BreakRequestModal({
             {activeType === 'off_duty' && (
               <div className="space-y-2">
                 <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-                  Select Off Duty Reason:
+                  {tr('selectOffDutyReason')}
                 </label>
                 <div className="space-y-1.5 max-h-[38vh] overflow-y-auto no-scrollbar pr-0.5">
                   {OFF_DUTY_REASONS.map((opt) => {
@@ -530,10 +532,10 @@ export function BreakRequestModal({
                         />
                         <div className="min-w-0 flex-1">
                           <span className={cn('text-xs font-semibold block', isLight ? 'text-[#353229]' : 'text-white')}>
-                            {opt.label}
+                            {trPhrase(opt.label)}
                           </span>
                           <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                            {opt.desc}
+                            {trPhrase(opt.desc)}
                           </span>
                         </div>
                       </label>
@@ -545,7 +547,7 @@ export function BreakRequestModal({
                       <textarea
                         value={customOffDutyReason}
                         onChange={(e) => setCustomOffDutyReason(e.target.value)}
-                        placeholder="Type custom explanation for signing Off Duty..."
+                        placeholder={tr('customOffDutyPlaceholder')}
                         rows={2}
                         className={cn(
                           'w-full rounded-xl border p-2 text-xs focus:outline-none resize-none',
@@ -565,7 +567,7 @@ export function BreakRequestModal({
             {activeType === 'break' && (
               <div className="space-y-2">
                 <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-                  Select Break Window:
+                  {tr('selectBreakWindow')}
                 </label>
                 <div className="space-y-1.5 max-h-[38vh] overflow-y-auto no-scrollbar pr-0.5">
                   {BREAK_OPTIONS.map((opt) => {
@@ -595,7 +597,7 @@ export function BreakRequestModal({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1">
                             <span className={cn('text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-                              {opt.label}
+                              {trPhrase(opt.label)}
                             </span>
                             <span
                               className={cn(
@@ -607,7 +609,7 @@ export function BreakRequestModal({
                             </span>
                           </div>
                           <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                            {opt.desc}
+                            {trPhrase(opt.desc)}
                           </span>
                         </div>
                       </label>
@@ -618,7 +620,7 @@ export function BreakRequestModal({
                     <div className="pt-1 space-y-1.5">
                       <div className="flex items-center gap-2">
                         <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
-                          Break Duration:
+                          {tr('breakDurationLabel')}
                         </span>
                         <input
                           type="number"
@@ -632,12 +634,12 @@ export function BreakRequestModal({
                             isLight ? 'border-[#b7b09e] bg-white text-[#353229]' : 'border-white/20 bg-black/40 text-white',
                           )}
                         />
-                        <span className="text-[11px]">minutes</span>
+                        <span className="text-[11px]">{tr('minutesWord')}</span>
                       </div>
                       <textarea
                         value={customBreakReason}
                         onChange={(e) => setCustomBreakReason(e.target.value)}
-                        placeholder="Type coverage note / reason..."
+                        placeholder={tr('customBreakPlaceholder')}
                         rows={2}
                         className={cn(
                           'w-full rounded-xl border p-2 text-xs focus:outline-none resize-none',
@@ -670,7 +672,7 @@ export function BreakRequestModal({
                     : 'border-white/10 text-mist-300 hover:text-white',
                 )}
               >
-                Cancel
+                {tr('cancel')}
               </button>
               <button
                 type="button"
@@ -685,12 +687,12 @@ export function BreakRequestModal({
                 <Send className="h-3.5 w-3.5" />
                 <span>
                   {activeType === 'on_duty'
-                    ? 'Send On Duty Request'
+                    ? tr('sendOnDutyRequest')
                     : activeType === 'off_duty'
-                      ? 'Send Off Duty Request'
+                      ? tr('sendOffDutyRequest')
                       : activeType === 'break'
-                        ? 'Send Break Request'
-                        : 'Send Other Request'}
+                        ? tr('sendBreakRequest')
+                        : tr('sendOtherRequest')}
                 </span>
               </button>
             </div>

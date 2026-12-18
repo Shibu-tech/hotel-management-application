@@ -160,7 +160,7 @@ public class LostFoundService {
         String lastLoc = cleanOrDefault(req.getLastLocation(), "Hotel Property");
         List<GuestLostReportDto.HistoryEntry> history = new ArrayList<>();
         history.add(new GuestLostReportDto.HistoryEntry(nowTime, "Reported", "Last seen: " + lastLoc));
-        history.add(new GuestLostReportDto.HistoryEntry(nowTime, "Searched", "Searching property inventory"));
+        history.add(new GuestLostReportDto.HistoryEntry(nowTime, "Searching", "Searching property inventory"));
 
         GuestLostReport entity = new GuestLostReport();
         entity.setHotel(hotel);
@@ -367,12 +367,12 @@ public class LostFoundService {
 
     private String toTimelineStatus(String status) {
         if ("Under Investigation".equalsIgnoreCase(status)) {
-            return "Searched";
+            return "Searching";
         }
         if ("Item Found".equalsIgnoreCase(status)
                 || "Verification Pending".equalsIgnoreCase(status)
                 || "Returned to Guest".equalsIgnoreCase(status)) {
-            return "Found";
+            return "Item Found";
         }
         if ("Not Found".equalsIgnoreCase(status) || "Closed".equalsIgnoreCase(status)) {
             return "Not Found";

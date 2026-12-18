@@ -14,9 +14,15 @@ import com.hotel.backend.repository.HotelServicePermissionRepository;
 import com.hotel.backend.repository.PlatformServiceRepository;
 import com.hotel.backend.repository.RoleServiceMappingRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -30,6 +36,8 @@ public class ServiceVisibilityService {
     private final HotelRepository hotelRepository;
     private final GuestAuthService guestAuthService;
     private final FrontDeskRealtimeService realtimeService;
+    private final TransactionTemplate requiresNewTx;
+    private final Object catalogSeedLock = new Object();
 
     public ServiceVisibilityService(
             PlatformServiceRepository platformServiceRepository,
@@ -37,18 +45,42 @@ public class ServiceVisibilityService {
             RoleServiceMappingRepository mappingRepository,
             HotelRepository hotelRepository,
             GuestAuthService guestAuthService,
-            FrontDeskRealtimeService realtimeService) {
+            FrontDeskRealtimeService realtimeService,
+            PlatformTransactionManager transactionManager) {
         this.platformServiceRepository = platformServiceRepository;
         this.permissionRepository = permissionRepository;
         this.mappingRepository = mappingRepository;
         this.hotelRepository = hotelRepository;
         this.guestAuthService = guestAuthService;
         this.realtimeService = realtimeService;
+        TransactionTemplate template = new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.requiresNewTx = template;
+    }
+
+    private volatile boolean catalogSeeded = false;
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void seedCatalogOnStartup() {
+        ensureCatalogSeeded();
     }
 
     /** Ensures all Master Services and their canonical role-module dependency mappings exist in DB. */
-    @Transactional
     public void ensureCatalogSeeded() {
+        synchronized (catalogSeedLock) {
+            if (catalogSeeded && platformServiceRepository.count() == ServiceKey.values().length) {
+                return;
+            }
+            try {
+                requiresNewTx.executeWithoutResult(status -> seedCatalogInNewTransaction());
+            } catch (DataIntegrityViolationException ignored) {
+                // Another concurrent instance seeded the catalog rows first; safe to continue.
+            }
+            catalogSeeded = true;
+        }
+    }
+
+    private void seedCatalogInNewTransaction() {
         Set<String> validKeys = Arrays.stream(ServiceKey.values())
                 .map(Enum::name)
                 .collect(Collectors.toSet());
@@ -62,7 +94,9 @@ public class ServiceVisibilityService {
                     .map(PlatformService::getServiceKey)
                     .collect(Collectors.toSet());
             permissionRepository.deleteByServiceKeyIn(obsoleteKeys);
+            permissionRepository.flush();
             platformServiceRepository.deleteAllInBatch(obsoleteServices);
+            platformServiceRepository.flush();
         }
 
         Map<String, PlatformService> byKey = existing.stream()
@@ -83,7 +117,7 @@ public class ServiceVisibilityService {
             }
         }
         if (!missingServices.isEmpty()) {
-            platformServiceRepository.saveAll(missingServices);
+            platformServiceRepository.saveAllAndFlush(missingServices);
         }
 
         List<RoleServiceMapping> allMappings = mappingRepository.findAllByOrderByIdAsc();
@@ -92,6 +126,7 @@ public class ServiceVisibilityService {
                 .toList();
         if (!obsoleteMappings.isEmpty()) {
             mappingRepository.deleteAllInBatch(obsoleteMappings);
+            mappingRepository.flush();
         }
 
         Set<String> existingMappingKeys = allMappings.stream()
@@ -117,7 +152,7 @@ public class ServiceVisibilityService {
             }
         }
         if (!missingMappings.isEmpty()) {
-            mappingRepository.saveAll(missingMappings);
+            mappingRepository.saveAllAndFlush(missingMappings);
         }
     }
 
@@ -125,27 +160,64 @@ public class ServiceVisibilityService {
     public void provisionDefaultsForHotel(Hotel hotel) {
         if (hotel == null || hotel.getId() == null) return;
         ensureCatalogSeeded();
-        ensureHotelPermissions(hotel);
-    }
-
-    private Map<String, HotelServicePermission> ensureHotelPermissions(Hotel hotel) {
-        List<HotelServicePermission> existing = permissionRepository.findByHotelIdOrderByIdAsc(hotel.getId());
-        Map<String, HotelServicePermission> map = new LinkedHashMap<>();
-        for (HotelServicePermission p : existing) {
-            map.put(p.getServiceKey(), p);
-        }
+        List<HotelServicePermission> current = permissionRepository.findByHotelIdOrderByIdAsc(hotel.getId());
+        Set<String> existingKeys = current.stream()
+                .map(HotelServicePermission::getServiceKey)
+                .collect(Collectors.toSet());
         List<HotelServicePermission> missing = new ArrayList<>();
         for (ServiceKey key : ServiceKey.values()) {
-            if (!map.containsKey(key.name())) {
-                HotelServicePermission created = new HotelServicePermission(hotel, key.name(), true, true, "System");
-                missing.add(created);
-                map.put(key.name(), created);
+            if (!existingKeys.contains(key.name())) {
+                missing.add(new HotelServicePermission(hotel, key.name(), true, true, "System"));
             }
         }
         if (!missing.isEmpty()) {
             permissionRepository.saveAll(missing);
         }
-        return map;
+    }
+
+    private Map<String, HotelServicePermission> ensureHotelPermissions(Hotel hotel) {
+        synchronized (("hsp-lock-" + hotel.getId()).intern()) {
+            List<HotelServicePermission> existing = permissionRepository.findByHotelIdOrderByIdAsc(hotel.getId());
+            Map<String, HotelServicePermission> map = new LinkedHashMap<>();
+            for (HotelServicePermission p : existing) {
+                map.put(p.getServiceKey(), p);
+            }
+            boolean hasMissing = false;
+            for (ServiceKey key : ServiceKey.values()) {
+                if (!map.containsKey(key.name())) {
+                    hasMissing = true;
+                    break;
+                }
+            }
+            if (!hasMissing) {
+                return map;
+            }
+            try {
+                requiresNewTx.executeWithoutResult(status -> {
+                    List<HotelServicePermission> current = permissionRepository.findByHotelIdOrderByIdAsc(hotel.getId());
+                    Set<String> existingKeys = current.stream()
+                            .map(HotelServicePermission::getServiceKey)
+                            .collect(Collectors.toSet());
+                    List<HotelServicePermission> missing = new ArrayList<>();
+                    for (ServiceKey key : ServiceKey.values()) {
+                        if (!existingKeys.contains(key.name())) {
+                            missing.add(new HotelServicePermission(hotel, key.name(), true, true, "System"));
+                        }
+                    }
+                    if (!missing.isEmpty()) {
+                        permissionRepository.saveAllAndFlush(missing);
+                    }
+                });
+            } catch (DataIntegrityViolationException ignored) {
+                // Concurrent thread/instance inserted the same hotel_service_permissions rows; re-read below.
+            }
+            List<HotelServicePermission> committed = permissionRepository.findByHotelIdOrderByIdAsc(hotel.getId());
+            Map<String, HotelServicePermission> result = new LinkedHashMap<>();
+            for (HotelServicePermission p : committed) {
+                result.put(p.getServiceKey(), p);
+            }
+            return result;
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -334,11 +406,8 @@ public class ServiceVisibilityService {
         }
         Hotel hotel = hotelRepository.findById(hotelId).orElse(null);
         if (hotel == null) return false;
-        HotelServicePermission perm = permissionRepository.findByHotelIdAndServiceKey(hotelId, key.name())
-                .orElseGet(() -> permissionRepository.save(
-                        new HotelServicePermission(hotel, key.name(), true, true, "System")
-                ));
-        return perm.isSuperAdminAllowed() && perm.isGmEnabled();
+        HotelServicePermission perm = ensureHotelPermissions(hotel).get(key.name());
+        return perm != null && perm.isSuperAdminAllowed() && perm.isGmEnabled();
     }
 
     @Transactional

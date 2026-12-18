@@ -18,6 +18,11 @@ public class GuestSessionResponse {
     private String folioBalance;
     private boolean earlyCheckIn;
     private java.math.BigDecimal earlyCheckInFee;
+    private String idDocType;
+    private String idDocNumber;
+    private java.math.BigDecimal roomPrice;
+    private Integer nights;
+    private java.math.BigDecimal stayTariff;
 
     public GuestSessionResponse() {}
 
@@ -26,6 +31,18 @@ public class GuestSessionResponse {
             String guestName, String guestEmail, String guestPhone, String checkInDate,
             String checkOutDate, String bookingRef, boolean vip, String redirectUrl,
             String folioBalance, boolean earlyCheckIn, java.math.BigDecimal earlyCheckInFee) {
+        this(hotelId, hotelName, hotelSlug, roomNumber, roomType, guestName, guestEmail, guestPhone,
+                checkInDate, checkOutDate, bookingRef, vip, redirectUrl, folioBalance, earlyCheckIn,
+                earlyCheckInFee, null, null, null, null, null);
+    }
+
+    public GuestSessionResponse(
+            Long hotelId, String hotelName, String hotelSlug, String roomNumber, String roomType,
+            String guestName, String guestEmail, String guestPhone, String checkInDate,
+            String checkOutDate, String bookingRef, boolean vip, String redirectUrl,
+            String folioBalance, boolean earlyCheckIn, java.math.BigDecimal earlyCheckInFee,
+            String idDocType, String idDocNumber, java.math.BigDecimal roomPrice,
+            Integer nights, java.math.BigDecimal stayTariff) {
         this.hotelId = hotelId;
         this.hotelName = hotelName;
         this.hotelSlug = hotelSlug;
@@ -42,6 +59,11 @@ public class GuestSessionResponse {
         this.folioBalance = folioBalance;
         this.earlyCheckIn = earlyCheckIn;
         this.earlyCheckInFee = earlyCheckInFee;
+        this.idDocType = idDocType;
+        this.idDocNumber = idDocNumber;
+        this.roomPrice = roomPrice;
+        this.nights = nights;
+        this.stayTariff = stayTariff;
     }
 
     public static Builder builder() { return new Builder(); }
@@ -63,6 +85,11 @@ public class GuestSessionResponse {
         private String folioBalance;
         private boolean earlyCheckIn;
         private java.math.BigDecimal earlyCheckInFee;
+        private String idDocType;
+        private String idDocNumber;
+        private java.math.BigDecimal roomPrice;
+        private Integer nights;
+        private java.math.BigDecimal stayTariff;
 
         public Builder hotelId(Long hotelId) { this.hotelId = hotelId; return this; }
         public Builder hotelName(String hotelName) { this.hotelName = hotelName; return this; }
@@ -80,11 +107,16 @@ public class GuestSessionResponse {
         public Builder folioBalance(String folioBalance) { this.folioBalance = folioBalance; return this; }
         public Builder earlyCheckIn(boolean earlyCheckIn) { this.earlyCheckIn = earlyCheckIn; return this; }
         public Builder earlyCheckInFee(java.math.BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; return this; }
+        public Builder idDocType(String idDocType) { this.idDocType = idDocType; return this; }
+        public Builder idDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; return this; }
+        public Builder roomPrice(java.math.BigDecimal roomPrice) { this.roomPrice = roomPrice; return this; }
+        public Builder nights(Integer nights) { this.nights = nights; return this; }
+        public Builder stayTariff(java.math.BigDecimal stayTariff) { this.stayTariff = stayTariff; return this; }
 
         public GuestSessionResponse build() {
             return new GuestSessionResponse(hotelId, hotelName, hotelSlug, roomNumber, roomType,
                     guestName, guestEmail, guestPhone, checkInDate, checkOutDate, bookingRef, vip, redirectUrl,
-                    folioBalance, earlyCheckIn, earlyCheckInFee);
+                    folioBalance, earlyCheckIn, earlyCheckInFee, idDocType, idDocNumber, roomPrice, nights, stayTariff);
         }
     }
 
@@ -135,4 +167,19 @@ public class GuestSessionResponse {
 
     public java.math.BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
     public void setEarlyCheckInFee(java.math.BigDecimal earlyCheckInFee) { this.earlyCheckInFee = earlyCheckInFee; }
+
+    public String getIdDocType() { return idDocType; }
+    public void setIdDocType(String idDocType) { this.idDocType = idDocType; }
+
+    public String getIdDocNumber() { return idDocNumber; }
+    public void setIdDocNumber(String idDocNumber) { this.idDocNumber = idDocNumber; }
+
+    public java.math.BigDecimal getRoomPrice() { return roomPrice; }
+    public void setRoomPrice(java.math.BigDecimal roomPrice) { this.roomPrice = roomPrice; }
+
+    public Integer getNights() { return nights; }
+    public void setNights(Integer nights) { this.nights = nights; }
+
+    public java.math.BigDecimal getStayTariff() { return stayTariff; }
+    public void setStayTariff(java.math.BigDecimal stayTariff) { this.stayTariff = stayTariff; }
 }

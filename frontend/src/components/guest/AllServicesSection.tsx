@@ -24,7 +24,6 @@ import {
 import { useDemo } from '@/lib/store';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps, GuestTabId, GuestServicesSubtab } from '@/components/guest/types';
-import { DEFAULT_EVENTS_CARD_IMAGE } from './eventsData';
 
 // Specialized views for deep navigation when a service is opened
 import { DiningSection } from './DiningSection';
@@ -35,7 +34,6 @@ import { ToFrontDeskSubtab } from './ToFrontDeskSubtab';
 import { RemindersSubtab } from './RemindersSubtab';
 import { DndSubtab } from './DndSubtab';
 import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
-import { MyFolioSubtab } from './MyFolioSubtab';
 import { BookServiceSubtab } from './BookServiceSubtab';
 import { HousekeepingCatalogueSection } from './HousekeepingCatalogueSection';
 import { MaintenanceTab } from './MaintenanceTab';
@@ -43,7 +41,15 @@ import { SpaConciergeTab } from './SpaConciergeTab';
 import { EventsCelebrationsSection } from './EventsCelebrationsSection';
 import { GUEST_SUBTAB_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServiceVisibility';
 
-export function AllServicesSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
+export function AllServicesSection({
+  room,
+  roomType,
+  hotelSlug,
+  isAuthenticatedGuest,
+  guestName,
+  onNavigate,
+  initialSubtab,
+}: GuestTabProps) {
   const { state } = useDemo();
   const { isServiceEnabled } = useGuestPortalServices();
   const dndEnabled = isServiceEnabled('DND');
@@ -70,7 +76,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
   }, [activeSubView, isServiceEnabled]);
 
   const isEventsEnabled = isServiceEnabled('EVENT_CELEBRATION') && state.eventsConfig?.enabled !== false;
-  const eventsCardImage = state.eventsConfig?.cardImage || DEFAULT_EVENTS_CARD_IMAGE;
   const eventsSubtitle = state.eventsConfig?.subtitle || 'Plan your special moments with us.';
 
   const SERVICES = [
@@ -81,7 +86,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
             name: 'Events & Celebrations 🎉',
             category: 'dining' as const,
             categoryBadge: 'Banquets & Celebrations',
-            bannerImage: eventsCardImage,
             icon: PartyPopper,
             color: 'bg-amber-400/15 text-amber-300 border-amber-400/30',
             tagline: eventsSubtitle,
@@ -95,7 +99,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Room Service',
       category: 'room',
       categoryBadge: 'Housekeeping & Care',
-      bannerImage: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=800&q=80',
       icon: Sparkles,
       color: 'bg-cyan-400/15 text-cyan-300 border-cyan-400/30',
       tagline: 'Towels, bed linen, room refresh & luxury toiletries',
@@ -107,7 +110,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Dining',
       category: 'dining',
       categoryBadge: 'Gourmet Culinary',
-      bannerImage: 'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=800&q=80',
       icon: UtensilsCrossed,
       color: 'bg-amber-400/15 text-amber-300 border-amber-400/30',
       tagline: 'Gourmet cuisine, chef specials, beverages & desserts',
@@ -119,7 +121,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Maintenance & Technical Support',
       category: 'room',
       categoryBadge: 'Engineering & Repairs',
-      bannerImage: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80',
       icon: Wrench,
       color: 'bg-sky-400/15 text-sky-300 border-sky-400/30',
       tagline: 'AC temperature, plumbing, electrical & electronics',
@@ -131,7 +132,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Spa, Concierge & Recreation',
       category: 'dining',
       categoryBadge: 'Wellness & Concierge',
-      bannerImage: 'https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=800&q=80',
       icon: Flower2,
       color: 'bg-purple-400/15 text-purple-300 border-purple-400/30',
       tagline: 'Holistic wellness treatments, airport transfers & leisure activities',
@@ -143,7 +143,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Front Desk Requests',
       category: 'desk' as const,
       categoryBadge: '24/7 Front Office',
-      bannerImage: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80',
       icon: MessageSquare,
       color: 'bg-indigo-400/15 text-indigo-300 border-indigo-400/30',
       tagline: 'Submit requests, special arrangements, wake-up help & attachments directly to Front Desk',
@@ -155,7 +154,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Reminders & Wake-up Calls',
       category: 'desk',
       categoryBadge: 'Guest Reminders',
-      bannerImage: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=800&q=80',
       icon: Bell,
       color: 'bg-amber-400/15 text-amber-300 border-amber-400/30',
       tagline: 'Scheduled telephone wake-up calls & taxi transfers',
@@ -167,7 +165,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Do Not Disturb (DND)',
       category: 'room',
       categoryBadge: 'Suite Privacy',
-      bannerImage: 'https://images.unsplash.com/photo-1590490360182-c33d57733427?auto=format&fit=crop&w=800&q=80',
       icon: MoonStar,
       color: isDndActive
         ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
@@ -181,7 +178,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
       name: 'Lost and Found',
       category: 'desk',
       categoryBadge: 'Concierge Custody',
-      bannerImage: 'https://images.unsplash.com/photo-1553531384-cc64ac80f931?auto=format&fit=crop&w=800&q=80',
       icon: PackageSearch,
       color: 'bg-teal-400/15 text-teal-300 border-teal-400/30',
       tagline: 'Lodge missing items or enquire about property turned in',
@@ -240,9 +236,6 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
         {activeSubView === 'dnd' && (
           <DndSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
         )}
-        {activeSubView === 'folio' && (
-          <MyFolioSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
-        )}
         {activeSubView === 'maintenance' && (
           <MaintenanceTab
             room={room}
@@ -253,6 +246,9 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
         {(activeSubView === 'spa' || activeSubView === 'concierge' || activeSubView === 'recreation') && (
           <SpaConciergeTab
             room={room}
+            roomType={roomType}
+            hotelSlug={hotelSlug}
+            isAuthenticatedGuest={isAuthenticatedGuest}
             guestName={guestName}
             onNavigate={onNavigate}
             initialSubtab={activeSubView}
@@ -365,63 +361,34 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
             No services match &quot;{searchQuery}&quot;. Please try a different search keyword.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 sm:gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-4">
             {filteredServices.map((svc) => {
               const Icon = svc.icon;
 
               return (
                 <div
                   key={svc.id}
-                  className="guest-card overflow-hidden flex flex-col justify-between hover:border-cyan-400/50 hover:shadow-[0_12px_36px_rgba(0,0,0,0.35)] transition-all duration-300 border border-white/10 group"
+                  className="guest-card overflow-hidden flex flex-col justify-between hover:border-amber-400/40 transition-colors border border-white/10 group"
                 >
-                  {/* Card Banner Image with subtle gradient and Category Badge */}
-                  <div className="relative h-44 sm:h-48 w-full overflow-hidden bg-ink-900">
-                    <img
-                      src={svc.bannerImage}
-                      alt={svc.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      loading="lazy"
-                    />
-                    {/* Subtle gradient overlay */}
-                    <div className="absolute inset-0 bg-gradient-to-t from-ink-950 via-ink-950/40 to-transparent" />
-
-                    {/* Category badge pinned to top-left */}
-                    <div className="absolute top-3 left-3">
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-black/60 backdrop-blur-md text-amber-300 border border-amber-400/30 shadow-md">
-                        {svc.categoryBadge}
-                      </span>
-                    </div>
-
-                    {/* Department icon floating on bottom-left */}
-                    <div className="absolute bottom-3 left-3 flex items-center gap-2">
-                      <span className={`grid h-10 w-10 place-items-center rounded-xl shadow-lg border backdrop-blur-md bg-ink-950/80 ${svc.color}`}>
-                        <Icon className="h-5 w-5" />
-                      </span>
-                    </div>
-                  </div>
-
                   {/* Card Content Body */}
-                  <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between space-y-4">
-                    <div className="space-y-2">
-                      <div>
-                        <h3 className="text-sm sm:text-base font-bold text-white group-hover:text-cyan-300 transition-colors">
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg border ${svc.color}`}>
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-mist-400">
+                          {svc.categoryBadge}
+                        </p>
+                        <h3 className="text-sm font-bold text-white group-hover:text-amber-300 transition-colors">
                           {svc.name}
                         </h3>
                         <p className="text-xs text-mist-300 mt-0.5 line-clamp-2">
                           {svc.tagline}
                         </p>
-                      </div>
-
-                      {/* Highlights bullet pills */}
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {svc.highlights.map((h, i) => (
-                          <span
-                            key={i}
-                            className="px-2.5 py-0.5 rounded-md bg-white/5 border border-white/5 text-[10px] text-mist-300 font-medium"
-                          >
-                            {h}
-                          </span>
-                        ))}
+                        <p className="mt-1.5 text-[11px] text-mist-400 line-clamp-1">
+                          {svc.highlights.join(' · ')}
+                        </p>
                       </div>
                     </div>
 
@@ -440,7 +407,7 @@ export function AllServicesSection({ room, guestName, onNavigate, initialSubtab 
                           setActiveSubView(svc.id);
                           onNavigate('services', svc.id);
                         }}
-                        className="ml-auto inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-400 text-ink-950 text-xs font-black hover:bg-amber-300 transition-all shadow-md group-hover:shadow-[0_0_16px_rgba(251,191,36,0.4)] group-hover:translate-x-0.5"
+                        className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-400/40 text-amber-300 text-xs font-semibold hover:bg-amber-400 hover:text-ink-950 transition-colors"
                       >
                         <span>{svc.actionText}</span>
                         <ArrowRight className="h-3.5 w-3.5" />

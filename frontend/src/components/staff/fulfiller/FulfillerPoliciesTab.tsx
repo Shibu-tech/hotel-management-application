@@ -11,8 +11,10 @@ import {
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import { ROLE_AUTHORITY_PROFILES, SHARED_SERVICE_POLICIES } from '@/lib/policies';
+import { useFulfillerI18n } from './fulfillerI18n';
 
 export function FulfillerPoliciesTab() {
+  const { tr, trPhrase } = useFulfillerI18n();
   const { state } = useDemo();
   const isLight = state.theme === 'light';
 
@@ -45,10 +47,10 @@ export function FulfillerPoliciesTab() {
           </div>
           <div>
             <h2 className={cn('font-bold text-sm sm:text-base', isLight ? 'text-[#353229]' : 'text-white')}>
-              Service Authority & SOP Policies
+              {tr('policiesTitle')}
             </h2>
             <p className={cn('text-[11px] mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-              Operational boundaries, guest privacy standards & supervisor escalation protocol
+              {tr('policiesSubtitle')}
             </p>
           </div>
         </div>
@@ -65,7 +67,7 @@ export function FulfillerPoliciesTab() {
           <div className="flex items-center gap-2">
             <ShieldAlert className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
             <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-mist-200')}>
-              Financial Discretionary Limit
+              {tr('financialDiscretionaryLimit')}
             </span>
           </div>
           <span
@@ -76,7 +78,7 @@ export function FulfillerPoliciesTab() {
                 : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
             )}
           >
-            ₹0 (Strict Zero Limit)
+            {tr('strictZeroLimit')}
           </span>
         </div>
       </div>
@@ -93,27 +95,27 @@ export function FulfillerPoliciesTab() {
         <div className="flex items-center gap-2 font-bold">
           <CheckCircle2 className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
           <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            Operational Authority (Allowed Actions)
+            {tr('operationalAuthorityTitle')}
           </h3>
         </div>
         <ul className={cn('space-y-2 leading-relaxed', isLight ? 'text-[#686252] font-medium' : 'text-mist-300')}>
           {(policy.operationalAuthority ?? policy.canDo ?? []).map((action, idx) => (
             <li key={idx} className="flex items-start gap-2.5">
               <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-              <span>{action}</span>
+              <span>{trPhrase(action)}</span>
             </li>
           ))}
           <li className="flex items-start gap-2.5">
             <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-            <span>Self-claim eligible unassigned department tasks across Floors 1–5 before supervisor assignment.</span>
+            <span>{tr('extraAllowed1')}</span>
           </li>
           <li className="flex items-start gap-2.5">
             <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-            <span>Submit task reassignment requests with documented reason to your department supervisor.</span>
+            <span>{tr('extraAllowed2')}</span>
           </li>
           <li className="flex items-start gap-2.5">
             <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-            <span>Attach photo proof for turnover readiness and maintenance completions.</span>
+            <span>{tr('extraAllowed3')}</span>
           </li>
         </ul>
       </div>
@@ -130,27 +132,27 @@ export function FulfillerPoliciesTab() {
         <div className="flex items-center gap-2 font-bold">
           <AlertTriangle className={cn('h-4 w-4', isLight ? 'text-rose-700' : 'text-rose-400')} />
           <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            Strict Negative Boundaries (Escalation Required)
+            {tr('negativeBoundariesTitle')}
           </h3>
         </div>
         <ul className={cn('space-y-2 leading-relaxed', isLight ? 'text-[#686252] font-medium' : 'text-rose-200/90')}>
           {(policy.negativeBoundaries ?? policy.cannotDo ?? []).map((boundary, idx) => (
             <li key={idx} className="flex items-start gap-2.5">
               <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-              <span>{boundary}</span>
+              <span>{trPhrase(boundary)}</span>
             </li>
           ))}
           <li className="flex items-start gap-2.5">
             <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-            <span>Never override a guest Do Not Disturb (DND) without direct Supervisor instruction.</span>
+            <span>{tr('extraBlocked1')}</span>
           </li>
           <li className="flex items-start gap-2.5">
             <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-            <span>Cannot approve guest compensation, folio discounts, or refunds (Escalate to Duty Manager).</span>
+            <span>{tr('extraBlocked2')}</span>
           </li>
           <li className="flex items-start gap-2.5">
             <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-            <span>Cannot self-certify completed work (Supervisor inspection approval required).</span>
+            <span>{tr('extraBlocked3')}</span>
           </li>
         </ul>
       </div>
@@ -167,7 +169,7 @@ export function FulfillerPoliciesTab() {
         <div className="flex items-center gap-2 font-bold">
           <PhoneCall className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-amber-300')} />
           <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            Escalation Guidance & Contacts
+            {tr('escalationGuidanceTitle')}
           </h3>
         </div>
         <div className="space-y-2">
@@ -179,10 +181,10 @@ export function FulfillerPoliciesTab() {
           >
             <div>
               <span className={cn('font-bold block text-xs', isLight ? 'text-[#353229]' : 'text-white')}>
-                Combined Dispatcher / Supervisor
+                {tr('combinedDispatcherTitle')}
               </span>
               <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                Operational Blockers, Clean Supplies & Reassignments
+                {tr('combinedDispatcherDesc')}
               </span>
             </div>
             <span
@@ -191,7 +193,7 @@ export function FulfillerPoliciesTab() {
                 isLight ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]' : 'text-emerald-400 border-transparent',
               )}
             >
-              Radio Ch 3 / Ext 4020
+              {tr('radioExt')}
             </span>
           </div>
 
@@ -203,10 +205,10 @@ export function FulfillerPoliciesTab() {
           >
             <div>
               <span className={cn('font-bold block text-xs', isLight ? 'text-[#353229]' : 'text-white')}>
-                Duty Manager
+                {tr('dutyManagerTitle')}
               </span>
               <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                Guest Disputes, VIP Requests & Policy Escalations
+                {tr('dutyManagerDesc')}
               </span>
             </div>
             <span
@@ -215,7 +217,7 @@ export function FulfillerPoliciesTab() {
                 isLight ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]' : 'text-amber-300 border-transparent',
               )}
             >
-              Ext 9999
+              {tr('ext9999')}
             </span>
           </div>
 
@@ -227,10 +229,10 @@ export function FulfillerPoliciesTab() {
           >
             <div>
               <span className={cn('font-bold block text-xs', isLight ? 'text-[#353229]' : 'text-white')}>
-                Security & Life Safety
+                {tr('securitySafetyTitle')}
               </span>
               <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                Immediate Hazard, Medical or Physical Safety Concern
+                {tr('securitySafetyDesc')}
               </span>
             </div>
             <span
@@ -239,7 +241,7 @@ export function FulfillerPoliciesTab() {
                 isLight ? 'bg-rose-50 text-rose-800 border-rose-200' : 'text-rose-400 border-transparent',
               )}
             >
-              Ext 0000 / Emergency
+              {tr('ext0000')}
             </span>
           </div>
         </div>
@@ -257,7 +259,7 @@ export function FulfillerPoliciesTab() {
         <div className="flex items-center gap-2 font-bold">
           <Clock className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
           <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            Service Standard SLAs
+            {tr('serviceStandardSlas')}
           </h3>
         </div>
         <div className="space-y-2">
@@ -272,7 +274,7 @@ export function FulfillerPoliciesTab() {
               )}
             >
               <div className="flex items-center justify-between">
-                <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>{p.title}</span>
+                <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>{trPhrase(p.title)}</span>
                 {p.configured ? (
                   <span
                     className={cn(
@@ -280,7 +282,7 @@ export function FulfillerPoliciesTab() {
                       isLight ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]' : 'text-emerald-300 border-transparent',
                     )}
                   >
-                    Configured
+                    {tr('configured')}
                   </span>
                 ) : (
                   <span
@@ -289,12 +291,12 @@ export function FulfillerPoliciesTab() {
                       isLight ? 'bg-amber-50 text-amber-800 border-amber-200' : 'text-amber-300 border-transparent',
                     )}
                   >
-                    Unconfigured
+                    {tr('unconfigured')}
                   </span>
                 )}
               </div>
               <p className={cn('text-[11px] mt-1 leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                {p.summary ?? p.policySummary}
+                {trPhrase(p.summary ?? p.policySummary)}
               </p>
             </div>
           ))}

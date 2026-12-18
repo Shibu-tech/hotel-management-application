@@ -33,7 +33,7 @@ import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { isScheduledForToday } from '@/lib/inventoryRooms';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
-import { checkoutGuestPortalSession } from '@/lib/guestAuthApi';
+import { checkoutGuestPortalSession, recordGuestServiceFolioCharge } from '@/lib/guestAuthApi';
 import {
   fetchMyGuestReminders,
   createMyGuestReminder,
@@ -677,6 +677,7 @@ interface DemoApi {
     category: string;
     description: string;
     dateLost?: string;
+    timeLost?: string;
     lastLocation?: string;
     photoUrl?: string;
     additionalInfo?: string;
@@ -773,13 +774,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     try {
       let initialSlug = 'grand-adp';
       if (typeof window !== 'undefined') {
-        const storedAuth = window.localStorage.getItem('authUser');
-        if (storedAuth) {
-          try {
-            const parsed = JSON.parse(storedAuth);
-            if (parsed.hotelSlug) initialSlug = parsed.hotelSlug;
-          } catch {}
-        }
         // Pathname inspection for direct deep link
         const pathMatch = window.location.pathname.match(/\/hotel\/([^/]+)/);
         if (pathMatch && pathMatch[1]) {
@@ -1689,6 +1683,28 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
         return next;
       });
+
+      if (input.folioCharge && input.folioCharge.amount > 0 && typeof window !== 'undefined') {
+        void recordGuestServiceFolioCharge({
+          reference: ref,
+          label: input.folioCharge.label,
+          amount: input.folioCharge.amount,
+        }).then((saved) => {
+          if (saved?.updatedRoomFolioBalance) {
+            setState((prev) => ({
+              ...prev,
+              customRooms: (prev.customRooms ?? []).map((cr) =>
+                cr.no === input.room
+                  ? { ...cr, folioBalance: saved.updatedRoomFolioBalance ?? cr.folioBalance }
+                  : cr,
+              ),
+            }));
+          }
+          window.dispatchEvent(new CustomEvent('guest-folio-updated'));
+        });
+      } else if (typeof window !== 'undefined' && input.folioCharge) {
+        window.dispatchEvent(new CustomEvent('guest-folio-updated'));
+      }
 
       notify(`Request sent · Reference ${ref}`);
       return ref;
@@ -2647,6 +2663,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   : cr,
               ),
             }));
+          }
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('guest-folio-updated'));
           }
         });
 
@@ -4253,11 +4272,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       const timestamp = nowLabel();
       const timelineStatus =
         status === 'Item Found' || status === 'Verification Pending' || status === 'Returned to Guest'
-          ? 'Found'
+          ? 'Item Found'
           : status === 'Not Found' || status === 'Closed'
             ? 'Not Found'
             : status === 'Under Investigation'
-              ? 'Searched'
+              ? 'Searching'
               : 'Reported';
       if (mode === 'staff') {
         setState((prev) => ({
@@ -8004,6 +8023,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           category: input.category,
           description: input.description,
           dateLost: input.dateLost || 'Today',
+          timeLost: input.timeLost,
           lastLocation: input.lastLocation || 'Hotel Property',
           photoUrl: input.photoUrl,
           additionalInfo: input.additionalInfo,
@@ -8045,6 +8065,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         category: input.category,
         description: input.description,
         dateLost: input.dateLost || "Today",
+        timeLost: input.timeLost,
         lastLocation: input.lastLocation || "Hotel Property",
         photoUrl: input.photoUrl,
         additionalInfo: input.additionalInfo,
@@ -8052,7 +8073,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         submittedAt: `Today, ${timestamp}`,
         history: [
           { at: timestamp, status: 'Reported', note: `Last seen: ${input.lastLocation || 'Hotel Property'}` },
-          { at: timestamp, status: 'Searched', note: 'Searching property inventory' },
+          { at: timestamp, status: 'Searching', note: 'Searching property inventory' },
         ],
       };
 

@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Layers,
   Lock,
+  Palette,
   RefreshCw,
   ShieldCheck,
   Sliders,
@@ -19,11 +20,14 @@ import {
   ServiceDependencyChips,
   ServiceToggleSwitch,
 } from '@/components/shared/ServiceDependencyChips';
+import { GuestThemeSelectorModal } from '@/components/guest/GuestThemeSelectorModal';
 import { cn } from '@/lib/utils';
 
 export function ServiceControlTab() {
-  const { currentHotelSlug, notify } = useDemo();
+  const { currentHotelSlug, notify, state, setGuestThemeOption } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
+  const guestThemeOption = state.guestThemeOption || 'classic';
+  const [themeSelectorOpen, setThemeSelectorOpen] = useState(false);
 
   const [services, setServices] = useState<HotelServiceControlDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,21 +85,30 @@ export function ServiceControlTab() {
               <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
                 Services &amp; Cross-Role Module Control
               </h2>
-              <p className="text-xs text-slate-500 dark:text-mist-400 mt-0.5">
-                Toggling a service here instantly enables or hides its mapped tabs across Front Desk, Supervisors, Task Fulfillers, and Guest Portal for this hotel only.
-              </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadServices()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer shrink-0"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-            <span>Refresh Matrix</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setThemeSelectorOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+              title="Choose the guest portal's experience theme"
+            >
+              <Palette className="h-3.5 w-3.5 text-amber-500" />
+              <span>Guest Portal Theme</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadServices()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+              <span>Refresh Matrix</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
@@ -211,6 +224,16 @@ export function ServiceControlTab() {
           })}
         </div>
       )}
+
+      <GuestThemeSelectorModal
+        isOpen={themeSelectorOpen}
+        onClose={() => setThemeSelectorOpen(false)}
+        currentTheme={guestThemeOption}
+        onSelectTheme={(theme) => {
+          setGuestThemeOption(theme);
+          notify(`Guest portal theme set to ${theme.charAt(0).toUpperCase()}${theme.slice(1)}.`);
+        }}
+      />
     </div>
   );
 }

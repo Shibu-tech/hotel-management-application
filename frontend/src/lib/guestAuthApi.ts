@@ -17,6 +17,20 @@ export interface GuestSessionInfo {
   folioBalance?: string | null;
   earlyCheckIn?: boolean;
   earlyCheckInFee?: number | null;
+  idDocType?: string | null;
+  idDocNumber?: string | null;
+  roomPrice?: number | null;
+  nights?: number | null;
+  stayTariff?: number | null;
+}
+
+export interface GuestServiceChargeDto {
+  id: number;
+  reference?: string | null;
+  label: string;
+  amount: number;
+  createdAt: string;
+  updatedRoomFolioBalance?: string | null;
 }
 
 export type GuestSessionCheckResult =
@@ -27,12 +41,14 @@ export type GuestSessionCheckResult =
 export async function loginGuestWithIdentifier(
   hotelId: number,
   identifier: string,
+  roomNumber?: string,
 ): Promise<GuestSessionInfo> {
   const res = await apiFetch('/guest-auth/login', {
     method: 'POST',
     body: JSON.stringify({
       hotelId,
       identifier: identifier.trim(),
+      ...(roomNumber?.trim() ? { roomNumber: roomNumber.trim() } : {}),
     }),
   });
   return parseApiJson<GuestSessionInfo>(res);
@@ -69,9 +85,46 @@ export async function checkoutGuestPortalSession(): Promise<void> {
 }
 
 export async function logoutGuestPortalSession(): Promise<void> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 3000) : null;
   try {
-    await apiFetch('/guest-auth/logout', { method: 'POST' });
+    const res = await apiFetch('/guest-auth/logout', {
+      method: 'POST',
+      keepalive: true,
+      signal: controller?.signal,
+    });
+    await parseApiJson(res);
   } catch {
-    // Ignore transient network errors on logout
+    // Ignore transient network errors or timeout on logout
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+  }
+}
+
+export async function fetchMyGuestServiceCharges(): Promise<GuestServiceChargeDto[]> {
+  try {
+    const res = await apiFetch('/guest-auth/folio-charges', { method: 'GET' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function recordGuestServiceFolioCharge(payload: {
+  reference?: string;
+  label: string;
+  amount: number;
+}): Promise<GuestServiceChargeDto | null> {
+  try {
+    const res = await apiFetch('/guest-auth/folio-charges', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
   }
 }

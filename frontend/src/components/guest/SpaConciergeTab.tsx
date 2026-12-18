@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Flower2,
   Compass,
@@ -28,6 +28,13 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import {
+  fetchAuthenticatedGuestSpaCatalog,
+  fetchPublicHotelSpaCatalog,
+  subscribeSpaCatalogUpdates,
+  type SpaPricingMode,
+  type SpaServiceRecord,
+} from '@/lib/hotelSpaApi';
 import { money } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -41,13 +48,46 @@ import {
   type RecreationActivity,
 } from './spaConciergeData';
 
+interface LiveSpaTreatment extends SpaTreatment {
+  pricingMode?: SpaPricingMode;
+  appliedRoomType?: string | null;
+  hasCustomRoomPrice?: boolean;
+}
+
+function mapServerSpaService(item: SpaServiceRecord): LiveSpaTreatment {
+  const effectiveSingle = Number(item.effectivePrice ?? item.uniformPrice) || 0;
+  const effectiveCouple = Number(item.effectiveCouplePrice ?? item.uniformCouplePrice ?? effectiveSingle) || 0;
+  return {
+    id: String(item.sourceKey || item.id),
+    name: item.name,
+    category: (item.category as SpaTreatment['category']) || 'Essential Spa',
+    duration: item.duration || `${item.durationMins || 60} min`,
+    durationMins: item.durationMins || 60,
+    price: effectiveSingle,
+    couplePrice: item.supportsCouple ? effectiveCouple : effectiveSingle,
+    supportsCouple: Boolean(item.supportsCouple),
+    desc: item.desc || '',
+    image: item.image || 'https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=600&q=80',
+    isAvailable: Boolean(item.available),
+    pricingMode: item.pricingMode,
+    appliedRoomType: item.appliedRoomType ?? null,
+    hasCustomRoomPrice: Boolean(item.hasCustomRoomPrice),
+  };
+}
+
 export function SpaConciergeTab({
   room,
+  roomType,
+  hotelSlug,
+  isAuthenticatedGuest,
   guestName,
   onNavigate,
   initialSubtab,
 }: GuestTabProps) {
-  const { state, submitGuestRequest } = useDemo();
+  const { state, submitGuestRequest, currentHotelSlug } = useDemo();
+  const effectiveHotelSlug = hotelSlug || currentHotelSlug || 'grand-adp';
+  const [liveSpaCatalog, setLiveSpaCatalog] = useState<LiveSpaTreatment[] | null>(null);
+  const [resolvedRoomType, setResolvedRoomType] = useState<string | null>(roomType ?? null);
 
   // Top Section Navigation: Spa & Wellness | Concierge | Recreation
   const [activeSection, setActiveSection] = useState<'spa' | 'concierge' | 'recreation'>(
@@ -65,7 +105,7 @@ export function SpaConciergeTab({
   const [searchQuery, setSearchQuery] = useState('');
 
   // 1. Spa Booking Modal State
-  const [bookingSpa, setBookingSpa] = useState<SpaTreatment | null>(null);
+  const [bookingSpa, setBookingSpa] = useState<LiveSpaTreatment | null>(null);
   const [spaSessionType, setSpaSessionType] = useState<'single' | 'couple'>('single');
   const [spaDate, setSpaDate] = useState<'today' | 'tomorrow' | 'day_after'>('today');
   const [spaTimeSlot, setSpaTimeSlot] = useState<string>('03:00 PM');
@@ -104,10 +144,75 @@ export function SpaConciergeTab({
 
   const nowHour = new Date().getHours();
 
+  const loadLiveSpa = useCallback(async () => {
+    const catalog = isAuthenticatedGuest
+      ? await fetchAuthenticatedGuestSpaCatalog()
+      : await fetchPublicHotelSpaCatalog(effectiveHotelSlug, {
+          roomNumber: room,
+          roomType: roomType ?? undefined,
+        });
+
+    if (catalog && Array.isArray(catalog.services)) {
+      const mapped = catalog.services.map(mapServerSpaService);
+      setLiveSpaCatalog(mapped);
+      if (catalog.roomType) {
+        setResolvedRoomType(catalog.roomType);
+      } else if (roomType) {
+        setResolvedRoomType(roomType);
+      }
+      setBookingSpa((prev) => {
+        if (!prev) return null;
+        return mapped.find((m) => m.id === prev.id) ?? null;
+      });
+    }
+  }, [isAuthenticatedGuest, effectiveHotelSlug, room, roomType]);
+
+  useEffect(() => {
+    setResolvedRoomType(roomType ?? null);
+  }, [roomType]);
+
+  useEffect(() => {
+    void loadLiveSpa();
+    const unsub = subscribeSpaCatalogUpdates(effectiveHotelSlug, () => {
+      void loadLiveSpa();
+    });
+    const onFocus = () => {
+      void loadLiveSpa();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadLiveSpa();
+      }
+    };
+    const interval = window.setInterval(() => {
+      void loadLiveSpa();
+    }, 10_000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      unsub();
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [effectiveHotelSlug, loadLiveSpa]);
+
+  const activeSpaTreatments: LiveSpaTreatment[] = useMemo(() => {
+    const source = liveSpaCatalog ?? SPA_TREATMENTS;
+    return source.filter((t) => t.isAvailable);
+  }, [liveSpaCatalog]);
+
+  const spaCategories = useMemo(() => {
+    const base = ['Essential Spa', 'Exotic & Luxury Experiences', 'Wellness'];
+    const extras = activeSpaTreatments
+      .map((t) => t.category)
+      .filter((c) => c && !base.includes(c));
+    return ['all', ...base, ...Array.from(new Set(extras))];
+  }, [activeSpaTreatments]);
+
   // Filtered Spa Treatments
   const filteredSpa = useMemo(() => {
-    return SPA_TREATMENTS.filter((t) => {
-      if (!t.isAvailable) return false;
+    return activeSpaTreatments.filter((t) => {
       if (spaCategory !== 'all' && t.category !== spaCategory) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
@@ -119,7 +224,7 @@ export function SpaConciergeTab({
       }
       return true;
     });
-  }, [spaCategory, searchQuery]);
+  }, [activeSpaTreatments, spaCategory, searchQuery]);
 
   // Filtered Concierge Services
   const filteredConcierge = useMemo(() => {
@@ -408,32 +513,48 @@ export function SpaConciergeTab({
       {/* ======================================================== */}
       {activeSection === 'spa' && (
         <div className="space-y-4">
+          {resolvedRoomType && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-purple-400/25 bg-purple-400/10 px-3 py-2 text-[11px] text-purple-200">
+              <span>
+                Spa rates shown for <strong className="text-white">Room {room}</strong> ({resolvedRoomType})
+              </span>
+              {activeSpaTreatments.some((t) => t.hasCustomRoomPrice) && (
+                <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-semibold text-[10px]">
+                  Room-Type Custom Pricing Active
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Category Navigation Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar border-b border-white/5">
-            {[
-              { id: 'all', label: 'All Treatments' },
-              { id: 'Essential Spa', label: 'Essential Spa' },
-              { id: 'Exotic & Luxury Experiences', label: 'Exotic & Luxury' },
-              { id: 'Wellness', label: 'Wellness Sessions' },
-            ].map((cat) => {
-              const isActive = spaCategory === cat.id;
+            {spaCategories.map((catId) => {
+              const label =
+                catId === 'all'
+                  ? 'All Treatments'
+                  : catId === 'Exotic & Luxury Experiences'
+                    ? 'Exotic & Luxury'
+                    : catId === 'Wellness'
+                      ? 'Wellness Sessions'
+                      : catId;
+              const isActive = spaCategory === catId;
               const count =
-                cat.id === 'all'
-                  ? SPA_TREATMENTS.length
-                  : SPA_TREATMENTS.filter((t) => t.category === cat.id).length;
+                catId === 'all'
+                  ? activeSpaTreatments.length
+                  : activeSpaTreatments.filter((t) => t.category === catId).length;
 
               return (
                 <button
-                  key={cat.id}
+                  key={catId}
                   type="button"
-                  onClick={() => setSpaCategory(cat.id)}
+                  onClick={() => setSpaCategory(catId)}
                   className={`px-3 py-1.5 rounded-lg text-xs whitespace-nowrap transition-all flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-purple-400/20 text-purple-300 font-bold border-b-2 border-purple-400'
                       : 'text-mist-400 hover:text-white'
                   }`}
                 >
-                  <span>{cat.label}</span>
+                  <span>{label}</span>
                   <span className="text-[10px] opacity-60">({count})</span>
                 </button>
               );
@@ -459,6 +580,11 @@ export function SpaConciergeTab({
                     <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-ink-950/80 backdrop-blur-md border border-white/10 text-[10px] font-bold text-purple-300">
                       {treatment.category}
                     </div>
+                    {treatment.hasCustomRoomPrice && treatment.appliedRoomType && (
+                      <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-purple-500/85 backdrop-blur-md border border-purple-300/40 text-[10px] font-bold text-white">
+                        {treatment.appliedRoomType} Rate
+                      </div>
+                    )}
                     <div className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-ink-950/90 text-amber-300 font-mono font-bold text-xs border border-white/10">
                       ₹{treatment.price}
                     </div>

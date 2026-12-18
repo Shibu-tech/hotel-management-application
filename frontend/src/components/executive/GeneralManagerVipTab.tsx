@@ -15,7 +15,7 @@ export function GeneralManagerVipTab({
 }: GeneralManagerVipTabProps) {
   return (
     <VipGuestsBoard
-      roleMode="general_manager"
+      roleMode="front_desk"
       initialFocusedVip={initialFocusedVip}
       onClearFocusedVip={onClearFocusedVip}
     />

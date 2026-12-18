@@ -88,9 +88,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthSessionUser | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const devEnabled = isDevQuickAccessEnabled();
-  const [devEntries, setDevEntries] = useState<DevQuickAccessEntry[]>(() => {
-    return devEnabled ? readStoredDevEntries() : [];
-  });
+  const [devEntries, setDevEntries] = useState<DevQuickAccessEntry[]>([]);
+
+  useEffect(() => {
+    if (devEnabled) {
+      setDevEntries(readStoredDevEntries());
+    }
+  }, [devEnabled]);
 
   const refreshSession = useCallback(async () => {
     setLoading(true);
@@ -240,9 +244,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await logoutFromBackend();
     setUser(null);
     broadcastAuthEvent('LOGOUT');
+    await logoutFromBackend();
   }, []);
 
   const changePassword = useCallback(

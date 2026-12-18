@@ -76,8 +76,8 @@ export function getApiBaseUrl(): string {
 
 /**
  * Testing/demo Quick Access autofill panel flag.
- * Enabled by default while testing (both local and Vercel deployments).
- * Set NEXT_PUBLIC_DEV_QUICK_ACCESS=false before live hotel rollout to hide it completely.
+ * Enabled by default for local & staging/Vercel testing.
+ * Set NEXT_PUBLIC_DEV_QUICK_ACCESS=false (or gate on NODE_ENV !== 'production') to hide on live rollout.
  * NOTE: Quick Access ONLY autofills email & password inputs — all logins still go through full backend auth.
  */
 export function isDevQuickAccessEnabled(): boolean {
@@ -228,10 +228,18 @@ export async function fetchCurrentSession(): Promise<AuthSessionUser | null> {
 }
 
 export async function logoutFromBackend(): Promise<void> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 3000) : null;
   try {
-    await apiFetch('/auth/logout', { method: 'POST' });
+    await apiFetch('/auth/logout', {
+      method: 'POST',
+      keepalive: true,
+      signal: controller?.signal,
+    });
   } catch {
-    // Even if network fails, client clears in-memory session state
+    // Even if network fails or times out, client clears in-memory session state
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
   }
 }
 

@@ -65,7 +65,9 @@ describe('2. Login Page Security, Autofill & No Offline Auth Bypass', () => {
     assert.doesNotMatch(loginSrc, /handleOfflineFallback/);
     assert.doesNotMatch(loginSrc, /localStorage\.setItem\(['"]authToken/);
     assert.doesNotMatch(loginSrc, /cleanEmail\.includes\(['"]admin['"]\)/);
-    assert.match(loginSrc, /process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'\s*\?\s*\[\]/);
+    assert.match(loginSrc, /process\.env\.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'\s*\n?\s*\?\s*\[\]/);
+    assert.match(loginSrc, /'mb-6 text-center'/);
+    assert.match(loginSrc, /\{devQuickAccessEnabled && \(\s*\n?\s*<div className="flex flex-col/);
   });
 
   it('DEV QUICK ACCESS autofills email & password ONLY and never auto-submits', () => {
@@ -327,12 +329,12 @@ describe('6. Browser Back/Forward Navigation, Logout Revocation & bfcache Harden
     assert.match(loginSrc, /router\.replace\(targetUrl\)/);
   });
 
-  it('FulfillerProfileTab revokes backend session via await logout() and uses router.replace(/login)', () => {
+  it('FulfillerApp navbar revokes backend session via await logout() and uses router.replace(/login)', () => {
     const fulfillerSrc = fs.readFileSync(
-      path.join(FRONTEND_SRC, 'components/staff/fulfiller/FulfillerProfileTab.tsx'),
+      path.join(FRONTEND_SRC, 'components/staff/fulfiller/FulfillerApp.tsx'),
       'utf8',
     );
-    assert.match(fulfillerSrc, /const\s*\{\s*logout\s*\}\s*=\s*useAuth\(\)/);
+    assert.match(fulfillerSrc, /const\s*\{[^}]*\blogout\b[^}]*\}\s*=\s*useAuth\(\)/);
     assert.match(fulfillerSrc, /await logout\(\)/);
     assert.match(fulfillerSrc, /router\.replace\(['"]\/login['"]\)/);
     assert.doesNotMatch(fulfillerSrc, /router\.push\(['"]\/login['"]\)/);
@@ -486,11 +488,11 @@ describe('7. Front Desk Stay Contact, Passwordless Guest QR Login & Auto-Revocat
     const qrLoginSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/login/GuestQrLoginView.tsx'), 'utf8');
 
     assert.match(hotelQrPageSrc, /import \{ GuestQrLoginView \}/);
-    assert.match(hotelQrPageSrc, /return <GuestQrLoginView hotel=\{hotel!\} \/>/);
+    assert.match(hotelQrPageSrc, /return <GuestQrLoginView hotel=\{hotel!\}/);
     assert.doesNotMatch(hotelQrPageSrc, /PortalLoginView lockedHotel/);
 
     assert.match(qrLoginSrc, /id="guest-qr-identifier"/);
-    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed\)/);
+    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed, verifiedRoomNumber\)/);
     assert.match(qrLoginSrc, /router\.replace\(session\.redirectUrl\)/);
     assert.doesNotMatch(qrLoginSrc, /type="password"/);
   });
@@ -633,7 +635,7 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.match(modalSrc, /Price \/ Night/);
   });
 
-  it('StaysPanel selects room type then vacant room, enforces ID, Early Check-In folio fee, 10-digit Indian phone & removes QR Portal Active badge', () => {
+  it('StaysPanel selects room type then vacant room, enforces ID, removes Early Check-In toggle, recalculates folio on check-in, & enforces 10-digit Indian phone', () => {
     const staysSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/StaysPanel.tsx'), 'utf8');
     const roomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
     const gmRoomsSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/executive/GeneralManagerRoomsTab.tsx'), 'utf8');
@@ -648,8 +650,9 @@ describe('10. Room Types Fixed Pricing, Occupancy Removal & Add Stay Folio Auto-
     assert.doesNotMatch(staysSrc, /QR Portal Active/);
     assert.doesNotMatch(staysSrc, /Room Type Rate \(/);
     assert.match(staysSrc, /folioBalance:\s*roomChargeForNights/);
+    assert.doesNotMatch(staysSrc, /Early Check-In/);
     assert.match(fdSrc, /Room Tariff/);
-    assert.match(fdSrc, /Early Check-In Fee/);
+    assert.match(fdSrc, /actualCheckInDate = realTodayIso\(\)/);
     assert.match(fdSrc, /\[6-9\]\\d\{9\}/);
     assert.match(storeSrc, /be-folio-/);
     assert.match(roomsSrc, /canManageInventory = false/);
@@ -706,7 +709,7 @@ describe('11. Itemized Checkout Billing, Synced Verify ID Types & Blank New Hote
 
     assert.match(staysSrc, /f === 'departures'\)\s*return st\.status === 'checked_out'/);
     assert.match(staysSrc, /function EditContactDialog\(/);
-    assert.match(staysSrc, /updateHotelStayContact\(/);
+    assert.match(staysSrc, /updateStayProfile\(/);
     assert.match(staysSrc, /function MoveDialog[\s\S]*?fetchHotelRoomTypes\(currentHotelSlug\)/);
     assert.match(staysSrc, /toTypeTag:\s*roomTypeTag/);
     assert.match(fdSrc, /export function updateStayContact\(/);
@@ -967,7 +970,7 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     const allSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/AllServicesSection.tsx'), 'utf8');
     const reqSvcSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/RequestServiceSection.tsx'), 'utf8');
     const profileSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/ProfileSection.tsx'), 'utf8');
-    const folioSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/MyFolioSubtab.tsx'), 'utf8');
+    const guestProfileSubtabSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/GuestProfileSubtab.tsx'), 'utf8');
 
     for (const key of [
       'EVENT_CELEBRATION',
@@ -1010,8 +1013,9 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.doesNotMatch(allSvcSrc, /Folio & Express Checkout/);
     assert.match(reqSvcSrc, /visibleSubtabs/);
     assert.doesNotMatch(profileSrc, /FOLIO_EXPRESS_CHECKOUT/);
-    assert.match(profileSrc, /My Folio & Invoice/);
-    assert.doesNotMatch(folioSrc, /FOLIO_EXPRESS_CHECKOUT/);
-    assert.match(folioSrc, /Express Checkout/);
+    assert.doesNotMatch(profileSrc, /My Folio & Invoice|My Bookings/);
+    assert.doesNotMatch(guestProfileSubtabSrc, /FOLIO_EXPRESS_CHECKOUT/);
+    assert.match(guestProfileSubtabSrc, /Folio Details/);
+    assert.match(guestProfileSubtabSrc, /useGuestPortalServices/);
   });
 });

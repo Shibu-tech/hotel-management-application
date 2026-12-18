@@ -51,6 +51,24 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 return;
             }
             try (Statement st = conn.createStatement()) {
+                // Base core tables (needed when booting against a completely fresh empty PostgreSQL database)
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS hotels (
+                            id BIGSERIAL PRIMARY KEY,
+                            name VARCHAR(120) NOT NULL,
+                            slug VARCHAR(80) NOT NULL,
+                            contact_email VARCHAR(150),
+                            contact_phone VARCHAR(40),
+                            address VARCHAR(255),
+                            active BOOLEAN NOT NULL DEFAULT TRUE,
+                            fd_categories_seeded BOOLEAN NOT NULL DEFAULT FALSE,
+                            enabled_staff_roles VARCHAR(120) DEFAULT 'FRONT_DESK,SUPERVISOR,FULFILLER',
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                        )
+                        """);
+                st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_hotel_slug ON hotels (slug)");
+
                 // V1 columns & departments
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_email VARCHAR(150)");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS contact_phone VARCHAR(40)");
@@ -71,6 +89,91 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         )
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_department_hotel ON departments (hotel_id)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS users (
+                            id BIGSERIAL PRIMARY KEY,
+                            email VARCHAR(150) NOT NULL,
+                            password VARCHAR(255) NOT NULL,
+                            full_name VARCHAR(120) NOT NULL,
+                            role VARCHAR(32) NOT NULL,
+                            employee_code VARCHAR(40),
+                            active BOOLEAN NOT NULL DEFAULT TRUE,
+                            must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
+                            failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+                            locked_until TIMESTAMP WITHOUT TIME ZONE,
+                            token_version BIGINT NOT NULL DEFAULT 0,
+                            hotel_id BIGINT,
+                            department_id BIGINT,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_users_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT fk_users_department FOREIGN KEY (department_id) REFERENCES departments (id) ON DELETE SET NULL,
+                            CONSTRAINT chk_user_role CHECK (role IN ('ADMIN', 'GENERAL_MANAGER', 'SUPERVISOR', 'FRONT_DESK', 'FULFILLER', 'GUEST'))
+                        )
+                        """);
+                st.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_user_email ON users (email)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_user_hotel_id ON users (hotel_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_user_role ON users (role)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS floors (
+                            id BIGSERIAL PRIMARY KEY,
+                            floor_number INTEGER NOT NULL,
+                            name VARCHAR(100) NOT NULL,
+                            wing VARCHAR(120),
+                            hotel_id BIGINT NOT NULL,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_floors_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_hotel_floor_number UNIQUE (hotel_id, floor_number)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_floor_hotel ON floors (hotel_id)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS rooms (
+                            id BIGSERIAL PRIMARY KEY,
+                            room_number VARCHAR(40) NOT NULL,
+                            floor INTEGER NOT NULL,
+                            type_tag VARCHAR(40),
+                            type_full VARCHAR(100),
+                            badge_status VARCHAR(60),
+                            readiness VARCHAR(60) NOT NULL DEFAULT 'ready',
+                            maintenance_readiness VARCHAR(40) NOT NULL DEFAULT 'ready',
+                            occupied BOOLEAN NOT NULL DEFAULT FALSE,
+                            vip BOOLEAN NOT NULL DEFAULT FALSE,
+                            vip_tier VARCHAR(60),
+                            dnd BOOLEAN NOT NULL DEFAULT FALSE,
+                            dnd_duration VARCHAR(120),
+                            dnd_instructions VARCHAR(1000),
+                            cleaner_assigned VARCHAR(120),
+                            cleaning_category VARCHAR(60),
+                            duration VARCHAR(60),
+                            pin VARCHAR(20),
+                            folio_balance VARCHAR(60),
+                            preferences VARCHAR(1000),
+                            guest_name VARCHAR(120),
+                            guest_email VARCHAR(160),
+                            guest_phone VARCHAR(60),
+                            id_doc_type VARCHAR(80),
+                            id_doc_number VARCHAR(100),
+                            id_verified BOOLEAN NOT NULL DEFAULT FALSE,
+                            early_check_in BOOLEAN NOT NULL DEFAULT FALSE,
+                            early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            guests_count INTEGER DEFAULT 1,
+                            check_in_date VARCHAR(60),
+                            check_out_date VARCHAR(60),
+                            booking_ref VARCHAR(80),
+                            room_service_stay_id UUID,
+                            hotel_id BIGINT NOT NULL,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_rooms_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_hotel_room_number UNIQUE (hotel_id, room_number)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_hotel_floor ON rooms (hotel_id, floor)");
 
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code VARCHAR(40)");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id BIGINT");
@@ -204,9 +307,9 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_rsm_service ON role_service_mappings (service_key)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_rsm_role ON role_service_mappings (role_name)");
-                st.execute("DELETE FROM role_service_mappings WHERE service_key = 'FOLIO_EXPRESS_CHECKOUT'");
-                st.execute("DELETE FROM hotel_service_permissions WHERE service_key = 'FOLIO_EXPRESS_CHECKOUT'");
-                st.execute("DELETE FROM platform_services WHERE service_key = 'FOLIO_EXPRESS_CHECKOUT'");
+                st.execute("DELETE FROM role_service_mappings WHERE service_key IN ('FOLIO_EXPRESS_CHECKOUT', 'ROOM_CELEBRATION')");
+                st.execute("DELETE FROM hotel_service_permissions WHERE service_key IN ('FOLIO_EXPRESS_CHECKOUT', 'ROOM_CELEBRATION')");
+                st.execute("DELETE FROM platform_services WHERE service_key IN ('FOLIO_EXPRESS_CHECKOUT', 'ROOM_CELEBRATION')");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_requests (
@@ -227,6 +330,43 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_stay ON room_service_requests(hotel_id, room_number, stay_ref)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_department ON room_service_requests(hotel_id, department_id, created_at)");
+
+                // V11 room_service_catalog & stay billing linkage
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS room_service_catalog (
+                            id UUID PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+                            category VARCHAR(16) NOT NULL,
+                            name VARCHAR(120) NOT NULL,
+                            description VARCHAR(2000) NOT NULL,
+                            specs VARCHAR(1000) NOT NULL,
+                            photos TEXT NOT NULL,
+                            mode VARCHAR(16) NOT NULL,
+                            price_minor INTEGER NOT NULL CHECK (price_minor >= 0),
+                            free_uses INTEGER NOT NULL CHECK (free_uses >= 0),
+                            cycle VARCHAR(8) NOT NULL,
+                            active BOOLEAN NOT NULL,
+                            archived BOOLEAN NOT NULL DEFAULT FALSE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_catalog_hotel ON room_service_catalog(hotel_id)");
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS guest_portal_sessions (
+                            jti VARCHAR(36) PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80) NOT NULL,
+                            expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                            revoked_at TIMESTAMP WITH TIME ZONE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_portal_sessions_stay ON guest_portal_sessions (hotel_id, room_number, stay_ref)");
+                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS room_service_stay_id UUID");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS catalog_service_id UUID");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS billing_stay_id UUID");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS usage_day DATE");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS charge_minor INTEGER NOT NULL DEFAULT 0");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_usage ON room_service_requests(hotel_id, billing_stay_id, catalog_service_id, usage_day)");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_events (
@@ -299,6 +439,21 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_hotel_room ON guest_orders (hotel_id, room_number)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_stay_active ON guest_orders (hotel_id, room_number, stay_ref, active_for_guest)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_guest_orders_ref ON guest_orders (hotel_id, order_ref)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS guest_service_charges (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80),
+                            reference VARCHAR(60),
+                            label VARCHAR(240) NOT NULL,
+                            amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_guest_svc_charges_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_guest_svc_charges_stay ON guest_service_charges (hotel_id, room_number, stay_ref)");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS maintenance_issues (
@@ -427,6 +582,10 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS last_reply_sender VARCHAR(24)");
                 st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS fd_unread BOOLEAN NOT NULL DEFAULT TRUE");
                 st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS guest_unread BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS is_vip BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS priority VARCHAR(16) NOT NULL DEFAULT 'NORMAL'");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS is_seen BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("UPDATE front_desk_requests SET is_seen = TRUE WHERE fd_unread = FALSE AND is_seen = FALSE");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS front_desk_notifications (

@@ -129,6 +129,28 @@ export function FrontDeskConsole({
   const [localZoomed, setLocalZoomed] = useState(false);
   const isZoomed = controlledZoomed ?? localZoomed;
   const handleToggleZoom = onToggleZoom ?? (() => setLocalZoomed((z) => !z));
+
+  // YouTube-style zoom shortcut: "F" zooms in to full screen, "Esc" zooms back out.
+  // Ignored while the person is typing in a field so it never hijacks normal text entry.
+  useEffect(() => {
+    function onZoomShortcut(e: globalThis.KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      const isTyping =
+        tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable);
+      if (isTyping) return;
+
+      if (!isZoomed && (e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        handleToggleZoom();
+      } else if (isZoomed && e.key === 'Escape') {
+        e.preventDefault();
+        handleToggleZoom();
+      }
+    }
+    window.addEventListener('keydown', onZoomShortcut);
+    return () => window.removeEventListener('keydown', onZoomShortcut);
+  }, [isZoomed, handleToggleZoom]);
   const [tab, setTab] = useState<TabId>('stays');
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');
@@ -387,7 +409,7 @@ export function FrontDeskConsole({
       const reqs = reqsResult.status === 'fulfilled' ? reqsResult.value : null;
       if (reqs) {
         setDbRequestsCount(
-          requestsEnabled ? reqs.filter((r) => !isFrontDeskRequestDone(r.status)).length : 0,
+          requestsEnabled ? reqs.filter((r) => r.seen === false || Boolean(r.fdUnread)).length : 0,
         );
       }
 
@@ -633,7 +655,7 @@ export function FrontDeskConsole({
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [tab, isZoomed, visibleTabs.length, counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
+  }, [tab, isZoomed, visibleTabs.length, visibleTabs.map((t) => t.id).join(','), counts.vip.n, counts.reminders.n, counts.requests.n, counts.stays.n, counts.lostfound.n, counts.rooms.n, counts.notifications.n]);
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (visibleTabs.length === 0) return;
@@ -654,7 +676,7 @@ export function FrontDeskConsole({
   const activeCount = counts[tab];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
+    <div className="fd-console flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
       {/* 1. Mobile Front Desk App Header with Hamburger Menu (< lg) */}
       <header className="lg:hidden shrink-0 mb-2.5 flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl border border-white/10 bg-ink-900/90 shadow-md backdrop-blur-md">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -768,7 +790,22 @@ export function FrontDeskConsole({
           {/* 2. Numeric Overview KPI Row (hidden when zoomed in) */}
           {!isZoomed && (
             <div className="hidden lg:block relative z-30 shrink-0 mb-2 sm:mb-2.5">
-              <div className="fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+              <div
+                className={cn(
+                  'fd-stagger grid grid-cols-2 gap-2 sm:gap-2.5',
+                  kpis.length <= 1
+                    ? 'sm:grid-cols-1 xl:grid-cols-1'
+                    : kpis.length === 2
+                      ? 'sm:grid-cols-2 xl:grid-cols-2'
+                      : kpis.length === 3
+                        ? 'sm:grid-cols-3 xl:grid-cols-3'
+                        : kpis.length === 4
+                          ? 'sm:grid-cols-2 xl:grid-cols-4'
+                          : kpis.length === 5
+                            ? 'sm:grid-cols-3 xl:grid-cols-5'
+                            : 'sm:grid-cols-3 xl:grid-cols-6',
+                )}
+              >
                 {kpis.map((k, i) => {
                   const Icon = k.icon;
                   return (
@@ -832,8 +869,8 @@ export function FrontDeskConsole({
                       tabIndex={selected ? 0 : -1}
                       onClick={() => handleNavigate(t.id)}
                       className={cn(
-                        'fd-tab shrink-0 transition-colors',
-                        selected ? 'text-white bg-white/10 lg:bg-transparent' : 'text-mist-300'
+                        'fd-tab flex-1 justify-center transition-colors',
+                        selected ? 'text-white' : 'text-mist-300'
                       )}
                     >
                       <Icon className="h-4 w-4 shrink-0" aria-hidden />
@@ -936,7 +973,7 @@ export function FrontDeskConsole({
         {!isZoomed && (
           <aside
             aria-label="Recent activity"
-            className="hidden lg:flex w-[300px] xl:w-[340px] shrink-0 min-h-0 flex-col"
+            className="hidden lg:flex w-[273px] shrink-0 min-h-0 flex-col"
           >
             <div className="panel h-full flex flex-col min-h-0 overflow-hidden">
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/10 shrink-0">

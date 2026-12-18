@@ -278,6 +278,9 @@ CREATE TABLE IF NOT EXISTS front_desk_requests (
     last_reply_sender VARCHAR(24),
     fd_unread BOOLEAN NOT NULL DEFAULT TRUE,
     guest_unread BOOLEAN NOT NULL DEFAULT FALSE,
+    is_vip BOOLEAN NOT NULL DEFAULT FALSE,
+    priority VARCHAR(16) NOT NULL DEFAULT 'NORMAL',
+    is_seen BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_fd_req_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
@@ -498,3 +501,143 @@ ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS billing_stay_id UUID;
 ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS usage_day DATE;
 ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS charge_minor INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_room_service_usage ON room_service_requests(hotel_id, billing_stay_id, catalog_service_id, usage_day);
+
+-- 15. Persistent, individually revocable guest portal sessions
+CREATE TABLE IF NOT EXISTS guest_portal_sessions (
+    jti VARCHAR(36) PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    room_number VARCHAR(40) NOT NULL,
+    stay_ref VARCHAR(80) NOT NULL,
+    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+    revoked_at TIMESTAMP WITH TIME ZONE
+);
+CREATE INDEX IF NOT EXISTS idx_guest_portal_sessions_stay
+    ON guest_portal_sessions (hotel_id, room_number, stay_ref);
+
+-- 16. HOTEL SPA CONFIGS (Catalog initialization & version tracking)
+CREATE TABLE IF NOT EXISTS hotel_spa_configs (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL UNIQUE,
+    catalog_seeded BOOLEAN NOT NULL DEFAULT FALSE,
+    catalog_version BIGINT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_hotel_spa_configs_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+
+-- 17. SPA SERVICES (Hotel-Scoped Treatments with Uniform or Room-Type-Specific Pricing)
+CREATE TABLE IF NOT EXISTS spa_services (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    source_key VARCHAR(64),
+    name VARCHAR(150) NOT NULL,
+    category VARCHAR(80) NOT NULL,
+    duration_label VARCHAR(40) NOT NULL,
+    duration_mins INTEGER NOT NULL DEFAULT 60,
+    description VARCHAR(1000),
+    image_url VARCHAR(500),
+    pricing_mode VARCHAR(32) NOT NULL DEFAULT 'UNIFORM',
+    uniform_price NUMERIC(12, 2) NOT NULL,
+    uniform_couple_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    supports_couple BOOLEAN NOT NULL DEFAULT TRUE,
+    available BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_spa_services_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT uk_spa_service_hotel_source UNIQUE (hotel_id, source_key),
+    CONSTRAINT chk_spa_pricing_mode CHECK (pricing_mode IN ('UNIFORM', 'ROOM_TYPE_SPECIFIC'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_spa_services_hotel ON spa_services (hotel_id);
+CREATE INDEX IF NOT EXISTS idx_spa_services_hotel_avail ON spa_services (hotel_id, available);
+
+-- 18. SPA SERVICE ROOM TYPE PRICES (Case 2 Custom Add-on Pricing per Room Type)
+CREATE TABLE IF NOT EXISTS spa_service_room_prices (
+    id BIGSERIAL PRIMARY KEY,
+    spa_service_id BIGINT NOT NULL,
+    room_type VARCHAR(100) NOT NULL,
+    normalized_room_type VARCHAR(100) NOT NULL,
+    single_price NUMERIC(12, 2) NOT NULL,
+    couple_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_spa_room_prices_service FOREIGN KEY (spa_service_id) REFERENCES spa_services (id) ON DELETE CASCADE,
+    CONSTRAINT uk_spa_room_price_type UNIQUE (spa_service_id, normalized_room_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_spa_room_prices_service ON spa_service_room_prices (spa_service_id);
+
+-- 19. DISHES (In-Room Dining Menu Catalog)
+CREATE TABLE IF NOT EXISTS dishes (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    dish_name VARCHAR(150) NOT NULL,
+    category VARCHAR(80) NOT NULL,
+    cuisine VARCHAR(80),
+    price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+    dietary_classification VARCHAR(32) NOT NULL DEFAULT 'veg',
+    description VARCHAR(1000),
+    image_url VARCHAR(500),
+    ingredients VARCHAR(1000),
+    allergens VARCHAR(500),
+    meal_times VARCHAR(200),
+    is_available BOOLEAN NOT NULL DEFAULT TRUE,
+    supports_spice_level BOOLEAN NOT NULL DEFAULT FALSE,
+    supports_portion_size BOOLEAN NOT NULL DEFAULT FALSE,
+    prep_notes_allowed BOOLEAN NOT NULL DEFAULT TRUE,
+    rating DOUBLE PRECISION DEFAULT 4.8,
+    rating_count INTEGER DEFAULT 1,
+    created_by VARCHAR(150),
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_dishes_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+    CONSTRAINT chk_dish_dietary CHECK (dietary_classification IN ('veg', 'non_veg', 'vegan'))
+);
+CREATE INDEX IF NOT EXISTS idx_dishes_hotel_id ON dishes (hotel_id);
+CREATE INDEX IF NOT EXISTS idx_dishes_hotel_category ON dishes (hotel_id, category);
+CREATE INDEX IF NOT EXISTS idx_dishes_hotel_available ON dishes (hotel_id, is_available);
+
+-- 20. GUEST SERVICE CHARGES (Folio Ledger Charges)
+CREATE TABLE IF NOT EXISTS guest_service_charges (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    room_number VARCHAR(40) NOT NULL,
+    stay_ref VARCHAR(80),
+    reference VARCHAR(60),
+    label VARCHAR(240) NOT NULL,
+    amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_guest_svc_charges_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_guest_svc_charges_stay ON guest_service_charges (hotel_id, room_number, stay_ref);
+
+-- 21. MAINTENANCE ISSUES (Engineering & Technical Support Tickets)
+CREATE TABLE IF NOT EXISTS maintenance_issues (
+    id BIGSERIAL PRIMARY KEY,
+    hotel_id BIGINT NOT NULL,
+    room_number VARCHAR(40) NOT NULL,
+    stay_ref VARCHAR(80),
+    guest_name VARCHAR(120),
+    guest_email VARCHAR(160),
+    guest_phone VARCHAR(60),
+    issue_ref VARCHAR(60) NOT NULL,
+    category VARCHAR(100) NOT NULL,
+    subcategory VARCHAR(120),
+    title VARCHAR(240) NOT NULL,
+    description VARCHAR(2000) NOT NULL,
+    priority VARCHAR(20) NOT NULL DEFAULT 'normal',
+    photo_url TEXT,
+    status VARCHAR(40) NOT NULL DEFAULT 'Unassigned',
+    assignee_id BIGINT,
+    assignee_employee_code VARCHAR(40),
+    assignee_name VARCHAR(120),
+    timeline_json TEXT,
+    active_for_guest BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_maint_issues_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_maint_issues_hotel_room ON maintenance_issues (hotel_id, room_number);
+CREATE INDEX IF NOT EXISTS idx_maint_issues_stay_active ON maintenance_issues (hotel_id, room_number, stay_ref, active_for_guest);
+CREATE INDEX IF NOT EXISTS idx_maint_issues_assignee ON maintenance_issues (hotel_id, assignee_id);
+CREATE INDEX IF NOT EXISTS idx_maint_issues_ref ON maintenance_issues (hotel_id, issue_ref);

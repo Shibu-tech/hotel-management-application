@@ -9,6 +9,7 @@ import {
   CircleCheck,
   ClipboardPlus,
   Clock,
+  Crown,
   Download,
   Eye,
   FileText,
@@ -40,6 +41,8 @@ import {
   fetchHotelFrontDeskRequests,
   fetchHotelRequestCategories,
   isFrontDeskRequestDone,
+  isVipRequest,
+  sortFrontDeskRequests,
   subscribeHotelFrontDeskStream,
   type FrontDeskAttachment,
   type FrontDeskRequestDto,
@@ -133,7 +136,7 @@ export function RequestsPanel({
         setMessageCase((prev) =>
           prev ? reqs.find((r) => r.id === prev.id) ?? prev : null,
         );
-        onRequestsCountChange?.(reqs.filter(needsAction).length);
+        onRequestsCountChange?.(reqs.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
         setLoadError(null);
       } catch (err) {
         setLoadError(
@@ -171,15 +174,17 @@ export function RequestsPanel({
     all: requests.length,
   };
 
-  const displayRows = requests.filter((r) => {
-    if (view === 'action' && !needsAction(r)) return false;
-    if (view === 'done' && !isDone(r)) return false;
-    if (term) {
-      const hay = `${r.category} ${r.guestName} ${r.roomNumber ?? ''} ${r.description} ${r.preferredDateTime ?? ''}`.toLowerCase();
-      if (!hay.includes(term)) return false;
-    }
-    return true;
-  });
+  const displayRows = sortFrontDeskRequests(
+    requests.filter((r) => {
+      if (view === 'action' && !needsAction(r)) return false;
+      if (view === 'done' && !isDone(r)) return false;
+      if (term) {
+        const hay = `${r.category} ${r.guestName} ${r.roomNumber ?? ''} ${r.description} ${r.preferredDateTime ?? ''}`.toLowerCase();
+        if (!hay.includes(term)) return false;
+      }
+      return true;
+    }),
+  );
 
   async function runAction(
     item: FrontDeskRequestDto,
@@ -190,8 +195,8 @@ export function RequestsPanel({
     try {
       const updated = await actOnFrontDeskRequest(slug, item.id, payload);
       setRequests((prev) => {
-        const next = prev.map((r) => (r.id === updated.id ? updated : r));
-        onRequestsCountChange?.(next.filter(needsAction).length);
+        const next = sortFrontDeskRequests(prev.map((r) => (r.id === updated.id ? updated : r)));
+        onRequestsCountChange?.(next.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
         return next;
       });
       if (closeDrawer) {
@@ -215,14 +220,15 @@ export function RequestsPanel({
 
   function handleOpenDetails(item: FrontDeskRequestDto) {
     setSelectedCase(item);
-    if (item.fdUnread && item.lastReplySender !== 'guest') {
+    const isUnseenOrUnread = item.seen === false || Boolean(item.fdUnread);
+    if (isUnseenOrUnread && item.lastReplySender !== 'guest') {
       void runAction(item, { action: 'MARK_READ' });
     }
   }
 
   function handleOpenMessages(item: FrontDeskRequestDto) {
     setMessageCase(item);
-    if (item.fdUnread) {
+    if (item.seen === false || Boolean(item.fdUnread)) {
       void runAction(item, { action: 'MARK_READ' });
     }
   }
@@ -250,7 +256,7 @@ export function RequestsPanel({
               onClick={() => setView(v.id)}
               className={cn(
                 'rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer',
-                view === v.id ? 'accent-soft' : 'text-mist-400 hover:text-white',
+                view === v.id ? 'accent-soft' : 'fd-request-filter text-mist-400',
               )}
             >
               {v.label} <span className="tabular-nums opacity-70">{counts[v.id]}</span>
@@ -424,8 +430,8 @@ export function RequestsPanel({
           categories={categories}
           onCreated={(created) => {
             setRequests((prev) => {
-              const next = [created, ...prev.filter((r) => r.id !== created.id)];
-              onRequestsCountChange?.(next.filter(needsAction).length);
+              const next = sortFrontDeskRequests([created, ...prev.filter((r) => r.id !== created.id)]);
+              onRequestsCountChange?.(next.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
               return next;
             });
             notify(`Case created.`);
@@ -467,6 +473,8 @@ function RequestCard({
 }) {
   const done = isDone(item);
   const atts = item.attachments ?? [];
+  const isVip = isVipRequest(item);
+  const isUnseen = item.seen === false || Boolean(item.fdUnread);
   const hasUnreadGuestMsg = Boolean(item.fdUnread && item.lastReplySender === 'guest');
 
   return (
@@ -481,15 +489,23 @@ function RequestCard({
         }
       }}
       className={cn(
-        'rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 group flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-sm cursor-pointer text-left',
-        done
-          ? 'border-white/10 bg-white/[0.015] hover:border-emerald-500/30'
-          : 'border-white/10 bg-ink-900/40 hover:border-amber-400/30 hover:bg-white/[0.03]',
-        hasUnreadGuestMsg && 'fd-circular-glow',
+        'fd-request-card rounded-2xl border p-3.5 sm:p-4 transition-all duration-200 group flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-sm cursor-pointer text-left',
+        isVip
+          ? 'fd-request-card-vip border-orange-400/55 bg-orange-500/[0.12]'
+          : done
+            ? 'fd-request-card-done border-white/10 bg-white/[0.015]'
+            : 'fd-request-card-active border-white/10 bg-ink-900/40',
+        isUnseen && (isVip ? 'fd-circular-glow fd-circular-glow-vip' : 'fd-circular-glow'),
       )}
     >
       <div className="min-w-0 flex-1 space-y-2">
         <div className="flex items-center gap-2 flex-wrap">
+          {isVip && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black uppercase tracking-wider bg-orange-500/20 text-orange-300 border border-orange-400/50 shrink-0">
+              <Crown className="h-3 w-3" />
+              <span>VIP</span>
+            </span>
+          )}
           {item.roomNumber ? (
             <span className="px-2.5 py-0.5 rounded-lg text-xs font-black bg-cyan-500/15 text-cyan-300 border border-cyan-400/25 shrink-0">
               Room {item.roomNumber}

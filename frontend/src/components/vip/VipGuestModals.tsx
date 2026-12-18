@@ -26,7 +26,7 @@ import {
   validateStayContact,
   type StayCategory,
 } from '@/lib/frontDesk';
-import { EARLY_CHECKIN_FEE, ROOM_TYPES } from '@/lib/hotelCatalog';
+import { ROOM_TYPES } from '@/lib/hotelCatalog';
 import type { GuestIdTypeDto } from '@/lib/hotelIdTypesApi';
 import { fetchHotelRoomTypes, type RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
@@ -251,7 +251,6 @@ export function RegisterVipMemberModal({
   const [roomStatus, setRoomStatus] = useState<'ready' | 'inspection_pending'>(prefill?.roomStatus ?? 'ready');
   const [idDocType, setIdDocType] = useState(prefill?.idDocType ?? '');
   const [idDocNumber, setIdDocNumber] = useState(prefill?.idDocNumber ?? '');
-  const [earlyCheckIn, setEarlyCheckIn] = useState(Boolean(prefill?.earlyCheckIn));
   const [roomPreferences, setRoomPreferences] = useState('');
   const [foodPreferences, setFoodPreferences] = useState('');
   const [note, setNote] = useState('');
@@ -285,8 +284,7 @@ export function RegisterVipMemberModal({
   const price = typed ? (activeType?.price ?? 0) : 0;
   const priceMissing = typed && price <= 0;
   const roomChargeForNights = price * stayNights;
-  const earlyFeeAmount = earlyCheckIn ? EARLY_CHECKIN_FEE : 0;
-  const totalRoomFolioCharge = roomChargeForNights + earlyFeeAmount;
+  const totalRoomFolioCharge = roomChargeForNights;
 
   const isArriving = category === 'arriving';
   const contactValidation = validateStayContact(contactEmail, contactPhone);
@@ -353,8 +351,6 @@ export function RegisterVipMemberModal({
           bookingRef: prefill?.bookingRef,
           idDocType: activeIdTypeName || undefined,
           idDocNumber: idNumberTrimmed || undefined,
-          earlyCheckIn,
-          earlyCheckInFee: earlyCheckIn ? EARLY_CHECKIN_FEE : undefined,
           roomPreferences: roomPreferences.trim() || undefined,
           foodPreferences: foodPreferences.trim() || undefined,
           notes: note.trim() || undefined,
@@ -379,7 +375,7 @@ export function RegisterVipMemberModal({
           roomStatus,
           idDocType: activeIdTypeName || undefined,
           idDocNumber: idNumberTrimmed || undefined,
-          earlyCheckIn,
+          earlyCheckIn: false,
           folioBalance: roomChargeForNights,
           vip: true,
           vipTier: 'VIP',
@@ -598,15 +594,6 @@ export function RegisterVipMemberModal({
                 ))}
               </div>
             </div>
-            <label className="flex cursor-pointer items-center gap-2.5 pb-1.5 text-xs text-mist-200">
-              <input
-                type="checkbox"
-                checked={earlyCheckIn}
-                onChange={(e) => setEarlyCheckIn(e.target.checked)}
-                className="h-4 w-4"
-              />
-              <span>Early Check-In (+{inr(EARLY_CHECKIN_FEE)} added to folio)</span>
-            </label>
           </div>
 
           {isArriving && (
@@ -700,7 +687,7 @@ export function RegisterVipMemberModal({
               </span>
               <span className="block text-[11px] text-mist-400">
                 {price > 0
-                  ? `${inr(price)} × ${stayNights} night${stayNights === 1 ? '' : 's'}${earlyCheckIn ? ` + ${inr(EARLY_CHECKIN_FEE)} early` : ''}`
+                  ? `${inr(price)} × ${stayNights} night${stayNights === 1 ? '' : 's'}`
                   : 'fixed by room type'}
               </span>
             </div>

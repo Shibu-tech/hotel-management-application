@@ -18,10 +18,12 @@ import com.hotel.backend.repository.FrontDeskRequestRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.HotelServicePermissionRepository;
+import com.hotel.backend.repository.HotelSpaConfigRepository;
 import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
+import com.hotel.backend.repository.SpaServiceRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.repository.VipGuestRepository;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -54,6 +56,8 @@ public class AdminHotelService {
     private final RoomDndLogRepository roomDndLogRepository;
     private final HotelServicePermissionRepository hotelServicePermissionRepository;
     private final ServiceVisibilityService serviceVisibilityService;
+    private final SpaServiceRepository spaServiceRepository;
+    private final HotelSpaConfigRepository hotelSpaConfigRepository;
     private final PasswordEncoder passwordEncoder;
 
     public AdminHotelService(
@@ -72,6 +76,8 @@ public class AdminHotelService {
             RoomDndLogRepository roomDndLogRepository,
             HotelServicePermissionRepository hotelServicePermissionRepository,
             ServiceVisibilityService serviceVisibilityService,
+            SpaServiceRepository spaServiceRepository,
+            HotelSpaConfigRepository hotelSpaConfigRepository,
             PasswordEncoder passwordEncoder) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
@@ -88,6 +94,8 @@ public class AdminHotelService {
         this.roomDndLogRepository = roomDndLogRepository;
         this.hotelServicePermissionRepository = hotelServicePermissionRepository;
         this.serviceVisibilityService = serviceVisibilityService;
+        this.spaServiceRepository = spaServiceRepository;
+        this.hotelSpaConfigRepository = hotelSpaConfigRepository;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -177,6 +185,8 @@ public class AdminHotelService {
         frontDeskRequestRepository.deleteByHotelId(hotelId);
         frontDeskRequestCategoryRepository.deleteByHotelId(hotelId);
         vipGuestRepository.deleteByHotelId(hotelId);
+        spaServiceRepository.deleteByHotelId(hotelId);
+        hotelSpaConfigRepository.deleteByHotelId(hotelId);
         roomRepository.deleteByHotelId(hotelId);
         roomTypeRepository.deleteByHotelId(hotelId);
         guestIdTypeRepository.deleteByHotelId(hotelId);

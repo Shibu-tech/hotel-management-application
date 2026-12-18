@@ -20,6 +20,8 @@ import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.FrontDeskNotificationRepository;
 import com.hotel.backend.repository.GuestIdTypeRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
+import com.hotel.backend.repository.GuestPortalSessionRepository;
+import com.hotel.backend.repository.GuestServiceChargeRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
@@ -64,6 +66,8 @@ class GuestStayAndQrAuthIntegrationTest {
     @Autowired private FloorRepository floorRepository;
     @Autowired private GuestIdTypeRepository guestIdTypeRepository;
     @Autowired private GuestOrderRepository guestOrderRepository;
+    @Autowired private GuestPortalSessionRepository guestPortalSessionRepository;
+    @Autowired private GuestServiceChargeRepository guestServiceChargeRepository;
     @Autowired private VipGuestRepository vipGuestRepository;
     @Autowired private RoomDndLogRepository roomDndLogRepository;
     @Autowired private FrontDeskNotificationRepository frontDeskNotificationRepository;
@@ -79,7 +83,9 @@ class GuestStayAndQrAuthIntegrationTest {
     void setUp() {
         loginRateLimiter.clearAll();
         vipGuestRepository.deleteAll();
+        guestServiceChargeRepository.deleteAll();
         guestOrderRepository.deleteAll();
+        guestPortalSessionRepository.deleteAll();
         frontDeskNotificationRepository.deleteAll();
         roomDndLogRepository.deleteAll();
         roomRepository.deleteAll();
@@ -187,7 +193,7 @@ class GuestStayAndQrAuthIntegrationTest {
 
         MvcResult phoneLogin = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9876543210"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9876543210"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomNumber").value("101"))
                 .andExpect(jsonPath("$.guestName").value("Ravi Kumar"))
@@ -198,6 +204,11 @@ class GuestStayAndQrAuthIntegrationTest {
 
         Cookie phoneGuestCookie = phoneLogin.getResponse().getCookie("hotel_guest_token");
         assertNotNull(phoneGuestCookie);
+
+        mockMvc.perform(post("/api/guest-auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9876543210", "102"))))
+                .andExpect(status().isUnauthorized());
 
         // Invalid non-Indian phone rejected (400)
         UpsertStayRequest badPhone = new UpsertStayRequest();
@@ -231,7 +242,7 @@ class GuestStayAndQrAuthIntegrationTest {
 
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "anya.sharma@example.com"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "anya.sharma@example.com"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomNumber").value("102"))
                 .andExpect(jsonPath("$.redirectUrl").value("/hotel/grand-horizon/guest?room=102"));
@@ -291,7 +302,7 @@ class GuestStayAndQrAuthIntegrationTest {
         // Before check-in: 403 Forbidden explaining check-in pending
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "kabir@stay.test"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "kabir@stay.test"))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message", containsString("Room 205")));
 
@@ -305,7 +316,7 @@ class GuestStayAndQrAuthIntegrationTest {
         // Guest logs in via QR phone number (passwordless)
         MvcResult loginRes = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9988776655"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9988776655"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomNumber").value("205"))
                 .andReturn();
@@ -336,7 +347,7 @@ class GuestStayAndQrAuthIntegrationTest {
         // Logging in again redirects directly to Room 306
         MvcResult movedLogin = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "kabir@stay.test"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "kabir@stay.test"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomNumber").value("306"))
                 .andExpect(jsonPath("$.redirectUrl").value("/hotel/grand-horizon/guest?room=306"))
@@ -359,18 +370,79 @@ class GuestStayAndQrAuthIntegrationTest {
         // Both email AND phone login rejected after checkout
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "kabir@stay.test"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "kabir@stay.test"))))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9988776655"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9988776655"))))
                 .andExpect(status().isUnauthorized());
 
         Room checkedOutRoom = roomRepository.findByHotelAndRoomNumber(hotelA, "306").orElseThrow();
         assertNull(checkedOutRoom.getGuestEmail());
         assertNull(checkedOutRoom.getGuestPhone());
         assertNull(checkedOutRoom.getGuestName());
+    }
+
+    @Test
+    @DisplayName("Guest session persists securely and explicit logout revokes the server token")
+    void guestSessionCookieIsPersistentSecureAndRevocable() throws Exception {
+        UpsertStayRequest stay = new UpsertStayRequest();
+        stay.setRoomNumber("512");
+        stay.setGuestName("Sana Iyer");
+        stay.setGuestEmail("sana@stay.test");
+        stay.setCategory("in_house");
+        stay.setIdDocType("Passport");
+        stay.setIdDocNumber("P1122334");
+        createCheckedInStay(stay);
+
+        MvcResult login = mockMvc.perform(post("/api/guest-auth/login")
+                        .secure(true)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "sana@stay.test", "512"))))
+                .andExpect(status().isOk())
+                .andExpect(cookie().httpOnly("hotel_guest_token", true))
+                .andReturn();
+
+        Cookie guestCookie = login.getResponse().getCookie("hotel_guest_token");
+        Cookie xsrfCookie = login.getResponse().getCookie("XSRF-TOKEN");
+        assertNotNull(guestCookie);
+        assertNotNull(xsrfCookie);
+        assertTrue(guestCookie.getSecure(), "HTTPS guest auth cookies must be Secure");
+        assertEquals(7 * 24 * 60 * 60, guestCookie.getMaxAge(), "The persistent cookie must match the seven-day JWT lifetime");
+        assertEquals(1, guestPortalSessionRepository.count());
+
+        mockMvc.perform(get("/api/guest-auth/session").cookie(guestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.hotelName").value("Grand Horizon"))
+                .andExpect(jsonPath("$.roomNumber").value("512"));
+
+        mockMvc.perform(post("/api/guest-auth/logout")
+                        .cookie(guestCookie, xsrfCookie)
+                        .header("X-XSRF-TOKEN", xsrfCookie.getValue()))
+                .andExpect(status().isOk())
+                .andExpect(cookie().maxAge("hotel_guest_token", 0));
+
+        mockMvc.perform(get("/api/guest-auth/session").cookie(guestCookie))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private void createCheckedInStay(UpsertStayRequest stay) throws Exception {
+        AuthPair fd = signInStaff("fd.a@horizon.test");
+        mockMvc.perform(post("/api/hotels/grand-horizon/stays")
+                        .cookie(fd.authCookie(), fd.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fd.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(stay)))
+                .andExpect(status().isOk());
+    }
+
+    private GuestLoginRequest guestLoginRequest(Hotel hotel, String identifier) {
+        String room = roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel).stream()
+                .filter(r -> identifier.contains("@") ? identifier.equalsIgnoreCase(r.getGuestEmail())
+                        : com.hotel.backend.service.GuestContactHelper.phonesMatch(r.getGuestPhone(), identifier))
+                .map(r -> r.getRoomNumber()).findFirst().orElse("unknown");
+        return new GuestLoginRequest(hotel.getId(), identifier, room);
     }
 
     @Test
@@ -403,13 +475,13 @@ class GuestStayAndQrAuthIntegrationTest {
         // Guest registered in Hotel A cannot log into Hotel B QR code
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelB.getId(), "maya@hotelA.test"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelB, "maya@hotelA.test"))))
                 .andExpect(status().isUnauthorized());
 
         // Guest logs into Hotel A QR
         MvcResult guestLogin = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "maya@hotelA.test"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "maya@hotelA.test"))))
                 .andExpect(status().isOk())
                 .andReturn();
 
@@ -417,6 +489,27 @@ class GuestStayAndQrAuthIntegrationTest {
         Cookie xsrfCookie = guestLogin.getResponse().getCookie("XSRF-TOKEN");
         assertNotNull(guestCookie);
         assertNotNull(xsrfCookie);
+
+        // Session exposes ID number + guest can post and read live service folio charges
+        mockMvc.perform(get("/api/guest-auth/session").cookie(guestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.idDocNumber").value("Z9911223"));
+
+        mockMvc.perform(post("/api/guest-auth/folio-charges")
+                        .cookie(guestCookie, xsrfCookie)
+                        .header("X-XSRF-TOKEN", xsrfCookie.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reference\":\"SPA-402-1\",\"label\":\"Spa · Swedish Massage\",\"amount\":3500.00}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.label").value("Spa · Swedish Massage"))
+                .andExpect(jsonPath("$.updatedRoomFolioBalance").value("₹3500.00"));
+
+        mockMvc.perform(get("/api/guest-auth/folio-charges").cookie(guestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].label").value("Spa · Swedish Massage"));
+
+        guestServiceChargeRepository.deleteAll();
 
         // Guest triggers Express Checkout -> cuts own email/phone access immediately
         mockMvc.perform(post("/api/guest-auth/checkout")
@@ -426,7 +519,7 @@ class GuestStayAndQrAuthIntegrationTest {
 
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "maya@hotelA.test"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "maya@hotelA.test"))))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -581,12 +674,12 @@ class GuestStayAndQrAuthIntegrationTest {
         // Old phone fails QR login; new phone succeeds
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9876500001"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9876500001"))))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9876500099"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9876500099"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roomNumber").value("401"));
 
@@ -640,7 +733,7 @@ class GuestStayAndQrAuthIntegrationTest {
         // Guest logs into QR portal and enables DND
         MvcResult guestLoginRes = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9811122233"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9811122233"))))
                 .andExpect(status().isOk())
                 .andReturn();
         Cookie guestCookie = guestLoginRes.getResponse().getCookie("hotel_guest_token");
@@ -771,7 +864,7 @@ class GuestStayAndQrAuthIntegrationTest {
 
         MvcResult reLoginRes = mockMvc.perform(post("/api/guest-auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new GuestLoginRequest(hotelA.getId(), "9811122233"))))
+                        .content(objectMapper.writeValueAsString(guestLoginRequest(hotelA, "9811122233"))))
                 .andExpect(status().isOk())
                 .andReturn();
         Cookie reGuestCookie = reLoginRes.getResponse().getCookie("hotel_guest_token");

@@ -80,7 +80,7 @@ class RoomServiceWorkflowIntegrationTest {
         Department dining = departments.save(Department.builder().hotel(hotel).name("Dining").build());
         createRoom("101", "guest@example.test");
         createRoom("102", "other-guest@example.test");
-        guest = guestLogin("guest@example.test");
+        guest = guestLogin("guest@example.test", "101");
         fulfiller = staff("Fulfiller", Role.FULFILLER, housekeeping, hotel);
         otherFulfiller = staff("Other Fulfiller", Role.FULFILLER, housekeeping, hotel);
         supervisor = staff("Supervisor", Role.SUPERVISOR, housekeeping, hotel);
@@ -111,7 +111,7 @@ class RoomServiceWorkflowIntegrationTest {
         mvc.perform(get(STAFF_PATH).cookie(staffLogin("Dining").session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(STAFF_PATH).cookie(staffLogin("Other Hotel").session())).andExpect(status().isForbidden());
-        mvc.perform(get(GUEST_PATH).cookie(guestLogin("other-guest@example.test").session()))
+        mvc.perform(get(GUEST_PATH).cookie(guestLogin("other-guest@example.test", "102").session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
         mvc.perform(get(GUEST_PATH)).andExpect(status().isUnauthorized());
 
@@ -241,7 +241,7 @@ class RoomServiceWorkflowIntegrationTest {
         mvc.perform(order(second, item, 0)).andExpect(status().isCreated()).andExpect(jsonPath("$.chargeMinor").value(1250));
         mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session()))
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].amountMinor").value(1250));
-        mvc.perform(get(GUEST_PATH + "/folio").cookie(guestLogin("other-guest@example.test").session()))
+        mvc.perform(get(GUEST_PATH + "/folio").cookie(guestLogin("other-guest@example.test", "102").session()))
                 .andExpect(jsonPath("$.length()").value(0));
         action(GUEST_PATH, guest, paid, "CANCEL", "", "CANCELLED");
         mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session())).andExpect(jsonPath("$.length()").value(0));
@@ -330,8 +330,9 @@ class RoomServiceWorkflowIntegrationTest {
         return login("/api/auth/login", "hotel_auth_token", Map.of("email", email(name), "password", PASSWORD));
     }
 
-    private Sessions guestLogin(String identifier) throws Exception {
-        return login("/api/guest-auth/login", "hotel_guest_token", Map.of("hotelId", hotel.getId(), "identifier", identifier));
+    private Sessions guestLogin(String identifier, String roomNumber) throws Exception {
+        return login("/api/guest-auth/login", "hotel_guest_token",
+                Map.of("hotelId", hotel.getId(), "identifier", identifier, "roomNumber", roomNumber));
     }
 
     private Sessions login(String path, String cookieName, Map<String, ?> credentials) throws Exception {

@@ -136,7 +136,6 @@ export function effectiveTodayIso(): string {
 
 /** F21: Front Desk may only check a guest into an inspected, ready, vacant room. */
 export function checkInBlocker(s: DemoState, stay: StayRecord): string | null {
-  if (stay.arrivalDate && stay.arrivalDate > effectiveTodayIso()) return `Arrives ${fmtDay(stay.arrivalDate)}. Check-in opens on the day of arrival.`;
   if (!stay.idChecked) return 'Verify the guest ID and pre-check-in first (F08).';
   const room = s.frontDesk.rooms.find((r) => r.no === stay.room);
   if (!room) return `Room ${stay.room} is not in the room inventory.`;
@@ -220,23 +219,37 @@ export function checkIn(s: DemoState, stayId: string): FdResult {
   if (stay.status !== 'expected') return { error: `${stay.guest} is not an expected arrival.` };
   const blocker = checkInBlocker(s, stay);
   if (blocker) return { error: blocker };
+  const actualCheckInDate = realTodayIso();
+  const actualNights = stay.departureDate && stay.departureDate > actualCheckInDate
+    ? Math.max(1, Math.round((Date.parse(`${stay.departureDate}T00:00:00Z`) - Date.parse(`${actualCheckInDate}T00:00:00Z`)) / 86400000))
+    : stay.nights;
+  const roomRate = stay.charges?.find((charge) => /room|stay/i.test(charge.label))?.amount;
+  const updatedCharges = stay.charges?.map((charge) =>
+    /room|stay/i.test(charge.label) && roomRate && stay.nights > 0
+      ? {
+          ...charge,
+          label: `${stay.roomType} (${actualNights} night${actualNights === 1 ? '' : 's'}) · Room Tariff`,
+          amount: round((roomRate / stay.nights) * actualNights),
+        }
+      : charge,
+  );
+  const effectiveCharges = updatedCharges ?? stay.charges;
   return {
     next: {
       ...s,
       folios:
-        stay.charges && stay.charges.length > 0
+        effectiveCharges && effectiveCharges.length > 0
           ? {
               ...s.folios,
-              [stay.room]: [
-                ...stay.charges.map((c) => ({ id: uid('fo'), label: c.label, amount: c.amount, date: nowLabel() })),
-                // keep an early check-in fee that was already approved before the guest arrived
-                ...(stay.earlyCheckIn?.status === 'approved' ? (s.folios[stay.room] ?? []).filter((l) => l.label === 'Early check-in fee') : []),
-              ],
+              [stay.room]: effectiveCharges.map((c) => ({ id: uid('fo'), label: c.label, amount: c.amount, date: nowLabel() })),
             }
           : s.folios,
       frontDesk: {
         ...s.frontDesk,
-        stays: patchStay(s.frontDesk.stays, stayId, { status: 'in_house', ...(stay.prepaid ? { paid: stay.prepaid } : {}) }),
+        stays: patchStay(s.frontDesk.stays, stayId, {
+          status: 'in_house', arrivalDate: actualCheckInDate, arrival: fmtDay(actualCheckInDate), nights: actualNights,
+          ...(updatedCharges ? { charges: updatedCharges } : {}), ...(stay.prepaid ? { paid: stay.prepaid } : {}),
+        }),
         rooms: patchRoom(s.frontDesk.rooms, stay.room, { occupied: true }),
       },
       customRooms: patchCustomRoom(s.customRooms, stay.room, {
@@ -246,7 +259,7 @@ export function checkIn(s: DemoState, stayId: string): FdResult {
         guestPhone: stay.guestPhone,
         guestEmail: stay.guestEmail,
         bookingRef: stay.bookingRef,
-        checkInDate: stay.arrival,
+        checkInDate: fmtDay(actualCheckInDate),
         checkOutDate: stay.departure,
         vip: Boolean(stay.vip),
         vipTier: stay.vipTier,
@@ -522,6 +535,39 @@ export function updateStayContact(
   };
 }
 
+export function updateStayProfile(s: DemoState, stayId: string, updates: {
+  guest: string; guestEmail?: string; guestPhone?: string; arrivalDate: string; departureDate: string;
+  idDocType?: string; idDocNumber?: string; nightlyRate?: number;
+}): FdResult {
+  const stay = s.frontDesk.stays.find((item) => item.id === stayId);
+  if (!stay || stay.status === 'checked_out') return { error: 'This stay cannot be edited.' };
+  if (!updates.guest.trim() || !updates.arrivalDate || !updates.departureDate || updates.departureDate <= updates.arrivalDate) {
+    return { error: 'Enter a guest name and a valid stay date range.' };
+  }
+  const contact = validateStayContact(updates.guestEmail, updates.guestPhone);
+  if (contact.error) return { error: contact.error };
+  const nights = nightsBetween(updates.arrivalDate, updates.departureDate);
+  const charges = (stay.charges ?? []).map((line) => /room tariff/i.test(line.label)
+    ? { ...line, label: `${stay.roomType} (${nights} night${nights === 1 ? '' : 's'}) · Room Tariff`, amount: (updates.nightlyRate ?? line.amount / Math.max(stay.nights, 1)) * nights }
+    : line);
+  const folioLines = (s.folios?.[stay.room] ?? []).map((line) => /room tariff/i.test(line.label)
+    ? { ...line, amount: (updates.nightlyRate ?? line.amount / Math.max(stay.nights, 1)) * nights }
+    : line);
+  return { next: {
+    ...s,
+    frontDesk: { ...s.frontDesk, stays: patchStay(s.frontDesk.stays, stayId, {
+      guest: updates.guest.trim(), guestEmail: contact.email, guestPhone: contact.phone,
+      arrivalDate: updates.arrivalDate, departureDate: updates.departureDate,
+      arrival: `${fmtDay(updates.arrivalDate)} · 14:00`, departure: `${fmtDay(updates.departureDate)} · 11:00`, nights,
+      idDocType: updates.idDocType, idDocNumber: updates.idDocNumber, charges,
+    }) },
+    customRooms: patchCustomRoom(s.customRooms, stay.room, { guestName: updates.guest.trim(), guestEmail: contact.email, guestPhone: contact.phone,
+      checkInDate: fmtDay(updates.arrivalDate), checkOutDate: fmtDay(updates.departureDate) }),
+    folios: { ...s.folios, [stay.room]: folioLines },
+    feed: feedWith(s, 'Front Desk', `Updated guest stay · ${updates.guest.trim()} · Room ${stay.room}`),
+  }, message: `Guest stay updated for Room ${stay.room}.` };
+}
+
 /* --------------------------------------------------------------------- */
 /* Room move                                                             */
 /* --------------------------------------------------------------------- */
@@ -787,8 +833,7 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
   }
   const verified = Boolean(docType && docNumber);
   const baseBalance = round(input.folioBalance);
-  const earlyFee = input.earlyCheckIn ? EARLY_CHECKIN_FEE : 0;
-  const totalBalance = round(baseBalance + earlyFee);
+  const totalBalance = baseBalance;
 
   const chargeItems: Array<{ label: string; amount: number }> = [];
   if (baseBalance > 0) {
@@ -796,9 +841,6 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
       label: `${input.roomType.trim()} (${nights} night${nights === 1 ? '' : 's'}) · Room Tariff`,
       amount: baseBalance,
     });
-  }
-  if (earlyFee > 0) {
-    chargeItems.push({ label: 'Early Check-In Fee', amount: earlyFee });
   }
 
   const stay: StayRecord = {
@@ -829,7 +871,6 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
     ...(docNumber ? { idDocNumber: docNumber } : {}),
     paid: 0,
     cardMask: '•••• 4242',
-    earlyCheckIn: input.earlyCheckIn ? { fee: EARLY_CHECKIN_FEE, status: 'approved' } : undefined,
     arrivalDate: arrivalIso,
     departureDate: departureIso,
     // arrivals post their balance to the folio at check-in; in-house guests get it immediately
@@ -904,8 +945,8 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
                   totalBalance > 0
                     ? `₹${totalBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                     : undefined,
-                earlyCheckIn: input.earlyCheckIn,
-                earlyCheckInFee: earlyFee,
+                earlyCheckIn: false,
+                earlyCheckInFee: 0,
               },
               ...(s.vipGuests ?? []).filter(
                 (vg) => vg.stayRef !== stay.bookingRef && vg.roomNumber !== rec.no,

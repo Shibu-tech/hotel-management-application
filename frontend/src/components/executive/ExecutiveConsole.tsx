@@ -4,7 +4,6 @@ import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   BarChart3,
   Bell,
   Building2,
@@ -13,6 +12,7 @@ import {
   Clock,
   Crown,
   FileSpreadsheet,
+  Flower2,
   Gauge,
   History,
   Lock,
@@ -37,13 +37,12 @@ import { ExecutiveProfileTab } from '@/components/executive/ExecutiveProfileTab'
 import { ExecutiveAuditTab } from '@/components/executive/ExecutiveAuditTab';
 import { GeneralManagerVipTab } from '@/components/executive/GeneralManagerVipTab';
 import { GeneralManagerRoomsTab } from '@/components/executive/GeneralManagerRoomsTab';
-import { GeneralManagerBroadcastTab } from '@/components/executive/GeneralManagerBroadcastTab';
 import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab';
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
+import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
-import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import {
   fetchHotelFrontDeskRequests,
   isFrontDeskRequestDone,
@@ -63,8 +62,8 @@ export type ExecutiveTabId =
   | 'room-service-catalog'
   | 'services-control'
   | 'dining-menu'
+  | 'spa-pricing'
   | 'dual-sla'
-  | 'broadcast'
   | 'front-desk-ops'
   | 'performance'
   | 'reports'
@@ -78,6 +77,7 @@ export type ExecutiveTabId =
   | 'users'
   | 'dining'
   | 'services'
+  | 'spa'
   | 'workflow';
 
 interface NavItem {
@@ -122,7 +122,6 @@ export function isSafetyAlertNotification(notif: InAppNotification): boolean {
 export function ExecutiveConsole() {
   const { state, currentHotelSlug, markNotificationRead } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
-  const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
     hotelSlug: slug,
@@ -315,18 +314,16 @@ export function ExecutiveConsole() {
         ]
       : []),
     {
+      id: 'spa-pricing',
+      label: 'Spa Services & Pricing',
+      shortLabel: 'Spa Pricing',
+      icon: Flower2,
+    },
+    {
       id: 'dual-sla',
       label: 'Dual SLAs & Workflows',
       shortLabel: 'Workflows',
       icon: Clock,
-    },
-    {
-      id: 'broadcast',
-      label: 'Life Safety & Broadcast',
-      shortLabel: 'Life Safety',
-      icon: Siren,
-      badgeCount: isBroadcastActive ? 1 : 0,
-      badgeTone: 'danger',
     },
     ...(isServiceEnabled('FRONT_DESK_REQUEST')
       ? [
@@ -398,6 +395,11 @@ export function ExecutiveConsole() {
       return;
     }
 
+    if (tabId === 'spa' || tabId === 'spa-pricing') {
+      setActiveTab('spa-pricing');
+      return;
+    }
+
     if (tabId === 'workflow' || tabId === 'dual-sla') {
       setActiveTab('dual-sla');
       return;
@@ -443,7 +445,7 @@ export function ExecutiveConsole() {
     );
 
     if (safetyMatch) {
-      setActiveTab('broadcast');
+      setActiveTab('front-desk-ops');
       return;
     }
 
@@ -470,9 +472,7 @@ export function ExecutiveConsole() {
     const lowerTitle = (notification.title ?? '').toLowerCase();
     const lowerMessage = (notification.message ?? '').toLowerCase();
 
-    if (lowerTitle.includes('broadcast') || lowerMessage.includes('broadcast') || lowerTitle.includes('safety')) {
-      setActiveTab('broadcast');
-    } else if (lowerTitle.includes('complaint') || lowerMessage.includes('complaint') || lowerTitle.includes('escalat') || lowerMessage.includes('escalat')) {
+    if (lowerTitle.includes('complaint') || lowerMessage.includes('complaint') || lowerTitle.includes('escalat') || lowerMessage.includes('escalat')) {
       setActiveTab('front-desk-ops');
     } else {
       setActiveTab('overview');
@@ -749,35 +749,6 @@ export function ExecutiveConsole() {
 
         {/* DYNAMIC EXECUTIVE TAB CONTENT AREA */}
         <main className="min-w-0 w-full flex-1">
-          {/* EXACT GUEST PORTAL EMERGENCY BROADCAST BANNER (Across GM Console) */}
-          {isBroadcastActive && emergencyAlert && activeTab !== 'broadcast' && activeTab !== 'overview' && (
-            <div className="mb-4 p-3 sm:p-4 rounded-2xl border border-rose-500/50 bg-rose-500/15 flex items-center justify-between gap-2.5 sm:gap-4 shadow-md transition-all animate-in fade-in slide-in-from-top-2 duration-200">
-              <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
-                <span className="grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-xl bg-rose-500/25 text-rose-400 shrink-0">
-                  <AlertTriangle className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-1.5 py-0.2 rounded text-[9px] sm:text-[10px] font-extrabold uppercase bg-rose-500 text-white tracking-wider shrink-0">
-                      {emergencyAlert.severity || 'Urgent'}
-                    </span>
-                    <p className="text-xs sm:text-sm font-bold text-white truncate">{emergencyAlert.title}</p>
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-rose-200/90 truncate mt-0.5">{emergencyAlert.description}</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('broadcast')}
-                  className="px-2.5 sm:px-3 py-1.5 rounded-lg bg-rose-500 text-white text-xs font-bold hover:bg-rose-400 transition-colors shadow-sm cursor-pointer"
-                >
-                  View
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* 1. EXECUTIVE DASHBOARD */}
           {activeTab === 'overview' && (
             <ExecutiveOverviewTab
@@ -804,13 +775,11 @@ export function ExecutiveConsole() {
           {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
           {activeTab === 'dining-menu' && isServiceEnabled('DINING') && <AdminDiningTab />}
 
+          {/* SPA SERVICES & PRICING */}
+          {activeTab === 'spa-pricing' && <AdminSpaTab />}
+
           {/* DUAL SLAS & WORKFLOWS */}
           {activeTab === 'dual-sla' && <WorkflowConfigTab />}
-
-          {/* 4. LIFE SAFETY & BROADCAST */}
-          {activeTab === 'broadcast' && (
-            <GeneralManagerBroadcastTab />
-          )}
 
           {/* 5. ESCALATIONS (Backed by PostgreSQL Front Desk Escalations) */}
           {activeTab === 'front-desk-ops' && isServiceEnabled('FRONT_DESK_REQUEST') && (
