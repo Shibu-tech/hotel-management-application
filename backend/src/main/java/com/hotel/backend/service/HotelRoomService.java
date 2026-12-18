@@ -140,8 +140,8 @@ public class HotelRoomService {
         }
 
         boolean occupied = Boolean.TRUE.equals(req.getOccupied());
-        String readiness = req.getReadiness() != null ? req.getReadiness().trim().toLowerCase() : "ready";
-        String badgeStatus = occupied ? "OCCUPIED" : (readiness.equalsIgnoreCase("ready") ? "READY" : readiness.toUpperCase());
+        String readiness = "ready";
+        String badgeStatus = occupied ? "OCCUPIED" : "READY";
 
         String pin = req.getPin();
         if (pin == null || pin.isEmpty()) {

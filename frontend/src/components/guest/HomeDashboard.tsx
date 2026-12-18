@@ -460,7 +460,7 @@ export function HomeDashboard({
 
       {/* 1. COMPACT LUXURY HOTEL HEADER */}
       <div
-        data-tour="tour-welcome-card"
+        data-guest-section="welcome-card"
         className="guest-card p-4 sm:p-6 lg:p-7 flex flex-row items-center justify-between gap-3 sm:gap-6 border border-cyan-500/20 shadow-sm relative overflow-hidden"
       >
         <div className="flex items-center gap-3 sm:gap-5 min-w-0">
@@ -509,7 +509,7 @@ export function HomeDashboard({
 
       {/* 2. QUICK SERVICES (PRIMARY SECTION) */}
       <section
-        data-tour="tour-services-grid"
+        data-guest-section="services-grid"
         className="space-y-3"
       >
         <div className="flex items-center justify-between">
@@ -532,7 +532,7 @@ export function HomeDashboard({
           {/* 1. Dining */}
           {diningEnabled && (
           <button
-            data-tour="tour-quick-dining"
+            data-guest-section="quick-dining"
             type="button"
             onClick={() => onNavigate('services', 'dining')}
             className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
@@ -560,7 +560,7 @@ export function HomeDashboard({
           {/* 2. Room Service */}
           {roomServiceEnabled && (
           <button
-            data-tour="tour-quick-room-service"
+            data-guest-section="quick-room-service"
             type="button"
             onClick={() => onNavigate('services', 'room_service')}
             className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
@@ -587,7 +587,7 @@ export function HomeDashboard({
           {/* 3. Maintenance */}
           {maintenanceEnabled && (
           <button
-            data-tour="tour-quick-maintenance"
+            data-guest-section="quick-maintenance"
             type="button"
             onClick={() => onNavigate('services', 'maintenance')}
             className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
@@ -614,7 +614,7 @@ export function HomeDashboard({
           {/* 4. Front Desk */}
           {frontDeskEnabled && (
           <button
-            data-tour="tour-front-desk"
+            data-guest-section="front-desk"
             type="button"
             onClick={() => onNavigate('services', 'front_desk')}
             className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
@@ -694,7 +694,7 @@ export function HomeDashboard({
 
       {/* 3. PENDING REQUESTS TIMELINE */}
       <section
-        data-tour="tour-pending-requests"
+        data-guest-section="pending-requests"
         className="space-y-3 w-full max-w-full min-w-0 overflow-x-hidden box-border"
       >
         <div className="flex items-center justify-between">

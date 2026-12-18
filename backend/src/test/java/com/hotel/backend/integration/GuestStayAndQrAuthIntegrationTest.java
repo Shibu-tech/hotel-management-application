@@ -409,7 +409,7 @@ class GuestStayAndQrAuthIntegrationTest {
         assertNotNull(guestCookie);
         assertNotNull(xsrfCookie);
         assertTrue(guestCookie.getSecure(), "HTTPS guest auth cookies must be Secure");
-        assertEquals(7 * 24 * 60 * 60, guestCookie.getMaxAge(), "The persistent cookie must match the seven-day JWT lifetime");
+        assertEquals(30 * 24 * 60 * 60, guestCookie.getMaxAge(), "The persistent cookie must match the stay-long 30-day minimum JWT lifetime");
         assertEquals(1, guestPortalSessionRepository.count());
 
         mockMvc.perform(get("/api/guest-auth/session").cookie(guestCookie))

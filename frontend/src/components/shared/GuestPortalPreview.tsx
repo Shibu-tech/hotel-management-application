@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   BedDouble,
@@ -10,14 +9,12 @@ import {
   House,
   LogOut,
   Moon,
-  ShieldOff,
   MoonStar,
   Sun,
   Sparkles,
   ListChecks,
   Bell,
   User,
-  Compass,
   type LucideIcon,
 } from 'lucide-react';
 import { HomeDashboard } from '@/components/guest/HomeDashboard';
@@ -26,14 +23,14 @@ import { isActiveRoomService, useRoomServiceRequests } from './RoomServiceReques
 import { ActivitySection } from '@/components/guest/ActivitySection';
 import { NotificationsHubSection } from '@/components/guest/NotificationsHubSection';
 import { ProfileSection } from '@/components/guest/ProfileSection';
-import { GuestInteractiveTour } from '@/components/guest/GuestInteractiveTour';
 import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
 import { GuestSupportAssistant } from '@/components/guest/help/GuestSupportAssistant';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
-import { GuestConfirm, GuestPill } from '@/components/guest/guestUi';
+import { GuestConfirm } from '@/components/guest/guestUi';
+import { getApiBaseUrl } from '@/lib/authApi';
 import type { GuestTabId, GuestMainSection } from '@/components/guest/types';
 import { guests } from '@/lib/mockData';
 import { BASE_ROOM_INVENTORY_27 } from '@/lib/inventoryRooms';
@@ -56,7 +53,6 @@ const NAV: { id: GuestMainSection; label: string; icon: LucideIcon }[] = [
   { id: 'home', label: 'Home', icon: House },
   { id: 'services', label: 'Services', icon: Sparkles },
   { id: 'activity', label: 'My Activity', icon: ListChecks },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'profile', label: 'Profile', icon: User },
 ];
 
@@ -108,9 +104,51 @@ export function GuestPortalPreview({
     isAuthenticatedGuestRoute ? 'loading' : 'none',
   );
   const [activeSession, setActiveSession] = useState<GuestSessionInfo | null>(null);
-  const [revocationMessage, setRevocationMessage] = useState<string>('');
   const sessionVerifiedRef = useRef(false);
   const lastHotelIdRef = useRef<number | null>(null);
+  const redirectingRef = useRef(false);
+
+  const resolveGuestLoginUrl = useCallback(async (): Promise<string> => {
+    const roomQuery = propRoom ? `?room=${encodeURIComponent(propRoom)}` : '';
+    let resolvedId: number | null = lastHotelIdRef.current;
+
+    if (!resolvedId && typeof window !== 'undefined') {
+      try {
+        const cached = window.localStorage.getItem(`guest_qr_hotel_id:${resolvedServiceSlug}`);
+        const parsed = cached ? Number(cached) : NaN;
+        if (Number.isInteger(parsed) && parsed > 0) {
+          resolvedId = parsed;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (!resolvedId) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/hotels/public-list`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const list = (await res.json()) as Array<{ id: number; slug: string }>;
+          const match = Array.isArray(list)
+            ? list.find((h) => h.slug?.toLowerCase() === resolvedServiceSlug.toLowerCase())
+            : undefined;
+          if (match && match.id > 0) {
+            resolvedId = match.id;
+            lastHotelIdRef.current = match.id;
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (resolvedId && resolvedId > 0) {
+      return `/${resolvedId}${roomQuery}`;
+    }
+    return '/';
+  }, [propRoom, resolvedServiceSlug]);
 
   const verifyGuestSession = useCallback(async () => {
     if (!isAuthenticatedGuestRoute) return;
@@ -119,28 +157,32 @@ export function GuestPortalPreview({
       if (hotelSlug && res.session.hotelSlug !== hotelSlug) {
         sessionVerifiedRef.current = false;
         setActiveSession(null);
-        setRevocationMessage(
-          'Your active room session belongs to another property. Please scan this hotel’s QR code.',
-        );
         setSessionState('revoked');
         return;
       }
       lastHotelIdRef.current = res.session.hotelId;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(
+            `guest_qr_hotel_id:${res.session.hotelSlug}`,
+            String(res.session.hotelId),
+          );
+        } catch {
+          // ignore storage errors
+        }
+      }
       sessionVerifiedRef.current = true;
       setActiveSession(res.session);
-      setRevocationMessage('');
       setSessionState('active');
       return;
     }
     if (res.status === 'revoked') {
       sessionVerifiedRef.current = false;
       setActiveSession(null);
-      setRevocationMessage(res.message);
       setSessionState('revoked');
       return;
     }
     if (!sessionVerifiedRef.current) {
-      setRevocationMessage('Unable to verify your stay session. Please scan the hotel QR code again.');
       setSessionState('revoked');
     }
   }, [isAuthenticatedGuestRoute, hotelSlug]);
@@ -222,7 +264,6 @@ export function GuestPortalPreview({
   const [tab, setTab] = useState<GuestTabId>('home');
   const [subtab, setSubtab] = useState<string | undefined>(undefined);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [tourOpen, setTourOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const stay = (state.frontDesk?.stays ?? []).find((st) => st.room === room && st.status === 'in_house');
@@ -247,6 +288,41 @@ export function GuestPortalPreview({
   const valid = isAuthenticatedGuestRoute
     ? sessionState === 'active' && !roomMismatch && Boolean(activeSession) && !localRevoked
     : Boolean(guest) && token === 'demo-token' && !localRevoked;
+
+  // Direct redirect to Guest Portal Login Page whenever session is invalid, checked out, or expired
+  useEffect(() => {
+    if (isAuthenticatedGuestRoute && sessionState === 'loading') return;
+    if (roomMismatch && activeSession?.redirectUrl) {
+      if (!redirectingRef.current) {
+        redirectingRef.current = true;
+        router.replace(activeSession.redirectUrl);
+      }
+      return;
+    }
+    if (!valid || !guest) {
+      if (redirectingRef.current) return;
+      redirectingRef.current = true;
+      const redirectToGuestLogin = async () => {
+        if (isAuthenticatedGuestRoute) {
+          await logoutGuestPortalSession();
+        }
+        const target = isAuthenticatedGuestRoute ? await resolveGuestLoginUrl() : '/';
+        router.replace(target);
+      };
+      void redirectToGuestLogin();
+    } else {
+      redirectingRef.current = false;
+    }
+  }, [
+    isAuthenticatedGuestRoute,
+    sessionState,
+    roomMismatch,
+    activeSession,
+    valid,
+    guest,
+    resolveGuestLoginUrl,
+    router,
+  ]);
   const isLight = state.theme === 'light';
 
   // Top-bar Do Not Disturb quick toggle (mobile). Same backend-synced state as Services -> Do Not Disturb,
@@ -266,13 +342,6 @@ export function GuestPortalPreview({
       ok ? (next ? 'Do Not Disturb is on' : 'Do Not Disturb is off') : 'Could not update Do Not Disturb. Please try again.',
     );
   }
-
-  // Listen for custom open-guest-tour event
-  useEffect(() => {
-    const handleOpen = () => setTourOpen(true);
-    window.addEventListener('open-guest-tour', handleOpen);
-    return () => window.removeEventListener('open-guest-tour', handleOpen);
-  }, []);
 
   const roomService = useRoomServiceRequests(
     undefined,
@@ -420,43 +489,8 @@ export function GuestPortalPreview({
           </div>
         ) : !valid || !guest || !tabProps ? (
           <div className="flex flex-1 flex-col items-center justify-center px-8 text-center min-h-[500px]">
-            <span className="grid h-14 w-14 place-items-center rounded-2xl border border-rose-400/30 bg-rose-500/10 text-rose-500">
-              <ShieldOff className="h-7 w-7" aria-hidden />
-            </span>
-            <h1 className="mt-4 text-xl font-bold">
-              {roomMismatch
-                ? 'Room mismatch'
-                : revoked
-                  ? 'QR session ended'
-                  : 'Invalid QR link'}
-            </h1>
-            <p className="guest-muted mt-2 max-w-xs text-sm">
-              {roomMismatch && activeSession
-                ? `Your stay is registered to Room ${activeSession.roomNumber}, not Room ${propRoom}.`
-                : revoked
-                  ? revocationMessage ||
-                    'This room session ended after checkout or a room move. Ask Front Desk for a new code.'
-                  : 'This link does not match a verified stay. Scan the QR code with your registered phone number or email.'}
-            </p>
-            <div className="mt-4">
-              <GuestPill tone={roomMismatch || revoked ? 'warning' : 'danger'}>
-                {roomMismatch ? 'Wrong Room' : revoked ? 'Session ended' : 'Not verified'}
-              </GuestPill>
-            </div>
-            {roomMismatch && activeSession ? (
-              <Link href={activeSession.redirectUrl} className="btn btn-accent btn-md mt-6">
-                Open Room {activeSession.roomNumber} Portal
-              </Link>
-            ) : (
-              <Link
-                href={lastHotelIdRef.current ? `/${lastHotelIdRef.current}` : '/'}
-                className="btn btn-accent btn-md mt-6"
-              >
-                {isAuthenticatedGuestRoute && lastHotelIdRef.current
-                  ? 'Scan QR / Sign in again'
-                  : 'Back to home'}
-              </Link>
-            )}
+            <div className="h-10 w-10 rounded-full border-2 border-amber-400/30 border-t-amber-400 animate-spin" />
+            <p className="mt-4 text-sm font-semibold">Redirecting to guest sign-in...</p>
           </div>
         ) : (
           <>
@@ -542,8 +576,15 @@ export function GuestPortalPreview({
               </nav>
 
               {/* Header Right Actions */}
-              <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
+                <button type="button" onClick={() => handleNavigate('notifications')}
+                  aria-label={`Notifications${unreadNotifCount ? `, ${unreadNotifCount} unread` : ''}`}
+                  aria-current={activeNav === 'notifications' ? 'page' : undefined}
+                  className="guest-chip-btn relative grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full hover:border-amber-400/40">
+                  <Bell className="h-4 w-4" aria-hidden />
+                  {(unreadNotifCount > 0 || criticalAlertsCount > 0) && <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-ink-950" />}
+                </button>
 
                 {/* Do Not Disturb quick toggle: minimal moon symbol, mobile only */}
                 <button
@@ -561,17 +602,6 @@ export function GuestPortalPreview({
                   )}
                 >
                   <MoonStar className={cn('h-4 w-4', headerDnd.isDndActive && 'fill-rose-400/30')} aria-hidden />
-                </button>
-
-                {/* Take Tour Button */}
-                <button
-                  type="button"
-                  onClick={() => setTourOpen(true)}
-                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all"
-                  title="Interactive App Guide"
-                >
-                  <Compass className="h-4 w-4 text-amber-400" />
-                  <span className="hidden md:inline">{t('guest.appGuide')}</span>
                 </button>
 
                 <button
@@ -618,7 +648,7 @@ export function GuestPortalPreview({
               className="guest-tabbar shrink-0 md:hidden"
               style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
             >
-              <div className="grid grid-cols-5 gap-0.5 px-1 py-1.5">
+              <div className="grid grid-cols-4 gap-0.5 px-1 py-1.5">
                 {NAV.map((t) => {
                   const Icon = t.icon;
                   const active = activeNav === t.id;
@@ -673,25 +703,13 @@ export function GuestPortalPreview({
             confirmLabel="Log out"
             onCancel={() => setLogoutOpen(false)}
             onConfirm={async () => {
-              const backTarget = lastHotelIdRef.current ? `/${lastHotelIdRef.current}` : '/';
               if (isAuthenticatedGuestRoute) {
                 await logoutGuestPortalSession();
               }
+              const backTarget = isAuthenticatedGuestRoute ? await resolveGuestLoginUrl() : '/';
               setLogoutOpen(false);
-              router.push(backTarget);
+              router.replace(backTarget);
             }}
-          />
-        )}
-
-        {/* INTERACTIVE NAVIGATION ONBOARDING GUIDE */}
-        {valid && guest && (
-          <GuestInteractiveTour
-            room={room}
-            guestName={guest.name}
-            isOpen={tourOpen}
-            onClose={() => setTourOpen(false)}
-            onNavigate={handleNavigate}
-            isLight={isLight}
           />
         )}
 
