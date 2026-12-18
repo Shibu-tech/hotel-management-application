@@ -349,12 +349,13 @@ public class HotelStayService {
                     + "' room, not '" + destRoomType.getName() + "'. Pick a room of the selected type.");
         }
 
+        long cancelledMinor = 0;
         UUID billingStayId = source == null ? null : source.getRoomServiceStayId();
         // Clear source room access immediately (old bookingRef/contact wiped and PIN rotated)
         // Moving out of a room puts the vacated room directly under Required Inspection.
         if (source != null) {
             revokeGuestSessions(hotel.getId(), source.getRoomNumber(), source.getBookingRef());
-            clearGuestFieldsAndMarkDirty(source);
+            cancelledMinor = clearGuestFieldsAndMarkDirty(source);
             source.setReadiness("inspection_pending");
             source.setBadgeStatus("REQUIRED INSPECTION");
             source.setCleaningCategory(null);
@@ -382,6 +383,7 @@ public class HotelStayService {
             dest.setVipTier("VIP");
         }
         dest.setFolioBalance(folioBalance);
+        RoomServiceCatalog.adjustBalance(dest, -cancelledMinor);
         dest.setIdDocType(idDocType);
         dest.setIdDocNumber(idDocNumber);
         dest.setIdVerified(idVerified);
@@ -529,12 +531,16 @@ public class HotelStayService {
                 .orElse(null);
     }
 
-    private void clearGuestFieldsAndMarkDirty(Room room) {
+    private long clearGuestFieldsAndMarkDirty(Room room) {
+        long cancelledMinor = 0;
         if (room.getBookingRef() != null) {
-            roomServiceRequests.findByHotelIdAndRoomNumberAndStayRefAndStatusNotIn(
+            var cancelled = roomServiceRequests.findByHotelIdAndRoomNumberAndStayRefAndStatusNotIn(
                             room.getHotel().getId(), room.getRoomNumber(), room.getBookingRef(),
-                            List.of(Status.COMPLETED, Status.CANCELLED))
-                    .forEach(request -> request.transition(Status.CANCELLED, "Stay ended", "Room access ended or moved."));
+                            List.of(Status.COMPLETED, Status.CANCELLED));
+            for (RoomServiceRequest request : cancelled) {
+                cancelledMinor += request.getChargeMinor();
+                request.transition(Status.CANCELLED, "Stay ended", "Room access ended or moved.");
+            }
         }
         // Archive guest portal order visibility while preserving complete order history in hotel DB
         if (room.getHotel() != null && room.getRoomNumber() != null) {
@@ -605,6 +611,7 @@ public class HotelStayService {
         room.setEarlyCheckIn(false);
         room.setEarlyCheckInFee(BigDecimal.ZERO);
         room.setPin(generateRandomPin());
+        return cancelledMinor;
     }
 
     private void revokeGuestSessions(Long hotelId, String roomNumber, String stayRef) {

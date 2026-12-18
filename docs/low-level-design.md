@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Includes the implemented room service workflow.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview.
 
 ## Architecture and entry points
 
@@ -147,11 +147,26 @@ Code references. [RoomServiceWorkflow](../backend/src/main/java/com/hotel/backen
 
 ## GM room services catalogue and folio
 
-The GM manages both Room Services and Room Cleaning Services from one dashboard tab. The catalogue API at /api/hotels/{slug}/room-service/catalog requires an active GM for the matching hotel and respects the existing Room Service module permissions. Entries hold an ordered set of up to four validated raster photos and include descriptions, specs, visibility and pricing settings. Removal archives the entry so old orders retain their service identity.
+### Catalogue and access
 
-A verified guest reads active entries from /api/guest-auth/room-service/catalog and submits one service UUID with the displayed price per request. Pricing and quota calculations run on the backend in INR minor units. The room and catalogue row locks serialize ordering, and the request UUID makes retries idempotent. The server rejects a changed quote so the guest can review the new amount. The allowance resets per stay or at midnight Asia/Kolkata for daily rules. A stable billing stay UUID transfers with a room move while room access credentials rotate.
+`RoomServiceCatalogTab` uses one add/edit dialog, a visibility switch and a removal confirmation. The browser accepts up to four JPEG, PNG or WebP files of up to 10 MB each and resizes them to WebP for storage. The API validates the ordered photos and pricing settings. The GM and guest views use the same `ROOM_SERVICE` permission as the backend. Widgets in each tab share a front desk event stream per URL and close it when the final listener leaves.
 
-Migration V11 adds the catalogue, billing stay UUID, and the service ID, usage date and charged amount recorded on each request. Existing requests have a zero charge by default. The guest folio endpoint projects immutable posted amounts from non-cancelled requests for the current billing stay. Cancelled requests return the use to the allowance and drop the charge from the current folio. Existing simulated folio entries retain their calculations and catalogue charges enter totals at their configured price. The PostgreSQL startup bootstrap applies V11 before Hibernate validation.
+| Method and path | Contract |
+| --- | --- |
+| GET and POST `/api/hotels/{slug}/room-service/catalog` | List or create items for the authenticated GM’s hotel. Settings include category, name, description, specs, photos, active status, mode, price in minor units, free uses and reset cycle. |
+| PUT and DELETE `/api/hotels/{slug}/room-service/catalog/{id}` | Update settings or archive a hotel-owned item while retaining its request history. |
+| GET `/api/guest-auth/room-service/catalog` | Use the verified guest’s current hotel and stay to return active services with the remaining allowance and next price. |
+| POST `/api/guest-auth/room-service` | Submit a request UUID, service ID, expected price, preferred time and note. The server checks availability and rejects stale prices before creating work. |
+| GET `/api/guest-auth/room-service/folio` | Return non-cancelled paid requests for this billing stay with ID, title, amount in minor units and date. |
+| GET `/api/hotels/{slug}/rooms/{roomNumber}/room-service-folio` | Return the same lines for an occupied room to active Front Desk or GM staff in the matching hotel. |
+
+### Usage and posting
+
+Migration V11 stores hotel-owned catalogue settings, the billing stay UUID, service ID, usage date and price snapshot. The server counts non-cancelled requests per hotel, billing stay and service. Daily quotas also filter by the request date in `Asia/Kolkata`. Unlimited services cost zero. Quota services cost zero until the allowance runs out. Other requests use the configured INR price. The guest catalogue refreshes after submission and polls for changes. If the amount changes, the guest must review it again.
+
+`RoomServiceWorkflow` locks the room, rechecks the guest session and checks for a duplicate request UUID before pricing under the catalogue lock. Posting the request and adjusting the stored room balance share one transaction. Cancellation reverses the charge and restores eligibility. During a move the billing stay UUID follows the guest, room credentials rotate and cancelled open work is deducted from the transferred balance. Guest Profile, the Front Desk room drawer and the Stays checkout dialog separate catalogue charges from the tariff when itemizing the total. If the staff breakdown is unavailable, checkout retains the inventory balance.
+
+The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) adds `folio_posted` and posts previously unrecorded positive, non-cancelled charges once for matching occupied stays. It skips balances marked settled or house account. Review any manual adjustments to existing stays before rollout because the previous version displayed charges without increasing the stored balance.
 
 ## Browser state and operational workflows
 

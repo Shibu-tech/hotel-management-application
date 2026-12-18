@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Includes the implemented room service workflow.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview.
 
 ## Platform administration and staff accounts
 
@@ -49,7 +49,7 @@ Code references. frontend/src/components/hotel/{HotelWebsite,RoomExplorer,Bookin
 | Room service catalogue and tracking | API-backed | Request amenities and cleaning, choose a service schedule, see the reference and live status, and cancel while the request is queued. The guest’s home pending timeline and My Activity reflect subsequent actions. |
 | Dining, spa and events | Browser-local | Browse menus and allergen information, create dining orders, submit custom dish requests and respond to quote or clarification messages. Browse or request spa/concierge services and events or celebrations. |
 | Stay controls and communication | Browser-local | Manage DND and room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. Use the help assistant's predefined guidance and in-app navigation. |
-| Folio, complaints and claims | Browser-local | View itemized folio, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
+| Folio, complaints and claims | Hybrid | View the server-backed stay balance and itemized room service charges, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
 
 Guest sign-in is passwordless contact matching. The booking, service and claims records displayed by the portal can depend on browser-local data. The help assistant falls back to bundled content when help API requests fail. The reviewed tree contains the UI and content for this fallback.
 
@@ -73,9 +73,17 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 
 ## GM room services catalogue and guest billing
 
-The General Manager can add, edit, activate, deactivate, and remove Room Services and Room Cleaning Services for their own hotel, including custom descriptions, specs and photos. Properties begin with an empty catalogue until their GM adds and activates items.
+**General Manager** — Open **Room Services & Cleaning** when the hotel has Room Service enabled. Add or edit an amenity or cleaning service in the same dialog. Enter a name, description and specifications, attach up to four photos, and choose a pricing rule. The visibility switch hides an item immediately from new orders. Removing a service requires confirmation and preserves order history. Each hotel starts with its own empty catalogue.
 
-Guests see the active items and their current complimentary allowance or exact price. The backend supports unlimited complimentary service, a daily or per-stay quota with paid requests after the limit, and paid service from the first request. Paid requests post their configured price to the guest folio. The guest portal continues to track fulfillment and escalation for those requests.
+| Pricing rule | What the guest sees |
+| --- | --- |
+| Completely free | Every request is complimentary. |
+| Free allowance, then paid | The remaining free uses for this stay or day and the price after the allowance. Daily allowances reset at midnight in India. |
+| Paid from first request | The exact price in INR before confirmation. |
+
+**Guest Portal** — Browse active items, scroll through photos, choose a preferred time and confirm the quoted price. A changed price requires a new confirmation. Guests can track requests through fulfillment and escalation. Cancelling a queued request restores the use and removes any corresponding charge.
+
+**Folio** — Paid requests increase the stored room balance once. Guest Profile and the Front Desk room folio show the itemized charges. A room change carries completed charges and usage forward and cancels unfinished work. Card processing and external PMS settlement remain simulated.
 
 ## General manager operations and delivery limits
 
@@ -91,6 +99,6 @@ Guests see the active items and their current complimentary allowance or exact p
 
 ### Integration boundaries
 
-Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Room service workflow records and history use the backend. The server posts catalogue prices to the current stay’s guest folio. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
+Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, and local audit records persist in browser storage. Room service workflow records and history use the backend. The server posts catalogue prices to the current stay’s guest folio. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
 
 Code references. frontend/src/components/executive, components/shared/{LanguageSelector,GoogleTranslate,GestureGuideModal}.tsx and lib/{store,financialClaims,emergencyBroadcast,i18n}. Code review establishes these behaviors. The frontend auth/account suite passed 30 checks using source assertions and mocked requests.

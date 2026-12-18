@@ -141,7 +141,7 @@ export function DispatcherSupervisorConsole() {
   });
   const diningServiceOn = isServiceEnabled('DINING');
   const eventsServiceOn = isServiceEnabled('EVENT_CELEBRATION');
-  const roomServiceOn = isServiceEnabled('ROOM_CELEBRATION');
+  const roomServiceOn = isServiceEnabled('ROOM_SERVICE');
   const maintenanceServiceOn = isServiceEnabled('MAINTENANCE');
   const spaServiceOn = isServiceEnabled('SPA');
 

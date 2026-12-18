@@ -44,6 +44,7 @@ import { getComputedRoomsAndFloors, isScheduledForToday } from '@/lib/inventoryR
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
+import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
@@ -124,7 +125,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     hotelSlug: currentHotelSlug || 'grand-adp',
   });
   const dndEnabled = isServiceEnabled('DND');
-  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
+  const roomServiceEnabled = isServiceEnabled('ROOM_SERVICE');
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<number | 'all'>('all');
@@ -142,6 +143,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'timeline'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
+  const [serviceCharges, setServiceCharges] = useState<RoomServiceCharge[]>([]);
   const [drawerDbOrders, setDrawerDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [drawerDbOrdersLoaded, setDrawerDbOrdersLoaded] = useState(false);
   const [drawerLiveFolioBalance, setDrawerLiveFolioBalance] = useState<string | null>(null);
@@ -160,6 +162,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   }, [roomServiceEnabled, cleaningSubfilter]);
 
   useEffect(() => {
+    setServiceCharges([]);
     if (!drawerRoomNo || !currentHotelSlug) {
       setDrawerDbOrders([]);
       setDrawerDbOrdersLoaded(false);
@@ -170,6 +173,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     let active = true;
     setDrawerDbOrdersLoaded(false);
     const syncDrawerData = () => {
+      if (drawerTab === 'folio') {
+        hotelRoomServiceFolio(currentHotelSlug, drawerRoomNo)
+          .then((charges) => { if (active) setServiceCharges(charges); })
+          .catch(() => { if (active) setServiceCharges([]); });
+      }
       fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
         if (active) {
           setDrawerDbOrders(orders);
@@ -1441,6 +1449,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     };
                   });
 
+                for (const charge of serviceCharges) {
+                  const id = `catalog-${charge.id}`;
+                  dbOrderLines.push({
+                    id, label: charge.title, amount: charge.amountMinor / 100,
+                    date: charge.date, paid: paidLineIds.has(id),
+                  });
+                }
                 const ordersTotal = Math.round(dbOrderLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
                 const stayBaseBalance = Math.max(0, Math.round((liveNumericBalance - ordersTotal) * 100) / 100);
 

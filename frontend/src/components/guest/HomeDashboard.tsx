@@ -121,7 +121,7 @@ export function HomeDashboard({
 
   const { isServiceEnabled } = useGuestPortalServices();
   const diningEnabled = isServiceEnabled('DINING');
-  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
+  const roomServiceEnabled = isServiceEnabled('ROOM_SERVICE');
   const maintenanceEnabled = isServiceEnabled('MAINTENANCE');
   const frontDeskEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
   const remindersEnabled = isServiceEnabled('REMINDER');

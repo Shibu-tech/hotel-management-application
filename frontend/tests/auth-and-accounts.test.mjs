@@ -492,7 +492,7 @@ describe('7. Front Desk Stay Contact, Passwordless Guest QR Login & Auto-Revocat
     assert.doesNotMatch(hotelQrPageSrc, /PortalLoginView lockedHotel/);
 
     assert.match(qrLoginSrc, /id="guest-qr-identifier"/);
-    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed, verifiedRoomNumber\)/);
+    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed, roomNumber\)/);
     assert.match(qrLoginSrc, /router\.replace\(session\.redirectUrl\)/);
     assert.doesNotMatch(qrLoginSrc, /type="password"/);
   });
@@ -974,7 +974,7 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
 
     for (const key of [
       'EVENT_CELEBRATION',
-      'ROOM_CELEBRATION',
+      'ROOM_SERVICE',
       'DINING',
       'MAINTENANCE',
       'SPA',
@@ -1002,7 +1002,7 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(fdSrc, /isServiceEnabled\('LOST_AND_FOUND'\)/);
     assert.match(fdSrc, /isServiceEnabled\('REMINDER'\)/);
     assert.match(roomsSrc, /isServiceEnabled\('DND'\)/);
-    assert.match(roomsSrc, /isServiceEnabled\('ROOM_CELEBRATION'\)/);
+    assert.match(roomsSrc, /isServiceEnabled\('ROOM_SERVICE'\)/);
     assert.doesNotMatch(roomsSrc, /FOLIO_EXPRESS_CHECKOUT/);
     assert.match(supSrc, /isServiceEnabled\('SPA'\)/);
     assert.match(supSrc, /isServiceEnabled\('MAINTENANCE'\)/);

@@ -116,7 +116,7 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
     const dbCatalogLines: FolioLine[] = dbCatalogCharges.map((chg) => ({
       id: `catalog-${chg.id}`,
       label: chg.title,
-      amount: Math.round((chg.amountMinor / 100) * 100) / 100,
+      amount: chg.amountMinor / 100,
       date: chg.date ? new Date(chg.date).toLocaleString() : 'Today',
     }));
 

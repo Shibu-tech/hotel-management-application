@@ -269,48 +269,36 @@ export async function markAllHotelNotificationsRead(slug: string): Promise<void>
   await parseApiJson<unknown>(res);
 }
 
-/**
- * Real-time Server-Sent Events (SSE) subscription for hotel Front Desk / GM updates.
- * Automatically notifies callbacks on guest requests, guest replies, escalations, and read ticks.
- */
-export function subscribeHotelFrontDeskStream(
-  slug: string,
-  onUpdate: () => void,
-): () => void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
-    return () => {};
+// One stream per endpoint keeps parallel dashboard widgets from exhausting HTTP/1.1 connections.
+const streams = new Map<string, { source: EventSource; users: number }>();
+
+function subscribe(url: string, onUpdate: () => void): () => void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return () => {};
+  let stream = streams.get(url);
+  if (!stream) {
+    try {
+      stream = { source: new EventSource(url, { withCredentials: true }), users: 0 };
+      streams.set(url, stream);
+    } catch {
+      return () => {}; // Polling remains active.
+    }
   }
-  const url = `${getApiBaseUrl()}/hotels/${encodeURIComponent(slug)}/front-desk-stream`;
-  let es: EventSource | null = null;
-  try {
-    es = new EventSource(url, { withCredentials: true });
-    es.addEventListener('front-desk-update', onUpdate);
-  } catch {
-    // Polling fallback stays active
-  }
+  const listener = () => onUpdate();
+  stream.users++;
+  stream.source.addEventListener('front-desk-update', listener);
   return () => {
-    es?.removeEventListener('front-desk-update', onUpdate);
-    es?.close();
+    stream.source.removeEventListener('front-desk-update', listener);
+    if (--stream.users === 0) {
+      stream.source.close();
+      streams.delete(url);
+    }
   };
 }
 
-/**
- * Real-time SSE subscription for Guest QR Portal (notifies when Front Desk replies or closes a request).
- */
-export function subscribeGuestFrontDeskStream(onUpdate: () => void): () => void {
-  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
-    return () => {};
-  }
-  const url = `${getApiBaseUrl()}/guest-auth/front-desk-stream`;
-  let es: EventSource | null = null;
-  try {
-    es = new EventSource(url, { withCredentials: true });
-    es.addEventListener('front-desk-update', onUpdate);
-  } catch {
-    // Polling fallback stays active
-  }
-  return () => {
-    es?.removeEventListener('front-desk-update', onUpdate);
-    es?.close();
-  };
+export function subscribeHotelFrontDeskStream(slug: string, onUpdate: () => void) {
+  return subscribe(`${getApiBaseUrl()}/hotels/${encodeURIComponent(slug)}/front-desk-stream`, onUpdate);
+}
+
+export function subscribeGuestFrontDeskStream(onUpdate: () => void) {
+  return subscribe(`${getApiBaseUrl()}/guest-auth/front-desk-stream`, onUpdate);
 }

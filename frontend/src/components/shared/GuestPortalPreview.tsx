@@ -276,7 +276,7 @@ export function GuestPortalPreview({
 
   const roomService = useRoomServiceRequests(
     undefined,
-    isAuthenticatedGuestRoute && valid && isServiceEnabled('ROOM_CELEBRATION'),
+    isAuthenticatedGuestRoute && valid && isServiceEnabled('ROOM_SERVICE'),
     activeSession?.bookingRef ?? undefined,
   );
 
@@ -696,7 +696,7 @@ export function GuestPortalPreview({
         )}
 
         {/* 24/7 GUIDED SUPPORT ASSISTANT (GUEST-HELP-01) */}
-        {valid && guest && (
+        {valid && guest && ![tab, subtab].some(id => id === 'room_service' || id === 'housekeeping') && (
           <GuestSupportAssistant
             room={room}
             guestName={guest.name}

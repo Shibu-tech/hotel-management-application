@@ -331,25 +331,6 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_stay ON room_service_requests(hotel_id, room_number, stay_ref)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_department ON room_service_requests(hotel_id, department_id, created_at)");
 
-                // V11 room_service_catalog & stay billing linkage
-                st.execute("""
-                        CREATE TABLE IF NOT EXISTS room_service_catalog (
-                            id UUID PRIMARY KEY,
-                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
-                            category VARCHAR(16) NOT NULL,
-                            name VARCHAR(120) NOT NULL,
-                            description VARCHAR(2000) NOT NULL,
-                            specs VARCHAR(1000) NOT NULL,
-                            photos TEXT NOT NULL,
-                            mode VARCHAR(16) NOT NULL,
-                            price_minor INTEGER NOT NULL CHECK (price_minor >= 0),
-                            free_uses INTEGER NOT NULL CHECK (free_uses >= 0),
-                            cycle VARCHAR(8) NOT NULL,
-                            active BOOLEAN NOT NULL,
-                            archived BOOLEAN NOT NULL DEFAULT FALSE
-                        )
-                        """);
-                st.execute("CREATE INDEX IF NOT EXISTS idx_room_catalog_hotel ON room_service_catalog(hotel_id)");
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS guest_portal_sessions (
                             jti VARCHAR(36) PRIMARY KEY,
@@ -361,12 +342,6 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         )
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_guest_portal_sessions_stay ON guest_portal_sessions (hotel_id, room_number, stay_ref)");
-                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS room_service_stay_id UUID");
-                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS catalog_service_id UUID");
-                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS billing_stay_id UUID");
-                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS usage_day DATE");
-                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS charge_minor INTEGER NOT NULL DEFAULT 0");
-                st.execute("CREATE INDEX IF NOT EXISTS idx_room_service_usage ON room_service_requests(hotel_id, billing_stay_id, catalog_service_id, usage_day)");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_service_events (
@@ -723,6 +698,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
                     new org.springframework.core.io.ClassPathResource("db/migration/V11__room_service_catalog.sql"));
             backfillActiveStayDurationsAndFolios(conn);
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V13__room_service_folio.sql"));
             log.info("Verified PostgreSQL schema migrations and stay folio backfill for room_types, guest_id_types, rooms, room_service_requests, room_service_events, dishes, guest_orders, vip_guests, front_desk_requests, and front_desk_notifications.");
         } catch (Exception ex) {
             log.warn("Could not apply PostgreSQL schema bootstrap automatically: {}", ex.getMessage());
@@ -790,7 +767,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         boolean partialEarlySettlement = earlyCheckIn && earlyFee.signum() > 0 && storedAmt != null
                                 && (storedAmt.compareTo(earlyFee.setScale(2, RoundingMode.HALF_UP)) == 0
                                 || storedAmt.compareTo(expectedRoomTariff) == 0);
-                        if (!partialEarlySettlement && (storedAmt == null || storedAmt.signum() <= 0 || storedAmt.compareTo(expectedTotal) != 0)) {
+                        if (!partialEarlySettlement && (storedAmt == null || storedAmt.signum() <= 0 || storedAmt.compareTo(expectedTotal) < 0)) {
                             nextFolio = StayDurationHelper.formatInr(expectedTotal);
                         }
                     }

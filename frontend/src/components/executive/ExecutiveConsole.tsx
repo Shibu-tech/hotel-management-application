@@ -22,7 +22,7 @@ import {
   Siren,
   User,
   Users,
-  UtensilsCrossed,
+  Sparkles, UtensilsCrossed,
   X,
   Layers,
   Wrench,
@@ -289,12 +289,12 @@ export function ExecutiveConsole() {
       shortLabel: 'Staff RBAC',
       icon: Users,
     },
-    {
-      id: 'room-service-catalog',
+    ...(isServiceEnabled('ROOM_SERVICE') ? [{
+      id: 'room-service-catalog' as const,
       label: 'Room Services & Cleaning',
       shortLabel: 'Room Services',
-      icon: UtensilsCrossed,
-    },
+      icon: Sparkles,
+    }] : []),
     {
       id: 'services-control',
       label: 'Services & Modules',
@@ -364,7 +364,8 @@ export function ExecutiveConsole() {
   ];
 
   useEffect(() => {
-    if (activeTab === 'dining-menu' && !isServiceEnabled('DINING')) {
+    if ((activeTab === 'room-service-catalog' && !isServiceEnabled('ROOM_SERVICE')) ||
+        (activeTab === 'dining-menu' && !isServiceEnabled('DINING'))) {
       setActiveTab('overview');
     } else if (activeTab === 'front-desk-ops' && !isServiceEnabled('FRONT_DESK_REQUEST')) {
       setActiveTab('overview');
@@ -772,7 +773,7 @@ export function ExecutiveConsole() {
           {activeTab === 'services-control' && <ServiceControlTab />}
 
           {/* DINING & KITCHEN MENU */}
-          {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
+          {activeTab === 'room-service-catalog' && isServiceEnabled('ROOM_SERVICE') && <RoomServiceCatalogTab />}
           {activeTab === 'dining-menu' && isServiceEnabled('DINING') && <AdminDiningTab />}
 
           {/* SPA SERVICES & PRICING */}

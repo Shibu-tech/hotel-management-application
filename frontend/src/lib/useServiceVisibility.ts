@@ -21,8 +21,8 @@ export type ServiceVisibilityScope = 'staff' | 'guest' | 'public';
 
 export const GUEST_SUBTAB_SERVICE_MAP: Record<string, ServiceKey> = {
   events_celebrations: 'EVENT_CELEBRATION',
-  room_service: 'ROOM_CELEBRATION',
-  housekeeping: 'ROOM_CELEBRATION',
+  room_service: 'ROOM_SERVICE',
+  housekeeping: 'ROOM_SERVICE',
   dining: 'DINING',
   maintenance: 'MAINTENANCE',
   spa: 'SPA',
@@ -37,8 +37,8 @@ export const GUEST_SUBTAB_SERVICE_MAP: Record<string, ServiceKey> = {
 };
 
 export const BOOK_DEPT_SERVICE_MAP: Record<string, ServiceKey> = {
-  Housekeeping: 'ROOM_CELEBRATION',
-  Laundry: 'ROOM_CELEBRATION',
+  Housekeeping: 'ROOM_SERVICE',
+  Laundry: 'ROOM_SERVICE',
   'Food & Beverage': 'DINING',
   'Maintenance & Engineering': 'MAINTENANCE',
   'Front Desk': 'FRONT_DESK_REQUEST',
