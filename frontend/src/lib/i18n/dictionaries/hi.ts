@@ -137,7 +137,6 @@ export const hi: TranslationDictionary = {
     complaints: 'समस्या दर्ज करें',
     lostFound: 'खोया-पाया (Lost & Found)',
     compensation: 'सेवा गारंटी व रिफ़ंड',
-    appGuide: 'ऐप मार्गदर्शिका',
     needAssistance: 'सहायता चाहिए?',
     askAssistant: 'हमारे 24/7 AI सहायक से पूछें',
     currentStay: 'वर्तमान प्रवास',

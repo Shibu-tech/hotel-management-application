@@ -17,7 +17,6 @@ import {
   ListChecks,
   Bell,
   User,
-  Compass,
   type LucideIcon,
 } from 'lucide-react';
 import { HomeDashboard } from '@/components/guest/HomeDashboard';
@@ -26,7 +25,6 @@ import { isActiveRoomService, useRoomServiceRequests } from './RoomServiceReques
 import { ActivitySection } from '@/components/guest/ActivitySection';
 import { NotificationsHubSection } from '@/components/guest/NotificationsHubSection';
 import { ProfileSection } from '@/components/guest/ProfileSection';
-import { GuestInteractiveTour } from '@/components/guest/GuestInteractiveTour';
 import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
 import { GuestSupportAssistant } from '@/components/guest/help/GuestSupportAssistant';
@@ -222,7 +220,6 @@ export function GuestPortalPreview({
   const [tab, setTab] = useState<GuestTabId>('home');
   const [subtab, setSubtab] = useState<string | undefined>(undefined);
   const [logoutOpen, setLogoutOpen] = useState(false);
-  const [tourOpen, setTourOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const stay = (state.frontDesk?.stays ?? []).find((st) => st.room === room && st.status === 'in_house');
@@ -266,13 +263,6 @@ export function GuestPortalPreview({
       ok ? (next ? 'Do Not Disturb is on' : 'Do Not Disturb is off') : 'Could not update Do Not Disturb. Please try again.',
     );
   }
-
-  // Listen for custom open-guest-tour event
-  useEffect(() => {
-    const handleOpen = () => setTourOpen(true);
-    window.addEventListener('open-guest-tour', handleOpen);
-    return () => window.removeEventListener('open-guest-tour', handleOpen);
-  }, []);
 
   const roomService = useRoomServiceRequests(
     undefined,
@@ -542,7 +532,7 @@ export function GuestPortalPreview({
               </nav>
 
               {/* Header Right Actions */}
-              <div data-tour="tour-header-controls" className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
 
                 {/* Do Not Disturb quick toggle: minimal moon symbol, mobile only */}
@@ -561,17 +551,6 @@ export function GuestPortalPreview({
                   )}
                 >
                   <MoonStar className={cn('h-4 w-4', headerDnd.isDndActive && 'fill-rose-400/30')} aria-hidden />
-                </button>
-
-                {/* Take Tour Button */}
-                <button
-                  type="button"
-                  onClick={() => setTourOpen(true)}
-                  className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 sm:py-2 rounded-xl border border-white/10 hover:border-amber-400/40 text-mist-300 hover:text-amber-300 text-xs sm:text-sm font-semibold transition-all"
-                  title="Interactive App Guide"
-                >
-                  <Compass className="h-4 w-4 text-amber-400" />
-                  <span className="hidden md:inline">{t('guest.appGuide')}</span>
                 </button>
 
                 <button
@@ -680,18 +659,6 @@ export function GuestPortalPreview({
               setLogoutOpen(false);
               router.push(backTarget);
             }}
-          />
-        )}
-
-        {/* INTERACTIVE NAVIGATION ONBOARDING GUIDE */}
-        {valid && guest && (
-          <GuestInteractiveTour
-            room={room}
-            guestName={guest.name}
-            isOpen={tourOpen}
-            onClose={() => setTourOpen(false)}
-            onNavigate={handleNavigate}
-            isLight={isLight}
           />
         )}
 

@@ -462,12 +462,7 @@ export function GuestSupportAssistant({
   };
 
   const handleActionClick = (action: HelpPortalAction) => {
-    if (action.actionType === 'tour') {
-      window.dispatchEvent(new CustomEvent('open-guest-tour'));
-      onNavigate('home');
-    } else {
-      onNavigate(action.targetTab as GuestTabId, action.targetSubtab);
-    }
+    onNavigate(action.targetTab as GuestTabId, action.targetSubtab);
     setIsOpen(false);
   };
 
