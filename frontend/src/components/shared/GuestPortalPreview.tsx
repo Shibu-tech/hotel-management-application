@@ -735,7 +735,7 @@ export function GuestPortalPreview({
         )}
 
         {/* 24/7 GUIDED SUPPORT ASSISTANT (GUEST-HELP-01) */}
-        {valid && guest && (
+        {valid && guest && isServiceEnabled('AI_ASSISTANT') && (
           <GuestSupportAssistant
             room={room}
             guestName={guest.name}

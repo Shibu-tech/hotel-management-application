@@ -161,6 +161,9 @@ public class ServiceAccessInterceptor implements HandlerInterceptor {
         if (matchesPrefix(path, "/api/guest-auth/dnd")) {
             return ServiceKey.DND;
         }
+        if (matchesPrefix(path, "/api/v1/guest/help") || matchesPrefix(path, "/api/guest-auth/assistant")) {
+            return ServiceKey.AI_ASSISTANT;
+        }
         return null;
     }
 
