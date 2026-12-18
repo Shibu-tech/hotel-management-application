@@ -504,6 +504,27 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     });
   }
 
+  function handleRevokeTask(task: WorkItem) {
+    const dbIssue = dbMaintenanceById.get(task.id);
+    if (!dbIssue || !user?.hotelSlug) return;
+    updateHotelMaintenanceIssueStatus(
+      user.hotelSlug,
+      dbIssue.id,
+      'Unassigned',
+      `Released back to the queue by ${activeProfile.employeeName}`,
+    ).then((updated) => {
+      if (!updated) {
+        notify('Unable to revoke this task right now. Refresh and try again.');
+        return;
+      }
+      setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      if (selectedTask?.id === task.id) {
+        setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
+      }
+      notify(`${task.ref || task.title} sent back to Need to Repair.`);
+    });
+  }
+
   function handleStartWork(task: WorkItem) {
     const dbIssue = dbMaintenanceById.get(task.id);
     if (dbIssue && user?.hotelSlug) {
@@ -1524,6 +1545,16 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('reassign')}
                         </button>
+                        {dbMaintenanceById.has(task.id) && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeTask(task)}
+                            title="Send this ticket back to Need to Repair"
+                            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 transition-colors cursor-pointer hover:bg-amber-500/20"
+                          >
+                            Revoke
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -1569,6 +1600,16 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('reassign')}
                         </button>
+                        {dbMaintenanceById.has(task.id) && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeTask(task)}
+                            title="Send this ticket back to Need to Repair"
+                            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 transition-colors cursor-pointer hover:bg-amber-500/20"
+                          >
+                            Revoke
+                          </button>
+                        )}
                       </div>
                     )}
 

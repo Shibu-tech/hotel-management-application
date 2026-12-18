@@ -402,6 +402,49 @@ public class HotelStayService {
         return RoomDto.fromEntity(savedDest);
     }
 
+    /**
+     * Permanently deletes every database record that belongs to one CHECKED-OUT stay: guest orders,
+     * maintenance issues, VIP records, guest-portal sessions and closed room-service requests.
+     * Refuses to run while that booking is still the room's active stay. Requests that are still open
+     * (e.g. the Check-Out Deep Cleaning task) are kept so Housekeeping work is never disrupted.
+     */
+    @Transactional
+    public void deleteCheckedOutStayRecords(String slug, String roomNumber, String stayRef) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        String cleanRef = stayRef != null ? stayRef.trim() : "";
+        if (cleanRoomNo.isEmpty()) {
+            throw new IllegalArgumentException("Room number is required.");
+        }
+        if (cleanRef.isEmpty()) {
+            return; // nothing in the database is keyed to this stay
+        }
+
+        Room room = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), cleanRoomNo).orElse(null);
+        if (room != null && cleanRef.equals(room.getBookingRef())) {
+            throw new IllegalStateException("This guest is still checked in. Only checked-out guests can be deleted.");
+        }
+
+        Long hotelId = hotel.getId();
+        guestPortalSessionRepository.deleteAll(
+                guestPortalSessionRepository.findAllByHotelIdAndRoomNumberAndStayRef(hotelId, cleanRoomNo, cleanRef));
+        guestOrderRepository.deleteAll(
+                guestOrderRepository.findByHotelIdAndRoomNumberAndStayRef(hotelId, cleanRoomNo, cleanRef));
+        maintenanceIssueRepository.deleteAll(
+                maintenanceIssueRepository.findByHotelIdAndRoomNumberAndStayRef(hotelId, cleanRoomNo, cleanRef));
+        vipGuestRepository.deleteAll(
+                vipGuestRepository.findByHotelAndRoomNumberAndStayRef(hotel, cleanRoomNo, cleanRef));
+
+        List<RoomServiceRequest> closedRequests = roomServiceRequests
+                .findByHotelIdAndRoomNumberAndStayRefOrderByCreatedAtDesc(hotelId, cleanRoomNo, cleanRef)
+                .stream()
+                .filter(r -> !OPEN_ROOM_SERVICE_STATUSES.contains(r.getStatus()))
+                .toList();
+        roomServiceRequests.deleteAll(closedRequests);
+
+        realtimeService.publishHotelEvent(hotelId, "STAY_UPDATED", null);
+    }
+
     private RoomDto clearRoomStay(Hotel hotel, String roomNumber) {
         String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
         Room room = roomRepository.findOneByHotelIdAndRoomNumber(hotel.getId(), cleanRoomNo).orElse(null);

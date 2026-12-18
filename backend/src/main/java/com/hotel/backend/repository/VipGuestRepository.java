@@ -17,5 +17,8 @@ public interface VipGuestRepository extends JpaRepository<VipGuest, Long> {
 
     List<VipGuest> findByHotelAndRoomNumberAndStatusIn(Hotel hotel, String roomNumber, List<String> statuses);
 
+    /** Every VIP record of one stay - used when Front Desk permanently deletes a checked-out guest. */
+    List<VipGuest> findByHotelAndRoomNumberAndStayRef(Hotel hotel, String roomNumber, String stayRef);
+
     void deleteByHotelId(Long hotelId);
 }

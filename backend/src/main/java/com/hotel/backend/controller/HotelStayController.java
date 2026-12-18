@@ -74,4 +74,14 @@ public class HotelStayController {
             @RequestBody UpdateStayContactRequest request) {
         return ResponseEntity.ok(hotelStayService.updateStayContact(slug, roomNumber, request));
     }
+
+    /** Permanently deletes all database records of one CHECKED-OUT stay (Front Desk "delete guest"). */
+    @DeleteMapping("/{roomNumber}/history")
+    public ResponseEntity<Void> deleteCheckedOutStay(
+            @PathVariable String slug,
+            @PathVariable String roomNumber,
+            @RequestParam("stayRef") String stayRef) {
+        hotelStayService.deleteCheckedOutStayRecords(slug, roomNumber, stayRef);
+        return ResponseEntity.noContent().build();
+    }
 }

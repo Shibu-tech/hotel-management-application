@@ -17,4 +17,7 @@ public interface GuestOrderRepository extends JpaRepository<GuestOrder, Long> {
 
     List<GuestOrder> findByHotelIdAndRoomNumberAndStayRefAndActiveForGuestTrueOrderByCreatedAtDesc(
             Long hotelId, String roomNumber, String stayRef);
+
+    /** Every order of one stay (active or not) - used when Front Desk permanently deletes a checked-out guest. */
+    List<GuestOrder> findByHotelIdAndRoomNumberAndStayRef(Long hotelId, String roomNumber, String stayRef);
 }

@@ -490,6 +490,27 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
   };
 }
 
+/** Permanently removes a checked-out stay's guest information from the Stays list (Front Desk only; never for an active stay). */
+export function deleteCheckedOutStay(s: DemoState, stayId: string): FdResult {
+  const stay = s.frontDesk.stays.find((x) => x.id === stayId);
+  if (!stay) return { error: 'Stay not found.' };
+  if (stay.status !== 'checked_out') return { error: 'Only a checked-out guest record can be deleted.' };
+  const nextFolios = { ...s.folios };
+  delete nextFolios[stay.room];
+  return {
+    next: {
+      ...s,
+      folios: nextFolios,
+      frontDesk: {
+        ...s.frontDesk,
+        stays: s.frontDesk.stays.filter((x) => x.id !== stayId),
+      },
+      feed: feedWith(s, 'Front Desk', `Guest information permanently deleted · ${stay.guest} · Room ${stay.room}`),
+    },
+    message: `${stay.guest}'s guest information has been permanently deleted.`,
+  };
+}
+
 export function updateStayContact(
   s: DemoState,
   stayId: string,

@@ -10,10 +10,12 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Rendered in the header's top-right corner, just before the close (X) button. */
+  headerAction?: ReactNode;
 }
 
 /** Accessible dialog: Portaled to document.body so parent transforms and sticky scroll containers don't displace it. */
-export function Modal({ title, description, onClose, children, footer }: ModalProps) {
+export function Modal({ title, description, onClose, children, footer, headerAction }: ModalProps) {
   const [mounted, setMounted] = useState(false);
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -69,15 +71,18 @@ export function Modal({ title, description, onClose, children, footer }: ModalPr
             </h2>
             {description && <p className="mt-1 text-xs text-mist-400">{description}</p>}
           </div>
-          <button
-            type="button"
-            data-modal-close
-            onClick={onClose}
-            aria-label="Close dialog"
-            className="grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-          >
-            <X className="h-4 w-4" aria-hidden />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {headerAction}
+            <button
+              type="button"
+              data-modal-close
+              onClick={onClose}
+              aria-label="Close dialog"
+              className="grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
         </header>
         <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 sm:py-4 space-y-4">{children}</div>
         {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.08] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">{footer}</footer>}

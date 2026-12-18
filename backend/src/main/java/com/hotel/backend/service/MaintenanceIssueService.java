@@ -39,6 +39,7 @@ public class MaintenanceIssueService {
     private final GuestAuthService guestAuthService;
     private final ObjectMapper objectMapper;
     private GridFsImageService gridFsImageService;
+    private FrontDeskRealtimeService realtimeService;
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -58,6 +59,11 @@ public class MaintenanceIssueService {
     @Autowired(required = false)
     public void setGridFsImageService(GridFsImageService gridFsImageService) {
         this.gridFsImageService = gridFsImageService;
+    }
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
     }
 
     @Transactional
@@ -96,7 +102,8 @@ public class MaintenanceIssueService {
                         "Maintenance issue raised by guest (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        syncRoomMaintenanceReadiness(hotel, room);
+        syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
+        publishRoomUpdate(hotel.getId());
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -135,7 +142,8 @@ public class MaintenanceIssueService {
                 "Maintenance issue raised (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        syncRoomMaintenanceReadiness(hotel, room);
+        syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
+        publishRoomUpdate(hotel.getId());
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -202,7 +210,8 @@ public class MaintenanceIssueService {
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
         roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
-                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room));
+                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room, null, "Assigned"));
+        publishRoomUpdate(hotel.getId());
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -214,6 +223,7 @@ public class MaintenanceIssueService {
                 .filter(i -> i.getHotel() != null && hotel.getId().equals(i.getHotel().getId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Maintenance issue not found with id: " + issueId));
 
+        String prevStatus = issue.getStatus();
         String nextStatus = (status != null && !status.isBlank()) ? status.trim() : issue.getStatus();
         if ("Unassigned".equalsIgnoreCase(nextStatus)) {
             issue.setAssigneeId(null);
@@ -228,7 +238,8 @@ public class MaintenanceIssueService {
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
         roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
-                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room));
+                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room, prevStatus, nextStatus));
+        publishRoomUpdate(hotel.getId());
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -258,7 +269,13 @@ public class MaintenanceIssueService {
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found for slug: " + slug));
     }
 
-    private void syncRoomMaintenanceReadiness(Hotel hotel, Room room) {
+    private void publishRoomUpdate(Long hotelId) {
+        if (realtimeService != null && hotelId != null) {
+            realtimeService.publishHotelEvent(hotelId, "ROOM_UPDATED", null);
+        }
+    }
+
+    private void syncRoomMaintenanceReadiness(Hotel hotel, Room room, String prevStatus, String nextStatus) {
         if (hotel == null || hotel.getId() == null || room == null || room.getRoomNumber() == null) {
             return;
         }
@@ -271,21 +288,63 @@ public class MaintenanceIssueService {
                 })
                 .toList();
 
-        String nextReadiness;
-        if (activeIssues.isEmpty()) {
-            nextReadiness = "ready";
-        } else if (activeIssues.stream()
-                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("In progress"))) {
-            nextReadiness = "cleaning";
-        } else if (activeIssues.stream()
-                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("Awaiting inspection"))) {
-            nextReadiness = "inspection_pending";
+        boolean anyAwaitingInspection = activeIssues.stream()
+                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("Awaiting inspection"));
+        boolean anyInProgress = activeIssues.stream()
+                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("In progress"));
+
+        // Maintenance sub-status shown under Front Desk -> Rooms -> Maintenance:
+        // Stage 1 (guest reports / ticket unassigned or assigned) -> need_to_repair
+        // Stage 2 (staff accepted & started work) -> repairing
+        // Stage 3 (staff marked the repair complete) -> leaves this bucket (-> ready
+        // here)
+        String nextMaintenanceReadiness;
+        if (activeIssues.isEmpty() || anyAwaitingInspection) {
+            nextMaintenanceReadiness = "ready";
+        } else if (anyInProgress) {
+            nextMaintenanceReadiness = "repairing";
         } else {
-            nextReadiness = "dirty";
+            nextMaintenanceReadiness = "need_to_repair";
         }
 
-        if (!nextReadiness.equals(room.getMaintenanceReadiness())) {
-            room.setMaintenanceReadiness(nextReadiness);
+        boolean changed = false;
+        if (!nextMaintenanceReadiness.equals(room.getMaintenanceReadiness())) {
+            room.setMaintenanceReadiness(nextMaintenanceReadiness);
+            changed = true;
+        }
+
+        // Stage 3: Repair completed -> enter Front Desk / Supervisor "Require
+        // Inspection"
+        // Applies to both occupied and vacant rooms so every completed repair is
+        // inspected.
+        if (anyAwaitingInspection
+                && !"inspection_pending".equalsIgnoreCase(room.getReadiness())
+                && !"inspection_failed".equalsIgnoreCase(room.getReadiness())
+                && !"out_of_order".equalsIgnoreCase(room.getReadiness())) {
+            room.setReadiness("inspection_pending");
+            if (!room.isDnd()) {
+                room.setBadgeStatus("REQUIRED INSPECTION");
+            }
+            changed = true;
+        } else if (!anyAwaitingInspection
+                && "Awaiting inspection".equalsIgnoreCase(prevStatus)
+                && "Completed".equalsIgnoreCase(nextStatus)
+                && ("inspection_pending".equalsIgnoreCase(room.getReadiness())
+                        || "inspection_failed".equalsIgnoreCase(room.getReadiness()))) {
+            // Stage 4: Inspection Passed -> route to Booked (if occupied/expected) or Ready
+            // (if vacant)
+            room.setReadiness("ready");
+            if (!room.isDnd()) {
+                if (room.isOccupied()) {
+                    room.setBadgeStatus("OCCUPIED");
+                } else if (!"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
+                    room.setBadgeStatus("READY");
+                }
+            }
+            changed = true;
+        }
+
+        if (changed) {
             roomRepository.save(room);
         }
     }
