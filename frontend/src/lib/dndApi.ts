@@ -15,6 +15,8 @@ export interface GuestDndStateResponse {
   dnd: boolean;
   duration: string;
   instructions: string;
+  dndUntil: string | null;
+  checkoutAt: string | null;
   history: DndLogDto[];
 }
 
@@ -27,6 +29,7 @@ export async function updateGuestDndState(payload: {
   active: boolean;
   duration?: string;
   instructions?: string;
+  dndUntil?: string | null;
 }): Promise<GuestDndStateResponse> {
   const res = await apiFetch('/guest-auth/dnd', {
     method: 'POST',

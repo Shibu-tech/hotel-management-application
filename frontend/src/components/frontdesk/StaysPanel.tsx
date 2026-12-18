@@ -69,7 +69,7 @@ import {
   validateStayContact,
   type StayCategory,
 } from '@/lib/frontDesk';
-import { addDays, DEMO_TODAY, fmtDay, formatCompactStayRange, nightsBetween, parseDemoDay } from '@/lib/bookings';
+import { addDays, DEMO_TODAY, fmtDay, fmtLong, formatCompactStayRange, nightsBetween, parseDemoDay } from '@/lib/bookings';
 import { ROOM_TYPES, roomByNo, roomTypeById } from '@/lib/hotelCatalog';
 import { useDemo } from '@/lib/store';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
@@ -313,8 +313,8 @@ export function StaysPanel({
                   guestName: dialogStay.guest,
                   guestEmail: dialogStay.guestEmail,
                   guestPhone: dialogStay.guestPhone,
-                  checkInDate: dialogStay.arrival,
-                  checkOutDate: dialogStay.departure,
+                  checkInDate: dialogStay.arrivalDate ? fmtLong(dialogStay.arrivalDate) : dialogStay.arrival,
+                  checkOutDate: dialogStay.departureDate ? fmtLong(dialogStay.departureDate) : dialogStay.departure,
                   vip: Boolean(dialogStay.vip),
                 });
               }
@@ -422,8 +422,8 @@ function StayRow({
             guestEmail: stay.guestEmail,
             guestPhone: stay.guestPhone,
             category: 'in_house',
-            checkInDate: fmtDay(actualCheckIn),
-            checkOutDate: stay.departureDate ? fmtDay(stay.departureDate) : undefined,
+            checkInDate: fmtLong(actualCheckIn),
+            checkOutDate: stay.departureDate ? fmtLong(stay.departureDate) : undefined,
             nights: revisedNights,
             duration: `${revisedNights} Night${revisedNights === 1 ? '' : 's'} · 1 Guest`,
             bookingRef: stay.bookingRef,
@@ -1168,8 +1168,8 @@ function AddStayDialog({
           guestName: guest.trim(),
           guestEmail: contactValidation.email,
           guestPhone: contactValidation.phone,
-          checkInDate: fmtDay(effectiveCheckInDate),
-          checkOutDate: fmtDay(checkOutDate),
+          checkInDate: fmtLong(effectiveCheckInDate),
+          checkOutDate: fmtLong(checkOutDate),
           duration: `${stayNights} Night${stayNights === 1 ? '' : 's'} · 1 Guest`,
           nights: stayNights,
           category,
@@ -2054,7 +2054,7 @@ function EditContactDialog({ stay, idTypes, onIdTypesChange, onRefreshIdTypes, o
           roomNumber: stay.room, guestName: guestName.trim(), guestEmail: contactValidation.email,
           guestPhone: contactValidation.phone, typeFull: stay.roomType,
           category: stay.status === 'expected' ? 'arriving' : 'in_house',
-          checkInDate: fmtDay(checkInDate), checkOutDate: fmtDay(checkOutDate), nights,
+          checkInDate: fmtLong(checkInDate), checkOutDate: fmtLong(checkOutDate), nights,
           duration: `${nights} Night${nights === 1 ? '' : 's'} · 1 Guest`, bookingRef: stay.bookingRef,
           vip: Boolean(stay.vip), idDocType: idDocType || undefined, idDocNumber: idDocNumber || undefined,
         });

@@ -242,6 +242,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute(
                         "ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0");
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_duration VARCHAR(120)");
+                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_until TIMESTAMP WITH TIME ZONE");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_rooms_dnd_until ON rooms (dnd_until) WHERE dnd = TRUE AND dnd_until IS NOT NULL");
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_instructions VARCHAR(1000)");
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_dnd_logs (

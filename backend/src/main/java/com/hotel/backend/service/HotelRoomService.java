@@ -309,6 +309,7 @@ public class HotelRoomService {
                 dndChanged = true;
             }
             room.setDnd(nextDnd);
+            room.setDndUntil(null);
             if (nextDnd) {
                 if (req.getDndDuration() != null && !req.getDndDuration().isBlank()) {
                     room.setDndDuration(req.getDndDuration().trim());
@@ -327,6 +328,7 @@ public class HotelRoomService {
             room.setReadiness(readiness);
             if (req.getDnd() == null && room.isDnd()) {
                 room.setDnd(false);
+                room.setDndUntil(null);
                 dndChanged = true;
             }
         }

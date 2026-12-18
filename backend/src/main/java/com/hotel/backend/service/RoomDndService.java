@@ -8,12 +8,21 @@ import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomDndLog;
+import com.hotel.backend.model.ServiceKey;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 
@@ -26,6 +35,9 @@ public class RoomDndService {
     private final GuestAuthService guestAuthService;
     private final FrontDeskNotificationService notificationService;
     private final FrontDeskRealtimeService realtimeService;
+    private final ServiceVisibilityService serviceVisibilityService;
+    private final ZoneId hotelZone;
+    private final LocalTime checkoutTime;
 
     public RoomDndService(
             RoomRepository roomRepository,
@@ -33,21 +45,32 @@ public class RoomDndService {
             HotelRepository hotelRepository,
             GuestAuthService guestAuthService,
             FrontDeskNotificationService notificationService,
-            FrontDeskRealtimeService realtimeService) {
+            FrontDeskRealtimeService realtimeService,
+            ServiceVisibilityService serviceVisibilityService,
+            @Value("${app.hotel.time-zone:Asia/Kolkata}") String hotelZone,
+            @Value("${app.hotel.checkout-time:11:00}") String checkoutTime) {
         this.roomRepository = roomRepository;
         this.dndLogRepository = dndLogRepository;
         this.hotelRepository = hotelRepository;
         this.guestAuthService = guestAuthService;
         this.notificationService = notificationService;
         this.realtimeService = realtimeService;
+        this.serviceVisibilityService = serviceVisibilityService;
+        this.hotelZone = ZoneId.of(hotelZone);
+        this.checkoutTime = LocalTime.parse(checkoutTime);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public DndStateResponse getGuestDndState(String guestToken) {
         GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
         Room room = roomRepository.findByHotelIdAndRoomNumber(session.getHotelId(), session.getRoomNumber())
                 .orElseThrow(() -> new ResourceNotFoundException("Room " + session.getRoomNumber() + " not found."));
 
+        if (isDue(room, Instant.now())) {
+            room = roomRepository.findOneByHotelIdAndRoomNumber(session.getHotelId(), session.getRoomNumber())
+                    .orElseThrow(() -> new ResourceNotFoundException("Room not found."));
+            expireIfDue(room, Instant.now());
+        }
         List<RoomDndLog> logs = loadLogs(session.getHotelId(), room);
 
         return toStateResponse(room, logs);
@@ -65,6 +88,17 @@ public class RoomDndService {
         }
 
         boolean active = req.active();
+        Instant until = active ? req.dndUntil() : null;
+        if (active) {
+            serviceVisibilityService.assertServiceEnabled(hotel.getId(), ServiceKey.DND);
+            if (until != null) {
+                Instant checkout = checkoutAt(room);
+                Instant now = Instant.now();
+                if (checkout == null || !until.isAfter(now) || !until.isBefore(checkout)) {
+                    throw new IllegalArgumentException("Choose a turn-off time after now and before checkout.");
+                }
+            }
+        }
         String duration = cleanOptional(req.duration(), 120);
         if (duration == null) {
             duration = active ? "Until I Turn It Off" : "Manual release";
@@ -75,7 +109,9 @@ public class RoomDndService {
                 : (session.getGuestName() != null ? session.getGuestName() : "Registered Guest");
 
         room.setDnd(active);
-        room.setDndDuration(duration);
+        room.setDndUntil(until);
+        String effectiveDuration = until != null ? "Until " + until : duration;
+        room.setDndDuration(active ? effectiveDuration : null);
         if (instructions != null) {
             room.setDndInstructions(instructions);
         } else if (req.instructions() != null && req.instructions().isBlank()) {
@@ -84,13 +120,13 @@ public class RoomDndService {
         room.setBadgeStatus(resolveBadgeStatus(room));
         roomRepository.save(room);
 
-        recordLog(hotel, room, active, duration, room.getDndInstructions(), guestActor);
+        recordLog(hotel, room, active, active ? effectiveDuration : "Manual release", room.getDndInstructions(), guestActor);
 
         String notifTitle = active
                 ? "Room " + room.getRoomNumber() + " Activated DND"
                 : "Room " + room.getRoomNumber() + " Cleared DND";
         String notifMessage = active
-                ? "Guest " + guestActor + " enabled Do Not Disturb (" + duration + ")."
+                ? "Guest " + guestActor + " enabled Do Not Disturb (" + effectiveDuration + ")."
                         + (room.getDndInstructions() != null ? " Note: " + room.getDndInstructions() : "")
                 : "Guest " + guestActor + " turned off Do Not Disturb. Normal service resumed.";
 
@@ -104,7 +140,7 @@ public class RoomDndService {
                 guestActor,
                 "rooms"
         );
-        realtimeService.publishHotelEvent(hotel.getId(), "DND_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "DND_UPDATED", null);
 
         return toStateResponse(room, loadLogs(hotel.getId(), room));
     }
@@ -117,14 +153,82 @@ public class RoomDndService {
                         hotelId, room.getRoomNumber());
     }
 
-    private static DndStateResponse toStateResponse(Room room, List<RoomDndLog> logs) {
+    private DndStateResponse toStateResponse(Room room, List<RoomDndLog> logs) {
         return new DndStateResponse(
                 room.getRoomNumber(),
                 room.isDnd(),
-                room.getDndDuration() != null ? room.getDndDuration() : "Until I Turn It Off",
+                room.getDndDuration() != null ? room.getDndDuration() : "",
                 room.getDndInstructions() != null ? room.getDndInstructions() : "",
+                room.getDndUntil(),
+                checkoutAt(room),
                 logs.stream().map(DndLogDto::fromEntity).toList()
         );
+    }
+
+    private Instant checkoutAt(Room room) {
+        String raw = room.getCheckOutDate();
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        try {
+            return OffsetDateTime.parse(value).toInstant();
+        } catch (DateTimeParseException ignored) {}
+        try {
+            return LocalDateTime.parse(value.replace(' ', 'T')).atZone(hotelZone).toInstant();
+        } catch (DateTimeParseException ignored) {}
+        LocalTime time = checkoutTime;
+        int separator = value.lastIndexOf('·');
+        if (separator >= 0) {
+            try {
+                time = LocalTime.parse(value.substring(separator + 1).trim());
+                value = value.substring(0, separator).trim();
+            } catch (DateTimeParseException ignored) {}
+        }
+        LocalDate date = StayDurationHelper.parseFlexibleDate(value);
+        if (date == null) return null;
+        // Older stays use labels such as "Fri 02 Jan" without a year.
+        if (!value.matches(".*\\b\\d{4}\\b.*")) {
+            LocalDate today = LocalDate.now(hotelZone);
+            LocalDate checkIn = StayDurationHelper.parseFlexibleDate(room.getCheckInDate());
+            if (checkIn != null) {
+                if (!room.getCheckInDate().matches(".*\\b\\d{4}\\b.*")) {
+                    checkIn = checkIn.withYear(today.getYear());
+                    if (checkIn.isAfter(today)) checkIn = checkIn.minusYears(1);
+                }
+                date = date.withYear(checkIn.getYear());
+                if (date.isBefore(checkIn)) date = date.plusYears(1);
+            } else {
+                date = date.withYear(today.getYear());
+            }
+        }
+        return date.atTime(time).atZone(hotelZone).toInstant();
+    }
+
+    private static boolean isDue(Room room, Instant now) {
+        return room.isDnd() && room.getDndUntil() != null && !room.getDndUntil().isAfter(now);
+    }
+
+    @Transactional
+    public void expireScheduledDnd() {
+        Instant now = Instant.now();
+        for (Room room : roomRepository.findByDndTrueAndDndUntilLessThanEqual(now)) {
+            expireIfDue(room, now);
+        }
+    }
+
+    private void expireIfDue(Room room, Instant now) {
+        if (!isDue(room, now)) return;
+        Hotel hotel = room.getHotel();
+        room.setDnd(false);
+        room.setDndUntil(null);
+        room.setDndDuration(null);
+        room.setDndInstructions(null);
+        room.setBadgeStatus(resolveBadgeStatus(room));
+        roomRepository.save(room);
+        recordLog(hotel, room, false, "Scheduled release", null, "System");
+        notificationService.createNotification(hotel, null, "GUEST_DND",
+                "Room " + room.getRoomNumber() + " DND ended",
+                "The scheduled Do Not Disturb period has ended.", room.getRoomNumber(), "System", "rooms");
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "DND_UPDATED", null);
     }
 
     @Transactional

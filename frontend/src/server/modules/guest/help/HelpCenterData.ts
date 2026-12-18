@@ -425,12 +425,7 @@ export const FLOW_NODES: Record<string, HelpFlowNode> = {
     id: 'node_stay_dnd',
     topicId: 'stay_info',
     title: 'Digital Do Not Disturb',
-    message: 'Activating Digital DND alerts our housekeeping, butler, and front desk teams not to ring your chime or knock on your door until you turn it off.',
-    action: {
-      label: 'Manage DND Status',
-      targetTab: 'services',
-      targetSubtab: 'dnd',
-    },
+    message: 'Use the moon icon in the top bar to turn Do Not Disturb on or off, or set a turn-off time.',
     canGoBack: true,
     parentNodeId: 'node_stay_root',
   },
@@ -804,17 +799,6 @@ export const KEYWORD_RULES: KeywordResolutionRule[] = [
     matchScore: 10,
   },
   // DND / Do Not Disturb
-  {
-    keywords: ['dnd', 'do not disturb', 'privacy', 'quiet', 'do not enter', 'dont disturb'],
-    nodeId: 'node_stay_dnd',
-    topicId: 'stay_info',
-    suggestedAction: {
-      label: 'Manage DND Status',
-      targetTab: 'services',
-      targetSubtab: 'dnd',
-    },
-    matchScore: 10,
-  },
   // Checkout & Departure
   {
     keywords: ['checkout', 'check out', 'check-out', 'departure', 'leave', 'late checkout', 'extend stay', 'luggage'],

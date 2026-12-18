@@ -8,7 +8,6 @@ import {
   Hotel,
   House,
   Moon,
-  MoonStar,
   Sun,
   Sparkles,
   ListChecks,
@@ -27,7 +26,7 @@ import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
 import { GuestSupportAssistant } from '@/components/guest/help/GuestSupportAssistant';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
-import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
+import { GuestDndQuickAction } from '@/components/guest/GuestDndQuickAction';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { GuestConfirm } from '@/components/guest/guestUi';
 import { getApiBaseUrl } from '@/lib/authApi';
@@ -75,7 +74,6 @@ const NAV_MAP: Record<string, GuestMainSection> = {
   front_desk: 'services',
   compensation: 'services',
   reminders: 'services',
-  dnd: 'services',
   requests: 'activity',
   folio: 'profile',
 };
@@ -96,9 +94,10 @@ export function GuestPortalPreview({
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
   const resolvedServiceSlug =
     hotelSlug || currentHotelSlug || 'grand-adp';
-  const { isServiceEnabled } = useServiceVisibility({
+  const { isServiceEnabled, loaded: servicesLoaded } = useServiceVisibility({
     scope: isAuthenticatedGuestRoute ? 'guest' : 'public',
     hotelSlug: resolvedServiceSlug,
+    pollIntervalMs: 15000,
   });
   const [sessionState, setSessionState] = useState<'loading' | 'active' | 'revoked' | 'none'>(
     isAuthenticatedGuestRoute ? 'loading' : 'none',
@@ -326,23 +325,12 @@ export function GuestPortalPreview({
   ]);
   const isLight = state.theme === 'light';
 
-  // Top-bar Do Not Disturb quick toggle (mobile). Same backend-synced state as Services -> Do Not Disturb,
-  // so Front Desk's Rooms > DND list updates too.
-  const headerDnd = useGuestDndSync(room, undefined, { enabled: isAuthenticatedGuestRoute && valid });
   const [dndToast, setDndToast] = useState<string | null>(null);
   useEffect(() => {
     if (!dndToast) return;
     const id = window.setTimeout(() => setDndToast(null), 2500);
     return () => window.clearTimeout(id);
   }, [dndToast]);
-
-  async function handleHeaderDndToggle() {
-    const next = !headerDnd.isDndActive;
-    const ok = await headerDnd.setDnd(next);
-    setDndToast(
-      ok ? (next ? 'Do Not Disturb is on' : 'Do Not Disturb is off') : 'Could not update Do Not Disturb. Please try again.',
-    );
-  }
 
   const roomService = useRoomServiceRequests(
     undefined,
@@ -498,7 +486,7 @@ export function GuestPortalPreview({
           <>
             {/* RESPONSIVE LUXURY HEADER */}
             <header
-              className="guest-surface guest-header flex shrink-0 items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8 xl:px-12 py-2.5 sm:py-3.5 border-b border-white/10"
+              className="guest-surface guest-header relative z-40 flex shrink-0 items-center justify-between gap-2 sm:gap-3 px-3 sm:px-6 lg:px-8 xl:px-12 py-2.5 sm:py-3.5 border-b border-white/10"
               style={{ paddingTop: 'calc(0.65rem + env(safe-area-inset-top, 0px))' }}
             >
               {/* Brand & Room Info */}
@@ -591,23 +579,9 @@ export function GuestPortalPreview({
                   {(unreadNotifCount > 0 || criticalAlertsCount > 0) && <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-ink-950" />}
                 </button>
 
-                {/* Do Not Disturb quick toggle: minimal moon symbol, mobile only */}
-                <button
-                  type="button"
-                  onClick={() => void handleHeaderDndToggle()}
-                  disabled={headerDnd.isUpdating}
-                  aria-pressed={headerDnd.isDndActive}
-                  aria-label={headerDnd.isDndActive ? 'Turn off Do Not Disturb' : 'Turn on Do Not Disturb'}
-                  title={headerDnd.isDndActive ? 'Do Not Disturb is on. Tap to turn off' : 'Do Not Disturb is off. Tap to turn on'}
-                  className={cn(
-                    'guest-chip-btn md:hidden grid h-8 w-8 place-items-center rounded-full transition-colors disabled:opacity-60',
-                    headerDnd.isDndActive
-                      ? 'border-rose-400/60 bg-rose-500/20 text-rose-400'
-                      : 'text-mist-400 hover:border-amber-400/40 hover:text-amber-300',
-                  )}
-                >
-                  <MoonStar className={cn('h-4 w-4', headerDnd.isDndActive && 'fill-rose-400/30')} aria-hidden />
-                </button>
+                {isAuthenticatedGuestRoute && valid && servicesLoaded && isServiceEnabled('DND') && (
+                  <GuestDndQuickAction key={resolvedServiceSlug + ':' + room} room={room} onNotice={setDndToast} />
+                )}
 
                 <button
                   type="button"
@@ -634,7 +608,7 @@ export function GuestPortalPreview({
             {/* MAIN CONTENT AREA */}
             <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
               <div className={cn('px-3 sm:px-8 lg:px-12 xl:px-16 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden',
-                tab === 'profile' || tab === 'folio' ? 'py-2 sm:py-5' : 'py-4 sm:py-7 lg:py-9')}>
+                tab === 'profile' || tab === 'folio' ? 'guest-profile-viewport flex min-h-full flex-col py-3 md:min-h-0 sm:py-5' : 'py-4 sm:py-7 lg:py-9')}>
                 <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>
             </div>
@@ -806,8 +780,6 @@ function TabPanel({
       return <AllServicesSection {...tabProps} initialSubtab="compensation" />;
     case 'reminders':
       return <AllServicesSection {...tabProps} initialSubtab="reminders" />;
-    case 'dnd':
-      return <AllServicesSection {...tabProps} initialSubtab="dnd" />;
     case 'folio':
       return <ProfileSection {...tabProps} />;
     case 'requests':
