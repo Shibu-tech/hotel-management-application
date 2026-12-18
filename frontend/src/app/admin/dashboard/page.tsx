@@ -40,6 +40,7 @@ import {
   AdminGlobalKillSwitchPanel,
   HotelServiceAssignmentModal,
 } from '@/components/admin/AdminServiceControlSection';
+import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
 
 interface HotelRecord {
   id: number;
@@ -669,6 +670,13 @@ function AdminDashboardContent() {
 
         {/* Global Service Kill-Switches */}
         <AdminGlobalKillSwitchPanel isLight={isLight} onNotify={showToast} />
+
+        {/* Tier 1: General Manager Policies */}
+        <PolicyMakerView
+          mode="admin"
+          hotels={hotels.map((h) => ({ id: h.id, name: h.name, slug: h.slug }))}
+          isLight={isLight}
+        />
 
         {/* Property QR Scanners Section */}
         {!isLoading && filteredHotels.length > 0 && (

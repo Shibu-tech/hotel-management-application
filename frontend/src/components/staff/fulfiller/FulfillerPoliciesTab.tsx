@@ -1,37 +1,59 @@
 'use client';
 
-import {
-  ShieldCheck,
-  AlertTriangle,
-  CheckCircle2,
-  PhoneCall,
-  ShieldAlert,
-  Clock,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { useAuth } from '@/lib/authContext';
 import { useDemo } from '@/lib/store';
+import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { cn } from '@/lib/utils';
-import { ROLE_AUTHORITY_PROFILES, SHARED_SERVICE_POLICIES } from '@/lib/policies';
-import { useFulfillerI18n } from './fulfillerI18n';
 
 export function FulfillerPoliciesTab() {
-  const { tr, trPhrase } = useFulfillerI18n();
-  const { state } = useDemo();
+  const { user } = useAuth();
+  const { state, currentHotelSlug } = useDemo();
   const isLight = state.theme === 'light';
 
-  const policy = ROLE_AUTHORITY_PROFILES['task_fulfiller'];
-  const hkServicePolicies = SHARED_SERVICE_POLICIES.filter(
-    (p) => p.department === 'Housekeeping' || p.department === 'Operations',
-  );
+  const [policies, setPolicies] = useState<RolePolicyDto[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      fetchMyPolicies()
+        .then((rows) => {
+          if (active) setPolicies(Array.isArray(rows) ? rows : []);
+        })
+        .catch(() => {
+          if (active) setPolicies([]);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    };
+    load();
+
+    const slug = user?.hotelSlug || currentHotelSlug;
+    let unsubscribe: (() => void) | undefined;
+    if (slug) {
+      unsubscribe = subscribeHotelFrontDeskStream(slug, () => {
+        load();
+      });
+    }
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [user?.hotelSlug, currentHotelSlug]);
 
   return (
     <div className="flex flex-col gap-3.5 pb-6 sm:pb-8 text-xs">
-      {/* Header Banner */}
       <div
         className={cn(
           'rounded-3xl border p-4 sm:p-5 transition-colors',
           isLight
             ? 'border-[#e7e2d7] bg-[#ffffff] shadow-[0_4px_18px_rgba(53,50,41,0.04)]'
-            : 'border-emerald-500/30 bg-emerald-500/[0.06] text-white',
+            : 'border-amber-500/30 bg-amber-500/[0.06] text-white',
         )}
       >
         <div className="flex items-center gap-3">
@@ -40,268 +62,55 @@ export function FulfillerPoliciesTab() {
               'grid h-9 w-9 shrink-0 place-items-center rounded-xl border',
               isLight
                 ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#353229]'
-                : 'border-emerald-400/30 bg-emerald-500/20 text-emerald-400',
+                : 'border-amber-400/30 bg-amber-500/20 text-amber-300',
             )}
           >
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div>
             <h2 className={cn('font-bold text-sm sm:text-base', isLight ? 'text-[#353229]' : 'text-white')}>
-              {tr('policiesTitle')}
+              Service Policies &amp; Authority
             </h2>
             <p className={cn('text-[11px] mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-300')}>
-              {tr('policiesSubtitle')}
+              {policies.length} active {policies.length === 1 ? 'policy' : 'policies'} published by your General Manager
             </p>
           </div>
         </div>
-
-        {/* Financial Spending Limit Callout */}
-        <div
-          className={cn(
-            'mt-3.5 flex items-center justify-between rounded-2xl border px-3.5 py-2.5 transition-colors',
-            isLight
-              ? 'border-[#e7e2d7] bg-[#fbfaf7]'
-              : 'border-emerald-400/20 bg-ink-950/60',
-          )}
-        >
-          <div className="flex items-center gap-2">
-            <ShieldAlert className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
-            <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-mist-200')}>
-              {tr('financialDiscretionaryLimit')}
-            </span>
-          </div>
-          <span
-            className={cn(
-              'font-mono font-bold px-2.5 py-0.5 rounded-full text-[11px] border',
-              isLight
-                ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]'
-                : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
-            )}
-          >
-            {tr('strictZeroLimit')}
-          </span>
-        </div>
       </div>
 
-      {/* Operational Authority: What You Can Do */}
-      <div
-        className={cn(
-          'rounded-3xl border p-4 sm:p-5 space-y-3 transition-colors',
-          isLight
-            ? 'border-[#e7e2d7] bg-[#ffffff] shadow-[0_4px_18px_rgba(53,50,41,0.04)]'
-            : 'border-white/10 bg-white/[0.03]',
-        )}
-      >
-        <div className="flex items-center gap-2 font-bold">
-          <CheckCircle2 className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
-          <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            {tr('operationalAuthorityTitle')}
-          </h3>
+      {loading ? (
+        <div className={cn('rounded-2xl border p-8 text-center text-xs', isLight ? 'border-[#e7e2d7] bg-white text-[#686252]' : 'border-white/10 bg-ink-900 text-mist-400')}>
+          Loading policies...
         </div>
-        <ul className={cn('space-y-2 leading-relaxed', isLight ? 'text-[#686252] font-medium' : 'text-mist-300')}>
-          {(policy.operationalAuthority ?? policy.canDo ?? []).map((action, idx) => (
-            <li key={idx} className="flex items-start gap-2.5">
-              <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-              <span>{trPhrase(action)}</span>
-            </li>
-          ))}
-          <li className="flex items-start gap-2.5">
-            <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-            <span>{tr('extraAllowed1')}</span>
-          </li>
-          <li className="flex items-start gap-2.5">
-            <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-            <span>{tr('extraAllowed2')}</span>
-          </li>
-          <li className="flex items-start gap-2.5">
-            <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-[#353229]' : 'bg-emerald-400')} />
-            <span>{tr('extraAllowed3')}</span>
-          </li>
-        </ul>
-      </div>
-
-      {/* Strict Negative Boundaries: What You Cannot Do */}
-      <div
-        className={cn(
-          'rounded-3xl border p-4 sm:p-5 space-y-3 transition-colors',
-          isLight
-            ? 'border-[#e7e2d7] bg-[#ffffff] shadow-[0_4px_18px_rgba(53,50,41,0.04)]'
-            : 'border-rose-500/30 bg-rose-500/[0.05]',
-        )}
-      >
-        <div className="flex items-center gap-2 font-bold">
-          <AlertTriangle className={cn('h-4 w-4', isLight ? 'text-rose-700' : 'text-rose-400')} />
-          <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            {tr('negativeBoundariesTitle')}
-          </h3>
+      ) : policies.length === 0 ? (
+        <div className={cn('rounded-2xl border border-dashed p-8 text-center', isLight ? 'border-[#d7d0c1] bg-white text-[#686252]' : 'border-white/15 bg-white/[0.02] text-mist-400')}>
+          No policies have been published for your role yet.
         </div>
-        <ul className={cn('space-y-2 leading-relaxed', isLight ? 'text-[#686252] font-medium' : 'text-rose-200/90')}>
-          {(policy.negativeBoundaries ?? policy.cannotDo ?? []).map((boundary, idx) => (
-            <li key={idx} className="flex items-start gap-2.5">
-              <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-              <span>{trPhrase(boundary)}</span>
-            </li>
-          ))}
-          <li className="flex items-start gap-2.5">
-            <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-            <span>{tr('extraBlocked1')}</span>
-          </li>
-          <li className="flex items-start gap-2.5">
-            <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-            <span>{tr('extraBlocked2')}</span>
-          </li>
-          <li className="flex items-start gap-2.5">
-            <span className={cn('h-1.5 w-1.5 rounded-full mt-1.5 shrink-0', isLight ? 'bg-rose-600' : 'bg-rose-400')} />
-            <span>{tr('extraBlocked3')}</span>
-          </li>
-        </ul>
-      </div>
-
-      {/* Escalation Guidance & Contacts */}
-      <div
-        className={cn(
-          'rounded-3xl border p-4 sm:p-5 space-y-3 transition-colors',
-          isLight
-            ? 'border-[#e7e2d7] bg-[#ffffff] shadow-[0_4px_18px_rgba(53,50,41,0.04)]'
-            : 'border-amber-400/20 bg-amber-400/[0.04]',
-        )}
-      >
-        <div className="flex items-center gap-2 font-bold">
-          <PhoneCall className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-amber-300')} />
-          <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            {tr('escalationGuidanceTitle')}
-          </h3>
-        </div>
-        <div className="space-y-2">
-          <div
-            className={cn(
-              'p-3 rounded-2xl border flex items-center justify-between gap-3',
-              isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/10 bg-white/[0.02]',
-            )}
-          >
-            <div>
-              <span className={cn('font-bold block text-xs', isLight ? 'text-[#353229]' : 'text-white')}>
-                {tr('combinedDispatcherTitle')}
-              </span>
-              <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                {tr('combinedDispatcherDesc')}
-              </span>
-            </div>
-            <span
+      ) : (
+        <div className="space-y-3">
+          {policies.map((policy) => (
+            <article
+              key={policy.id}
               className={cn(
-                'font-mono font-bold text-xs shrink-0 px-2.5 py-1 rounded-xl border',
-                isLight ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]' : 'text-emerald-400 border-transparent',
+                'rounded-2xl border p-4 space-y-2',
+                isLight ? 'border-[#e7e2d7] bg-white' : 'border-white/10 bg-ink-900/80',
               )}
             >
-              {tr('radioExt')}
-            </span>
-          </div>
-
-          <div
-            className={cn(
-              'p-3 rounded-2xl border flex items-center justify-between gap-3',
-              isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/10 bg-white/[0.02]',
-            )}
-          >
-            <div>
-              <span className={cn('font-bold block text-xs', isLight ? 'text-[#353229]' : 'text-white')}>
-                {tr('dutyManagerTitle')}
-              </span>
-              <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                {tr('dutyManagerDesc')}
-              </span>
-            </div>
-            <span
-              className={cn(
-                'font-mono font-bold text-xs shrink-0 px-2.5 py-1 rounded-xl border',
-                isLight ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]' : 'text-amber-300 border-transparent',
-              )}
-            >
-              {tr('ext9999')}
-            </span>
-          </div>
-
-          <div
-            className={cn(
-              'p-3 rounded-2xl border flex items-center justify-between gap-3',
-              isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/10 bg-white/[0.02]',
-            )}
-          >
-            <div>
-              <span className={cn('font-bold block text-xs', isLight ? 'text-[#353229]' : 'text-white')}>
-                {tr('securitySafetyTitle')}
-              </span>
-              <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                {tr('securitySafetyDesc')}
-              </span>
-            </div>
-            <span
-              className={cn(
-                'font-mono font-bold text-xs shrink-0 px-2.5 py-1 rounded-xl border',
-                isLight ? 'bg-rose-50 text-rose-800 border-rose-200' : 'text-rose-400 border-transparent',
-              )}
-            >
-              {tr('ext0000')}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Department Standard SLAs */}
-      <div
-        className={cn(
-          'rounded-3xl border p-4 sm:p-5 space-y-3 transition-colors',
-          isLight
-            ? 'border-[#e7e2d7] bg-[#ffffff] shadow-[0_4px_18px_rgba(53,50,41,0.04)]'
-            : 'border-white/10 bg-white/[0.03]',
-        )}
-      >
-        <div className="flex items-center gap-2 font-bold">
-          <Clock className={cn('h-4 w-4', isLight ? 'text-[#353229]' : 'text-emerald-400')} />
-          <h3 className={cn('font-bold text-xs sm:text-sm', isLight ? 'text-[#353229]' : 'text-white')}>
-            {tr('serviceStandardSlas')}
-          </h3>
-        </div>
-        <div className="space-y-2">
-          {hkServicePolicies.map((p) => (
-            <div
-              key={p.id}
-              className={cn(
-                'p-3 rounded-2xl border transition-colors',
-                isLight
-                  ? 'border-[#e7e2d7] bg-[#fbfaf7]'
-                  : 'border-white/5 bg-white/[0.02]',
-              )}
-            >
-              <div className="flex items-center justify-between">
-                <span className={cn('font-bold text-xs', isLight ? 'text-[#353229]' : 'text-white')}>{trPhrase(p.title)}</span>
-                {p.configured ? (
-                  <span
-                    className={cn(
-                      'text-[10px] font-semibold px-2 py-0.5 rounded-full border',
-                      isLight ? 'bg-[#f6f3ec] text-[#353229] border-[#e7e2d7]' : 'text-emerald-300 border-transparent',
-                    )}
-                  >
-                    {tr('configured')}
-                  </span>
-                ) : (
-                  <span
-                    className={cn(
-                      'text-[10px] italic px-2 py-0.5 rounded-full border',
-                      isLight ? 'bg-amber-50 text-amber-800 border-amber-200' : 'text-amber-300 border-transparent',
-                    )}
-                  >
-                    {tr('unconfigured')}
-                  </span>
-                )}
+              <div className="pb-2 border-b border-white/10">
+                <h3 className={cn('text-sm font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
+                  {policy.title}
+                </h3>
+                <p className={cn('text-[10px] mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+                  {policy.departmentName ? `${policy.departmentName} · ` : ''}
+                  {policy.hotelName || ''}
+                  {policy.createdByName ? ` · Published by ${policy.createdByName}` : ''}
+                </p>
               </div>
-              <p className={cn('text-[11px] mt-1 leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-400')}>
-                {trPhrase(p.summary ?? p.policySummary)}
-              </p>
-            </div>
+              <PolicyHtmlRenderer html={policy.contentHtml} isLight={isLight} />
+            </article>
           ))}
         </div>
-      </div>
+      )}
     </div>
   );
 }
