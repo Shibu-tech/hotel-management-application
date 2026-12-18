@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   Hotel,
   House,
-  LogOut,
   Moon,
   MoonStar,
   Sun,
@@ -472,6 +471,7 @@ export function GuestPortalPreview({
         guestEmail: activeSession?.guestEmail ?? stay?.guestEmail ?? null,
         guestPhone: activeSession?.guestPhone ?? stay?.guestPhone ?? null,
         onNavigate: handleNavigate,
+        onLogout: () => setLogoutOpen(true),
         initialSubtab: subtab,
       }
     : null;
@@ -619,15 +619,6 @@ export function GuestPortalPreview({
                   {isLight ? <Moon className="h-4 w-4" aria-hidden /> : <Sun className="h-4 w-4" aria-hidden />}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => setLogoutOpen(true)}
-                  aria-label="Log out"
-                  className="guest-chip-btn grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full hover:border-rose-400/40"
-                  title="Logout"
-                >
-                  <LogOut className="h-4 w-4 text-mist-400 hover:text-rose-400" aria-hidden />
-                </button>
               </div>
             </header>
 
@@ -642,7 +633,8 @@ export function GuestPortalPreview({
 
             {/* MAIN CONTENT AREA */}
             <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
-              <div className="px-3 sm:px-8 lg:px-12 xl:px-16 py-4 sm:py-7 lg:py-9 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden">
+              <div className={cn('px-3 sm:px-8 lg:px-12 xl:px-16 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden',
+                tab === 'profile' || tab === 'folio' ? 'py-2 sm:py-5' : 'py-4 sm:py-7 lg:py-9')}>
                 <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>
             </div>
@@ -770,6 +762,7 @@ function TabPanel({
     guestEmail?: string | null;
     guestPhone?: string | null;
     onNavigate: (t: GuestTabId, subtab?: string) => void;
+    onLogout: () => void;
     initialSubtab?: string;
   };
 }) {

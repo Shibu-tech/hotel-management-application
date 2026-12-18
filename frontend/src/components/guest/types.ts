@@ -49,6 +49,7 @@ export type GuestTabId =
   | 'folio';
 
 export interface GuestTabProps {
+  onLogout?: () => void;
   room: string;
   roomType?: string | null;
   hotelSlug?: string | null;
