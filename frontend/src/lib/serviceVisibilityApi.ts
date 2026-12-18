@@ -9,7 +9,8 @@ export type ServiceKey =
   | 'FRONT_DESK_REQUEST'
   | 'REMINDER'
   | 'DND'
-  | 'LOST_AND_FOUND';
+  | 'LOST_AND_FOUND'
+  | 'AI_ASSISTANT';
 
 export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'EVENT_CELEBRATION',
@@ -21,6 +22,7 @@ export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'REMINDER',
   'DND',
   'LOST_AND_FOUND',
+  'AI_ASSISTANT',
 ];
 
 export interface RoleDependencyDto {
