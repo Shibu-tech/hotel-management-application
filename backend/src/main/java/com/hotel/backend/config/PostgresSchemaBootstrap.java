@@ -487,6 +487,27 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_assignee ON maintenance_issues (hotel_id, assignee_id)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_ref ON maintenance_issues (hotel_id, issue_ref)");
 
+                // Hierarchical role policies (Super Admin -> GM, GM -> Front Desk / Supervisor / Fulfiller)
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS role_policies (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NULL,
+                            target_role VARCHAR(32) NOT NULL,
+                            department_name VARCHAR(100) NULL,
+                            title VARCHAR(200) NOT NULL,
+                            content_html TEXT NOT NULL,
+                            sort_order INT NOT NULL DEFAULT 0,
+                            published BOOLEAN NOT NULL DEFAULT TRUE,
+                            created_by_name VARCHAR(120),
+                            created_by_role VARCHAR(32),
+                            created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_role_policies_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_role_policies_hotel_role ON role_policies (hotel_id, target_role)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_role_policies_target_role ON role_policies (target_role)");
+
                 st.execute("""
                         UPDATE rooms r
                         SET maintenance_readiness = COALESCE((

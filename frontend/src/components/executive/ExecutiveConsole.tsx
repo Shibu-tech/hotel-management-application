@@ -43,6 +43,7 @@ import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
+import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
 import {
   fetchHotelFrontDeskRequests,
   isFrontDeskRequestDone,
@@ -61,6 +62,7 @@ export type ExecutiveTabId =
   | 'staff-rbac'
   | 'room-service-catalog'
   | 'services-control'
+  | 'role-policies'
   | 'dining-menu'
   | 'spa-pricing'
   | 'dual-sla'
@@ -300,6 +302,12 @@ export function ExecutiveConsole() {
       label: 'Services & Modules',
       shortLabel: 'Services',
       icon: Sliders,
+    },
+    {
+      id: 'role-policies',
+      label: 'Department & Role Policies',
+      shortLabel: 'Policies',
+      icon: ShieldCheck,
     },
     ...(isServiceEnabled('DINING')
       ? [
@@ -770,6 +778,15 @@ export function ExecutiveConsole() {
 
           {/* SERVICES & MODULE CONTROL */}
           {activeTab === 'services-control' && <ServiceControlTab />}
+
+          {/* TIER 2: DEPARTMENT & ROLE POLICIES */}
+          {activeTab === 'role-policies' && (
+            <PolicyMakerView
+              mode="gm"
+              hotelSlug={currentHotelSlug || undefined}
+              isLight={state.theme === 'light'}
+            />
+          )}
 
           {/* DINING & KITCHEN MENU */}
           {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
