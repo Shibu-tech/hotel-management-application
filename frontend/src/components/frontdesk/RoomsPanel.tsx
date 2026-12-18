@@ -48,7 +48,7 @@ import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
 import { ApiError } from '@/lib/authApi';
-import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
+import type { RoomRecord, StayRecord, Readiness, MaintenanceReadiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
   ready: 'success',
@@ -64,12 +64,14 @@ export type StatusFilterId =
   | 'ready'
   | 'occupied'
   | 'dirty_cleaning'
+  | 'maintenance'
   | 'inspection'
   | 'checkin'
   | 'checkout'
   | 'dnd';
 
 export type CleaningSubfilter = 'all' | 'guest_request' | 'checkout';
+export type MaintenanceSubfilter = 'all' | 'need_to_repair' | 'repairing';
 
 /** Room status choices in the Room Details dropdown that are saved to the database. */
 const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
@@ -84,6 +86,7 @@ export interface RoomTileData {
   no: string;
   floor: number;
   readiness: Readiness;
+  maintenanceReadiness?: MaintenanceReadiness;
   occupied: boolean;
   dnd: boolean;
   dndDuration?: string;
@@ -129,6 +132,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedFloors, setCollapsedFloors] = useState<Record<number, boolean>>({});
   const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
+  const [maintenanceSubfilter, setMaintenanceSubfilter] = useState<MaintenanceSubfilter>('all');
 
   // Selected room highlight state (defaults to '303' per specification)
   const [selectedRoomNo, setSelectedRoomNo] = useState<string>('303');
@@ -236,8 +240,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     isCheckoutCleaningRoom(r) ||
     r.readiness === 'dirty' ||
     r.readiness === 'cleaning';
+  const isNeedToRepairRoom = (r: RoomTileData) => r.maintenanceReadiness === 'need_to_repair';
+  const isRepairingRoom = (r: RoomTileData) => r.maintenanceReadiness === 'repairing';
+  const isMaintenanceRoom = (r: RoomTileData) => isNeedToRepairRoom(r) || isRepairingRoom(r);
   const isRequiredInspectionRoom = (r: RoomTileData) =>
-    Boolean(!r.occupied && !r.stay && (r.readiness === 'inspection_pending' || r.readiness === 'inspection_failed'));
+    Boolean(r.readiness === 'inspection_pending' || r.readiness === 'inspection_failed');
   const isCheckInTodayRoom = (r: RoomTileData) =>
     Boolean(
       r.stay?.status === 'expected' &&
@@ -256,6 +263,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       ready: allRooms.filter(isReadyRoom).length,
       occupied: allRooms.filter(isBookedRoom).length,
       dirty_cleaning: allRooms.filter(isDirtyCleaningRoom).length,
+      maintenance: allRooms.filter(isMaintenanceRoom).length,
+      need_to_repair: allRooms.filter(isNeedToRepairRoom).length,
+      repairing: allRooms.filter(isRepairingRoom).length,
       inspection: allRooms.filter(isRequiredInspectionRoom).length,
       checkin: allRooms.filter(isCheckInTodayRoom).length,
       checkout: allRooms.filter(isCheckOutTodayRoom).length,
@@ -280,6 +290,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       if (activeStatusFilter === 'dirty_cleaning' && !isDirtyCleaningRoom(r)) return false;
       if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'guest_request' && !isGuestCleaningRoom(r)) return false;
       if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'checkout' && !isCheckoutCleaningRoom(r)) return false;
+      if (activeStatusFilter === 'maintenance' && !isMaintenanceRoom(r)) return false;
+      if (activeStatusFilter === 'maintenance' && maintenanceSubfilter === 'need_to_repair' && !isNeedToRepairRoom(r)) return false;
+      if (activeStatusFilter === 'maintenance' && maintenanceSubfilter === 'repairing' && !isRepairingRoom(r)) return false;
       if (activeStatusFilter === 'inspection' && !isRequiredInspectionRoom(r)) return false;
       if (activeStatusFilter === 'checkin' && !isCheckInTodayRoom(r)) return false;
       if (activeStatusFilter === 'checkout' && !isCheckOutTodayRoom(r)) return false;
@@ -293,7 +306,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
       return true;
     });
-  }, [allRooms, activeStatusFilter, cleaningSubfilter, selectedFloorFilter, searchQuery]);
+  }, [allRooms, activeStatusFilter, cleaningSubfilter, maintenanceSubfilter, selectedFloorFilter, searchQuery]);
 
   const toggleFloorCollapse = (fl: number) => {
     setCollapsedFloors((prev) => ({ ...prev, [fl]: !prev[fl] }));
@@ -471,6 +484,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             { id: 'ready', label: 'Ready', count: counts.ready, icon: CheckCircle2, tone: 'text-emerald-400' },
             { id: 'occupied', label: 'Booked', count: counts.occupied, icon: KeyRound, tone: 'text-sky-400' },
             { id: 'dirty_cleaning', label: 'Cleaning', count: counts.dirty_cleaning, icon: Sparkles, tone: 'text-amber-400' },
+            { id: 'maintenance', label: 'Maintenance', count: counts.maintenance, icon: Wrench, tone: 'text-orange-400' },
             { id: 'inspection', label: 'Inspection', count: counts.inspection, icon: ShieldCheck, tone: 'text-slate-300' },
             { id: 'checkin', label: 'Check-In', count: counts.checkin, icon: LogIn, tone: 'text-cyan-300' },
             { id: 'checkout', label: 'Check-Out', count: counts.checkout, icon: LogOut, tone: 'text-amber-300' },
@@ -578,6 +592,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               { id: 'ready', label: 'Ready', count: counts.ready, icon: CheckCircle2, tone: 'text-emerald-400' },
               { id: 'occupied', label: 'Booked', count: counts.occupied, icon: KeyRound, tone: 'text-sky-400' },
               { id: 'dirty_cleaning', label: 'Dirty / Cleaning', count: counts.dirty_cleaning, icon: Sparkles, tone: 'text-amber-400' },
+              { id: 'maintenance', label: 'Maintenance', count: counts.maintenance, icon: Wrench, tone: 'text-orange-400' },
               { id: 'inspection', label: 'Required Inspection', count: counts.inspection, icon: ShieldCheck, tone: 'text-slate-300' },
               { id: 'checkin', label: 'Check-In', count: counts.checkin, icon: LogIn, tone: 'text-cyan-300' },
               { id: 'checkout', label: 'Check-Out', count: counts.checkout, icon: LogOut, tone: 'text-amber-300' },
@@ -667,6 +682,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   setActiveStatusFilter('all');
                   setSelectedFloorFilter('all');
                   setCleaningSubfilter('all');
+                  setMaintenanceSubfilter('all');
                   setSearchQuery('');
                 }}
                 className="text-xs text-amber-500 hover:text-amber-400 flex items-center gap-1 font-semibold shrink-0 cursor-pointer pl-1 whitespace-nowrap"
@@ -711,6 +727,33 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   'rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition shrink-0 cursor-pointer whitespace-nowrap',
                   cleaningSubfilter === sf.id
                     ? 'border-amber-400/60 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5',
+                )}
+              >
+                {sf.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Maintenance Sub-stages (only while Maintenance is selected in the sidebar) */}
+        {activeStatusFilter === 'maintenance' && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3 shrink-0" role="group" aria-label="Maintenance stages">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">Maintenance Stage:</span>
+            {([
+              { id: 'all', label: `All (${counts.maintenance})` },
+              { id: 'need_to_repair', label: `Need to Repair (${counts.need_to_repair})` },
+              { id: 'repairing', label: `Repairing (${counts.repairing})` },
+            ] as { id: MaintenanceSubfilter; label: string }[]).map((sf) => (
+              <button
+                key={sf.id}
+                type="button"
+                aria-pressed={maintenanceSubfilter === sf.id}
+                onClick={() => setMaintenanceSubfilter(sf.id)}
+                className={cn(
+                  'rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition shrink-0 cursor-pointer whitespace-nowrap',
+                  maintenanceSubfilter === sf.id
+                    ? 'border-orange-400/60 bg-orange-500/15 text-orange-700 dark:text-orange-300'
                     : 'border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5',
                 )}
               >
@@ -808,14 +851,26 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
                     {/* Bottom: Status Badge (left) & Floor (right) */}
                     <div className="flex items-center justify-between gap-1 pt-1 mt-auto">
-                      <span
-                        className={cn(
-                          'text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md uppercase tracking-wide leading-tight',
-                          badgeClass
+                      <div className="flex items-center gap-1 flex-wrap min-w-0">
+                        <span
+                          className={cn(
+                            'text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md uppercase tracking-wide leading-tight',
+                            badgeClass
+                          )}
+                        >
+                          {room.badgeStatus}
+                        </span>
+                        {room.maintenanceReadiness === 'need_to_repair' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-rose-500/15 text-rose-600 border border-rose-500/30 dark:text-rose-300">
+                            Need to Repair
+                          </span>
                         )}
-                      >
-                        {room.badgeStatus}
-                      </span>
+                        {room.maintenanceReadiness === 'repairing' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-sky-500/15 text-sky-700 border border-sky-500/30 dark:text-sky-300">
+                            Repairing
+                          </span>
+                        )}
+                      </div>
                       <span className="text-xs font-medium text-slate-500 dark:text-mist-400 shrink-0">
                         Fl {room.floor}
                       </span>
@@ -893,7 +948,16 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   {(() => {
                     const statusOptions: Array<{ value: string; label: string }> = drawerRoom.occupied
                       ? [
-                          { value: 'Occupied', label: 'Occupied (Guest In-House)' },
+                          ...(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
+                            ? [{ value: 'Required Inspection', label: 'Required Inspection' }]
+                            : []),
+                          {
+                            value: 'Occupied',
+                            label:
+                              drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
+                                ? 'Inspection Passed (Booked / In-House)'
+                                : 'Occupied (Guest In-House)',
+                          },
                           { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
                           ...(dndEnabled ? [{ value: 'DND', label: 'DND (Do Not Disturb)' }] : []),
                         ]
@@ -930,6 +994,19 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   })()}
                 </select>
               </div>
+
+              {(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed') && (
+                <button
+                  type="button"
+                  onClick={() => handleDrawerStatusChange(drawerRoom.occupied ? 'Occupied' : 'Ready')}
+                  className="mt-2.5 w-full py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-ink-950 text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Inspection Passed — Mark {drawerRoom.occupied || drawerRoom.stay ? 'Booked' : 'Ready'}
+                  </span>
+                </button>
+              )}
 
               {/* 3 Sub-Tabs inside Centered Modal */}
               <div className="mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">

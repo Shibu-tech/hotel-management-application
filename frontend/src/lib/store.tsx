@@ -969,6 +969,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             typeTag: r.typeTag,
             typeFull: r.typeFull,
             readiness: r.readiness as Readiness,
+            maintenanceReadiness: (r as { maintenanceReadiness?: CustomRoomSpec['maintenanceReadiness'] }).maintenanceReadiness,
             occupied: r.occupied,
             dnd: r.dnd,
             dndDuration: (r as { dndDuration?: string }).dndDuration,

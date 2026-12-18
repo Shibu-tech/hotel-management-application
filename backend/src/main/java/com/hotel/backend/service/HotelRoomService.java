@@ -3,13 +3,16 @@ package com.hotel.backend.service;
 import com.hotel.backend.dto.*;
 import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.MaintenanceIssue;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomType;
 import com.hotel.backend.model.ServiceKey;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +34,7 @@ public class HotelRoomService {
     private final RoomDndService roomDndService;
     private final FrontDeskRealtimeService realtimeService;
     private final ServiceVisibilityService serviceVisibilityService;
+    private MaintenanceIssueRepository maintenanceIssueRepository;
 
     public HotelRoomService(
             HotelRepository hotelRepository,
@@ -47,6 +51,11 @@ public class HotelRoomService {
         this.roomDndService = roomDndService;
         this.realtimeService = realtimeService;
         this.serviceVisibilityService = serviceVisibilityService;
+    }
+
+    @Autowired(required = false)
+    public void setMaintenanceIssueRepository(MaintenanceIssueRepository maintenanceIssueRepository) {
+        this.maintenanceIssueRepository = maintenanceIssueRepository;
     }
 
     @Transactional(readOnly = true)
@@ -344,6 +353,27 @@ public class HotelRoomService {
         } else if (req.getCleanerAssigned() != null && !req.getCleanerAssigned().isBlank()) {
             String cleaner = req.getCleanerAssigned().trim();
             room.setCleanerAssigned(cleaner.length() > 120 ? cleaner.substring(0, 120) : cleaner);
+        }
+
+        // Stage 4: Passing inspection completes any awaiting-inspection maintenance issues on this room
+        if ("ready".equals(readiness)
+                && ("inspection_pending".equals(currentReadiness) || "inspection_failed".equals(currentReadiness))
+                && maintenanceIssueRepository != null) {
+            List<MaintenanceIssue> awaitingIssues = maintenanceIssueRepository
+                    .findByHotelIdAndRoomNumberOrderByCreatedAtDesc(hotel.getId(), room.getRoomNumber())
+                    .stream()
+                    .filter(i -> i.getStatus() != null && "Awaiting inspection".equalsIgnoreCase(i.getStatus().trim()))
+                    .toList();
+            if (!awaitingIssues.isEmpty()) {
+                for (MaintenanceIssue issue : awaitingIssues) {
+                    issue.setStatus("Completed");
+                }
+                maintenanceIssueRepository.saveAll(awaitingIssues);
+            }
+            if (!"need_to_repair".equalsIgnoreCase(room.getMaintenanceReadiness())
+                    && !"repairing".equalsIgnoreCase(room.getMaintenanceReadiness())) {
+                room.setMaintenanceReadiness("ready");
+            }
         }
 
         Room saved = roomRepository.save(room);

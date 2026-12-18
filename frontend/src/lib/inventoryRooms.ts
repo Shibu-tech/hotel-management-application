@@ -1,10 +1,10 @@
-import type { DemoState, Readiness, RoomRecord, StayRecord } from '@/types/demo';
+import type { DemoState, MaintenanceReadiness, Readiness, RoomRecord, StayRecord } from '@/types/demo';
 
 export interface RoomTileData {
   no: string;
   floor: number;
   readiness: Readiness;
-  maintenanceReadiness?: Readiness;
+  maintenanceReadiness?: MaintenanceReadiness;
   occupied: boolean;
   dnd: boolean;
   dndDuration?: string;
@@ -64,6 +64,7 @@ export interface RoomInventorySeed {
   preferences?: string;
   cleanerAssigned?: string;
   cleaningCategory?: 'guest_request' | 'cycle' | 'checkout';
+  maintenanceReadiness?: MaintenanceReadiness;
   vip?: boolean;
 }
 
@@ -566,6 +567,7 @@ export function getComputedRoomsAndFloors(
         preferences: cr.preferences,
         cleanerAssigned: cr.cleanerAssigned,
         cleaningCategory: (cr.cleaningCategory as string) === 'post_departure' ? 'checkout' : cr.cleaningCategory,
+        maintenanceReadiness: cr.maintenanceReadiness,
       };
       if (idx >= 0) {
         const prevSpec = combinedSpecs[idx];
@@ -583,6 +585,7 @@ export function getComputedRoomsAndFloors(
           guestPhone: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? cr.guestPhone : undefined,
           guestEmail: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? cr.guestEmail : undefined,
           bookingRef: cr.occupied || String(cr.badgeStatus || '') === 'EXPECTED' || String(cr.badgeStatus || '') === 'BOOKED' ? cr.bookingRef : undefined,
+          maintenanceReadiness: cr.maintenanceReadiness,
         };
       } else {
         combinedSpecs.push(mapped);
@@ -755,6 +758,7 @@ export function getComputedRoomsAndFloors(
       vip: hasRegisteredGuest ? Boolean(activeStay ? activeStay.vip : spec.vip) : false,
       stay: activeStay,
       pin: generateRoomPin(no),
+      maintenanceReadiness: spec.maintenanceReadiness ?? 'ready',
     };
   });
 

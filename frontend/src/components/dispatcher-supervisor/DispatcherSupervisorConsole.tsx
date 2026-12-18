@@ -598,22 +598,26 @@ export function DispatcherSupervisorConsole() {
 
       let effectiveReadiness = room.readiness ?? ('ready' as const);
       if (currentDept === 'Maintenance & Engineering') {
-        if (room.maintenanceReadiness && room.maintenanceReadiness !== 'ready') {
-          effectiveReadiness = room.maintenanceReadiness;
+        const hasInProgress = roomMaintIssues.some(
+          (issue) => issue.status.toLowerCase() === 'in progress',
+        );
+        const hasAwaitingInspection = roomMaintIssues.some(
+          (issue) => issue.status.toLowerCase() === 'awaiting inspection',
+        );
+        if (room.maintenanceReadiness === 'need_to_repair') {
+          effectiveReadiness = 'dirty' as const;
+        } else if (room.maintenanceReadiness === 'repairing') {
+          effectiveReadiness = 'cleaning' as const;
         } else if (roomMaintIssues.length > 0) {
-          const hasInProgress = roomMaintIssues.some(
-            (issue) => issue.status.toLowerCase() === 'in progress',
-          );
-          const hasAwaitingInspection = roomMaintIssues.some(
-            (issue) => issue.status.toLowerCase() === 'awaiting inspection',
-          );
           effectiveReadiness = hasInProgress
             ? ('cleaning' as const)
             : hasAwaitingInspection
               ? ('inspection_pending' as const)
               : ('dirty' as const);
+        } else if (room.readiness === 'inspection_pending' || room.readiness === 'inspection_failed') {
+          effectiveReadiness = room.readiness;
         } else {
-          effectiveReadiness = room.maintenanceReadiness ?? ('ready' as const);
+          effectiveReadiness = 'ready' as const;
         }
       }
 
@@ -668,7 +672,12 @@ export function DispatcherSupervisorConsole() {
       setDbRooms((prev) =>
         prev.map((r) =>
           String(r.no || '').trim() === normalizedRoom
-            ? { ...r, maintenanceReadiness: 'ready' }
+            ? {
+                ...r,
+                maintenanceReadiness: 'ready',
+                readiness: 'ready',
+                badgeStatus: r.occupied ? 'OCCUPIED' : r.badgeStatus === 'BOOKED' ? 'BOOKED' : 'READY',
+              }
             : r,
         ),
       );

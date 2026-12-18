@@ -182,14 +182,15 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       typeFull: selectedType.name,
       readiness: newRoomReadiness,
       occupied: false,
+      dnd: false,
       badgeStatus:
         newRoomReadiness === 'out_of_order'
-          ? 'OUT_OF_ORDER'
-          : newRoomReadiness === 'inspection_pending'
-          ? 'INSPECTION PENDING'
-          : newRoomReadiness === 'dirty' || newRoomReadiness === 'cleaning'
-          ? 'CLEANING'
-          : 'READY',
+        ? 'OUT_OF_ORDER'
+        : newRoomReadiness === 'inspection_pending' || newRoomReadiness === 'inspection_failed'
+        ? 'REQUIRED INSPECTION'
+        : newRoomReadiness === 'dirty' || newRoomReadiness === 'cleaning'
+        ? 'CLEANING'
+        : 'READY',
     };
 
     setRoomBusy(true);
@@ -950,21 +951,32 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                               </td>
 
                               <td className="py-2.5 px-4">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
-                                    room.readiness === 'ready'
-                                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
-                                      : room.readiness === 'cleaning'
-                                      ? 'bg-sky-500/15 text-sky-400 border border-sky-500/20'
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                                      room.readiness === 'ready'
+                                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
+                                        : room.readiness === 'cleaning'
+                                        ? 'bg-sky-500/15 text-sky-400 border border-sky-500/20'
+                                        : room.readiness === 'inspection_pending'
+                                        ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20'
+                                        : room.readiness === 'dirty'
+                                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
+                                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
+                                    }`}
+                                  >
+                                    {room.readiness === 'cleaning'
+                                      ? 'DIRTY / CLEANING'
                                       : room.readiness === 'inspection_pending'
-                                      ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20'
-                                      : room.readiness === 'dirty'
-                                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
-                                      : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
-                                  }`}
-                                >
-                                  {room.readiness.toUpperCase()}
-                                </span>
+                                      ? 'REQUIRED INSPECTION'
+                                      : room.readiness.replace(/_/g, ' ').toUpperCase()}
+                                  </span>
+                                  {(room as { dnd?: boolean }).dnd && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-500/15 text-indigo-400 border border-indigo-500/20">
+                                      DND
+                                    </span>
+                                  )}
+                                </div>
                               </td>
 
                               <td className="py-2.5 px-4 text-right">

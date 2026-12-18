@@ -114,3 +114,19 @@ export async function updateHotelStayContact(
   );
   return parseApiJson(res);
 }
+
+/**
+ * Permanently deletes every database record of one CHECKED-OUT stay (orders, issues, VIP records,
+ * portal sessions, closed service requests). The backend refuses if the guest is still checked in.
+ */
+export async function deleteHotelCheckedOutStay(
+  slug: string,
+  roomNumber: string,
+  stayRef: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/stays/${encodeURIComponent(roomNumber)}/history?stayRef=${encodeURIComponent(stayRef)}`,
+    { method: 'DELETE' },
+  );
+  await parseApiJson<null>(res);
+}

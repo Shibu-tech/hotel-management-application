@@ -653,6 +653,9 @@ export type RoomState = 'O' | 'V' | 'D' | 'L' | 'X';
 /** Housekeeping room status machine (backlog F21). Occupancy is kept separate from cleanliness. */
 export type Readiness = 'dirty' | 'cleaning' | 'inspection_pending' | 'ready' | 'inspection_failed' | 'out_of_order';
 
+/** Maintenance repair sub-status for a room, tracked separately from housekeeping `Readiness`. */
+export type MaintenanceReadiness = 'ready' | 'need_to_repair' | 'repairing';
+
 export type StayStatus = 'expected' | 'in_house' | 'checked_out';
 
 export interface GuestPreferences {
@@ -1339,7 +1342,7 @@ export interface CustomRoomSpec {
   typeTag: string;
   typeFull: string;
   readiness?: Readiness;
-  maintenanceReadiness?: Readiness;
+  maintenanceReadiness?: MaintenanceReadiness;
   occupied?: boolean;
   dnd?: boolean;
   dndDuration?: string;

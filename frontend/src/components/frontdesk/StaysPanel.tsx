@@ -40,6 +40,7 @@ import {
 import {
   checkInHotelStay,
   checkOutHotelStay,
+  deleteHotelCheckedOutStay,
   moveHotelStay,
   syncHotelStay,
   updateHotelFolioBalance,
@@ -54,6 +55,7 @@ import {
   checkOut,
   checkoutBlockers,
   confirmFolioLinesPayment,
+  deleteCheckedOutStay,
   effectiveTodayIso,
   inr,
   manualVerifyId,
@@ -1375,6 +1377,28 @@ function AddStayDialog({
             </p>
           )}
 
+          <div>
+            <FieldLabel>Stay category</FieldLabel>
+            <Seg
+              value={category}
+              onChange={(id) => {
+                const nextCat = id as StayCategory;
+                setCategory(nextCat);
+                if (nextCat === 'in_house') {
+                  const today = realTodayIso();
+                  setCheckInDate(today);
+                  if (!checkOutDate || checkOutDate <= today) {
+                    setCheckOutDate(addDays(today, 1));
+                  }
+                }
+              }}
+              options={[
+                { id: 'arriving', label: 'Arriving' },
+                { id: 'in_house', label: 'Arrived' },
+              ]}
+            />
+          </div>
+
           <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-white">Stay Dates &amp; Duration</span>
@@ -1421,28 +1445,6 @@ function AddStayDialog({
                 Check-Out date must be after Check-In date (at least 1 night).
               </p>
             )}
-          </div>
-
-          <div>
-            <FieldLabel>Stay category</FieldLabel>
-            <Seg
-              value={category}
-              onChange={(id) => {
-                const nextCat = id as StayCategory;
-                setCategory(nextCat);
-                if (nextCat === 'in_house') {
-                  const today = realTodayIso();
-                  setCheckInDate(today);
-                  if (!checkOutDate || checkOutDate <= today) {
-                    setCheckOutDate(addDays(today, 1));
-                  }
-                }
-              }}
-              options={[
-                { id: 'arriving', label: 'Arriving' },
-                { id: 'in_house', label: 'Arrived' },
-              ]}
-            />
           </div>
 
           {/* Guest ID Document Box */}
@@ -1815,7 +1817,10 @@ function StayDetailDialog({
   onEdit: () => void;
   onOpenFolio: () => void;
 }) {
-  const { state } = useDemo();
+  const { state, fdAction, currentHotelSlug } = useDemo();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const customRoom = (state.customRooms ?? []).find((cr) => cr.no === stay.room);
   const phone = stay.guestPhone || customRoom?.guestPhone || '—';
   const email = stay.guestEmail || customRoom?.guestEmail || '—';
@@ -1841,10 +1846,70 @@ function StayDetailDialog({
   const nightlyRate = tariffLine ? Math.round((tariffLine.amount / nights) * 100) / 100 : undefined;
   const addOnsTotal = addOnLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
 
+  async function handleDeleteGuestInfo() {
+    if (deleteBusy) return;
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      // Hotel workspace: purge the guest's records from the database first. If this fails, keep the
+      // local record so the UI never shows a guest as deleted while the data still exists.
+      if (currentHotelSlug && stay.bookingRef) {
+        await deleteHotelCheckedOutStay(currentHotelSlug, stay.room, stay.bookingRef);
+      }
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : 'Unable to delete guest records from the database.');
+      setDeleteBusy(false);
+      setConfirmingDelete(false);
+      return;
+    }
+    const err = fdAction((s) => deleteCheckedOutStay(s, stay.id));
+    if (err) {
+      setDeleteError(err);
+      setDeleteBusy(false);
+    } else {
+      onClose();
+    }
+  }
+
   return (
     <Modal
       title={stay.guest}
       onClose={onClose}
+      headerAction={
+        stay.status === 'checked_out' ? (
+          confirmingDelete ? (
+            <span className="flex items-center gap-1">
+              <button
+                type="button"
+                title="Confirm permanent delete"
+                disabled={deleteBusy}
+                onClick={handleDeleteGuestInfo}
+                className="rounded-lg border border-rose-500/40 bg-rose-500/20 px-2 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+              >
+                {deleteBusy ? '...' : 'Confirm'}
+              </button>
+              <button
+                type="button"
+                title="Cancel"
+                disabled={deleteBusy}
+                onClick={() => setConfirmingDelete(false)}
+                className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[11px] text-mist-300 hover:text-white"
+              >
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              title="Permanently delete this guest's information"
+              onClick={() => setConfirmingDelete(true)}
+              className="grid h-8 w-8 place-items-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition-colors shrink-0"
+            >
+              <Trash2 className="h-4 w-4" aria-hidden />
+            </button>
+          )
+        ) : undefined
+      }
       footer={
         <>
           <Button variant="subtle" onClick={onClose}>
@@ -1858,6 +1923,11 @@ function StayDetailDialog({
       }
     >
       <div className="space-y-3 text-xs">
+        {deleteError && (
+          <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+            {deleteError}
+          </p>
+        )}
         <dl className="grid grid-cols-2 gap-2.5">
           <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
             <dt className="text-mist-400">Booking Ref</dt>
