@@ -22,6 +22,7 @@ import { AllServicesSection } from '@/components/guest/AllServicesSection';
 import { isActiveRoomService, useRoomServiceRequests } from './RoomServiceRequests';
 import { ActivitySection } from '@/components/guest/ActivitySection';
 import { NotificationsHubSection } from '@/components/guest/NotificationsHubSection';
+import { NotificationsSection } from '@/components/guest/NotificationsSection';
 import { ProfileSection } from '@/components/guest/ProfileSection';
 import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
@@ -264,6 +265,7 @@ export function GuestPortalPreview({
   const [tab, setTab] = useState<GuestTabId>('home');
   const [subtab, setSubtab] = useState<string | undefined>(undefined);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  const [notificationSheetOpen, setNotificationSheetOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const stay = (state.frontDesk?.stays ?? []).find((st) => st.room === room && st.status === 'in_house');
@@ -578,7 +580,10 @@ export function GuestPortalPreview({
               {/* Header Right Actions */}
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
-                <button type="button" onClick={() => handleNavigate('notifications')}
+                <button type="button" onClick={() => {
+                  if (window.matchMedia('(max-width: 767px)').matches) setNotificationSheetOpen(true);
+                  else handleNavigate('notifications');
+                }}
                   aria-label={`Notifications${unreadNotifCount ? `, ${unreadNotifCount} unread` : ''}`}
                   aria-current={activeNav === 'notifications' ? 'page' : undefined}
                   className="guest-chip-btn relative grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full hover:border-amber-400/40">
@@ -689,6 +694,22 @@ export function GuestPortalPreview({
               </div>
             </nav>
           </>
+        )}
+
+        {notificationSheetOpen && tabProps && (
+          <div className="fixed inset-0 z-[100] md:hidden">
+            <button type="button" aria-label="Close notifications" onClick={() => setNotificationSheetOpen(false)}
+              className="absolute inset-0 h-full w-full bg-black/40 animate-fade-in" />
+            <section role="dialog" aria-modal="true" aria-label="Notifications"
+              className="absolute inset-x-0 top-0 flex max-h-[35vh] w-full flex-col rounded-b-2xl border-b border-white/10 bg-ink-950 shadow-2xl animate-slide-down">
+              <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2">
+                <NotificationsSection {...tabProps} onNavigate={(target, subtab) => {
+                  setNotificationSheetOpen(false);
+                  handleNavigate(target, subtab);
+                }} />
+              </div>
+            </section>
+          </div>
         )}
 
         {/* LOGOUT CONFIRMATION MODAL */}
