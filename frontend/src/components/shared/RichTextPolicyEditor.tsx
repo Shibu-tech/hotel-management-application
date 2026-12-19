@@ -1,0 +1,233 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
+import {
+  Bold,
+  Heading1,
+  Heading2,
+  Heading3,
+  Indent,
+  Italic,
+  List,
+  ListOrdered,
+  Outdent,
+  Pilcrow,
+  Underline,
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+
+const ALLOWED_TAGS = new Set([
+  'H1',
+  'H2',
+  'H3',
+  'P',
+  'DIV',
+  'BR',
+  'UL',
+  'OL',
+  'LI',
+  'B',
+  'STRONG',
+  'I',
+  'EM',
+  'U',
+]);
+
+/**
+ * Client-side allowlist sanitizer mirroring backend PolicyHtmlSanitizer.
+ * Strips scripts, styles, event handlers, and all attributes.
+ */
+export function sanitizePolicyHtml(raw: string): string {
+  if (!raw) return '';
+  if (typeof window === 'undefined' || typeof DOMParser === 'undefined') {
+    return raw.replace(/<script[\s\S]*?<\/script>/gi, '').trim();
+  }
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${raw}</div>`, 'text/html');
+  const root = doc.body.firstElementChild;
+  if (!root) return '';
+
+  const walk = (node: Node): string => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.textContent ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const el = node as Element;
+    const tag = el.tagName.toUpperCase();
+    if (['SCRIPT', 'STYLE', 'IFRAME', 'OBJECT', 'EMBED', 'SVG'].includes(tag)) {
+      return '';
+    }
+    const inner = Array.from(el.childNodes).map(walk).join('');
+    if (!ALLOWED_TAGS.has(tag)) {
+      return inner;
+    }
+    const lower = tag.toLowerCase();
+    if (lower === 'br') return '<br/>';
+    return `<${lower}>${inner}</${lower}>`;
+  };
+
+  return Array.from(root.childNodes).map(walk).join('').trim();
+}
+
+export function isPolicyHtmlEmpty(html: string): boolean {
+  const text = sanitizePolicyHtml(html)
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .trim();
+  return text.length === 0;
+}
+
+interface RichTextPolicyEditorProps {
+  value: string;
+  onChange: (html: string) => void;
+  placeholder?: string;
+  isLight?: boolean;
+}
+
+export function RichTextPolicyEditor({
+  value,
+  onChange,
+  placeholder = 'Write headings, bullet points, nested sub-points, or plain notes...',
+  isLight = false,
+}: RichTextPolicyEditorProps) {
+  const editorRef = useRef<HTMLDivElement>(null);
+  const lastHtmlRef = useRef<string>(value);
+
+  useEffect(() => {
+    if (!editorRef.current) return;
+    if (value !== lastHtmlRef.current) {
+      editorRef.current.innerHTML = sanitizePolicyHtml(value);
+      lastHtmlRef.current = value;
+    }
+  }, [value]);
+
+  useEffect(() => {
+    if (editorRef.current && value && !editorRef.current.innerHTML) {
+      editorRef.current.innerHTML = sanitizePolicyHtml(value);
+      lastHtmlRef.current = value;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const emitChange = () => {
+    if (!editorRef.current) return;
+    const sanitized = sanitizePolicyHtml(editorRef.current.innerHTML);
+    lastHtmlRef.current = sanitized;
+    onChange(sanitized);
+  };
+
+  const exec = (command: string, val?: string) => {
+    editorRef.current?.focus();
+    try {
+      document.execCommand(command, false, val);
+    } catch {
+      // Ignore unsupported command errors in rare browsers
+    }
+    emitChange();
+  };
+
+  const toolbarBtnCls = cn(
+    'inline-flex items-center justify-center h-7 w-7 rounded-lg border text-xs transition cursor-pointer shrink-0',
+    isLight
+      ? 'border-slate-200 bg-white text-slate-700 hover:bg-amber-50 hover:border-amber-300 hover:text-slate-900'
+      : 'border-white/10 bg-white/[0.04] text-mist-200 hover:bg-amber-400/15 hover:border-amber-400/40 hover:text-white',
+  );
+
+  return (
+    <div
+      className={cn(
+        'rounded-2xl border overflow-hidden transition',
+        isLight ? 'border-slate-300 bg-white' : 'border-white/15 bg-black/30',
+      )}
+    >
+      {/* Minimal Notion-style Formatting Toolbar */}
+      <div
+        className={cn(
+          'flex items-center gap-1 flex-wrap px-2.5 py-2 border-b',
+          isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]',
+        )}
+      >
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'H1'); }} className={toolbarBtnCls} title="Heading 1">
+          <Heading1 className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'H2'); }} className={toolbarBtnCls} title="Heading 2">
+          <Heading2 className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'H3'); }} className={toolbarBtnCls} title="Sub-heading (H3)">
+          <Heading3 className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'P'); }} className={toolbarBtnCls} title="Normal paragraph">
+          <Pilcrow className="h-3.5 w-3.5" />
+        </button>
+
+        <span className={cn('mx-1 h-4 w-px', isLight ? 'bg-slate-300' : 'bg-white/15')} />
+
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('bold'); }} className={toolbarBtnCls} title="Bold">
+          <Bold className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('italic'); }} className={toolbarBtnCls} title="Italic">
+          <Italic className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('underline'); }} className={toolbarBtnCls} title="Underline">
+          <Underline className="h-3.5 w-3.5" />
+        </button>
+
+        <span className={cn('mx-1 h-4 w-px', isLight ? 'bg-slate-300' : 'bg-white/15')} />
+
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertUnorderedList'); }} className={toolbarBtnCls} title="Bullet list">
+          <List className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('insertOrderedList'); }} className={toolbarBtnCls} title="Numbered list">
+          <ListOrdered className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('indent'); }} className={toolbarBtnCls} title="Indent (Sub-point)">
+          <Indent className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('outdent'); }} className={toolbarBtnCls} title="Outdent">
+          <Outdent className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Editable Rich-Text Canvas */}
+      <div className="relative">
+        {isPolicyHtmlEmpty(value) && (
+          <div
+            className={cn(
+              'pointer-events-none absolute left-4 top-3 text-xs select-none',
+              isLight ? 'text-slate-400' : 'text-mist-500',
+            )}
+          >
+            {placeholder}
+          </div>
+        )}
+        <div
+          ref={editorRef}
+          contentEditable
+          suppressContentEditableWarning
+          onInput={emitChange}
+          onBlur={emitChange}
+          onKeyDown={(e) => {
+            if (e.key === 'Tab') {
+              e.preventDefault();
+              exec(e.shiftKey ? 'outdent' : 'indent');
+            }
+          }}
+          className={cn(
+            'policy-rich-content min-h-[200px] max-h-[420px] overflow-y-auto px-4 py-3 text-sm leading-relaxed outline-none',
+            isLight ? 'text-slate-800' : 'text-slate-100',
+            '[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1.5',
+            '[&_h2]:text-lg [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1',
+            '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1',
+            '[&_p]:my-1',
+            '[&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1 [&_ul_ul]:list-[circle] [&_ul_ul]:pl-5',
+            '[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1 [&_ol_ol]:list-[lower-alpha] [&_ol_ol]:pl-5',
+            '[&_li]:my-0.5',
+          )}
+        />
+      </div>
+    </div>
+  );
+}

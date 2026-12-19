@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview `f7e6c13` incorporates main through `510875e` in the integration merge.
 
 ## Platform administration and staff accounts
 
@@ -44,11 +44,11 @@ Code references. frontend/src/components/hotel/{HotelWebsite,RoomExplorer,Bookin
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
 | QR access and session | API-backed | Scan a property QR and sign in with the email or phone recorded at Front Desk. See the assigned room and stay context. Log out or express check out. Checkout, room moves and hotel suspension end access tied to the prior room session. |
-| Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options, a guided tour and responsive navigation support discovery. |
+| Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options and responsive navigation support discovery. |
 | In-room and hotel services | Browser-local | Submit maintenance issues and use concierge or front-desk request forms. Select scheduling details where available. |
 | Room service catalogue and tracking | API-backed | Request amenities and cleaning, choose a service schedule, see the reference and live status, and cancel while the request is queued. The guest’s home pending timeline and My Activity reflect subsequent actions. |
 | Dining, spa and events | Browser-local | Browse menus and allergen information, create dining orders, submit custom dish requests and respond to quote or clarification messages. Browse or request spa/concierge services and events or celebrations. |
-| Stay controls and communication | Browser-local | Manage DND and room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. Use the help assistant's predefined guidance and in-app navigation. |
+| Stay controls and communication | Hybrid | Set or clear timed Do Not Disturb from the guest header when enabled, manage room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. The help assistant follows the hotel service setting and stays hidden while ordering room service or cleaning. |
 | Folio, complaints and claims | Hybrid | View the server-backed stay balance and itemized room service charges, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
 
 Guest sign-in is passwordless contact matching. The booking, service and claims records displayed by the portal can depend on browser-local data. The help assistant falls back to bundled content when help API requests fail. The reviewed tree contains the UI and content for this fallback.
@@ -94,6 +94,7 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
 | Dashboard navigation | Browser-local | Click or tap outside a GM popup, or press Escape, to dismiss it. Inside clicks keep it open. Back closes the top popup before leaving the section. Forward reopens a popup hidden with Back. Use browser controls, Alt+Left/Right, Command+[ or Command+], or inward swipes from the left/right screen edges. |
+| Staff policies | API-backed | Manage hotel policies by staff role and department. Staff can read published policies from their profile. The GM editor and removal confirmation support outside dismissal and history navigation. |
 | Property overview | Hybrid | Landing views for property activity and performance, plus QR, staff roster, shared room management, and dual-mode Spa service pricing (Case 1 Uniform vs. Case 2 Room-Type-Specific custom pricing synced live to the Guest Portal). The latter property administration surfaces call the backend. |
 | VIP and incident oversight | Browser-local | View VIP stays and front-desk operations, review elevated tasks and incidents, add comments or directives and track their status. |
 | Dining and workflow setup | Browser-local | Add or edit dining menu items and categories, toggle availability, configure workflow rules and view dual-SLA settings. |

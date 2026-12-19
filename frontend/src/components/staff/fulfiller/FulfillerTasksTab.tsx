@@ -154,7 +154,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
 
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
   const isDbOnlyHk = activeProfile.deptKey === 'housekeeping' && Boolean(user?.hotelSlug);
-  const roomService = useRoomServiceRequests(user?.hotelSlug ?? undefined, isDbOnlyHk && serviceEnabled);
+  const loadRoomTasks = isDbOnlyHk || (activeProfile.deptKey === 'wellness' && Boolean(user?.hotelSlug));
+  const roomService = useRoomServiceRequests(user?.hotelSlug ?? undefined, loadRoomTasks && serviceEnabled);
   const dbHousekeepingRequests = useMemo(() => roomService.requests ?? [], [roomService.requests]);
 
   useEffect(() => {
@@ -268,7 +269,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       return 'Unassigned';
     };
     const dbHkItems: WorkItem[] =
-      activeProfile.deptKey === 'housekeeping'
+      activeProfile.deptKey === 'housekeeping' || activeProfile.deptKey === 'wellness'
         ? dbHousekeepingRequests
             .filter((req) => req.status !== 'CANCELLED')
             .filter(
@@ -281,14 +282,14 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
             .map((req) => ({
               id: req.id,
               title: req.title,
-              meta: `Room Service · Room ${req.roomNumber}`,
+              meta: `${activeProfile.deptKey === 'wellness' ? 'Spa & Wellness' : 'Room Service'} · Room ${req.roomNumber}`,
               status: mapHkStatus(req.status),
               chip: mapHkStatus(req.status),
               tone: req.status === 'COMPLETED' ? 'success' : req.status === 'ESCALATED' ? 'danger' : 'info',
               room: req.roomNumber,
               guest: true,
-              category: 'housekeeping',
-              department: 'Housekeeping',
+              category: activeProfile.deptKey === 'wellness' ? 'spa' : 'housekeeping',
+              department: activeProfile.deptKey === 'wellness' ? 'Spa & Wellness' : 'Housekeeping',
               description: req.description,
               ref: req.reference,
               assignee: req.assignee || undefined,

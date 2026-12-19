@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 
 @Repository
 public interface RoomRepository extends JpaRepository<Room, Long> {
@@ -21,6 +22,9 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     Optional<Room> findOneByHotelIdAndRoomNumber(Long hotelId, String roomNumber);
 
     Optional<Room> findByHotelIdAndRoomNumber(Long hotelId, String roomNumber);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    List<Room> findByDndTrueAndDndUntilLessThanEqual(Instant now);
 
     boolean existsByHotelAndRoomNumber(Hotel hotel, String roomNumber);
 

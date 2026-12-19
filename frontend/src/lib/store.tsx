@@ -7565,7 +7565,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           time: timestamp,
           read: false,
           targetTab: 'services',
-          targetSubtab: 'dnd',
         };
 
         const staffNotif: InAppNotification = {

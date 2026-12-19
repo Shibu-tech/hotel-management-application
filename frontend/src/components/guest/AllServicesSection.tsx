@@ -8,7 +8,6 @@ import {
   Flower2,
   MessageSquare,
   Bell,
-  MoonStar,
   HeartHandshake,
   PackageSearch,
   Search,
@@ -32,8 +31,6 @@ import { ComplaintsSection } from './ComplaintsSection';
 import { LostFoundSection } from './LostFoundSection';
 import { ToFrontDeskSubtab } from './ToFrontDeskSubtab';
 import { RemindersSubtab } from './RemindersSubtab';
-import { DndSubtab } from './DndSubtab';
-import { useGuestDndSync } from '@/components/guest/useGuestDndSync';
 import { BookServiceSubtab } from './BookServiceSubtab';
 import { HousekeepingCatalogueSection } from './HousekeepingCatalogueSection';
 import { MaintenanceTab } from './MaintenanceTab';
@@ -52,18 +49,16 @@ export function AllServicesSection({
 }: GuestTabProps) {
   const { state } = useDemo();
   const { isServiceEnabled } = useGuestPortalServices();
-  const dndEnabled = isServiceEnabled('DND');
-  const { isDndActive } = useGuestDndSync(room, undefined, { enabled: dndEnabled });
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState<'all' | 'room' | 'dining' | 'desk'>('all');
   const [activeSubView, setActiveSubView] = useState<GuestServicesSubtab | null>(
-    (initialSubtab as GuestServicesSubtab) && initialSubtab !== 'all' ? (initialSubtab as GuestServicesSubtab) : null,
+    initialSubtab && initialSubtab !== 'all' && initialSubtab !== 'dnd' ? (initialSubtab as GuestServicesSubtab) : null,
   );
 
   useEffect(() => {
     setActiveSubView(
-      initialSubtab && initialSubtab !== 'all' ? (initialSubtab as GuestServicesSubtab) : null
+      initialSubtab && initialSubtab !== 'all' && initialSubtab !== 'dnd' ? (initialSubtab as GuestServicesSubtab) : null
     );
   }, [initialSubtab]);
 
@@ -161,19 +156,6 @@ export function AllServicesSection({
       actionText: 'Schedule Reminder',
     },
     {
-      id: 'dnd' as const,
-      name: 'Do Not Disturb (DND)',
-      category: 'room',
-      categoryBadge: 'Suite Privacy',
-      icon: MoonStar,
-      color: isDndActive
-        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-        : 'bg-white/10 text-mist-300 border-white/10',
-      tagline: 'Communicate privacy preferences directly to all staff',
-      highlights: ['Instant activation/deactivation', 'Custom duration schedule', 'Special delivery notes', 'Front Desk live sync'],
-      actionText: isDndActive ? 'Manage DND (Active)' : 'Activate DND',
-    },
-    {
       id: 'lost_found' as const,
       name: 'Lost and Found',
       category: 'desk',
@@ -233,9 +215,6 @@ export function AllServicesSection({
         {activeSubView === 'reminders' && (
           <RemindersSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
         )}
-        {activeSubView === 'dnd' && (
-          <DndSubtab room={room} guestName={guestName} onNavigate={onNavigate} />
-        )}
         {activeSubView === 'maintenance' && (
           <MaintenanceTab
             room={room}
@@ -267,7 +246,7 @@ export function AllServicesSection({
   }
 
   return (
-    <div data-tour="tour-services-tab" className="space-y-6 sm:space-y-8 pb-12 max-w-7xl mx-auto w-full">
+    <div data-guest-section="services-tab" className="space-y-6 sm:space-y-8 pb-12 max-w-7xl mx-auto w-full">
       {/* Header & Search */}
       <div className="guest-card p-4 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -394,12 +373,6 @@ export function AllServicesSection({
 
                     {/* Card Footer with CTA */}
                     <div className="pt-3 border-t border-white/5 flex items-center justify-between gap-3">
-                      {svc.id === 'dnd' && isDndActive && (
-                        <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
-                          <MoonStar className="h-3.5 w-3.5 animate-pulse" />
-                          <span>Active</span>
-                        </span>
-                      )}
 
                       <button
                         type="button"

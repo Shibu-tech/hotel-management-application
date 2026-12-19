@@ -187,6 +187,7 @@ public class HotelStayService {
             room.setCleaningCategory(null);
             room.setCleanerAssigned(null);
             room.setDnd(false);
+            room.setDndUntil(null);
             room.setDndDuration(null);
             room.setDndInstructions(null);
         }
@@ -591,6 +592,7 @@ public class HotelStayService {
         room.setCleaningCategory(null);
         room.setCleanerAssigned(null);
         room.setDnd(false);
+        room.setDndUntil(null);
         room.setDndDuration(null);
         room.setDndInstructions(null);
         room.setGuestName(null);

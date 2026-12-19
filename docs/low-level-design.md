@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview `f7e6c13` incorporates main through `510875e` in the integration merge.
 
 ## Architecture and entry points
 
@@ -173,6 +173,8 @@ Migration V11 stores hotel-owned catalogue settings, the billing stay UUID, serv
 The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) adds `folio_posted` and posts previously unrecorded positive, non-cancelled charges once for matching occupied stays. It skips balances marked settled or house account. Review any manual adjustments to existing stays before rollout because the previous version displayed charges without increasing the stored balance.
 
 ## Browser state and operational workflows
+
+**Integration with main.** The GM policy editor and removal confirmation use the GM popup stack. [Role policies](../frontend/src/lib/rolePoliciesApi.ts) use hotel-scoped management routes and `GET /api/policies/me` for staff. [Guest DND](../frontend/src/components/guest/GuestDndQuickAction.tsx) uses `GET` and `POST /api/guest-auth/dnd` with an optional end time. The guest assistant requires `AI_ASSISTANT` and stays hidden on room service and cleaning screens. Housekeeping and Wellness load server tasks through the shared request hook, preserving the Housekeeping escalation flow and the Wellness department filter.
 
 **GM navigation.** [RoleDashboard](../frontend/src/components/staff/RoleDashboard.tsx) mounts [GmNavigation](../frontend/src/components/executive/GmNavigation.tsx) for the GM and executive viewer, keyed by hotel. Dashboard sections and popup layers share one history stack. A new section or popup adds an entry. Choosing a section from the mobile drawer replaces the drawer entry. Closing a popup unwinds its entry. The shared Rooms panel keeps its separate Front Desk history handler outside GM mode.
 

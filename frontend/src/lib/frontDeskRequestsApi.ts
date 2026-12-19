@@ -112,14 +112,34 @@ export type StaffFrontDeskActionType =
   | 'ESCALATE'
   | 'REPLY';
 
+export interface RoutingStaffDto {
+  id: number;
+  fullName: string;
+  employeeCode: string;
+  role: string;
+  departmentName: string;
+}
+
 export interface StaffFrontDeskActionPayload {
   action: StaffFrontDeskActionType;
   note?: string;
   routedTo?: string;
+  assigneeId?: number;
   assigneeName?: string;
   slaWindow?: string;
   routingInstructions?: string;
   replyText?: string;
+}
+
+export async function fetchRoutingStaff(
+  slug: string,
+  department: string,
+): Promise<RoutingStaffDto[]> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/front-desk-requests/routing-staff?department=${encodeURIComponent(department)}`,
+    { method: 'GET' },
+  );
+  return parseApiJson<RoutingStaffDto[]>(res);
 }
 
 // ------------------------------------------------------------------

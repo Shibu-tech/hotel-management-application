@@ -242,6 +242,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute(
                         "ALTER TABLE rooms ADD COLUMN IF NOT EXISTS early_check_in_fee NUMERIC(12, 2) NOT NULL DEFAULT 0");
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_duration VARCHAR(120)");
+                st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_until TIMESTAMP WITH TIME ZONE");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_rooms_dnd_until ON rooms (dnd_until) WHERE dnd = TRUE AND dnd_until IS NOT NULL");
                 st.execute("ALTER TABLE rooms ADD COLUMN IF NOT EXISTS dnd_instructions VARCHAR(1000)");
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS room_dnd_logs (
@@ -461,6 +463,27 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_stay_active ON maintenance_issues (hotel_id, room_number, stay_ref, active_for_guest)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_assignee ON maintenance_issues (hotel_id, assignee_id)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_ref ON maintenance_issues (hotel_id, issue_ref)");
+
+                // Hierarchical role policies (Super Admin -> GM, GM -> Front Desk / Supervisor / Fulfiller)
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS role_policies (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NULL,
+                            target_role VARCHAR(32) NOT NULL,
+                            department_name VARCHAR(100) NULL,
+                            title VARCHAR(200) NOT NULL,
+                            content_html TEXT NOT NULL,
+                            sort_order INT NOT NULL DEFAULT 0,
+                            published BOOLEAN NOT NULL DEFAULT TRUE,
+                            created_by_name VARCHAR(120),
+                            created_by_role VARCHAR(32),
+                            created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_role_policies_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_role_policies_hotel_role ON role_policies (hotel_id, target_role)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_role_policies_target_role ON role_policies (target_role)");
 
                 st.execute("""
                         UPDATE rooms r
