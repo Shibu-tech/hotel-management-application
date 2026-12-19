@@ -2,7 +2,7 @@ import { apiFetch, parseApiJson } from './authApi';
 
 export type ServiceKey =
   | 'EVENT_CELEBRATION'
-  | 'ROOM_CELEBRATION'
+  | 'ROOM_SERVICE'
   | 'DINING'
   | 'MAINTENANCE'
   | 'SPA'
@@ -14,7 +14,7 @@ export type ServiceKey =
 
 export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'EVENT_CELEBRATION',
-  'ROOM_CELEBRATION',
+  'ROOM_SERVICE',
   'DINING',
   'MAINTENANCE',
   'SPA',

@@ -291,7 +291,7 @@ function FulfillerAppContent() {
         ? isServiceEnabled('SPA')
         : activeDeptKey === 'fnb'
           ? isServiceEnabled('DINING') || isServiceEnabled('EVENT_CELEBRATION')
-          : isServiceEnabled('ROOM_CELEBRATION');
+          : isServiceEnabled('ROOM_SERVICE');
 
   useEffect(() => {
     if (!tasksServiceEnabled && activeTab === 'tasks') {

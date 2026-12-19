@@ -47,6 +47,7 @@ import {
   updateHotelStayContact,
   verifyHotelStayId,
 } from '@/lib/hotelStaysApi';
+import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import {
   READINESS_LABEL,
   addStay,
@@ -1564,11 +1565,23 @@ export function CheckoutDialog({
   const customRoomBalance = parseFloat(
     String((state.customRooms ?? []).find((cr) => cr.no === stay.room)?.folioBalance || '').replace(/[^0-9.]/g, ''),
   );
+  const [serviceCharges, setServiceCharges] = useState<RoomServiceCharge[]>([]);
+  useEffect(() => {
+    setServiceCharges([]);
+    if (!currentHotelSlug || stay.status !== 'in_house') return;
+    let active = true;
+    hotelRoomServiceFolio(currentHotelSlug, stay.room)
+      .then(charges => { if (active) setServiceCharges(charges); })
+      .catch(() => {}); // Retain the full inventory balance if the breakdown is unavailable.
+    return () => { active = false; };
+  }, [currentHotelSlug, stay.room, stay.status, customRoomBalance]);
+
   const lines = resolveStayFolioLines(
     state,
     stay.room,
     stay,
     Number.isFinite(customRoomBalance) ? customRoomBalance : undefined,
+    serviceCharges,
   );
   const totalCharges = lines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
   const paidFromLines = lines
@@ -1617,6 +1630,7 @@ export function CheckoutDialog({
         stay.room,
         stay,
         Number.isFinite(customRoomBalance) ? customRoomBalance : undefined,
+        serviceCharges,
       );
       const { result, nextBalanceLabel } = confirmFolioLinesPayment(
         s,

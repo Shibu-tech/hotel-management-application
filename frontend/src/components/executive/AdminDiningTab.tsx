@@ -1,5 +1,8 @@
 'use client';
 
+import { ConfirmRemoval } from './ConfirmRemoval';
+import { useGmPopup, dismissOutside } from './GmNavigation';
+
 import { useState, useMemo } from 'react';
 import {
   UtensilsCrossed,
@@ -50,8 +53,9 @@ export function AdminDiningTab() {
   const [selectedDietary, setSelectedDietary] = useState<string>('all');
 
   // Modal states
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [editingDish, setEditingDish] = useState<DiningMenuItem | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useGmPopup('isAddModalOpen', false);
+  const [deleting, setDeleting] = useGmPopup<DiningMenuItem | null>('dishDelete', null);
+  const [editingDish, setEditingDish] = useGmPopup<DiningMenuItem | null>('editingDish', null);
   const [newCatInput, setNewCatInput] = useState('');
 
   // Form states for Add / Edit
@@ -459,11 +463,7 @@ export function AdminDiningTab() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (confirm(`Remove "${dish.name}" from dining menu?`)) {
-                      deleteDiningMenuItem(dish.id);
-                    }
-                  }}
+                  onClick={() => setDeleting(dish)}
                   className="p-1 rounded-lg bg-white/5 hover:bg-rose-500/20 text-mist-400 hover:text-rose-400 transition-colors"
                   title="Delete dish"
                 >
@@ -475,9 +475,12 @@ export function AdminDiningTab() {
         ))}
       </div>
 
+      {deleting && <ConfirmRemoval name={deleting.name} onClose={() => setDeleting(null)}
+        onConfirm={() => deleteDiningMenuItem(deleting.id)} />}
+
       {/* 5. ADD / EDIT DISH MODAL */}
       {(isAddModalOpen || editingDish) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
+        <div onClick={dismissOutside(() => { setIsAddModalOpen(false); setEditingDish(null); })} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in">
           <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-white/15 bg-ink-900 p-6 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="text-base font-bold text-white flex items-center gap-2">

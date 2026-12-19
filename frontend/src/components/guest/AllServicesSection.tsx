@@ -96,8 +96,8 @@ export function AllServicesSection({
       categoryBadge: 'Housekeeping & Care',
       icon: Sparkles,
       color: 'bg-cyan-400/15 text-cyan-300 border-cyan-400/30',
-      tagline: 'Towels, bed linen, room refresh & luxury toiletries',
-      highlights: ['Extra towels & pillows', 'Turndown service', 'Hygiene refills', 'Full room refresh'],
+      tagline: 'Browse this hotel’s room services and cleaning options',
+      highlights: ['Current prices', 'Complimentary uses', 'Preferred time', 'Request tracking'],
       actionText: 'Request Room Service',
     },
     {

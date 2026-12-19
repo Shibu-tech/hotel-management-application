@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 function isTopBarSafetyAlert(notif: any): boolean {
   const cat = (notif.category || '').toLowerCase();
   const title = (notif.title || '').toLowerCase();
@@ -74,14 +76,19 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
   const router = useRouter();
   const { t } = useI18n();
   const { user, logout } = useAuth();
-  const { state, reset, setTheme, markNotificationRead, clearAllNotifications, gestureGuideOpen, setGestureGuideOpen, currentHotelName, currentHotelSlug } = useDemo();
-  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
-  const [policiesModalOpen, setPoliciesModalOpen] = useState(false);
   const [myPolicies, setMyPolicies] = useState<RolePolicyDto[]>([]);
-  const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
+  const demo = useDemo();
+  const { state, reset, setTheme, markNotificationRead, clearAllNotifications, currentHotelName, currentHotelSlug } = demo;
+  const gm = active === 'general_manager' || active === 'executive_viewer';
+  const [guideOpen, setGuideOpen] = useGmPopup('gestureGuideOpen', false);
+  const gestureGuideOpen = gm ? guideOpen : demo.gestureGuideOpen;
+  const setGestureGuideOpen = gm ? setGuideOpen : demo.setGestureGuideOpen;
+  const [logoutModalOpen, setLogoutModalOpen] = useGmPopup('logoutModalOpen', false);
+  const [policiesModalOpen, setPoliciesModalOpen] = useGmPopup('policiesModalOpen', false);
+  const [notifDropdownOpen, setNotifDropdownOpen] = useGmPopup('notifDropdownOpen', false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
-  const [profileCardOpen, setProfileCardOpen] = useState(false);
+  const [profileCardOpen, setProfileCardOpen] = useGmPopup('profileCardOpen', false);
   const profileRef = useRef<HTMLDivElement>(null);
 
   const isRole = active !== 'home' && active !== 'guest' && active !== 'site';
@@ -619,7 +626,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
 
       {/* Realistic Logout Confirmation Modal */}
       {logoutModalOpen && staff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+        <div onClick={gm ? dismissOutside(() => setLogoutModalOpen(false)) : undefined} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-md rounded-3xl border border-white/15 bg-ink-900 p-6 text-white shadow-2xl">
             <div className="flex items-start gap-4">
               <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-rose-400/30 bg-rose-500/10 text-rose-400">
@@ -632,7 +639,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                 </p>
                 <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-mist-300 space-y-1">
                   {staff.employeeId && <p><span className="text-mist-400">Employee ID:</span> {staff.employeeId}</p>}
-                  
+
                   <p className="text-[11px] text-mist-400 mt-1">Unsaved client-side inputs will be stored in your browser session.</p>
                 </div>
               </div>

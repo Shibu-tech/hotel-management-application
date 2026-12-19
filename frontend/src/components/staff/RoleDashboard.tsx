@@ -16,6 +16,7 @@ import { FrontDeskConsole } from '@/components/frontdesk/FrontDeskConsole';
 import { DispatcherSupervisorConsole } from '@/components/dispatcher-supervisor/DispatcherSupervisorConsole';
 import { DispatcherConsole } from '@/components/dispatcher/DispatcherConsole';
 import { FulfillerApp } from '@/components/staff/fulfiller/FulfillerApp';
+import { GmNavigation } from '@/components/executive/GmNavigation';
 import { ExecutiveConsole } from '@/components/executive/ExecutiveConsole';
 import { SupervisorConsole } from '@/components/supervisor/SupervisorConsole';
 import { SideWidgetView } from '@/components/staff/SideWidgets';
@@ -122,12 +123,14 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   // General Manager (replaces Executive Viewer / Approver) enterprise command center
   if (roleId === 'general_manager' || roleId === 'executive_viewer') {
     return (
-      <div style={accentVars(role)} className="min-h-screen">
-        <TopBar active={roleId} />
-        <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
-          <ExecutiveConsole />
-        </main>
-      </div>
+      <GmNavigation key={hotelSlug}>
+        <div style={accentVars(role)} className="min-h-screen">
+          <TopBar active={roleId} />
+          <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
+            <ExecutiveConsole />
+          </main>
+        </div>
+      </GmNavigation>
     );
   }
 

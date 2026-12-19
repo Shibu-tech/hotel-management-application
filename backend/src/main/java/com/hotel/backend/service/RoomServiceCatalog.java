@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 
@@ -99,13 +100,37 @@ public class RoomServiceCatalog {
     @Transactional(readOnly = true)
     public List<FolioLine> folio(String token) {
         GuestSessionResponse guest = guests.verifyGuestSession(token);
-        UUID stay = room(guest).getRoomServiceStayId();
+        return folioLines(guest.getHotelId(), room(guest).getRoomServiceStayId());
+    }
+
+    @Transactional(readOnly = true)
+    public List<FolioLine> staffFolio(String slug, String roomNumber, AuthenticatedUserPrincipal staff) {
+        if (staff == null || !staff.isActive() || staff.isMustChangePassword() || staff.getHotelId() == null
+                || !slug.equalsIgnoreCase(staff.getHotelSlug())
+                || (staff.getRole() != Role.FRONT_DESK && staff.getRole() != Role.GENERAL_MANAGER)) {
+            throw new AccessDeniedException("Only Front Desk and the GM can view room charges.");
+        }
+        return rooms.findByHotelIdAndRoomNumber(staff.getHotelId(), roomNumber)
+                .filter(Room::isOccupied)
+                .map(room -> folioLines(staff.getHotelId(), room.getRoomServiceStayId()))
+                .orElse(List.of());
+    }
+
+    static void adjustBalance(Room room, long deltaMinor) {
+        if (deltaMinor == 0) return;
+        BigDecimal balance = StayDurationHelper.parseMoney(room.getFolioBalance());
+        if (balance == null) balance = BigDecimal.ZERO;
+        BigDecimal updated = balance.add(BigDecimal.valueOf(deltaMinor, 2)).max(BigDecimal.ZERO);
+        room.setFolioBalance(StayDurationHelper.formatInr(updated));
+    }
+
+    private List<FolioLine> folioLines(Long hotel, UUID stay) {
         if (stay == null) return List.of();
         return db.sql("""
                 SELECT id, title, charge_minor, created_at FROM room_service_requests
                 WHERE hotel_id=:hotel AND billing_stay_id=:stay AND charge_minor>0 AND status<>'CANCELLED'
                 ORDER BY created_at DESC
-                """).param("hotel", guest.getHotelId()).param("stay", stay)
+                """).param("hotel", hotel).param("stay", stay)
                 .query((row, index) -> new FolioLine(row.getObject("id", UUID.class), row.getString("title"),
                         row.getInt("charge_minor"), row.getTimestamp("created_at").toInstant())).list();
     }

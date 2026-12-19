@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Includes the implemented room service workflow.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview 2eb65c8 integrates main through 75c7e06 in this update.
 
 ## Platform administration and staff accounts
 
@@ -44,12 +44,13 @@ Code references. frontend/src/components/hotel/{HotelWebsite,RoomExplorer,Bookin
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
 | QR access and session | API-backed | Scan a property QR and sign in with the email or phone recorded at Front Desk. See the assigned room and stay context. Log out or express check out. Checkout, room moves and hotel suspension end access tied to the prior room session. |
-| Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options, a guided tour and responsive navigation support discovery. |
+| Guest scan and maintenance | Hybrid | Retry a failed hotel lookup, describe a maintenance issue, choose priority, attach a photo, select a visit time and specify whether staff may enter. Track tickets alongside room service in My Activity. |
+| Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options and responsive navigation support discovery. |
 | In-room and hotel services | Browser-local | Submit maintenance issues and use concierge or front-desk request forms. Select scheduling details where available. |
 | Room service catalogue and tracking | API-backed | Request amenities and cleaning, choose a service schedule, see the reference and live status, and cancel while the request is queued. The guest’s home pending timeline and My Activity reflect subsequent actions. |
 | Dining, spa and events | Browser-local | Browse menus and allergen information, create dining orders, submit custom dish requests and respond to quote or clarification messages. Browse or request spa/concierge services and events or celebrations. |
-| Stay controls and communication | Browser-local | Manage DND and room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. Use the help assistant's predefined guidance and in-app navigation. |
-| Folio, complaints and claims | Browser-local | View itemized folio, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
+| Stay controls and communication | Hybrid | Set or clear timed Do Not Disturb from the guest header when enabled, manage room preferences, message Front Desk, use reminders such as wake-up requests and view activity, status and notifications. The help assistant follows the hotel service setting and stays hidden while ordering room service or cleaning. |
+| Folio, complaints and claims | Hybrid | View the server-backed stay balance and itemized room service charges, dispute charges, submit complaints, file refund or compensation requests and reply to follow-up. Track resulting status in the portal. Browse or claim lost property. |
 
 Guest sign-in is passwordless contact matching. The booking, service and claims records displayed by the portal can depend on browser-local data. The help assistant falls back to bundled content when help API requests fail. The reviewed tree contains the UI and content for this fallback.
 
@@ -67,20 +68,34 @@ Code references. frontend/src/components/shared/GuestPortalPreview.tsx, componen
 | Fulfiller availability | Browser-local | Manage duty/break requests from the navbar duty status control, submit emergency shift-change requests in Profile, view work and performance, and use role-specific notifications, policy, and profile views. Navbar displays a building icon, dynamic hotel and authenticated employee identity, real-time duty/shift status badge (On Duty, Off Duty, On Break, Pending Duty Request, and shift states), inline department/location context, Sign Out, and a Settings popup card containing task chime sound, scoped English/Hindi/Odia language switcher, and theme controls. |
 | Operational visibility | Browser-local | Local work history, shared task references, notifications/chimes, performance and SLA summaries, queue filters and audit views. |
 
-Room service goes to the Housekeeping fulfiller queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. These cross-role workflows share the state of the current browser profile.
+**Room service blockers.** In My Tasks, choose **Blocker**, select a reason or enter up to 500 characters under **Others**, then press **Confirm Blocker**. The fulfiller sees the request reference after the server saves it. A blank custom reason or failed submission leaves the form open. These requests support text reasons only. The guest sees the status without staff notes.
+
+In **Escalations → For Me**, the Housekeeping supervisor can search by reference, room, service, assignee or note. Room service appears under All Priorities and Normal. **Acknowledge escalation** keeps the request counted while the supervisor reviews it. **Return to the queue** makes it claimable again after instructions are entered. **Resolve request** records the resolution and completes the request. Both outcomes clear the active escalation. [Pages 11–12 of the visual guide](Room-Services-Visual-Guide.pdf#page=11) show the browser checks for an archived blanket service and an active cleaning service.
+
+Room service goes to the hotel’s server-backed Housekeeping queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. Browser-local workflows share the state of the current browser profile.
 
 Code references. frontend/src/components/dispatcher-supervisor, components/dispatcher, components/supervisor, components/staff/fulfiller and lib/{store,department-insights,policies}.
 
 ## GM room services catalogue and guest billing
 
-The General Manager can add, edit, activate, deactivate, and remove Room Services and Room Cleaning Services for their own hotel, including custom descriptions, specs and photos. Properties begin with an empty catalogue until their GM adds and activates items.
+**General Manager** — Open **Room Services & Cleaning** when the hotel has Room Service enabled. Add or edit an amenity or cleaning service in the same dialog. Enter a name, description and specifications, attach up to four photos, and choose a pricing rule. The visibility switch hides an item immediately from new orders. Removing a service requires confirmation and preserves order history. Each hotel starts with its own empty catalogue.
 
-Guests see the active items and their current complimentary allowance or exact price. The backend supports unlimited complimentary service, a daily or per-stay quota with paid requests after the limit, and paid service from the first request. Paid requests post their configured price to the guest folio. The guest portal continues to track fulfillment and escalation for those requests.
+| Pricing rule | What the guest sees |
+| --- | --- |
+| Completely free | Every request is complimentary. |
+| Free allowance, then paid | The remaining free uses for this stay or day and the price after the allowance. Daily allowances reset at midnight in India. |
+| Paid from first request | The exact price in INR before confirmation. |
+
+**Guest Portal** — Browse active items, scroll through photos, choose a preferred time and confirm the quoted price. A changed price requires a new confirmation. Guests can track requests through fulfillment and escalation. Cancelling a queued request restores the use and removes any corresponding charge.
+
+**Folio** — Paid requests increase the stored room balance once. Guest Profile and the Front Desk room folio show the itemized charges. A room change carries completed charges and usage forward and cancels unfinished work. Card processing and external PMS settlement remain simulated.
 
 ## General manager operations and delivery limits
 
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
+| Dashboard navigation | Browser-local | Click or tap outside a GM popup, or press Escape, to dismiss it. Inside clicks keep it open. Back closes the top popup before leaving the section. Forward reopens a popup hidden with Back. Use browser controls, Alt+Left/Right, Command+[ or Command+], or inward swipes from the left/right screen edges. |
+| Staff policies | API-backed | Manage hotel policies by staff role and department. Staff can read published policies from their profile. The GM editor and removal confirmation support outside dismissal and history navigation. |
 | Property overview | Hybrid | Landing views for property activity and performance, plus QR, staff roster, shared room management, and dual-mode Spa service pricing (Case 1 Uniform vs. Case 2 Room-Type-Specific custom pricing synced live to the Guest Portal). The latter property administration surfaces call the backend. |
 | VIP and incident oversight | Browser-local | View VIP stays and front-desk operations, review elevated tasks and incidents, add comments or directives and track their status. |
 | Dining and workflow setup | Browser-local | Add or edit dining menu items and categories, toggle availability, configure workflow rules and view dual-SLA settings. |
@@ -89,8 +104,12 @@ Guests see the active items and their current complimentary allowance or exact p
 | Management reporting | Browser-local | Operational summaries, performance and report views, audit trail, settings and profile. Simulated connector status supports demonstration flows. |
 | Localization and presentation | Browser-local | Language selector, bundled English, Hindi and Odia dictionaries, additional translation options, theme controls, responsive views and gesture help. |
 
+**Popup behavior.** The controls cover room services, rooms and nested tasks, staff accounts, VIP guests, dining, spa, guest themes, reports, department and incident details, header menus, sign-out and the mobile drawer. Dismissing a confirmation does not perform its action. A room service form waits for uploads or saves to finish. Forward cannot recover explicitly cancelled forms or temporary credentials. Refreshing the dashboard ends popup history.
+
 ### Integration boundaries
 
-Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, local audit records and itemized guest folios persist in browser storage. Room service workflow records and history use the backend. The server posts catalogue prices to the current stay’s guest folio. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
+**Mobile notification check.** At a 390-pixel viewport a rapid second bell click sometimes left the panel open. A subsequent click or tapping the backdrop closed it.
+
+Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, and local audit records persist in browser storage. Room service workflow records and history use the backend. The server posts catalogue prices to the current stay’s guest folio. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
 
 Code references. frontend/src/components/executive, components/shared/{LanguageSelector,GoogleTranslate,GestureGuideModal}.tsx and lib/{store,financialClaims,emergencyBroadcast,i18n}. Code review establishes these behaviors. The frontend auth/account suite passed 30 checks using source assertions and mocked requests.

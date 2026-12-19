@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { useAuth } from '@/lib/authContext';
 import {
   actOnRoomService,
   listRoomService,
@@ -44,6 +43,7 @@ function RequestCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const noteId = useId();
+  const blocker = request.history.filter(event => event.status === 'ESCALATED').at(-1)?.note;
   const currentAction = selected && request.availableActions.includes(selected) ? selected : null;
 
   async function apply(action: RoomServiceAction) {
@@ -72,6 +72,7 @@ function RequestCard({
           {roomServiceStatusLabels[request.status]}
         </span>
       </div>
+      {blocker && <p className="break-words text-sm"><strong>Blocker</strong> {blocker}</p>}
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">Request details and history</summary>
         <p className="my-2 whitespace-pre-wrap break-words opacity-85">{request.description}</p>
@@ -87,7 +88,8 @@ function RequestCard({
         </ol>
       </details>
       <div className="flex flex-wrap gap-2">
-        {request.availableActions.map((action) => (
+        {/* Assignment requires a staff picker on the Task tab. */}
+        {request.availableActions.filter(action => action !== 'ASSIGN').map((action) => (
           <button
             key={action}
             type="button"
@@ -198,8 +200,8 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
     };
   }, [enabled, hotelSlug, stayRef]);
 
-  async function submit(request: RoomServiceRequest, action: RoomServiceAction, note: string) {
-    const updated = await actOnRoomService(request, action, note, hotelSlug);
+  async function submit(request: RoomServiceRequest, action: RoomServiceAction, note: string, assigneeId?: number) {
+    const updated = await actOnRoomService(request, action, note, hotelSlug, assigneeId);
     setRequests((previous) => previous?.map((item) =>
       item.id === updated.id && item.version <= updated.version ? updated : item) ?? [updated]);
   }
@@ -211,35 +213,12 @@ export function isActiveRoomService(request: RoomServiceRequest) {
   return request.status !== 'COMPLETED' && request.status !== 'CANCELLED';
 }
 
-export function StaffRoomServiceRequests({ escalationsOnly = false }: { escalationsOnly?: boolean }) {
-  const { user } = useAuth();
-  const hotelSlug = user?.hotelSlug ?? undefined;
-  const workflow = useRoomServiceRequests(hotelSlug, Boolean(hotelSlug));
-  return hotelSlug ? <RoomServiceRequestList workflow={workflow} escalationsOnly={escalationsOnly} /> : null;
-}
-
-export function RoomServiceRequestList({
-  workflow, escalationsOnly = false, activeOnly = false,
-}: {
-  workflow: ReturnType<typeof useRoomServiceRequests>;
-  escalationsOnly?: boolean;
-  activeOnly?: boolean;
-}) {
-  const { requests, error, submit } = workflow;
-  const headingId = useId();
-  const visible = requests?.filter((request) =>
-    (!escalationsOnly || request.history.some((entry) => entry.status === 'ESCALATED'))
-    && (!activeOnly || isActiveRoomService(request)));
-
+export function RoomServiceEscalations({ requests, submit }: Pick<ReturnType<typeof useRoomServiceRequests>, 'requests' | 'submit'>) {
+  if (!requests?.length) return null;
   return (
-    <section aria-labelledby={headingId} className="space-y-3 rounded-2xl border border-current/15 p-4">
-      <h2 id={headingId} className="text-base font-semibold">
-        {escalationsOnly ? 'Room service escalations' : 'Room service requests'}
-      </h2>
-      {error && <p role="alert" className="text-sm">{error}</p>}
-      {!visible && !error && <p className="text-sm opacity-80">Loading requests…</p>}
-      {visible?.length === 0 && <p className="text-sm opacity-80">No requests to show.</p>}
-      {visible?.map((request) => <RequestCard key={request.id} request={request} submit={submit} />)}
+    <section aria-label="Room service escalations" className="space-y-3">
+      <h2 className="font-semibold">Room service escalations</h2>
+      {requests.map(request => <RequestCard key={request.id} request={request} submit={submit} />)}
     </section>
   );
 }

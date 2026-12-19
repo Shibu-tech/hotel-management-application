@@ -60,6 +60,12 @@ public class RoomServiceController {
         return catalog.guestOffers(token);
     }
 
+    @GetMapping("/hotels/{slug}/rooms/{roomNumber}/room-service-folio")
+    public List<RoomServiceCatalog.FolioLine> staffFolio(@PathVariable String slug, @PathVariable String roomNumber,
+                                                       @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
+        return catalog.staffFolio(slug, roomNumber, staff);
+    }
+
     @GetMapping("/guest-auth/room-service/folio")
     public List<RoomServiceCatalog.FolioLine> guestFolio(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
         return catalog.folio(token);

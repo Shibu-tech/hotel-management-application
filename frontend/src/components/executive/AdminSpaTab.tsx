@@ -1,5 +1,8 @@
 'use client';
 
+import { ConfirmRemoval } from './ConfirmRemoval';
+import { useGmPopup, dismissOutside } from './GmNavigation';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -71,7 +74,8 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
   const [previewRoomType, setPreviewRoomType] = useState<string>('');
 
   // Modal Form State
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useGmPopup('modalOpen', false, saving);
+  const [deleting, setDeleting] = useGmPopup<SpaServiceRecord | null>('spaServiceDelete', null);
   const [editingService, setEditingService] = useState<SpaServiceRecord | null>(null);
   const [formName, setFormName] = useState('');
   const [formCategory, setFormCategory] = useState(PRESET_CATEGORIES[0]);
@@ -330,9 +334,6 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
   async function handleDeleteService(svc: SpaServiceRecord) {
     if (isReadOnly || saving) return;
-    if (typeof window !== 'undefined' && !window.confirm(`Remove "${svc.name}" from the Spa catalog?`)) {
-      return;
-    }
     setSaving(true);
     setError(null);
     try {
@@ -776,7 +777,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                       <button
                         type="button"
                         disabled={saving}
-                        onClick={() => void handleDeleteService(svc)}
+                        onClick={() => setDeleting(svc)}
                         title="Delete Spa Service"
                         className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition cursor-pointer"
                       >
@@ -791,9 +792,12 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
         </div>
       )}
 
+      {deleting && <ConfirmRemoval name={deleting.name} onClose={() => setDeleting(null)}
+        onConfirm={() => void handleDeleteService(deleting)} />}
+
       {/* Create / Configure Pricing Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+        <div onClick={dismissOutside(() => !saving && setModalOpen(false))} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-900 p-5 sm:p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-3">
               <div>
@@ -807,7 +811,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
               </div>
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                disabled={saving} onClick={() => setModalOpen(false)}
                 className="p-1.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-mist-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -1079,7 +1083,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 dark:border-white/10 pt-4">
                 <button
                   type="button"
-                  onClick={() => setModalOpen(false)}
+                  disabled={saving} onClick={() => setModalOpen(false)}
                   className="rounded-xl border border-slate-200 dark:border-white/10 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
                 >
                   Cancel

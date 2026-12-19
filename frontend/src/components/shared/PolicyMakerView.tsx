@@ -1,5 +1,6 @@
 'use client';
 
+import { dismissOutside, useGmPopup } from '../executive/GmNavigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
@@ -64,7 +65,7 @@ export function PolicyMakerView({
   const [gmDeptFilter, setGmDeptFilter] = useState<string>('all');
 
   // Editor state
-  const [editorOpen, setEditorOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useGmPopup('policyEditor', false, saving);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [contentHtml, setContentHtml] = useState('');
@@ -74,7 +75,7 @@ export function PolicyMakerView({
   const [targetDept, setTargetDept] = useState<string>('all');
   const [previewMode, setPreviewMode] = useState(false);
 
-  const [pendingDelete, setPendingDelete] = useState<RolePolicyDto | null>(null);
+  const [pendingDelete, setPendingDelete] = useGmPopup<RolePolicyDto | null>('policyDelete', null, saving);
   const [hotelStaff, setHotelStaff] = useState<EmployeeRecord[]>([]);
 
   useEffect(() => {
@@ -513,7 +514,7 @@ export function PolicyMakerView({
 
       {/* Editor Modal */}
       {editorOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+        <div onClick={dismissOutside(() => !saving && setEditorOpen(false))} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
           <div
             className={cn(
               'w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
@@ -685,7 +686,7 @@ export function PolicyMakerView({
 
       {/* Delete Confirmation Modal */}
       {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div onClick={dismissOutside(() => !saving && setPendingDelete(null))} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
           <div className={cn('w-full max-w-sm rounded-2xl border p-5 space-y-3', isLight ? 'border-slate-200 bg-white text-slate-900' : 'border-white/15 bg-ink-900 text-white')}>
             <h4 className="text-sm font-bold">Delete &ldquo;{pendingDelete.title}&rdquo;?</h4>
             <p className={cn('text-xs', isLight ? 'text-slate-500' : 'text-mist-400')}>

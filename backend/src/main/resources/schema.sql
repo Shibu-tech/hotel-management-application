@@ -641,3 +641,4 @@ CREATE INDEX IF NOT EXISTS idx_maint_issues_hotel_room ON maintenance_issues (ho
 CREATE INDEX IF NOT EXISTS idx_maint_issues_stay_active ON maintenance_issues (hotel_id, room_number, stay_ref, active_for_guest);
 CREATE INDEX IF NOT EXISTS idx_maint_issues_assignee ON maintenance_issues (hotel_id, assignee_id);
 CREATE INDEX IF NOT EXISTS idx_maint_issues_ref ON maintenance_issues (hotel_id, issue_ref);
+ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS folio_posted BOOLEAN NOT NULL DEFAULT FALSE;

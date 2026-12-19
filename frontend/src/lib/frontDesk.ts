@@ -1,3 +1,4 @@
+import type { RoomServiceCharge } from './roomServiceApi';
 import { nextOperationalReference } from './operational-references.ts';
 /**
  * Front Desk workflow logic (FRONTEND ONLY).
@@ -324,11 +325,27 @@ export function resolveStayFolioLines(
   roomNo: string,
   stay?: StayRecord,
   fallbackNumericBalance?: number,
+  charges: RoomServiceCharge[] = [],
 ): FolioLine[] {
   if (stay?.status === 'checked_out' && stay.folioHistory && stay.folioHistory.length > 0) {
     return stay.folioHistory;
   }
   const storeLines = s.folios?.[roomNo] ?? [];
+  // Inventory initially represents the full backend balance as a tariff.
+  // Split only new service lines, preserving the balance and any recorded payments.
+  const tariff = storeLines.find(line => line.id === `be-folio-${roomNo}` && !line.paid);
+  if (tariff && charges.length) {
+    const existing = new Set(storeLines.map(line => line.id));
+    const extra = charges.filter(charge => !existing.has(`catalog-${charge.id}`));
+    const remaining = round(tariff.amount - extra.reduce((sum, c) => sum + c.amountMinor, 0) / 100);
+    if (remaining >= 0 && extra.length) {
+      return [
+        ...storeLines.filter(line => line !== tariff),
+        ...(remaining ? [{ ...tariff, amount: remaining }] : []),
+        ...extra.map(c => ({ id: `catalog-${c.id}`, label: c.title, amount: c.amountMinor / 100, date: c.date })),
+      ];
+    }
+  }
   if (storeLines.length > 0) return storeLines;
   const arrivalCharges: FolioLine[] = (stay?.charges ?? []).map((c, idx) => ({
     id: `stay-charge-${stay?.id ?? roomNo}-${idx}`,
