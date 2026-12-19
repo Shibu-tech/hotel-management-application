@@ -26,6 +26,7 @@ export default function HotelGuestScanPage() {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [hotel, setHotel] = useState<LockedHotelInfo | null>(null);
   const [roomNumber, setRoomNumber] = useState('');
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     if (!rawHotelId) return;
@@ -49,27 +50,80 @@ export default function HotelGuestScanPage() {
       try {
         const scannedRoom = new URLSearchParams(window.location.search).get('room')?.trim() || '';
         if (isMounted) setRoomNumber(scannedRoom);
-        const res = await fetch(`${getApiBaseUrl()}/hotels/${parsedId}/public`, {
-          headers: { Accept: 'application/json' },
-        });
 
-        if (res.status === 404) {
-          if (isMounted) {
-            setErrorType('not_found');
-            setErrorMessage(`Hotel ID #${parsedId} was not found in our directory. Please confirm the QR code with hotel staff.`);
+        // Read short-lived cache to avoid hammering /public on rapid reloads/redirects (prevents HTTP 429)
+        const cacheKey = `guest_hotel_public:${parsedId}`;
+        let data: LockedHotelInfo | null = null;
+        try {
+          const cachedRaw = window.sessionStorage.getItem(cacheKey);
+          if (cachedRaw) {
+            const cached = JSON.parse(cachedRaw) as { at: number; hotel: LockedHotelInfo };
+            if (cached?.hotel && Date.now() - cached.at < 5 * 60 * 1000 && retryCount === 0) {
+              data = cached.hotel;
+            }
           }
-          return;
+        } catch {
+          // ignore storage errors
         }
 
-        if (!res.ok) {
-          if (isMounted) {
-            setErrorType('network');
-            setErrorMessage(`Unable to verify hotel property (Server responded with HTTP ${res.status}).`);
+        if (!data) {
+          let res: Response | null = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            res = await fetch(`${getApiBaseUrl()}/hotels/${parsedId}/public`, {
+              headers: { Accept: 'application/json' },
+            });
+            if (res.status !== 429 && res.status !== 502 && res.status !== 503) {
+              break;
+            }
+            if (attempt < 2) {
+              const retryAfterHeader = Number(res.headers.get('Retry-After'));
+              const delayMs =
+                Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+                  ? Math.min(retryAfterHeader * 1000, 4000)
+                  : (attempt + 1) * 1200;
+              await new Promise((resolve) => window.setTimeout(resolve, delayMs));
+            }
           }
-          return;
-        }
 
-        const data: LockedHotelInfo = await res.json();
+          if (!res) {
+            if (isMounted) {
+              setErrorType('network');
+              setErrorMessage('Could not connect to the hotel verification service. Please try again.');
+            }
+            return;
+          }
+
+          if (res.status === 404) {
+            if (isMounted) {
+              setErrorType('not_found');
+              setErrorMessage(`Hotel ID #${parsedId} was not found in our directory. Please confirm the QR code with hotel staff.`);
+            }
+            return;
+          }
+
+          if (res.status === 429) {
+            if (isMounted) {
+              setErrorType('network');
+              setErrorMessage('Too many requests right now. Please wait a few seconds and tap Retry to open the Guest Portal Login.');
+            }
+            return;
+          }
+
+          if (!res.ok) {
+            if (isMounted) {
+              setErrorType('network');
+              setErrorMessage(`Unable to verify hotel property (Server responded with HTTP ${res.status}).`);
+            }
+            return;
+          }
+
+          data = (await res.json()) as LockedHotelInfo;
+          try {
+            window.sessionStorage.setItem(cacheKey, JSON.stringify({ at: Date.now(), hotel: data }));
+          } catch {
+            // ignore storage errors
+          }
+        }
 
         if (isMounted) {
           // 3. Check if hotel is active
@@ -111,7 +165,7 @@ export default function HotelGuestScanPage() {
     return () => {
       isMounted = false;
     };
-  }, [rawHotelId, router]);
+  }, [rawHotelId, router, retryCount]);
 
   // Loading Screen
   if (loading) {
@@ -180,13 +234,14 @@ export default function HotelGuestScanPage() {
           )}
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <Link
-              href="/login"
+            <button
+              type="button"
+              onClick={() => setRetryCount((c) => c + 1)}
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl font-medium text-xs sm:text-sm bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 hover:from-amber-400 hover:to-amber-500 transition-all cursor-pointer shadow-md shadow-amber-900/20"
             >
-              <Building2 className="w-4 h-4" />
-              <span>General Portal Login</span>
-            </Link>
+              <RefreshCw className="w-4 h-4" />
+              <span>Retry Guest Portal Login</span>
+            </button>
 
             <Link
               href="/"
