@@ -79,10 +79,12 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
     releaseLostFoundClaim,
     deleteLostFoundItem,
     updateGuestLostReportStatus,
+    deleteGuestLostReport,
   } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [activeTab, setActiveTab] = useState<'claims' | 'reports' | 'all_items'>('claims');
   const [claimView, setClaimView] = useState<'action' | 'done' | 'all'>('action');
+  const [reportView, setReportView] = useState<'active' | 'history'>('active');
   const [itemView, setItemView] = useState<'all' | 'active' | 'completed'>('all');
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -93,6 +95,8 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
   const [reportNoteDrafts, setReportNoteDrafts] = useState<Record<string, string>>({});
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [statusPickerReportId, setStatusPickerReportId] = useState<string | null>(null);
+  const [pendingDeleteReport, setPendingDeleteReport] = useState<GuestLostItemRecord | null>(null);
+  const [deletingReport, setDeletingReport] = useState(false);
 
   useEffect(() => {
     setLocalClaims(isDemoHotel ? INITIAL_CLAIMS : []);
@@ -175,9 +179,16 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
     if (claimView === 'done') return c.status === 'released';
     return true;
   });
-  const openReportsCount = lostReports.filter(
-    (r) => r.status !== 'Returned to Guest' && r.status !== 'Closed' && r.status !== 'Not Found',
-  ).length;
+  const isHistoryReport = (rep: GuestLostItemRecord) =>
+    rep.status === 'Item Found' ||
+    rep.status === 'Verification Pending' ||
+    rep.status === 'Returned to Guest' ||
+    rep.status === 'Not Found' ||
+    rep.status === 'Closed';
+  const activeReports = lostReports.filter((r) => !isHistoryReport(r));
+  const historyReports = lostReports.filter((r) => isHistoryReport(r));
+  const visibleReports = reportView === 'active' ? activeReports : historyReports;
+  const openReportsCount = activeReports.length;
 
   const getStatusBadgeTone = (st: 'Claimed' | 'Unclaimed') => {
     return st === 'Claimed' ? 'success' : 'info';
@@ -281,8 +292,6 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
           </div>
 
           <Panel
-            title="Guest Claim Inquiries"
-            hint="Approve guest item claims after verifying ownership details"
             icon={UserCheck}
           >
             <div className="space-y-3">
@@ -349,16 +358,44 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       {/* Sub-tab 1b: Guest Missing Item Reports */}
       {activeTab === 'reports' && (
         <Panel
-          title="Missing Reports"
           icon={HelpCircle}
         >
-          {lostReports.length === 0 ? (
+          <div className="mb-3">
+            <div
+              role="group"
+              aria-label="Filter missing reports by status"
+              className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+            >
+              {(
+                [
+                  { id: 'active', label: 'Active', count: activeReports.length },
+                  { id: 'history', label: 'History', count: historyReports.length },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={reportView === tab.id}
+                  onClick={() => setReportView(tab.id)}
+                  className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                    reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {visibleReports.length === 0 ? (
             <p className="py-8 text-center text-xs text-mist-400">
-              No missing item reports submitted yet.
+              {reportView === 'active'
+                ? 'No active missing item reports.'
+                : 'No resolved missing item reports in history.'}
             </p>
           ) : (
             <div className="space-y-2.5">
-              {lostReports.map((rep) => {
+              {visibleReports.map((rep) => {
                 const draftNote = reportNoteDrafts[rep.id] ?? rep.staffNotes ?? '';
                 const isExpanded = expandedReportId === rep.id;
                 const isFound =
@@ -438,6 +475,18 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
                             title="Click to mark Found or Not Found"
                           >
                             {sideButtonLabel}
+                          </button>
+                        )}
+
+                        {reportView === 'history' && (
+                          <button
+                            type="button"
+                            aria-label={`Delete missing report ${rep.itemName}`}
+                            onClick={() => setPendingDeleteReport(rep)}
+                            className="p-1 text-mist-400 hover:text-rose-400 rounded-lg hover:bg-white/5 transition cursor-pointer"
+                            title="Permanently delete missing report"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </div>
@@ -648,6 +697,68 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
             onPublished={() => setIsPublishModalOpen(false)}
           />
         </Modal>
+      )}
+
+      {/* Centered Confirmation Modal for Permanent Missing Report Deletion */}
+      {pendingDeleteReport && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-missing-report-title"
+          onClick={() => {
+            if (!deletingReport) setPendingDeleteReport(null);
+          }}
+        >
+          <div
+            className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs text-slate-900 shadow-2xl dark:border-white/10 dark:bg-[#0b1222] dark:text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 id="delete-missing-report-title" className="text-sm font-bold text-slate-900 dark:text-white">
+                Delete Missing Report?
+              </h3>
+              <p className="leading-relaxed text-slate-600 dark:text-mist-300">
+                Are you sure you want to permanently delete this missing report?
+              </p>
+              <p className="text-[11px] font-medium text-slate-500 dark:text-mist-400">
+                {pendingDeleteReport.itemName} · Room {pendingDeleteReport.room}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button
+                size="sm"
+                variant="subtle"
+                disabled={deletingReport}
+                onClick={() => setPendingDeleteReport(null)}
+              >
+                Cancel
+              </Button>
+              <button
+                type="button"
+                disabled={deletingReport}
+                onClick={async () => {
+                  setDeletingReport(true);
+                  try {
+                    await deleteGuestLostReport(pendingDeleteReport.id);
+                    if (expandedReportId === pendingDeleteReport.id) {
+                      setExpandedReportId(null);
+                    }
+                    setPendingDeleteReport(null);
+                  } catch {
+                    // notification handled by store
+                  } finally {
+                    setDeletingReport(false);
+                  }
+                }}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer disabled:opacity-60"
+              >
+                {deletingReport ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

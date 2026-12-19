@@ -317,6 +317,14 @@ public class LostFoundService {
         return GuestLostReportDto.fromEntity(reportRepository.save(report));
     }
 
+    @Transactional
+    public void deleteReportForHotel(String slug, Long reportId) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+        GuestLostReport report = reportRepository.findByIdAndHotel(reportId, hotel)
+                .orElseThrow(() -> new ResourceNotFoundException("Lost report not found with id: " + reportId));
+        reportRepository.delete(report);
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------

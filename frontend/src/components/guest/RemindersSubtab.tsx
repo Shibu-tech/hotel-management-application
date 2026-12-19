@@ -1,30 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bell,
-  Calendar,
   CheckCircle2,
   Clock,
   Plus,
-  Sparkles,
   Trash2,
-  User,
   Car,
   PhoneCall,
   LogOut,
   Briefcase,
-  AlertCircle,
   X,
-  type LucideIcon,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
 import { cn } from '@/lib/utils';
 import { GuestEmptyState, GuestPill, GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import type { GuestReminder } from '@/types/demo';
-import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
+import { fetchGuestSession } from '@/lib/guestAuthApi';
 
 const QUICK_PRESETS = [
   {
@@ -57,6 +51,52 @@ const QUICK_PRESETS = [
   },
 ];
 
+function toDateInputValue(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function toTimeInputValue(date: Date): string {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function parseCheckoutBound(raw?: string | null): { dateStr: string; timeStr: string } | null {
+  if (!raw) return null;
+  const value = raw.trim();
+  const iso = value.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+  if (iso) return { dateStr: iso[1], timeStr: iso[2] ?? '11:00' };
+  const dateWithTime = value.match(/(?:\w{3}\s+)?(\d{1,2}\s+[A-Za-z]{3}(?:\s+\d{4})?|[A-Za-z]{3}\s+\d{1,2},?\s*\d{0,4})(?:\s*[·,]\s*(\d{1,2}:\d{2}))?/);
+  let parsed = new Date(dateWithTime?.[1] ?? value);
+  if (Number.isNaN(parsed.getTime()) && dateWithTime) {
+    const dayMonth = dateWithTime[1].match(/^(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{4}))?$/);
+    if (dayMonth) {
+      const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+      const now = new Date();
+      parsed = new Date(Number(dayMonth[3] ?? now.getFullYear()), months[dayMonth[2].toLowerCase()], Number(dayMonth[1]));
+      if (!dayMonth[3] && parsed < new Date(now.getFullYear(), now.getMonth() - 6, now.getDate())) parsed.setFullYear(parsed.getFullYear() + 1);
+    }
+  }
+  if (Number.isNaN(parsed.getTime())) return null;
+  return {
+    dateStr: toDateInputValue(parsed),
+    timeStr: dateWithTime?.[2] ?? (/:\d{2}/.test(value) ? toTimeInputValue(parsed) : '11:00'),
+  };
+}
+
+function formatReminderDate(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatReminderTime(time: string): string {
+  const [hour, minute] = time.split(':').map(Number);
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatReminderDateTime(value: string): string {
+  const match = value.match(/^(\d{4}-\d{2}-\d{2}),\s*(\d{2}:\d{2})$/);
+  return match ? `${formatReminderDate(match[1])}, ${formatReminderTime(match[2])}` : value;
+}
+
 export function RemindersSubtab({ room, guestName }: GuestTabProps) {
   const { state, createGuestReminder, updateGuestReminderStatus, deleteGuestReminder } = useDemo();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -67,11 +107,54 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
   const [customDesc, setCustomDesc] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [dueDateTime, setDueDateTime] = useState('Tomorrow, 07:00 AM');
-  const [dayPinnedByUser, setDayPinnedByUser] = useState(false);
+  const [dueDate, setDueDate] = useState(() => toDateInputValue(new Date()));
+  const [dueTime, setDueTime] = useState(() => toTimeInputValue(new Date(Date.now() + 30 * 60 * 1000)));
+  const [checkoutRaw, setCheckoutRaw] = useState<string | null>(null);
+  const [checkoutLoaded, setCheckoutLoaded] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [clock, setClock] = useState(() => new Date());
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [priority, setPriority] = useState<GuestReminder['priority']>('normal');
   const [successToast, setSuccessToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchGuestSession().then((result) => {
+      if (!active) return;
+      if (result.status === 'active') {
+        setCheckoutRaw(result.session.checkOutDate ?? null);
+      } else {
+        const stay = (state.frontDesk?.stays ?? []).find((item) => item.room === room && item.status === 'in_house');
+        setCheckoutRaw(stay?.departureDate ?? stay?.departure ?? null);
+      }
+      setCheckoutLoaded(true);
+    });
+    return () => { active = false; };
+  }, [room, state.frontDesk?.stays]);
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setClock(new Date()), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const now = clock;
+  const minDate = toDateInputValue(now);
+  const checkoutBound = parseCheckoutBound(checkoutRaw);
+  const minTime = dueDate === minDate ? toTimeInputValue(now) : undefined;
+  const maxDate = checkoutBound?.dateStr;
+  const maxTime = checkoutBound && dueDate === checkoutBound.dateStr ? checkoutBound.timeStr : undefined;
+  const selectedReminderAt = dueDate && dueTime ? new Date(`${dueDate}T${dueTime}:00`) : null;
+  const checkoutAt = checkoutBound ? new Date(`${checkoutBound.dateStr}T${checkoutBound.timeStr}:00`) : null;
+
+  function validateReminderTime(): string | null {
+    if (!dueDate || !dueTime || !selectedReminderAt || Number.isNaN(selectedReminderAt.getTime())) {
+      return 'Choose a valid reminder date and time.';
+    }
+    if (selectedReminderAt.getTime() < Date.now()) return 'Reminder time cannot be in the past.';
+    if (!checkoutAt || Number.isNaN(checkoutAt.getTime())) return 'Checkout time is unavailable. Please refresh your stay and try again.';
+    if (selectedReminderAt.getTime() > checkoutAt.getTime()) return 'Reminder time cannot be after checkout.';
+    return null;
+  }
 
   // Filter reminders for this room / guest
   const roomReminders = (state.guestReminders ?? []).filter(
@@ -88,25 +171,28 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
     e.preventDefault();
     if (reminderType === 'Others' && !customDesc.trim()) return;
 
+    const timeError = validateReminderTime();
+    if (timeError) {
+      setValidationError(timeError);
+      return;
+    }
+
     const finalTitle = reminderType === 'Others' ? customDesc.trim() : (title.trim() || reminderType);
     if (!finalTitle.trim()) return;
 
-    const commaParts = dueDateTime.split(',');
-    const parsedDueDate = commaParts.length > 1 ? commaParts[0].trim() : inferSmartDayForTime(dueDateTime);
-    const parsedDueTime = commaParts.length > 1 ? commaParts[1].trim() : dueDateTime.trim();
-    const timers = computeReminderTimers(parsedDueDate, parsedDueTime, 0);
+    const scheduledLabel = `${formatReminderDate(dueDate)}, ${formatReminderTime(dueTime)}`;
 
     createGuestReminder({
       guestName,
       room,
       title: finalTitle.trim(),
-      text: description.trim() || (reminderType === 'Others' ? customDesc.trim() : `${finalTitle} scheduled for ${dueDateTime}`),
+      text: description.trim() || (reminderType === 'Others' ? customDesc.trim() : `${finalTitle} scheduled for ${scheduledLabel}`),
       notes: specialInstructions.trim() || undefined,
       specialInstructions: specialInstructions.trim() || undefined,
-      dueDateTime: `${timers.dueDate}, ${parsedDueTime}`,
-      dueDate: timers.dueDate,
-      dueTime: parsedDueTime || dueDateTime,
-      requestedAtMs: timers.requestedAtMs,
+      dueDateTime: `${dueDate}, ${dueTime}`,
+      dueDate,
+      dueTime,
+      requestedAtMs: selectedReminderAt?.getTime(),
       status: 'pending',
       priority,
       category: 'front_desk_guest',
@@ -119,7 +205,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
     setCustomDesc('');
     setDescription('');
     setSpecialInstructions('');
-    setDayPinnedByUser(false);
+    setValidationError(null);
     setIsModalOpen(false);
     setSuccessToast(`Reminder "${finalTitle.trim()}" sent to Front Desk`);
     setTimeout(() => setSuccessToast(null), 5000);
@@ -129,8 +215,24 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
     setReminderType(p.title.includes('Wake-Up') ? 'Wake-up Call' : p.title.includes('Airport') ? 'Airport Taxi Transfer' : p.title.includes('Luggage') ? 'Luggage Collection' : 'Checkout Reminder');
     setTitle(p.title);
     setDescription(p.description);
-    setDueDateTime(p.dueTime);
-    setDayPinnedByUser(false);
+    let selectedPresetDate = p.dueTime.startsWith('Departure Day')
+      ? checkoutBound?.dateStr
+      : (() => {
+          const tomorrow = new Date();
+          tomorrow.setDate(tomorrow.getDate() + 1);
+          return toDateInputValue(tomorrow);
+        })();
+    if (selectedPresetDate && checkoutBound && selectedPresetDate > checkoutBound.dateStr) {
+      selectedPresetDate = checkoutBound.dateStr;
+    }
+    if (selectedPresetDate) setDueDate(selectedPresetDate);
+    const presetTime = p.dueTime.match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+    if (presetTime) {
+      let hours = Number(presetTime[1]) % 12;
+      if (presetTime[3].toUpperCase() === 'PM') hours += 12;
+      setDueTime(`${String(hours).padStart(2, '0')}:${presetTime[2]}`);
+    }
+    setValidationError(null);
     setPriority(p.priority);
     setIsModalOpen(true);
   }
@@ -280,7 +382,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
                   <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-[11px] text-mist-400">
                     <span className="flex items-center gap-1 text-mist-300">
                       <Clock className="h-3 w-3 text-amber-400" />
-                      <span>{rem.dueDateTime}</span>
+                      <span>{formatReminderDateTime(rem.dueDateTime)}</span>
                     </span>
 
                     <div className="flex items-center gap-2">
@@ -313,7 +415,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
       {/* Creation Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-ink-950/80 backdrop-blur-md">
-          <div className="relative w-full max-w-sm rounded-3xl border border-white/10 bg-ink-900 p-5 shadow-2xl text-white space-y-4">
+        <div className="relative w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl border border-white/10 bg-ink-900 p-4 sm:p-5 shadow-2xl text-white space-y-4">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div className="flex items-center gap-2">
                 <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-400/20 text-amber-300">
@@ -365,53 +467,44 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
                 </div>
               )}
 
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-mist-300 font-semibold">Date &amp; Time Window *</span>
-                  <div className="inline-flex rounded-lg border border-white/10 bg-ink-950 p-0.5 text-[10px]">
-                    {(['Today', 'Tomorrow'] as const).map((dayOpt) => {
-                      const currentPrefix = dueDateTime.includes(',')
-                        ? dueDateTime.split(',')[0].trim()
-                        : 'Today';
-                      const activeDay = currentPrefix === dayOpt;
-                      return (
-                        <button
-                          key={dayOpt}
-                          type="button"
-                          onClick={() => {
-                            setDayPinnedByUser(true);
-                            const currentTime = dueDateTime.includes(',')
-                              ? dueDateTime.split(',')[1].trim()
-                              : dueDateTime.trim();
-                            setDueDateTime(`${dayOpt}, ${currentTime}`);
-                          }}
-                          className={cn(
-                            'px-2 py-0.5 rounded-md font-semibold transition',
-                            activeDay ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white',
-                          )}
-                        >
-                          {dayOpt}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <div className="space-y-2">
+                <span className="block text-mist-300 font-semibold">Date &amp; Time *</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="min-w-0 space-y-1">
+                    <span className="block text-[10px] text-mist-400">Date</span>
+                    <input
+                      type="date"
+                      required
+                      value={dueDate}
+                      min={minDate}
+                      max={maxDate}
+                      onChange={(event) => {
+                        setDueDate(event.target.value);
+                        setValidationError(null);
+                      }}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl border border-white/10 bg-ink-950 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </label>
+                  <label className="min-w-0 space-y-1">
+                    <span className="block text-[10px] text-mist-400">Time</span>
+                    <input
+                      type="time"
+                      required
+                      value={dueTime}
+                      min={minTime}
+                      max={maxTime}
+                      onChange={(event) => {
+                        setDueTime(event.target.value);
+                        setValidationError(null);
+                      }}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl border border-white/10 bg-ink-950 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </label>
                 </div>
-                <GuestAlarmTimePicker
-                  id="rem-alarm-time-subtab"
-                  value={dueDateTime}
-                  onChange={(newTime) => {
-                    const currentPrefix = dueDateTime.includes(',')
-                      ? dueDateTime.split(',')[0].trim()
-                      : '';
-                    const dayPrefix = dayPinnedByUser && currentPrefix
-                      ? currentPrefix
-                      : currentPrefix === 'Departure Day'
-                        ? 'Departure Day'
-                        : inferSmartDayForTime(newTime);
-                    setDueDateTime(dayPrefix ? `${dayPrefix}, ${newTime}` : newTime);
-                  }}
-                  showImmediately={false}
-                />
+                {checkoutLoaded && !checkoutBound && (
+                  <p className="text-[11px] text-rose-300" role="alert">Checkout time is unavailable. Refresh the guest stay before scheduling a reminder.</p>
+                )}
+                {validationError && <p className="text-[11px] text-rose-300" role="alert">{validationError}</p>}
                 <p className="text-[10px] text-cyan-300/90">
                   Sent to Front Desk. Staff will manually set the alarm time.
                 </p>
@@ -468,7 +561,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
                 </button>
                 <button
                   type="submit"
-                  disabled={reminderType === 'Others' ? !customDesc.trim() : false}
+                  disabled={!checkoutLoaded || !checkoutBound || (reminderType === 'Others' && !customDesc.trim())}
                   className="px-4 py-2 rounded-xl bg-amber-400 text-ink-950 font-bold hover:bg-amber-300 disabled:opacity-40"
                 >
                   Schedule Reminder

@@ -55,6 +55,7 @@ import {
   deleteHotelFoundItem,
   releaseHotelLostFoundClaim,
   updateHotelGuestLostReport,
+  deleteHotelGuestLostReport,
 } from '@/lib/lostFoundApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
@@ -615,6 +616,7 @@ interface DemoApi {
   releaseLostFoundClaim: (claimId: string) => void;
   deleteLostFoundItem: (itemId: string) => void;
   updateGuestLostReportStatus: (reportId: string, status: LostItemStatus, staffNotes?: string) => void;
+  deleteGuestLostReport: (reportId: string) => Promise<void>;
   /** Phase 4: Safety Alert Broadcast Engine */
   submitSecuritySafetyAlert: (alert: {
     title: string;
@@ -4327,6 +4329,34 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         ),
       }));
       notify(`Missing report updated to ${status}`);
+    },
+    [notify],
+  );
+
+  const deleteGuestLostReport = useCallback<DemoApi['deleteGuestLostReport']>(
+    async (reportId) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'staff') {
+        try {
+          await deleteHotelGuestLostReport(currentHotelSlugRef.current, reportId);
+          setState((prev) => ({
+            ...prev,
+            guestLostReports: (prev.guestLostReports ?? []).filter((r) => r.id !== reportId),
+          }));
+          notify('Missing report permanently deleted');
+        } catch (err: unknown) {
+          const msg = err instanceof Error && err.message ? err.message : 'Unable to delete missing report.';
+          notify(msg);
+          throw err;
+        }
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        guestLostReports: (prev.guestLostReports ?? []).filter((r) => r.id !== reportId),
+      }));
+      notify('Missing report deleted');
     },
     [notify],
   );
@@ -8466,6 +8496,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       releaseLostFoundClaim,
       deleteLostFoundItem,
       updateGuestLostReportStatus,
+      deleteGuestLostReport,
       submitSecuritySafetyAlert,
       validateSafetyAlertByFrontDesk,
       approveSafetyAlertByManager,
@@ -8606,6 +8637,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       releaseLostFoundClaim,
       deleteLostFoundItem,
       updateGuestLostReportStatus,
+      deleteGuestLostReport,
       submitSecuritySafetyAlert,
       validateSafetyAlertByFrontDesk,
       approveSafetyAlertByManager,

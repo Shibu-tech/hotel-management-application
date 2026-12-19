@@ -601,7 +601,7 @@ export function StaffRosterTab() {
 
       {/* Add Employee Modal */}
       {addModalOpen && (
-        <div onClick={dismissOutside(() => !submittingCreate && setAddModalOpen(false))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => !submittingCreate && setAddModalOpen(false))} className="fixed inset-0 z-50 flex min-h-[100dvh] items-center justify-center bg-black/70 p-4 backdrop-blur-md">
           <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 sm:p-7 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
               <div>
