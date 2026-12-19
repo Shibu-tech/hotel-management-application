@@ -59,6 +59,13 @@ function toTimeInputValue(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 }
 
+function nextSelectableReminderMinute(from = new Date()): Date {
+  const next = new Date(from);
+  next.setSeconds(0, 0);
+  if (next.getTime() < from.getTime()) next.setMinutes(next.getMinutes() + 1);
+  return next;
+}
+
 function parseCheckoutBound(raw?: string | null): { dateStr: string; timeStr: string } | null {
   if (!raw) return null;
   const value = raw.trim();
@@ -92,7 +99,8 @@ function formatReminderTime(time: string): string {
   return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
-function formatReminderDateTime(value: string): string {
+function formatReminderDateTime(value?: string): string {
+  if (!value) return 'Time not set';
   const match = value.match(/^(\d{4}-\d{2}-\d{2}),\s*(\d{2}:\d{2})$/);
   return match ? `${formatReminderDate(match[1])}, ${formatReminderTime(match[2])}` : value;
 }
@@ -107,8 +115,9 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
   const [customDesc, setCustomDesc] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [dueDate, setDueDate] = useState(() => toDateInputValue(new Date()));
-  const [dueTime, setDueTime] = useState(() => toTimeInputValue(new Date(Date.now() + 30 * 60 * 1000)));
+  const [initialReminderAt] = useState(() => nextSelectableReminderMinute());
+  const [dueDate, setDueDate] = useState(() => toDateInputValue(initialReminderAt));
+  const [dueTime, setDueTime] = useState(() => toTimeInputValue(initialReminderAt));
   const [checkoutRaw, setCheckoutRaw] = useState<string | null>(null);
   const [checkoutLoaded, setCheckoutLoaded] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -138,9 +147,9 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
   }, []);
 
   const now = clock;
-  const minDate = toDateInputValue(now);
+  const minDate = toDateInputValue(nextSelectableReminderMinute(now));
   const checkoutBound = parseCheckoutBound(checkoutRaw);
-  const minTime = dueDate === minDate ? toTimeInputValue(now) : undefined;
+  const minTime = dueDate === minDate ? toTimeInputValue(nextSelectableReminderMinute(now)) : undefined;
   const maxDate = checkoutBound?.dateStr;
   const maxTime = checkoutBound && dueDate === checkoutBound.dateStr ? checkoutBound.timeStr : undefined;
   const selectedReminderAt = dueDate && dueTime ? new Date(`${dueDate}T${dueTime}:00`) : null;
@@ -237,6 +246,17 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
     setIsModalOpen(true);
   }
 
+  function openNewReminder() {
+    const initial = nextSelectableReminderMinute();
+    setTitle('');
+    setDescription('');
+    setSpecialInstructions('');
+    setDueDate(toDateInputValue(initial));
+    setDueTime(toTimeInputValue(initial));
+    setValidationError(null);
+    setIsModalOpen(true);
+  }
+
   return (
     <div className="space-y-6 sm:space-y-8 pb-12 max-w-7xl mx-auto w-full">
       {/* Toast Notification */}
@@ -265,12 +285,7 @@ export function RemindersSubtab({ room, guestName }: GuestTabProps) {
 
           <button
             type="button"
-            onClick={() => {
-              setTitle('');
-              setDescription('');
-              setSpecialInstructions('');
-              setIsModalOpen(true);
-            }}
+            onClick={openNewReminder}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 shadow-md"
           >
             <Plus className="h-3.5 w-3.5" />

@@ -35,7 +35,7 @@ import {
 import type { GuestReminder } from '@/types/demo';
 import { MaterialTimePickerModal, type ReminderConfigData } from './MaterialTimePickerModal';
 
-export type ReminderTab = 'all' | 'upcoming' | 'overdue';
+export type ReminderTab = 'all' | 'upcoming' | 'overdue' | 'history';
 
 export interface GuestRemindersPanelProps {
   alarmTone?: AlarmToneId;
@@ -268,6 +268,7 @@ export function GuestRemindersPanel({
   const [editingReminder, setEditingReminder] = useState<GuestReminder | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [pendingDeleteReminder, setPendingDeleteReminder] = useState<GuestReminder | null>(null);
 
   // Ringing alarm & alarm tone state (delegated to FrontDeskConsole when hosted there)
   const [localRingingId, setLocalRingingId] = useState<string | null>(null);
@@ -505,11 +506,19 @@ export function GuestRemindersPanel({
     rem.status === 'pending' && Boolean(rem.dueTime) && to24HourTime(rem.dueTime) < '12:00';
 
   const filteredReminders = effectiveReminders.filter((rem) => {
-    if (rem.status === 'completed') return false;
+    if (activeTab === 'history') return rem.status === 'completed' || rem.status === 'dismissed';
+    if (rem.status !== 'pending') return false;
     if (activeTab === 'upcoming') return rem.status === 'pending';
     if (activeTab === 'overdue') return isOverdueReminder(rem);
-    return true;
+    return activeTab === 'all';
   });
+
+  const reminderCounts: Record<ReminderTab, number> = {
+    all: effectiveReminders.filter((r) => r.status === 'pending').length,
+    upcoming: effectiveReminders.filter((r) => r.status === 'pending').length,
+    overdue: effectiveReminders.filter(isOverdueReminder).length,
+    history: effectiveReminders.filter((r) => r.status === 'completed' || r.status === 'dismissed').length,
+  };
 
   const ringingItem = !isHostedInConsole
     ? effectiveReminders.find((r) => r.id === ringingReminderId && r.status !== 'completed')
@@ -658,8 +667,8 @@ export function GuestRemindersPanel({
 
       {/* Top Controls Row: Sub-Tabs + Action Buttons */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-white/[0.04] border border-white/10 text-xs">
-          {(['all', 'upcoming', 'overdue'] as ReminderTab[]).map((t) => (
+        <div className="flex flex-wrap p-1 rounded-xl bg-white/[0.04] border border-white/10 text-xs">
+          {(['all', 'upcoming', 'overdue', 'history'] as ReminderTab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -669,13 +678,7 @@ export function GuestRemindersPanel({
                   : 'text-mist-300 hover:text-white'
                 }`}
             >
-              {t} ({
-                t === 'all'
-                  ? effectiveReminders.filter((r) => r.status !== 'completed').length
-                  : t === 'upcoming'
-                    ? effectiveReminders.filter((r) => r.status === 'pending').length
-                    : effectiveReminders.filter(isOverdueReminder).length
-              })
+              {t} ({reminderCounts[t]})
             </button>
           ))}
         </div>
@@ -733,7 +736,7 @@ export function GuestRemindersPanel({
             return (
               <div
                 key={rem.id}
-                className={`rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition shadow-sm ${
+                className={`relative rounded-2xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition shadow-sm ${
                   isRinging
                     ? 'border-amber-400 bg-amber-400/10 ring-1 ring-amber-400/40'
                     : !isPending
@@ -741,7 +744,7 @@ export function GuestRemindersPanel({
                       : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.05] hover:border-white/20'
                 }`}
               >
-                  <div className="space-y-1.5">
+                  <div className={`min-w-0 space-y-1.5 ${activeTab === 'history' ? 'pr-8' : ''}`}>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-semibold text-sm text-white">
                         {rem.title || rem.guestName}
@@ -828,15 +831,18 @@ export function GuestRemindersPanel({
                       </Button>
                     )}
 
+                  </div>
+                  {activeTab === 'history' && (
                     <button
                       type="button"
-                      aria-label="Delete reminder"
-                      onClick={() => deleteGuestReminder(rem.id)}
-                      className="p-1.5 text-mist-500 hover:text-rose-400 rounded-lg hover:bg-white/5 transition"
+                      aria-label={`Permanently delete reminder for ${rem.guestName}, room ${rem.room}`}
+                      onClick={() => setPendingDeleteReminder(rem)}
+                      className="absolute right-3 top-3 grid h-7 w-7 place-items-center rounded-lg text-mist-400 hover:bg-white/5 hover:text-rose-400 transition cursor-pointer"
+                      title="Permanently delete reminder"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
-                  </div>
+                  )}
                 </div>
               );
             })}
@@ -860,6 +866,50 @@ export function GuestRemindersPanel({
         }}
         onConfirm={handleSaveReminder}
       />
+
+      {pendingDeleteReminder && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-reminder-title"
+          onClick={() => setPendingDeleteReminder(null)}
+        >
+          <div
+            className={`w-full max-w-sm space-y-4 rounded-2xl border p-5 text-xs shadow-2xl ${
+              isLight ? 'border-slate-200 bg-white text-slate-900' : 'border-white/10 bg-[#0b1222] text-white'
+            }`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3 id="delete-reminder-title" className={`text-sm font-bold ${isLight ? 'text-slate-900' : 'text-white'}`}>
+                Delete Reminder?
+              </h3>
+              <p className={`leading-relaxed ${isLight ? 'text-slate-600' : 'text-mist-300'}`}>
+                Permanently delete this reminder from history?
+              </p>
+              <p className={`text-[11px] font-medium ${isLight ? 'text-slate-500' : 'text-mist-400'}`}>
+                {pendingDeleteReminder.title || pendingDeleteReminder.guestName} · Room {pendingDeleteReminder.room}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button size="sm" variant="subtle" onClick={() => setPendingDeleteReminder(null)}>
+                Cancel
+              </Button>
+              <button
+                type="button"
+                onClick={() => {
+                  deleteGuestReminder(pendingDeleteReminder.id);
+                  setPendingDeleteReminder(null);
+                }}
+                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
+              >
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

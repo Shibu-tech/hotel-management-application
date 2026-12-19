@@ -39,6 +39,8 @@ public class GuestReminderService {
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final GuestAuthService guestAuthService;
+    private final FrontDeskNotificationService notificationService;
+    private final FrontDeskRealtimeService realtimeService;
     private final ZoneId hotelZone;
     private final LocalTime checkoutTime;
 
@@ -47,12 +49,16 @@ public class GuestReminderService {
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
             GuestAuthService guestAuthService,
+            FrontDeskNotificationService notificationService,
+            FrontDeskRealtimeService realtimeService,
             @Value("${app.hotel.time-zone:Asia/Kolkata}") String hotelZone,
             @Value("${app.hotel.checkout-time:11:00}") String checkoutTime) {
         this.reminderRepository = reminderRepository;
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.guestAuthService = guestAuthService;
+        this.notificationService = notificationService;
+        this.realtimeService = realtimeService;
         this.hotelZone = ZoneId.of(hotelZone);
         this.checkoutTime = LocalTime.parse(checkoutTime);
     }
@@ -140,7 +146,22 @@ public class GuestReminderService {
         entity.setAlarmState("unscheduled");
         entity.setSnoozeCount(0);
 
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        boolean vipGuest = session.isVip();
+        notificationService.createNotification(
+                hotel,
+                null,
+                vipGuest ? "GUEST_REMINDER_VIP" : "GUEST_REMINDER",
+                vipGuest ? "VIP guest reminder" : "New guest reminder",
+                (vipGuest ? "VIP guest " : "Guest ") + saved.getGuestName()
+                        + " requested: " + saved.getTitle()
+                        + (saved.getDueDateTime() != null ? " · " + saved.getDueDateTime() : ""),
+                saved.getRoomNumber(),
+                saved.getGuestName(),
+                "reminders"
+        );
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", null);
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
