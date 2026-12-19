@@ -263,6 +263,22 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("UPDATE rooms SET cleaning_category = NULL, cleaner_assigned = NULL WHERE (occupied = TRUE OR LOWER(readiness) = 'ready') AND cleaning_category IN ('post_departure', 'checkout')");
                 st.execute("UPDATE rooms SET cleaning_category = NULL, cleaner_assigned = NULL WHERE occupied = FALSE AND cleaning_category = 'guest_request'");
 
+                // V13 Android/FCM device tokens for background push notifications
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS user_device_tokens (
+                            id BIGSERIAL PRIMARY KEY,
+                            user_id BIGINT NOT NULL,
+                            hotel_id BIGINT,
+                            fcm_token VARCHAR(512) NOT NULL UNIQUE,
+                            platform VARCHAR(30) NOT NULL DEFAULT 'android',
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_device_tokens_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON user_device_tokens (user_id)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_device_tokens_hotel ON user_device_tokens (hotel_id)");
+
                 // V10 hierarchical multi-tenant service visibility tables
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS platform_services (

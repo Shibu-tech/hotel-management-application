@@ -24,6 +24,7 @@ import {
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
+import { registerFulfillerPushNotifications } from '@/lib/pushNotifications';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
@@ -324,6 +325,25 @@ function FulfillerAppContent() {
   useEffect(() => {
     setPersona('task_fulfiller');
   }, [setPersona]);
+
+  // Register Android FCM push notifications when logged in on Capacitor
+  useEffect(() => {
+    if (!user?.userId) return;
+    let cleanup: (() => void) | undefined;
+    void registerFulfillerPushNotifications({
+      onForegroundNotification: (title, body) => {
+        notify(body ? `${title}: ${body}` : title);
+      },
+      onNotificationTap: () => {
+        setActiveTab('tasks');
+      },
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => {
+      cleanup?.();
+    };
+  }, [user?.userId, notify]);
 
   // Audio chime trigger when new task enters queue
   const tasks = state.items.task_fulfiller ?? [];

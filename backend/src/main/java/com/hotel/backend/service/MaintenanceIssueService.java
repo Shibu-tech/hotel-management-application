@@ -39,6 +39,7 @@ public class MaintenanceIssueService {
     private final GuestAuthService guestAuthService;
     private final ObjectMapper objectMapper;
     private GridFsImageService gridFsImageService;
+    private PushNotificationService pushNotificationService;
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -58,6 +59,11 @@ public class MaintenanceIssueService {
     @Autowired(required = false)
     public void setGridFsImageService(GridFsImageService gridFsImageService) {
         this.gridFsImageService = gridFsImageService;
+    }
+
+    @Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
     }
 
     @Transactional
@@ -203,6 +209,17 @@ public class MaintenanceIssueService {
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
         roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
                 .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room));
+        if (pushNotificationService != null) {
+            pushNotificationService.notifyUser(
+                    assignee.getId(),
+                    "New Maintenance Task · Room " + saved.getRoomNumber(),
+                    saved.getCategory() + ": " + saved.getTitle(),
+                    Map.of(
+                            "type", "maintenance_task",
+                            "department", "maintenance",
+                            "roomNumber", saved.getRoomNumber(),
+                            "taskId", "db-maint-" + saved.getId()));
+        }
         return MaintenanceIssueDto.fromEntity(saved);
     }
 

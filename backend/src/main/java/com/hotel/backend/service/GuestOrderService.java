@@ -12,6 +12,7 @@ import com.hotel.backend.model.Room;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +21,7 @@ import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -31,6 +33,12 @@ public class GuestOrderService {
     private final RoomRepository roomRepository;
     private final GuestAuthService guestAuthService;
     private final ObjectMapper objectMapper;
+    private PushNotificationService pushNotificationService;
+
+    @Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
+    }
 
     public GuestOrderService(
             GuestOrderRepository guestOrderRepository,
@@ -140,7 +148,23 @@ public class GuestOrderService {
                 order.setAddedToFolio(false);
             }
         }
-        return GuestOrderDto.fromEntity(guestOrderRepository.save(order), updatedFolio);
+        GuestOrder saved = guestOrderRepository.save(order);
+        if (pushNotificationService != null && status != null) {
+            String s = status.trim().toLowerCase(Locale.ROOT);
+            if (s.equals("confirmed") || s.equals("preparing") || s.equals("out for delivery")) {
+                pushNotificationService.notifyDepartmentFulfillers(
+                        hotel.getId(),
+                        "food",
+                        "Dining Order " + saved.getStatus() + " · Room " + saved.getRoomNumber(),
+                        "Order " + saved.getOrderRef() + " (" + saved.getStatus() + ")",
+                        Map.of(
+                                "type", "dining_order",
+                                "department", "fnb",
+                                "roomNumber", saved.getRoomNumber(),
+                                "orderRef", saved.getOrderRef()));
+            }
+        }
+        return GuestOrderDto.fromEntity(saved, updatedFolio);
     }
 
     @Transactional

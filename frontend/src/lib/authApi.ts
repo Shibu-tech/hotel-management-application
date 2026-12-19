@@ -228,6 +228,14 @@ export async function fetchCurrentSession(): Promise<AuthSessionUser | null> {
 }
 
 export async function logoutFromBackend(): Promise<void> {
+  if (typeof window !== 'undefined') {
+    try {
+      const { unregisterFulfillerPushNotifications } = await import('@/lib/pushNotifications');
+      await unregisterFulfillerPushNotifications();
+    } catch {
+      // Ignore push token cleanup errors
+    }
+  }
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timeoutId = controller ? setTimeout(() => controller.abort(), 3000) : null;
   try {
