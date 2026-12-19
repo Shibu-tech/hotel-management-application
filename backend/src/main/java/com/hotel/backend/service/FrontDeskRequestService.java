@@ -612,6 +612,17 @@ public class FrontDeskRequestService {
                     req.assign(assigneeUser.getId(), assigneeUser.getFullName(), actor, routingInstructions);
                 }
                 roomServiceRequestRepository.saveAndFlush(req);
+                if ("housekeeping".equals(canonicalDept) && !"General".equalsIgnoreCase(roomNo)) {
+                    roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
+                        room.setReadiness("cleaning");
+                        room.setCleaningCategory("guest_request");
+                        if (!room.isDnd()) {
+                            room.setBadgeStatus("CLEANING");
+                        }
+                        roomRepository.save(room);
+                    });
+                }
+                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
             }
             case "maintenance" -> {
                 if (maintenanceIssueRepository == null) return;
@@ -636,6 +647,12 @@ public class FrontDeskRequestService {
                         new HistoryEntryDto(nowLabel(), "Submitted", actor, note)
                 )));
                 maintenanceIssueRepository.save(issue);
+                if (!"General".equalsIgnoreCase(roomNo)) {
+                    roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
+                        room.setMaintenanceReadiness("need_to_repair");
+                        roomRepository.save(room);
+                    });
+                }
                 realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
             }
             case "fnb" -> {
@@ -664,6 +681,7 @@ public class FrontDeskRequestService {
                 order.setRequestedServiceAt(entity.getPreferredDateTime());
                 order.setActiveForGuest(true);
                 guestOrderRepository.save(order);
+                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
             }
             default -> {
                 // Unknown routing department; FrontDeskRequest status is already updated.

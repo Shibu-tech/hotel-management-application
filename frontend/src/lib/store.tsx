@@ -742,7 +742,10 @@ const ORDER_LIFECYCLE: LifecycleStep[] = [
 
 export function DemoProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '';
-  const skipTenantBackendSync = pathname.startsWith('/admin') || pathname === '/login';
+  const skipTenantBackendSync =
+    pathname.startsWith('/admin') ||
+    pathname === '/login' ||
+    !(pathname.startsWith('/hotel') || pathname.startsWith('/guest') || pathname.startsWith('/staff'));
   const [currentHotelSlug, setCurrentHotelSlugState] = useState<string>('grand-adp');
   const [currentHotelName, setCurrentHotelNameState] = useState<string>('The Grand ADP');
   const [remindersBackendMode, setRemindersBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
