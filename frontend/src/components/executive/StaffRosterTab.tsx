@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -97,9 +99,11 @@ export function StaffRosterTab() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
   // Modals
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null);
-  const [tempCredModal, setTempCredModal] = useState<TempCredentialModalState | null>(null);
+  const [submittingCreate, setSubmittingCreate] = useState(false);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useGmPopup('addModalOpen', false, submittingCreate);
+  const [editingEmployee, setEditingEmployee] = useGmPopup<EmployeeRecord | null>('editingEmployee', null, submittingEdit);
+  const [tempCredModal, setTempCredModal] = useGmPopup<TempCredentialModalState | null>('tempCredModal', null);
   const [copiedPass, setCopiedPass] = useState(false);
 
   // Create Employee Form
@@ -109,14 +113,12 @@ export function StaffRosterTab() {
   const [newDeptKey, setNewDeptKey] = useState<FixedDeptKey | ''>('');
   const [newInitialPass, setNewInitialPass] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
-  const [submittingCreate, setSubmittingCreate] = useState(false);
 
   // Edit Employee Form
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState<AssignableRole>('FRONT_DESK');
   const [editDeptKey, setEditDeptKey] = useState<FixedDeptKey | ''>('');
   const [editError, setEditError] = useState<string | null>(null);
-  const [submittingEdit, setSubmittingEdit] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -589,7 +591,7 @@ export function StaffRosterTab() {
 
       {/* Add Employee Modal */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => !submittingCreate && setAddModalOpen(false))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 sm:p-7 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
               <div>
@@ -598,7 +600,7 @@ export function StaffRosterTab() {
                   Creates a verified PostgreSQL login account scoped strictly to {hotelLabel}.
                 </p>
               </div>
-              <button type="button" onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
+              <button type="button" disabled={submittingCreate} onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -700,7 +702,7 @@ export function StaffRosterTab() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setAddModalOpen(false)}
+                  disabled={submittingCreate} onClick={() => setAddModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
                 >
                   Cancel
@@ -720,11 +722,11 @@ export function StaffRosterTab() {
 
       {/* Edit Employee Modal */}
       {editingEmployee && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => !submittingEdit && setEditingEmployee(null))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
               <h3 className="text-base font-serif font-bold text-slate-900 dark:text-white">Edit Employee</h3>
-              <button type="button" onClick={() => setEditingEmployee(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
+              <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -791,7 +793,7 @@ export function StaffRosterTab() {
               )}
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setEditingEmployee(null)} className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
                   Cancel
                 </button>
                 <button type="submit" disabled={submittingEdit} className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer">
@@ -805,7 +807,7 @@ export function StaffRosterTab() {
 
       {/* One-Time Temporary Password Modal */}
       {tempCredModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => setTempCredModal(null))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl border border-amber-400/50 dark:border-amber-500/40 bg-white dark:bg-[#0b1326] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">

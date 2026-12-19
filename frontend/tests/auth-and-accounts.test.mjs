@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { edgeGesture } from '../src/components/executive/gmGesture.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -585,6 +586,20 @@ describe('8. Live QR Base URL, Clean Vacant Rooms, Room Drawer Contact Copy & Qu
   });
 });
 
+
+describe('GM dashboard navigation', () => {
+  const swipe = (x, end, y = 0) => edgeGesture({ clientX: x, clientY: 0 }, { clientX: end, clientY: y }, 390);
+  it('recognizes inward swipes from either edge', () => {
+    assert.equal(swipe(12, 115, 10), -1);
+    assert.equal(swipe(380, 270, -30), 1);
+  });
+  it('ignores taps, short drags, central carousels and vertical scrolling', () => {
+    assert.equal(swipe(2, 2), 0);
+    assert.equal(swipe(380, 328), 0);
+    assert.equal(swipe(112, 340), 0);
+    assert.equal(swipe(15, 122, 160), 0);
+  });
+});
 
 describe('9. Admin Portal QR Scanners, Centered Modal, Itemized Folio & Unified GM/FD Rooms', () => {
   it('Admin Dashboard renders inline Property Guest QR Scanners and Test Link inside QR modal', () => {

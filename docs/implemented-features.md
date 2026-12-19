@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` on 19 December 2026.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026.
 
 ## Platform administration and staff accounts
 
@@ -93,6 +93,7 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
+| Dashboard navigation | Browser-local | Click or tap outside a GM popup, or press Escape, to dismiss it. Inside clicks keep it open. Back closes the top popup before leaving the section. Forward reopens a popup hidden with Back. Use browser controls, Alt+Left/Right, Command+[ or Command+], or inward swipes from the left/right screen edges. |
 | Property overview | Hybrid | Landing views for property activity and performance, plus QR, staff roster, shared room management, and dual-mode Spa service pricing (Case 1 Uniform vs. Case 2 Room-Type-Specific custom pricing synced live to the Guest Portal). The latter property administration surfaces call the backend. |
 | VIP and incident oversight | Browser-local | View VIP stays and front-desk operations, review elevated tasks and incidents, add comments or directives and track their status. |
 | Dining and workflow setup | Browser-local | Add or edit dining menu items and categories, toggle availability, configure workflow rules and view dual-SLA settings. |
@@ -100,6 +101,8 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 | Claims and approvals | Browser-local | Review escalated compensation decisions with GM and Finance stages, read linked outcomes and notify the guest in-app. |
 | Management reporting | Browser-local | Operational summaries, performance and report views, audit trail, settings and profile. Simulated connector status supports demonstration flows. |
 | Localization and presentation | Browser-local | Language selector, bundled English, Hindi and Odia dictionaries, additional translation options, theme controls, responsive views and gesture help. |
+
+**Popup behavior.** The controls cover room services, rooms and nested tasks, staff accounts, VIP guests, dining, spa, guest themes, reports, department and incident details, header menus, sign-out and the mobile drawer. Dismissing a confirmation does not perform its action. A room service form waits for uploads or saves to finish. Forward cannot recover explicitly cancelled forms or temporary credentials. Refreshing the dashboard ends popup history.
 
 ### Integration boundaries
 

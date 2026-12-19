@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Globe, Check, ChevronDown, Search, X } from 'lucide-react';
@@ -24,7 +26,7 @@ export function LanguageSelector({
 }: LanguageSelectorProps) {
   const { locale, setLocale, availableLocales, localeMeta, t } = useI18n();
   const { state } = useDemo();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useGmPopup('language', false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isMobile, setIsMobile] = useState(false);

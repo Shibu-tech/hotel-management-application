@@ -25,6 +25,7 @@ export function GeneralManagerQrTab() {
   const isLight = state.theme === 'light';
 
   const [loading, setLoading] = useState(true);
+  const [downloadError, setDownloadError] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [assignedHotel, setAssignedHotel] = useState<GmAssignedHotel | null>(null);
   const [destinationUrl, setDestinationUrl] = useState<string>('');
@@ -87,11 +88,12 @@ export function GeneralManagerQrTab() {
 
   const handleDownload = async () => {
     if (!assignedHotel) return;
+    setDownloadError('');
     setDownloading(true);
     try {
       await downloadHotelQrCode(assignedHotel.hotelId, destinationUrl, roomNumber);
     } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Download failed');
+      setDownloadError(err instanceof Error ? err.message : 'Download failed');
     } finally {
       setDownloading(false);
     }
@@ -244,6 +246,7 @@ export function GeneralManagerQrTab() {
             </a>
           </div>
 
+          {downloadError && <p role="alert" className="text-sm text-rose-500">{downloadError}</p>}
           <button
             type="button"
             onClick={handleDownload}

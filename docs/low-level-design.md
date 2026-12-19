@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` on 19 December 2026.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026.
 
 ## Architecture and entry points
 
@@ -173,6 +173,12 @@ Migration V11 stores hotel-owned catalogue settings, the billing stay UUID, serv
 The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) adds `folio_posted` and posts previously unrecorded positive, non-cancelled charges once for matching occupied stays. It skips balances marked settled or house account. Review any manual adjustments to existing stays before rollout because the previous version displayed charges without increasing the stored balance.
 
 ## Browser state and operational workflows
+
+**GM navigation.** [RoleDashboard](../frontend/src/components/staff/RoleDashboard.tsx) mounts [GmNavigation](../frontend/src/components/executive/GmNavigation.tsx) for the GM and executive viewer, keyed by hotel. Dashboard sections and popup layers share one history stack. A new section or popup adds an entry. Choosing a section from the mobile drawer replaces the drawer entry. Closing a popup unwinds its entry. The shared Rooms panel keeps its separate Front Desk history handler outside GM mode.
+
+Browser history stores a dashboard instance marker, tab and depth. Popup contents stay in memory. Back hides the top layer, and Forward can restore it in the same session. Explicit dismissal and submission discard the forward snapshot. Temporary credentials are excluded from restoration. Navigation uses browser history events, keyboard shortcuts and an [edge swipe fallback](../frontend/src/components/executive/gmGesture.ts). The fallback requires one finger starting within 24 CSS pixels of a side, moving inward at least 72 pixels and at least twice as far horizontally as vertically. It ignores text entry controls.
+
+**Popup handling.** Backdrop clicks dismiss the current layer without invoking save, delete or sign-out. The native room service dialog checks its bounds because browser backdrop clicks target the dialog itself. Room service uploads and saves lock dismissal until they finish. Dining and spa use [ConfirmRemoval](../frontend/src/components/executive/ConfirmRemoval.tsx) instead of browser confirmation prompts. QR download errors display inline. These changes require no new API or database migration.
 
 **State and persistence.** DemoProvider exposes state and mutation actions through useDemo. DemoState contains role-indexed WorkItems, notifications, in-app feed, inventory overlays, bookings, folios, policy and workflow settings, guest requests, staff demo records and audit data. The current slug selects a localStorage key of the form hotel_tenant_{slug}_v1. The default/demo hotel has a legacy key. The provider hydrates saved state or seed data and saves snapshots as state changes.
 

@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import { useState, useMemo, useEffect } from 'react';
 import {
   BedDouble,
@@ -129,7 +131,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<number | 'all'>('all');
-  const [isManageModalOpen, setIsManageModalOpen] = useState(false);
+  const [isManageModalOpen, setIsManageModalOpen] = useGmPopup('isManageModalOpen', false);
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedFloors, setCollapsedFloors] = useState<Record<number, boolean>>({});
   const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
@@ -139,7 +141,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const [selectedRoomNo, setSelectedRoomNo] = useState<string>('303');
 
   // Room Details Modal State
-  const [drawerRoomNo, setDrawerRoomNo] = useState<string | null>(null);
+  const [drawerRoomNo, setDrawerRoomNo] = useGmPopup<string | null>('drawerRoomNo', null);
   const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'timeline'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
@@ -208,7 +210,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   }, [drawerRoomNo, drawerTab, currentHotelSlug]);
 
   // Quick Task Modal
-  const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
+  const [showAssignTaskModal, setShowAssignTaskModal] = useGmPopup('showAssignTaskModal', false);
   const [taskType, setTaskType] = useState('Turnover Deep Clean');
   const [taskAssignee, setTaskAssignee] = useState('Vikram Singh (Housekeeping)');
   const [taskPriority, setTaskPriority] = useState('Urgent');
@@ -325,7 +327,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   // Synchronize browser history for the room details drawer to allow Back navigation
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (canManageInventory || typeof window === 'undefined') return;
     const handlePopState = (e: PopStateEvent) => {
       const st = e.state;
       if (st && st.staffRole === 'front-desk') {
@@ -338,13 +340,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [canManageInventory, setDrawerRoomNo]);
 
   const openRoomDrawer = (no: string) => {
     setDrawerRoomNo(no);
     setDrawerTab('overview');
     setSelectedFolioIds({});
-    if (typeof window !== 'undefined') {
+    if (!canManageInventory && typeof window !== 'undefined') {
       window.history.pushState(
         { staffRole: 'front-desk', tab: 'rooms', roomDrawer: no },
         ''
@@ -354,7 +356,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   const closeRoomDrawer = () => {
     setDrawerRoomNo(null);
-    if (typeof window !== 'undefined' && window.history.state?.roomDrawer) {
+    if (!canManageInventory && typeof window !== 'undefined' && window.history.state?.roomDrawer) {
       window.history.back();
     }
   };

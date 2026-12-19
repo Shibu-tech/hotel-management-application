@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 import { useEffect, useRef, useState } from 'react';
 import { BellRing, Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
@@ -44,10 +46,10 @@ export function RoomServiceCatalogTab() {
   const slug = user?.hotelSlug;
   const [items, setItems] = useState<RoomServiceItem[] | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [editing, setEditing] = useState<RoomServiceItem | null>(null);
-  const [removing, setRemoving] = useState<RoomServiceItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [editing, setEditing] = useGmPopup<RoomServiceItem | null>('editing', null, busy || uploading);
+  const [removing, setRemoving] = useGmPopup<RoomServiceItem | null>('removing', null, busy || uploading);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -67,6 +69,7 @@ export function RoomServiceCatalogTab() {
   }, [editing?.id, removing]);
 
   function close() {
+    if (busy || uploading) return;
     setEditing(null);
     setRemoving(null);
     setError('');
@@ -159,10 +162,9 @@ export function RoomServiceCatalogTab() {
         </article>;
       })}
     </div>
-    {(editing || removing) && <dialog ref={dialog} aria-label={title} onCancel={(event) => {
-      event.preventDefault();
-      if (!busy && !uploading) close();
-    }} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/70 dark:bg-ink-950 dark:text-white">
+    {(editing || removing) && <dialog ref={dialog} aria-label={title}
+      onClick={dismissOutside(close)}
+      onCancel={(event) => { event.preventDefault(); close(); }} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/70 dark:bg-ink-950 dark:text-white">
       <div className="flex items-center justify-between border-b border-slate-400/20 px-5 py-4">
         <h3 className="text-lg font-bold">{title}</h3>
         <button type="button" aria-label="Close" disabled={busy || uploading} onClick={close}><X size={20} /></button>

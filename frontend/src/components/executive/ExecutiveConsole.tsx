@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, useGmTab } from '@/components/executive/GmNavigation';
+
 import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -128,9 +130,9 @@ export function ExecutiveConsole() {
   });
 
   // Navigation & Layout State
-  const [activeTab, setActiveTab] = useState<ExecutiveTabId>('overview');
+  const [activeTab, setActiveTab] = useGmTab();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useGmPopup('mobileDrawerOpen', false);
 
   // Live backend GM escalations count
   const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
@@ -159,7 +161,7 @@ export function ExecutiveConsole() {
   }, [slug]);
 
   // Notifications State
-  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useGmPopup('notifPopoverOpen', false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifPopoverRef = useRef<HTMLDivElement>(null);
 
@@ -200,23 +202,10 @@ export function ExecutiveConsole() {
       }
     }
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setNotifPopoverOpen(false);
-        setMobileDrawerOpen(false);
-      }
-    }
-
-    if (notifPopoverOpen || mobileDrawerOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      window.addEventListener('keydown', handleKeyDown);
-    }
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [notifPopoverOpen, mobileDrawerOpen]);
+    if (!notifPopoverOpen) return;
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [notifPopoverOpen, setNotifPopoverOpen]);
 
   // Operational Counts
   const unresolvedComplaintsCount = (

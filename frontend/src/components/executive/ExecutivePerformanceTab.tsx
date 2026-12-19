@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 import { useState, useMemo } from 'react';
 import {
   Activity,
@@ -82,7 +84,7 @@ export function ExecutivePerformanceTab() {
   const { state, currentHotelSlug } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [timeRange, setTimeRange] = useState<'today' | '7days' | '30days'>('today');
-  const [inspectingDept, setInspectingDept] = useState<DepartmentDetail | null>(null);
+  const [inspectingDept, setInspectingDept] = useGmPopup<DepartmentDetail | null>('inspectingDept', null);
 
   // Aggregate all tasks across roles
   const allTasks: WorkItem[] = useMemo(() => {
@@ -376,7 +378,7 @@ export function ExecutivePerformanceTab() {
 
       {/* Drill-down Department Inspection Modal / Drawer */}
       {inspectingDept && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
+        <div onClick={dismissOutside(() => setInspectingDept(null))} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
           <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-3xl border border-white/15 bg-white dark:bg-ink-900 shadow-2xl overflow-hidden">
             {/* Header */}
             <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-ink-950/50">

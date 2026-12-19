@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
@@ -70,13 +72,13 @@ export function VipGuestsBoard({
     currentHotelSlug ? [] : DEFAULT_FALLBACK_ID_TYPES,
   );
 
-  const [selectedVipProfile, setSelectedVipProfile] = useState<VipDetailedProfile | null>(null);
-  const [activeCheckoutStay, setActiveCheckoutStay] = useState<StayRecord | null>(null);
+  const [selectedVipProfile, setSelectedVipProfile] = useGmPopup<VipDetailedProfile | null>('selectedVipProfile', null);
+  const [activeCheckoutStay, setActiveCheckoutStay] = useGmPopup<StayRecord | null>('activeCheckoutStay', null);
   const [checkoutBusy, setCheckoutBusy] = useState(false);
 
-  const [showRegisterModal, setShowRegisterModal] = useState(false);
+  const [showRegisterModal, setShowRegisterModal] = useGmPopup('showRegisterModal', false);
 
-  const [activeRequestDetail, setActiveRequestDetail] = useState<WorkItem | null>(null);
+  const [activeRequestDetail, setActiveRequestDetail] = useGmPopup<WorkItem | null>('activeRequestDetail', null);
   const [forwardDept, setForwardDept] = useState<RouteDept>('housekeeping');
   const [forwardNotes, setForwardNotes] = useState('');
   const [forwardSuccess, setForwardSuccess] = useState(false);
