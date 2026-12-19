@@ -26,6 +26,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -156,6 +159,8 @@ class GuestReminderIntegrationTest {
         req.setGuestName(guestName);
         req.setGuestEmail(email);
         req.setCategory("in_house");
+        req.setCheckInDate(LocalDate.now().toString());
+        req.setCheckOutDate(LocalDate.now().plusDays(3).toString());
         req.setIdDocType("Passport");
         req.setIdDocNumber("P9876543");
 
@@ -175,6 +180,9 @@ class GuestReminderIntegrationTest {
 
         registerInHouseStay(fdA, "grand-horizon", "402", "Anya Sharma", "anya@stay.test");
         registerInHouseStay(fdA, "grand-horizon", "403", "Liam Chen", "liam@stay.test");
+        var vipRoom = roomRepository.findByHotelAndRoomNumber(hotelA, "402").orElseThrow();
+        vipRoom.setVip(true);
+        roomRepository.save(vipRoom);
 
         // Unauthenticated guest request fails with 401
         mockMvc.perform(get("/api/guest-reminders"))
@@ -208,6 +216,18 @@ class GuestReminderIntegrationTest {
                 .andExpect(jsonPath("$.priority").value("vip"))
                 .andExpect(jsonPath("$.status").value("pending"))
                 .andReturn();
+
+        mockMvc.perform(get("/api/hotels/grand-horizon/notifications")
+                        .cookie(fdA.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].hotelId").value(hotelA.getId()))
+                .andExpect(jsonPath("$[0].category").value("GUEST_REMINDER_VIP"))
+                .andExpect(jsonPath("$[0].actionTab").value("reminders"));
+        mockMvc.perform(get("/api/hotels/coastal-suites/notifications")
+                        .cookie(fdB.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
 
         JsonNode createdJson = objectMapper.readTree(createdRes.getResponse().getContentAsString());
         String reminderId = createdJson.get("id").asText();
@@ -280,6 +300,11 @@ class GuestReminderIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].status").value("completed"))
                 .andExpect(jsonPath("$[0].dueTime").value("06:15"));
+        mockMvc.perform(get("/api/hotels/grand-horizon/reminders")
+                        .cookie(fdA.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].status").value("completed"));
 
         // Front Desk A creates a reminder for Room 402 -> Guest 402 sees it too
         CreateGuestReminderRequest fdCreate = new CreateGuestReminderRequest();
@@ -325,6 +350,11 @@ class GuestReminderIntegrationTest {
                         .cookie(fdA.authCookie(), fdA.xsrfCookie())
                         .header("X-XSRF-TOKEN", fdA.xsrfCookie().getValue()))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/hotels/grand-horizon/reminders")
+                        .cookie(fdA.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].title").value("Airport Limo Ready"));
 
         // Guest creating reminder with time-only dueDateTime ("09:45 PM") preserves exact chosen time
         // and leaves alertAtMs unscheduled until Front Desk manually sets an alarm.
@@ -335,6 +365,8 @@ class GuestReminderIntegrationTest {
         timeOnlyReq.setDueDate("09:45 PM");
         timeOnlyReq.setDueTime("09:45 PM");
         timeOnlyReq.setRequestedAtMs(requestedMs);
+        long expectedScheduledMs = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(1)
+                .atTime(21, 45).atZone(ZoneId.of("Asia/Kolkata")).toInstant().toEpochMilli();
 
         MvcResult guestManualRes = mockMvc.perform(post("/api/guest-reminders")
                         .cookie(newGuest402.authCookie(), newGuest402.xsrfCookie())
@@ -345,7 +377,7 @@ class GuestReminderIntegrationTest {
                 .andExpect(jsonPath("$.dueDate").value("Tomorrow"))
                 .andExpect(jsonPath("$.dueTime").value("09:45 PM"))
                 .andExpect(jsonPath("$.dueDateTime").value("Tomorrow, 09:45 PM"))
-                .andExpect(jsonPath("$.requestedAtMs").value(requestedMs))
+                .andExpect(jsonPath("$.requestedAtMs").value(expectedScheduledMs))
                 .andExpect(jsonPath("$.alertAtMs").isEmpty())
                 .andExpect(jsonPath("$.alarm.state").value("unscheduled"))
                 .andReturn();

@@ -6754,10 +6754,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
       remindersBackendModeRef.current = mode;
       setRemindersBackendMode(mode);
-      const activeOnly = fetched.filter((r) => r.status !== 'completed');
       setState((prev) => ({
         ...prev,
-        guestReminders: activeOnly,
+        guestReminders: fetched,
       }));
     },
     [],
@@ -6842,31 +6841,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     (id, status) => {
       const mode = remindersBackendModeRef.current;
       const nextStatus = status || 'pending';
-
-      // Once fulfilled/completed, erase the reminder cleanly from state and database
-      if (nextStatus === 'completed') {
-        setState((prev) => ({
-          ...prev,
-          guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
-        }));
-        if (mode === 'guest' || mode === 'staff') {
-          const req =
-            mode === 'guest'
-              ? deleteMyGuestReminder(id)
-              : deleteHotelReminder(currentHotelSlugRef.current, id);
-          void req
-            .then(() => {
-              notify('Reminder completed and removed');
-            })
-            .catch((err: unknown) => {
-              const msg = err instanceof Error && err.message ? err.message : 'Unable to remove completed reminder.';
-              notify(msg);
-            });
-          return;
-        }
-        notify('Reminder completed and removed');
-        return;
-      }
 
       if (mode === 'guest' || mode === 'staff') {
         const req =
@@ -7019,6 +6993,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const deleteGuestReminder = useCallback<DemoApi['deleteGuestReminder']>(
     (id) => {
       const mode = remindersBackendModeRef.current;
+      const previous = (state.guestReminders ?? seedGuestReminders).find((r) => r.id === id);
+      setState((prev) => ({
+        ...prev,
+        guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
+      }));
       if (mode === 'guest' || mode === 'staff') {
         const req =
           mode === 'guest'
@@ -7026,26 +7005,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             : deleteHotelReminder(currentHotelSlugRef.current, id);
         void req
           .then(() => {
-            setState((prev) => ({
-              ...prev,
-              guestReminders: (prev.guestReminders ?? []).filter((r) => r.id !== id),
-            }));
             notify('Guest reminder deleted');
           })
           .catch((err: unknown) => {
+            if (previous) {
+              setState((prev) => ({
+                ...prev,
+                guestReminders: (prev.guestReminders ?? []).some((r) => r.id === id)
+                  ? prev.guestReminders
+                  : [previous, ...(prev.guestReminders ?? [])],
+              }));
+            }
             const msg = err instanceof Error && err.message ? err.message : 'Unable to delete reminder.';
             notify(msg);
           });
         return;
       }
 
-      setState((prev) => ({
-        ...prev,
-        guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
-      }));
       notify('Guest reminder deleted');
     },
-    [notify],
+    [notify, state.guestReminders],
   );
 
   const submitSecuritySafetyAlert = useCallback<DemoApi['submitSecuritySafetyAlert']>(

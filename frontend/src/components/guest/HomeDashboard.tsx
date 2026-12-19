@@ -37,8 +37,47 @@ import { cn } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
-import { computeReminderTimers, inferSmartDayForTime } from '@/lib/alarmTone';
+import { fetchGuestSession } from '@/lib/guestAuthApi';
 import { useGuestPortalServices } from '@/lib/useServiceVisibility';
+
+function toDateInputValue(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function toTimeInputValue(date: Date): string {
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function parse12HourTo24(val: string): string | null {
+  const match = val.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return null;
+  let h = Number(match[1]) % 12;
+  if (match[3].toUpperCase() === 'PM') h += 12;
+  return `${String(h).padStart(2, '0')}:${match[2]}`;
+}
+
+function parseCheckoutBound(raw?: string | null): { dateStr: string; timeStr: string } | null {
+  if (!raw) return null;
+  const value = raw.trim();
+  const iso = value.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
+  if (iso) return { dateStr: iso[1], timeStr: iso[2] ?? '11:00' };
+  const dateWithTime = value.match(/(?:\w{3}\s+)?(\d{1,2}\s+[A-Za-z]{3}(?:\s+\d{4})?|[A-Za-z]{3}\s+\d{1,2},?\s*\d{0,4})(?:\s*[·,]\s*(\d{1,2}:\d{2}))?/);
+  let parsed = new Date(dateWithTime?.[1] ?? value);
+  if (Number.isNaN(parsed.getTime()) && dateWithTime) {
+    const dayMonth = dateWithTime[1].match(/^(\d{1,2})\s+([A-Za-z]{3})(?:\s+(\d{4}))?$/);
+    if (dayMonth) {
+      const months: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+      const now = new Date();
+      parsed = new Date(Number(dayMonth[3] ?? now.getFullYear()), months[dayMonth[2].toLowerCase()], Number(dayMonth[1]));
+      if (!dayMonth[3] && parsed < new Date(now.getFullYear(), now.getMonth() - 6, now.getDate())) parsed.setFullYear(parsed.getFullYear() + 1);
+    }
+  }
+  if (Number.isNaN(parsed.getTime())) return null;
+  return {
+    dateStr: toDateInputValue(parsed),
+    timeStr: dateWithTime?.[2] ?? (/:\d{2}/.test(value) ? toTimeInputValue(parsed) : '11:00'),
+  };
+}
 
 interface PendingTimelineItem {
   id: string;
@@ -141,9 +180,33 @@ export function HomeDashboard({
   const [remTitle, setRemTitle] = useState('Wake-up Call');
   const [remCustomDesc, setRemCustomDesc] = useState('');
   const [remTime, setRemTime] = useState('07:00 AM');
-  const [remDay, setRemDay] = useState<'Today' | 'Tomorrow'>(() => inferSmartDayForTime('07:00 AM'));
-  const [remDayPinned, setRemDayPinned] = useState(false);
+  const [remDate, setRemDate] = useState(() => toDateInputValue(new Date()));
+  const [remCheckoutRaw, setRemCheckoutRaw] = useState<string | null>(null);
+  const [remValidationError, setRemValidationError] = useState<string | null>(null);
   const [remNotes, setRemNotes] = useState('Please ring room telephone twice');
+
+  useEffect(() => {
+    let active = true;
+    fetchGuestSession().then((result) => {
+      if (!active) return;
+      if (result.status === 'active') {
+        setRemCheckoutRaw(result.session.checkOutDate ?? null);
+      } else {
+        const stay = (state.frontDesk?.stays ?? []).find((item) => item.room === room && item.status === 'in_house');
+        setRemCheckoutRaw(stay?.departureDate ?? stay?.departure ?? null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [room, state.frontDesk?.stays]);
+
+  const nowForRem = new Date();
+  const remMinDate = toDateInputValue(nowForRem);
+  const remCheckoutBound = parseCheckoutBound(remCheckoutRaw);
+  const remMaxDate = remCheckoutBound?.dateStr;
+  const remMinTime = remDate === remMinDate ? toTimeInputValue(nowForRem) : undefined;
+  const remMaxTime = remCheckoutBound && remDate === remCheckoutBound.dateStr ? remCheckoutBound.timeStr : undefined;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -168,22 +231,42 @@ export function HomeDashboard({
       return;
     }
 
+    const time24 = parse12HourTo24(remTime);
+    if (!remDate || !time24) {
+      setRemValidationError('Choose a valid reminder date and time.');
+      return;
+    }
+    const selectedAt = new Date(`${remDate}T${time24}:00`);
+    if (Number.isNaN(selectedAt.getTime())) {
+      setRemValidationError('Choose a valid reminder date and time.');
+      return;
+    }
+    if (selectedAt.getTime() < Date.now()) {
+      setRemValidationError('Reminder date and time cannot be in the past.');
+      return;
+    }
+    if (remCheckoutBound) {
+      const checkoutAt = new Date(`${remCheckoutBound.dateStr}T${remCheckoutBound.timeStr}:00`);
+      if (!Number.isNaN(checkoutAt.getTime()) && selectedAt.getTime() > checkoutAt.getTime()) {
+        setRemValidationError('Reminder date and time cannot be after checkout.');
+        return;
+      }
+    }
+
     const finalTitle = remTitle === 'Others' ? (remCustomDesc.trim() || 'Custom Reminder') : remTitle;
     const finalDetails = remTitle === 'Others'
-      ? `${remCustomDesc.trim()} — scheduled for ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`
-      : `${remTitle} scheduled for ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`;
-
-    const timers = computeReminderTimers(remDay, remTime, 0);
+      ? `${remCustomDesc.trim()} — scheduled for ${remDate}, ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`
+      : `${remTitle} scheduled for ${remDate}, ${remTime}.${remNotes ? ` Note: ${remNotes}` : ''}`;
 
     createGuestReminder({
       guestName,
       room,
       title: finalTitle,
       text: finalDetails,
-      dueDateTime: `${timers.dueDate}, ${remTime}`,
-      dueDate: timers.dueDate,
+      dueDateTime: `${remDate}, ${remTime}`,
+      dueDate: remDate,
       dueTime: remTime,
-      requestedAtMs: timers.requestedAtMs,
+      requestedAtMs: selectedAt.getTime(),
       priority: 'normal',
       assignedTo: 'Front Desk Coordinator',
       specialInstructions: remNotes || undefined,
@@ -191,8 +274,8 @@ export function HomeDashboard({
     });
     setReminderSheetOpen(false);
     setRemCustomDesc('');
-    setRemDayPinned(false);
-    showToast(`Reminder "${finalTitle}" sent for ${timers.dueDate}, ${remTime}`);
+    setRemValidationError(null);
+    showToast(`Reminder "${finalTitle}" sent for ${remDate}, ${remTime}`);
   }
 
   // Deduplicate work items
@@ -983,42 +1066,49 @@ export function HomeDashboard({
               </div>
             )}
 
-            {/* Customised Alarm-Style Time Picker */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-mist-300 font-semibold">Date &amp; Time</span>
-                <div className="inline-flex rounded-lg border border-white/10 bg-ink-950 p-0.5 text-[10px]">
-                  {(['Today', 'Tomorrow'] as const).map((dayOpt) => (
-                    <button
-                      key={dayOpt}
-                      type="button"
-                      onClick={() => {
-                        setRemDayPinned(true);
-                        setRemDay(dayOpt);
-                      }}
-                      className={cn(
-                        'px-2 py-0.5 rounded-md font-semibold transition',
-                        remDay === dayOpt ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white',
-                      )}
-                    >
-                      {dayOpt}
-                    </button>
-                  ))}
-                </div>
+            {/* Unified Date Picker + Customised Alarm-Style Time Picker */}
+            <div className="space-y-2.5">
+              <div className="space-y-1">
+                <label htmlFor="qrem-date" className="text-mist-300 font-semibold block">
+                  Date *
+                </label>
+                <input
+                  id="qrem-date"
+                  type="date"
+                  required
+                  value={remDate}
+                  min={remMinDate}
+                  max={remMaxDate}
+                  onChange={(e) => {
+                    setRemDate(e.target.value);
+                    setRemValidationError(null);
+                  }}
+                  className="guest-field w-full px-3 py-2 text-xs text-white focus:border-cyan-400/50 focus:outline-none"
+                />
               </div>
-              <GuestAlarmTimePicker
-                id="qrem-time-alarm"
-                value={remTime}
-                onChange={(newTime) => {
-                  setRemTime(newTime);
-                  if (!remDayPinned) {
-                    setRemDay(inferSmartDayForTime(newTime));
-                  }
-                }}
-                showImmediately={false}
-              />
+
+              <div className="space-y-1">
+                <span className="text-mist-300 font-semibold block">Time *</span>
+                <GuestAlarmTimePicker
+                  id="qrem-time-alarm"
+                  value={remTime}
+                  minTime={remMinTime}
+                  maxTime={remMaxTime}
+                  onChange={(newTime) => {
+                    setRemTime(newTime);
+                    setRemValidationError(null);
+                  }}
+                  showImmediately={false}
+                />
+              </div>
+
+              {remValidationError && (
+                <p className="text-[11px] text-rose-300" role="alert">
+                  {remValidationError}
+                </p>
+              )}
               <p className="text-[10px] text-cyan-300/90">
-                Sent to Front Desk for {remTime}. Staff will set the alarm manually.
+                Sent to Front Desk for {remDate}, {remTime}. Staff will set the alarm manually.
               </p>
             </div>
 
