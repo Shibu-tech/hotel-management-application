@@ -44,6 +44,12 @@ public class RoomServiceWorkflow {
     private final FrontDeskRealtimeService realtimeService;
     private final EntityManager entityManager;
     private final RoomServiceCatalog catalog;
+    private PushNotificationService pushNotificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
+    }
 
     public RoomServiceWorkflow(RoomServiceRequestRepository requests, DepartmentRepository departments,
                                GuestAuthService guestAuth, HotelRepository hotels, RoomRepository rooms,
@@ -193,6 +199,16 @@ public class RoomServiceWorkflow {
             case CANCEL -> throw new AccessDeniedException("Only the requesting guest can cancel queued work.");
         }
         RoomServiceRequest saved = requests.saveAndFlush(request);
+        if (input.action() == Action.ASSIGN && saved.getAssigneeId() != null && pushNotificationService != null) {
+            pushNotificationService.notifyUser(
+                    saved.getAssigneeId(),
+                    "New Task · Room " + saved.getRoomNumber(),
+                    saved.getTitle(),
+                    java.util.Map.of(
+                            "type", "room_service_task",
+                            "roomNumber", saved.getRoomNumber(),
+                            "taskId", String.valueOf(saved.getId())));
+        }
         if (saved.getStatus() == Status.COMPLETED || saved.getStatus() == Status.CANCELLED) {
             syncRoomCleaningAfterTerminalChange(saved);
         }

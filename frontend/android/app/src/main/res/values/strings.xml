@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Grand ADP Fulfiller</string>
+    <string name="title_activity_main">Grand ADP Fulfiller</string>
+    <string name="package_name">com.grandadp.fulfiller</string>
+    <string name="custom_url_scheme">com.grandadp.fulfiller</string>
+</resources>

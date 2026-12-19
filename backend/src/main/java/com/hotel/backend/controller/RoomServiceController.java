@@ -56,7 +56,8 @@ public class RoomServiceController {
     }
 
     @GetMapping("/guest-auth/room-service/catalog")
-    public List<RoomServiceCatalog.Offer> guestCatalog(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
+    public List<RoomServiceCatalog.Offer> guestCatalog(
+            @CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
         return catalog.guestOffers(token);
     }
 
@@ -67,7 +68,8 @@ public class RoomServiceController {
     }
 
     @GetMapping("/guest-auth/room-service/folio")
-    public List<RoomServiceCatalog.FolioLine> guestFolio(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
+    public List<RoomServiceCatalog.FolioLine> guestFolio(
+            @CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {
         return catalog.folio(token);
     }
 
@@ -79,25 +81,25 @@ public class RoomServiceController {
     @PostMapping("/guest-auth/room-service")
     @ResponseStatus(HttpStatus.CREATED)
     public RequestView submit(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token,
-                              @Valid @RequestBody CreateRequest input) {
+            @Valid @RequestBody CreateRequest input) {
         return workflow.submit(token, input);
     }
 
     @PostMapping("/guest-auth/room-service/{id}/actions")
     public RequestView guestAction(@CookieValue(name = GUEST_COOKIE_NAME, required = false) String token,
-                                   @PathVariable UUID id, @Valid @RequestBody ActionRequest input) {
+            @PathVariable UUID id, @Valid @RequestBody ActionRequest input) {
         return workflow.guestAction(token, id, input);
     }
 
     @GetMapping("/hotels/{slug}/room-service")
     public List<RequestView> staffRequests(@PathVariable String slug,
-                                           @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
         return workflow.staffRequests(slug, staff);
     }
 
     @PostMapping("/hotels/{slug}/room-service/{id}/actions")
     public RequestView staffAction(@PathVariable String slug, @AuthenticationPrincipal AuthenticatedUserPrincipal staff,
-                                   @PathVariable UUID id, @Valid @RequestBody ActionRequest input) {
+            @PathVariable UUID id, @Valid @RequestBody ActionRequest input) {
         return workflow.staffAction(slug, staff, id, input);
     }
 }
