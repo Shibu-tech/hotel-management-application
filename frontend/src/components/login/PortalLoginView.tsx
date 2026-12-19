@@ -341,30 +341,43 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   }, [fetchPublicHotels]);
 
   // Fetch active staff presets (GM, Front Desk, Supervisor, Fulfiller) for the currently selected hotel
-  useEffect(() => {
+  const [loadingStaffPresets, setLoadingStaffPresets] = useState(false);
+
+  const fetchPublicStaffPresets = useCallback(async () => {
     if (!devQuickAccessEnabled || !selectedHotelSlug) return;
-    let isMounted = true;
-    const fetchStaff = async () => {
+    setLoadingStaffPresets(true);
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const res = await fetch(`${getApiBaseUrl()}/hotels/${encodeURIComponent(selectedHotelSlug)}/public-staff`, {
-          headers: { Accept: 'application/json' },
-          cache: 'no-store',
-        });
+        const res = await fetch(
+          `${getApiBaseUrl()}/hotels/${encodeURIComponent(selectedHotelSlug)}/public-staff`,
+          {
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+          },
+        );
         if (res.ok) {
           const data: ServerStaffPreset[] = await res.json();
-          if (isMounted && Array.isArray(data)) {
+          if (Array.isArray(data)) {
             setServerStaffPresets(data);
+            setLoadingStaffPresets(false);
+            return;
           }
         }
       } catch {
-        // Silently fall back to baseline/stored presets if backend is starting
+        // Retry if backend is waking up from cold start
       }
-    };
-    fetchStaff();
-    return () => {
-      isMounted = false;
-    };
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 4000));
+      }
+    }
+    setLoadingStaffPresets(false);
   }, [devQuickAccessEnabled, selectedHotelSlug]);
+
+  useEffect(() => {
+    setServerStaffPresets([]);
+    void fetchPublicStaffPresets();
+  }, [fetchPublicStaffPresets]);
 
   // Combine session-created dev accounts + server-fetched staff presets + baseline dev accounts scoped to selected hotel (+ Global Admin)
   const visibleQuickAccounts = useMemo<QuickFillItem[]>(() => {
@@ -924,6 +937,15 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                     <span className="text-[11px] font-mono text-slate-400">
                       Fills inputs only &bull; Click Sign In
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchPublicStaffPresets()}
+                      disabled={loadingStaffPresets}
+                      title="Refresh registered employees from database"
+                      className="p-1 rounded-lg text-slate-400 hover:text-amber-400 hover:bg-white/5 cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className={`w-3.5 h-3.5 ${loadingStaffPresets ? 'animate-spin' : ''}`} />
+                    </button>
                     {devQuickAccessEntries.length > 0 && (
                       <button
                         type="button"
