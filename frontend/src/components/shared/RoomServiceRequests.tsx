@@ -9,6 +9,7 @@ import {
   type RoomServiceRequest,
   type RoomServiceStatus,
 } from '@/lib/roomServiceApi';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 
 export const roomServiceStatusLabels: Record<RoomServiceStatus, string> = {
   QUEUED: 'Waiting for room service',
@@ -194,9 +195,15 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
       }
     }
     void refresh();
+    const unsubscribe = hotelSlug
+      ? subscribeHotelFrontDeskStream(hotelSlug, () => {
+          void refresh();
+        })
+      : () => {};
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      unsubscribe();
     };
   }, [enabled, hotelSlug, stayRef]);
 

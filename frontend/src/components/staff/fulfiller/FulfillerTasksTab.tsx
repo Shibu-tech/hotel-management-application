@@ -39,6 +39,7 @@ import {
 } from '@/lib/maintenanceIssuesApi';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 import { useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
@@ -170,9 +171,13 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     });
     void load();
     const timer = window.setInterval(load, 5000);
+    const unsubscribe = subscribeHotelFrontDeskStream(slug, () => {
+      void load();
+    });
     return () => {
       active = false;
       window.clearInterval(timer);
+      unsubscribe();
     };
   }, [activeProfile.deptKey, user?.hotelSlug, serviceEnabled]);
 
@@ -276,8 +281,9 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               (req) =>
                 req.status === 'QUEUED' ||
                 (user?.userId && req.assigneeId === user.userId) ||
-                (req.assignee &&
-                  req.assignee.toLowerCase() === activeProfile.employeeName.toLowerCase()),
+                (user?.fullName &&
+                  req.assignee &&
+                  req.assignee.toLowerCase() === user.fullName.toLowerCase()),
             )
             .map((req) => ({
               id: req.id,
@@ -337,7 +343,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, isDbOnlyHk, dbHousekeepingRequests, user?.userId, user?.hotelSlug]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, isDbOnlyHk, dbHousekeepingRequests, user?.userId, user?.fullName, user?.hotelSlug]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -1192,8 +1198,19 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
             return (
               <div
                 key={task.id}
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest('button, a, input, select, textarea, [role="button"]')) return;
+                  setSelectedTask(task);
+                }}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedTask(task);
+                  }
+                }}
                 className={cn(
-                  'group relative overflow-hidden rounded-2xl border p-4 transition-all',
+                  'group relative cursor-pointer overflow-hidden rounded-2xl border p-4 transition-all',
                   isLight
                     ? isCompleted
                       ? 'border-[#e7e2d7] bg-[#ffffff]'
@@ -1224,6 +1241,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                                   ? 'border-amber-400/30 bg-amber-400/[0.03]'
                                   : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]',
                 )}
+                tabIndex={0}
+                aria-label={`Open task details: ${task.title}`}
               >
                 {/* Header row: Location, Priority & Badges */}
                 <div className="flex items-center justify-between gap-2">
@@ -1422,9 +1441,17 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                     </span>
                   )}
 
+                  <div className="flex min-w-0 flex-1 items-center">
+                    {(() => {
+                      const instruction = task.description?.match(/Front Desk Instructions:\s*([\s\S]*?)(?=\n(?:Guest:|Preferred Time:)|$)/i)?.[1]?.trim();
+                      return <span title={instruction || 'No Front Desk routing instructions'} className={cn('max-w-full truncate text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+                        {instruction || 'No Front Desk instructions'}
+                      </span>;
+                    })()}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedTask(task)}
+                    onClick={(e) => { e.stopPropagation(); setSelectedTask(task); }}
                     className={cn(
                       'ml-auto text-[11px] flex items-center gap-1 cursor-pointer font-medium',
                       isLight ? 'text-[#353229] hover:text-[#8b7550]' : 'text-mist-400 hover:text-white',
@@ -1491,7 +1518,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       <button
                         type="button"
                         style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
-                        onClick={() => handleAcceptTask(task)}
+                        onClick={(e) => { e.stopPropagation(); handleAcceptTask(task); }}
                         className={cn(
                           'w-full flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer btn-dark',
                           isLight

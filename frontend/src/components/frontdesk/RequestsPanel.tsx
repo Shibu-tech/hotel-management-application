@@ -1034,6 +1034,7 @@ export function RouteModal({
   const [dept, setDept] = useState<RouteDept>('housekeeping');
   const [staffList, setStaffList] = useState<RoutingStaffDto[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
   const [staffDropdownOpen, setStaffDropdownOpen] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<RoutingStaffDto | null>(null);
   const [instructions, setInstructions] = useState('');
@@ -1042,6 +1043,7 @@ export function RouteModal({
     let active = true;
     const deptParam = dept === 'room_service' ? 'fnb' : dept;
     setStaffLoading(true);
+    setStaffError(null);
     setSelectedStaff(null);
     setStaffDropdownOpen(false);
     fetchRoutingStaff(slug, deptParam)
@@ -1053,8 +1055,10 @@ export function RouteModal({
           setSelectedStaff(list[0]);
         }
       })
-      .catch(() => {
-        if (active) setStaffList([]);
+      .catch((err: unknown) => {
+        if (!active) return;
+        setStaffList([]);
+        setStaffError(err instanceof Error ? err.message : 'Unable to load department staff.');
       })
       .finally(() => {
         if (active) setStaffLoading(false);
@@ -1123,23 +1127,39 @@ export function RouteModal({
             onClick={() => setStaffDropdownOpen((prev) => !prev)}
             className="field w-full mt-1.5 flex items-center justify-between text-left text-xs cursor-pointer"
           >
-            <span className={selectedStaff ? 'font-semibold text-white' : 'text-mist-400'}>
+            <span
+              className={
+                selectedStaff
+                  ? 'font-semibold text-slate-900 dark:text-white'
+                  : 'text-slate-500 dark:text-mist-400'
+              }
+            >
               {staffLoading
                 ? 'Loading department staff...'
-                : selectedStaff
-                  ? `${selectedStaff.fullName} (${selectedStaff.employeeCode})`
-                  : staffList.length === 0
-                    ? `No active ${ROUTE_ROLE_LABEL[dept]} found`
-                    : `Select ${ROUTE_ROLE_LABEL[dept]} (${staffList.length} available)`}
+                : staffError
+                  ? `Could not load staff`
+                  : selectedStaff
+                    ? `${selectedStaff.fullName} (${selectedStaff.employeeCode})`
+                    : staffList.length === 0
+                      ? `No active ${ROUTE_ROLE_LABEL[dept]} found`
+                      : `Select ${ROUTE_ROLE_LABEL[dept]} (${staffList.length} available)`}
             </span>
-            <ChevronDown className={cn('h-4 w-4 text-mist-400 transition-transform', staffDropdownOpen && 'rotate-180')} />
+            <ChevronDown className={cn('h-4 w-4 text-slate-500 dark:text-mist-400 transition-transform', staffDropdownOpen && 'rotate-180')} />
           </button>
 
+          {staffError && (
+            <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+              {staffError}
+            </p>
+          )}
+
           {staffDropdownOpen && (
-            <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-white/15 bg-ink-950/95 p-1 shadow-xl space-y-1">
+            <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-950/95 p-1 shadow-xl space-y-1">
               {staffList.length === 0 ? (
-                <p className="px-3 py-2 text-[11px] text-mist-400">
-                  No active {ROUTE_ROLE_LABEL[dept]} accounts found for this hotel. Request will route to the department queue.
+                <p className="px-3 py-2 text-[11px] text-slate-500 dark:text-mist-400">
+                  {staffError
+                    ? staffError
+                    : `No active ${ROUTE_ROLE_LABEL[dept]} accounts found for this hotel. Request will route to the department queue.`}
                 </p>
               ) : (
                 <>
@@ -1156,12 +1176,12 @@ export function RouteModal({
                         className={cn(
                           'w-full flex items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition cursor-pointer',
                           isSelected
-                            ? 'bg-cyan-500/20 text-white font-semibold'
-                            : 'text-mist-200 hover:bg-white/5',
+                            ? 'bg-cyan-500/20 text-cyan-900 dark:text-white font-semibold'
+                            : 'text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/5',
                         )}
                       >
                         <span className="truncate">{member.fullName}</span>
-                        <span className="text-[10px] font-mono text-mist-400 shrink-0 ml-2">
+                        <span className="text-[10px] font-mono text-slate-500 dark:text-mist-400 shrink-0 ml-2">
                           {member.employeeCode}
                         </span>
                       </button>
