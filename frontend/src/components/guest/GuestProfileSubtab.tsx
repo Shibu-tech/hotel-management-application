@@ -1,14 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   User,
-  BedDouble,
-  Mail,
-  IdCard,
-  IndianRupee,
   Receipt,
-  Sparkles,
+  ChevronDown,
+  X,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import {
@@ -24,7 +21,53 @@ import { money } from '@/lib/utils';
 import type { GuestTabProps } from '@/components/guest/types';
 import type { FolioLine } from '@/types/demo';
 
-export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: GuestTabProps) {
+export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, onLogout }: GuestTabProps) {
+  const [folioOpen, setFolioOpen] = useState(false);
+  const [folioClosing, setFolioClosing] = useState(false);
+  const folioTrigger = useRef<HTMLButtonElement>(null);
+  const closeFolioButton = useRef<HTMLButtonElement>(null);
+  const folioDialog = useRef<HTMLElement>(null);
+  const closeTimer = useRef<number | null>(null);
+
+  const closeFolio = useCallback(() => {
+    if (closeTimer.current !== null) return;
+    setFolioClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      setFolioOpen(false);
+      setFolioClosing(false);
+      closeTimer.current = null;
+    }, 180);
+  }, []);
+
+  useEffect(() => () => {
+    if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+  }, []);
+
+  useEffect(() => {
+    if (!folioOpen) return;
+    closeFolioButton.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeFolio();
+      if (event.key === 'Tab') {
+        const controls = folioDialog.current?.querySelectorAll<HTMLElement>('button, [tabindex="0"]');
+        if (!controls?.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      folioTrigger.current?.focus();
+    };
+  }, [folioOpen, closeFolio]);
   const { state } = useDemo();
   const { isServiceEnabled } = useGuestPortalServices();
   const diningEnabled = isServiceEnabled('DINING');
@@ -74,15 +117,10 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
   const stay = (state.frontDesk?.stays ?? []).find((s) => s.room === room);
   const resolvedEmail = guestEmail ?? stay?.guestEmail ?? liveSession?.guestEmail ?? '';
   const resolvedPhone = guestPhone ?? stay?.guestPhone ?? liveSession?.guestPhone ?? '';
-  void resolvedPhone;
-
   const displayName = liveSession?.guestName || stay?.guest || guestName;
   const roomTypeDisplay = (liveSession?.roomType ?? stay?.roomType ?? '').trim() || '—';
-  const aadharNumber = liveSession?.idDocNumber || stay?.idDocNumber || 'Not verified';
-  const aadharLabel =
-    liveSession?.idDocType && !/aadha+r/i.test(liveSession.idDocType)
-      ? `Aadhaar / ${liveSession.idDocType}`
-      : 'Aadhaar Number';
+  const idNumber = liveSession?.idDocNumber || stay?.idDocNumber || 'Not verified';
+  const idLabel = liveSession?.idDocType || 'ID Number';
 
   const storeLines = useMemo(() => state.folios?.[room] ?? [], [state.folios, room]);
 
@@ -99,12 +137,26 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
 
     const dbOrderLines: FolioLine[] = dbOrders
       .filter((ord) => ord.addedToFolio !== false && !['Rejected', 'Cancelled'].includes(ord.status))
-      .map((ord) => ({
-        id: `db-order-${ord.id}`,
-        label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
-        amount: Number(ord.finalAmount) || 0,
-        date: ord.createdAt,
-      }));
+      .flatMap((ord): FolioLine[] => {
+        const total = Number(ord.finalAmount) || 0;
+        const tax = Number(ord.taxAmount) || 0;
+        const separateTax = tax > 0 && tax <= total ? tax : 0;
+        const lines: FolioLine[] = [{
+          id: `db-order-${ord.id}`,
+          label: `Dining (${ord.orderRef}) · ${ord.itemsSummary}`,
+          amount: Math.round((total - separateTax) * 100) / 100,
+          date: ord.createdAt,
+        }];
+        if (separateTax) {
+          lines.push({
+            id: `db-order-tax-${ord.id}`,
+            label: `Dining tax (${ord.orderRef})`,
+            amount: separateTax,
+            date: ord.createdAt,
+          });
+        }
+        return lines;
+      });
 
     const dbServiceLines: FolioLine[] = dbServiceCharges.map((chg) => ({
       id: `db-svc-${chg.id}`,
@@ -116,7 +168,7 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
     const dbCatalogLines: FolioLine[] = dbCatalogCharges.map((chg) => ({
       id: `catalog-${chg.id}`,
       label: chg.title,
-      amount: Math.round((chg.amountMinor / 100) * 100) / 100,
+      amount: chg.amountMinor / 100,
       date: chg.date ? new Date(chg.date).toLocaleString() : 'Today',
     }));
 
@@ -135,7 +187,14 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
     const stayLines: FolioLine[] = [];
     if (stayBaseBalance > 0) {
       const earlyFee = liveSession.earlyCheckIn ? Number(liveSession.earlyCheckInFee || 0) : 0;
-      const tariffAmount = Math.max(0, Math.round((stayBaseBalance - earlyFee) * 100) / 100);
+      const appliedEarlyFee = Math.min(Math.max(0, earlyFee), stayBaseBalance);
+      const remainingBalance = Math.round((stayBaseBalance - appliedEarlyFee) * 100) / 100;
+      const recordedTariff = liveSession.stayTariff != null
+        ? Number(liveSession.stayTariff)
+        : liveSession.roomPrice && liveSession.nights
+          ? Number(liveSession.roomPrice) * Number(liveSession.nights)
+          : 0;
+      const tariffAmount = Math.min(remainingBalance, Math.max(0, recordedTariff || 0));
       if (tariffAmount > 0) {
         const nightsNote =
           liveSession.nights && liveSession.nights > 1 ? ` · ${liveSession.nights} nights` : '';
@@ -146,12 +205,21 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
           date: liveSession.checkInDate || stay?.arrival || 'Check-In',
         });
       }
-      if (earlyFee > 0 && stayBaseBalance >= earlyFee) {
+      if (appliedEarlyFee > 0) {
         stayLines.push({
           id: `be-early-${room}`,
           label: 'Early Check-In Fee',
-          amount: earlyFee,
+          amount: appliedEarlyFee,
           date: liveSession.checkInDate || stay?.arrival || 'Check-In',
+        });
+      }
+      const unitemized = Math.round((remainingBalance - tariffAmount) * 100) / 100;
+      if (unitemized > 0) {
+        stayLines.push({
+          id: `be-other-${room}`,
+          label: 'Other folio charges',
+          amount: unitemized,
+          date: '',
         });
       }
     }
@@ -184,110 +252,63 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone }: 
     return 0;
   }, [liveSession, folioLines]);
 
+  const fields = [
+    ['Guest Name', displayName], ['Room Number', room], ['Room Type', roomTypeDisplay],
+    ['Email', resolvedEmail || '—'], ['Phone', resolvedPhone || '—'],
+    [idLabel, idNumber], ['Room Rate', nightlyRoomPrice > 0 ? `${money(nightlyRoomPrice)} / night` : '—'],
+    ['Check-in', liveSession?.checkInDate || stay?.arrival || '—'],
+    ['Check-out', liveSession?.checkOutDate || stay?.departure || '—'],
+  ];
+
   return (
-    <div className="space-y-5 pb-6">
-      {/* Minimal Customer Stay Details */}
-      <div className="guest-card p-5 space-y-4">
-        <div className="flex items-center gap-3 pb-3 border-b border-white/10">
-          <div className="h-11 w-11 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center text-amber-300 font-bold text-base shrink-0">
-            <User className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-base font-bold text-white">Stay Profile</h2>
-            <p className="text-[11px] text-mist-400">Verified guest &amp; room details</p>
-          </div>
-        </div>
-
-        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
-            <dt className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-400 font-semibold">
-              <User className="h-3.5 w-3.5 text-amber-400" />
-              <span>Name</span>
-            </dt>
-            <dd className="text-sm font-bold text-white truncate">{displayName}</dd>
-          </div>
-
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
-            <dt className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-400 font-semibold">
-              <BedDouble className="h-3.5 w-3.5 text-amber-400" />
-              <span>Room No</span>
-            </dt>
-            <dd className="text-sm font-bold text-white">Room {room}</dd>
-          </div>
-
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
-            <dt className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-400 font-semibold">
-              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-              <span>Room Type</span>
-            </dt>
-            <dd className="text-sm font-bold text-white truncate">{roomTypeDisplay}</dd>
-          </div>
-
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
-            <dt className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-400 font-semibold">
-              <Mail className="h-3.5 w-3.5 text-amber-400" />
-              <span>Email</span>
-            </dt>
-            <dd className="text-sm font-semibold text-white truncate">{resolvedEmail || '—'}</dd>
-          </div>
-
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
-            <dt className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-400 font-semibold">
-              <IdCard className="h-3.5 w-3.5 text-amber-400" />
-              <span>{aadharLabel}</span>
-            </dt>
-            <dd className="text-sm font-mono font-semibold text-white truncate">{aadharNumber}</dd>
-          </div>
-
-          <div className="p-3 rounded-xl bg-white/[0.04] border border-white/10 space-y-1">
-            <dt className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-mist-400 font-semibold">
-              <IndianRupee className="h-3.5 w-3.5 text-amber-400" />
-              <span>Room Price</span>
-            </dt>
-            <dd className="text-sm font-bold text-amber-300">
-              {nightlyRoomPrice > 0 ? `${money(nightlyRoomPrice)} / night` : '—'}
-            </dd>
-          </div>
+    <div className="guest-profile-layout mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 text-[color:var(--gs-text)] sm:gap-4">
+      <section className="guest-profile-card guest-card flex flex-1 flex-col p-4 sm:p-6">
+        <h2 className="mb-2 flex items-center gap-2 text-lg font-bold sm:mb-4 sm:text-xl">
+          <User className="h-5 w-5 shrink-0" /> Stay Profile
+        </h2>
+        <dl className="flex flex-1 flex-col justify-between sm:grid sm:grid-cols-2 sm:content-start sm:gap-x-6 sm:gap-y-2 lg:grid-cols-3">
+          {fields.map(([label, value]) => (
+            <div key={label} className="guest-profile-field flex min-w-0 items-baseline justify-between gap-3 border-b border-[var(--gs-border)] py-1.5 sm:block sm:py-2">
+              <dt className="shrink-0 text-sm font-medium text-[color:var(--gs-muted)]">{label}</dt>
+              <dd className="min-w-0 break-words text-right text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-left">{value}</dd>
+            </div>
+          ))}
         </dl>
+      </section>
+      <div className="flex shrink-0 flex-col gap-2">
+        <button ref={folioTrigger} type="button" aria-haspopup="dialog" aria-expanded={folioOpen} onClick={() => setFolioOpen(true)}
+          className="guest-card flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5">
+          <span className="flex items-center gap-2 text-sm font-bold"><Receipt className="h-4 w-4" /> Folio Details <ChevronDown className="h-3.5 w-3.5 text-[color:var(--gs-muted)]" /></span>
+          <span className="text-sm font-bold tabular-nums">{money(totalFolioBalance)}</span>
+        </button>
+        {onLogout && <button type="button" onClick={onLogout} className="min-h-[44px] w-full rounded-xl border border-rose-500/40 bg-rose-500/10 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300">Logout</button>}
       </div>
-
-      {/* Workable Live Folio Details */}
-      <div className="guest-card p-5 space-y-4">
-        <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <Receipt className="h-4.5 w-4.5" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-white">Folio Details</h3>
-              <p className="text-[11px] text-mist-400">Updated live with every availed service</p>
-            </div>
+      {folioOpen && <div className="fixed inset-0 z-[100]">
+        <button type="button" tabIndex={-1} aria-label="Close folio details" onClick={closeFolio}
+          className={`absolute inset-0 h-full w-full bg-black/50 transition-opacity duration-200 motion-reduce:transition-none ${folioClosing ? 'opacity-0' : 'opacity-100'}`} />
+        <section ref={folioDialog} role="dialog" aria-modal="true" aria-label="Folio Details"
+          className={`absolute inset-x-0 bottom-0 mx-auto flex h-[38dvh] w-full max-w-2xl flex-col rounded-t-2xl border border-[var(--gs-border)] bg-[var(--gs-surface)] px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-[color:var(--gs-text)] shadow-2xl motion-reduce:animate-none sm:bottom-6 sm:rounded-2xl sm:px-6 ${folioClosing ? 'animate-[rise_0.18s_ease-in_reverse_both]' : 'animate-[rise_0.2s_ease-out_both]'}`}>
+          <div className="flex shrink-0 items-center justify-between border-b border-[var(--gs-border)] pb-2">
+            <h3 className="font-bold">Folio Details</h3>
+            <button ref={closeFolioButton} type="button" aria-label="Close folio details" onClick={closeFolio} className="rounded-full p-1.5 text-[color:var(--gs-muted)] hover:bg-black/10"><X className="h-4 w-4" /></button>
           </div>
-
-          <div className="text-right">
-            <p className="text-[10px] uppercase tracking-wider text-mist-400 font-semibold">Total Balance</p>
-            <p className="text-base font-extrabold text-amber-300 tabular-nums">{money(totalFolioBalance)}</p>
+          <div tabIndex={0} aria-label="Itemized charges" className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-2.5">
+            {folioLines.length ? <ul className="flex flex-col gap-2.5">
+              {folioLines.map((line) => <li key={line.id} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--gs-border)] bg-[var(--gs-surface-2)] px-3 py-2.5">
+                <span className="min-w-0 text-sm font-semibold leading-snug">{line.label}
+                  {line.id.startsWith('be-folio-') && nightlyRoomPrice > 0 && liveSession?.nights && liveSession.nights > 0 &&
+                    <span className="mt-0.5 block text-xs font-normal text-[color:var(--gs-muted)]">{money(nightlyRoomPrice)} × {liveSession.nights} {liveSession.nights === 1 ? 'night' : 'nights'}</span>}
+                  {line.date && <span className="mt-0.5 block text-xs font-normal text-[color:var(--gs-muted)]">{line.date}</span>}
+                </span>
+                <span className="shrink-0 text-right text-sm font-bold tabular-nums">{money(line.amount)}</span>
+              </li>)}
+            </ul> : <p className="py-3 text-xs text-[color:var(--gs-muted)]">No charges recorded yet.</p>}
           </div>
-        </div>
-
-        {folioLines.length === 0 ? (
-          <p className="py-6 text-center text-xs text-mist-400">
-            No charges recorded yet for Room {room}.
-          </p>
-        ) : (
-          <ul className="divide-y divide-white/10">
-            {folioLines.map((line) => (
-              <li key={line.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                <div className="min-w-0">
-                  <p className="font-semibold text-white truncate">{line.label}</p>
-                  {line.date && <p className="text-[11px] text-mist-400 mt-0.5">{line.date}</p>}
-                </div>
-                <span className="font-bold text-white tabular-nums shrink-0">{money(line.amount)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+          <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-[rgb(var(--a)/0.35)] bg-[rgb(var(--a)/0.12)] px-3 py-2.5 text-sm font-bold">
+            <span>Grand Total</span><span className="text-base tabular-nums">{money(totalFolioBalance)}</span>
+          </div>
+        </section>
+      </div>}
     </div>
   );
 }

@@ -68,6 +68,11 @@ public class JwtUtil {
      * Subject is the verified normalized email or phone digits; stayRef invalidates on checkout or room move.
      */
     public String generateGuestToken(Hotel hotel, Room room, String normalizedIdentifier, String jti) {
+        return generateGuestToken(hotel, room, normalizedIdentifier, jti, getGuestExpirationMs());
+    }
+
+    public String generateGuestToken(
+            Hotel hotel, Room room, String normalizedIdentifier, String jti, long ttlMs) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("tokenType", "GUEST_PORTAL");
         claims.put("role", Role.GUEST.name());
@@ -77,8 +82,9 @@ public class JwtUtil {
         claims.put("stayRef", room.getBookingRef() != null ? room.getBookingRef() : "");
         claims.put("jti", jti);
 
+        long effectiveTtlMs = ttlMs > 0 ? ttlMs : getGuestExpirationMs();
         Date now = new Date();
-        Date expiryDate = new Date(now.getTime() + getGuestExpirationMs());
+        Date expiryDate = new Date(now.getTime() + effectiveTtlMs);
 
         return Jwts.builder()
                 .subject(normalizedIdentifier)
@@ -135,7 +141,7 @@ public class JwtUtil {
     }
 
     public long getGuestExpirationMs() {
-        return 7L * 24 * 60 * 60 * 1000;
+        return 30L * 24 * 60 * 60 * 1000;
     }
 
     /**

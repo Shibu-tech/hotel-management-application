@@ -1,3 +1,4 @@
+import type { RoomServiceCharge } from './roomServiceApi';
 import { nextOperationalReference } from './operational-references.ts';
 /**
  * Front Desk workflow logic (FRONTEND ONLY).
@@ -324,11 +325,27 @@ export function resolveStayFolioLines(
   roomNo: string,
   stay?: StayRecord,
   fallbackNumericBalance?: number,
+  charges: RoomServiceCharge[] = [],
 ): FolioLine[] {
   if (stay?.status === 'checked_out' && stay.folioHistory && stay.folioHistory.length > 0) {
     return stay.folioHistory;
   }
   const storeLines = s.folios?.[roomNo] ?? [];
+  // Inventory initially represents the full backend balance as a tariff.
+  // Split only new service lines, preserving the balance and any recorded payments.
+  const tariff = storeLines.find(line => line.id === `be-folio-${roomNo}` && !line.paid);
+  if (tariff && charges.length) {
+    const existing = new Set(storeLines.map(line => line.id));
+    const extra = charges.filter(charge => !existing.has(`catalog-${charge.id}`));
+    const remaining = round(tariff.amount - extra.reduce((sum, c) => sum + c.amountMinor, 0) / 100);
+    if (remaining >= 0 && extra.length) {
+      return [
+        ...storeLines.filter(line => line !== tariff),
+        ...(remaining ? [{ ...tariff, amount: remaining }] : []),
+        ...extra.map(c => ({ id: `catalog-${c.id}`, label: c.title, amount: c.amountMinor / 100, date: c.date })),
+      ];
+    }
+  }
   if (storeLines.length > 0) return storeLines;
   const arrivalCharges: FolioLine[] = (stay?.charges ?? []).map((c, idx) => ({
     id: `stay-charge-${stay?.id ?? roomNo}-${idx}`,
@@ -487,6 +504,27 @@ export function checkOut(s: DemoState, stayId: string): FdResult {
       feed: feedWith(s, 'Front Desk', `Checked out · ${stay.guest} · Room ${stay.room} · QR session revoked · turnover dispatched`),
     },
     message: `${stay.guest} checked out. Room ${stay.room} session revoked and turnover sent to Housekeeping.`,
+  };
+}
+
+/** Permanently removes a checked-out stay's guest information from the Stays list (Front Desk only; never for an active stay). */
+export function deleteCheckedOutStay(s: DemoState, stayId: string): FdResult {
+  const stay = s.frontDesk.stays.find((x) => x.id === stayId);
+  if (!stay) return { error: 'Stay not found.' };
+  if (stay.status !== 'checked_out') return { error: 'Only a checked-out guest record can be deleted.' };
+  const nextFolios = { ...s.folios };
+  delete nextFolios[stay.room];
+  return {
+    next: {
+      ...s,
+      folios: nextFolios,
+      frontDesk: {
+        ...s.frontDesk,
+        stays: s.frontDesk.stays.filter((x) => x.id !== stayId),
+      },
+      feed: feedWith(s, 'Front Desk', `Guest information permanently deleted · ${stay.guest} · Room ${stay.room}`),
+    },
+    message: `${stay.guest}'s guest information has been permanently deleted.`,
   };
 }
 

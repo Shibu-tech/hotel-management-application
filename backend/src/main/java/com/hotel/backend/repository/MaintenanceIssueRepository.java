@@ -21,4 +21,7 @@ public interface MaintenanceIssueRepository extends JpaRepository<MaintenanceIss
 
     List<MaintenanceIssue> findByHotelIdAndRoomNumberOrderByCreatedAtDesc(
             Long hotelId, String roomNumber);
+
+    /** Every issue of one stay - used when Front Desk permanently deletes a checked-out guest. */
+    List<MaintenanceIssue> findByHotelIdAndRoomNumberAndStayRef(Long hotelId, String roomNumber, String stayRef);
 }

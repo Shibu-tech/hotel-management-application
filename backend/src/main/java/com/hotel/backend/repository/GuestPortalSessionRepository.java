@@ -10,4 +10,8 @@ import java.util.List;
 public interface GuestPortalSessionRepository extends JpaRepository<GuestPortalSession, String> {
     List<GuestPortalSession> findAllByHotelIdAndRoomNumberAndStayRefAndRevokedAtIsNull(
             Long hotelId, String roomNumber, String stayRef);
+
+    /** Every portal session (revoked or not) of one stay - used when Front Desk permanently deletes a guest. */
+    List<GuestPortalSession> findAllByHotelIdAndRoomNumberAndStayRef(
+            Long hotelId, String roomNumber, String stayRef);
 }

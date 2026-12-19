@@ -48,6 +48,7 @@ class RoomServiceWorkflowIntegrationTest {
     private static final String GUEST_PATH = "/api/guest-auth/room-service";
     private static final String PASSWORD = "RoomWorkflowTest#1";
 
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired RoomServiceRequestRepository requests;
@@ -227,6 +228,9 @@ class RoomServiceWorkflowIntegrationTest {
 
     @Test
     void catalogueQuotesAndPostsOnlyServerPricedChargesForTheCurrentStay() throws Exception {
+        Room room = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
+        room.setFolioBalance("₹2,000.00");
+        rooms.save(room);
         UUID item = createService("QUOTA", 1250, 1, "DAY");
         mvc.perform(get(CATALOG).cookie(staffLogin("Other Manager").session())).andExpect(status().isForbidden());
         mvc.perform(get(CATALOG).cookie(frontDesk.session())).andExpect(status().isForbidden());
@@ -243,7 +247,15 @@ class RoomServiceWorkflowIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].amountMinor").value(1250));
         mvc.perform(get(GUEST_PATH + "/folio").cookie(guestLogin("other-guest@example.test", "102").session()))
                 .andExpect(jsonPath("$.length()").value(0));
+        String staffFolio = "/api/hotels/room-service-test/rooms/101/room-service-folio";
+        mvc.perform(get(staffFolio).cookie(frontDesk.session()))
+                .andExpect(jsonPath("$[0].amountMinor").value(1250));
+        mvc.perform(get(staffFolio).cookie(staffLogin("Other Manager").session())).andExpect(status().isForbidden());
+        mvc.perform(get(staffFolio).cookie(fulfiller.session())).andExpect(status().isForbidden());
+        mvc.perform(get("/api/guest-auth/session").cookie(guest.session()))
+                .andExpect(jsonPath("$.folioBalance").value("₹2012.50"));
         action(GUEST_PATH, guest, paid, "CANCEL", "", "CANCELLED");
+        assertEquals("₹2000.00", rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow().getFolioBalance());
         mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session())).andExpect(jsonPath("$.length()").value(0));
     }
 
@@ -263,6 +275,20 @@ class RoomServiceWorkflowIntegrationTest {
         mvc.perform(get(CATALOG).cookie(manager.session())).andExpect(jsonPath("$.length()").value(1));
         mvc.perform(get(GUEST_PATH + "/folio").cookie(guest.session()))
                 .andExpect(jsonPath("$[0].amountMinor").value(875));
+    }
+
+    @Test
+    void stayAllowanceCountsUsesAcrossDaysAndDailyAllowanceResets() throws Exception {
+        UUID daily = createService("QUOTA", 750, 1, "DAY");
+        UUID stay = createService("QUOTA", 1250, 2, "STAY");
+        for (UUID service : List.of(daily, stay)) {
+            mvc.perform(order(UUID.randomUUID(), service, 0)).andExpect(status().isCreated());
+        }
+        jdbc.update("UPDATE room_service_requests SET usage_day = DATE '2020-01-01' WHERE hotel_id = ?", hotel.getId());
+        mvc.perform(order(UUID.randomUUID(), daily, 0)).andExpect(status().isCreated());
+        mvc.perform(order(UUID.randomUUID(), stay, 0)).andExpect(status().isCreated());
+        mvc.perform(order(UUID.randomUUID(), stay, 0)).andExpect(status().isConflict());
+        mvc.perform(order(UUID.randomUUID(), stay, 1250)).andExpect(status().isCreated());
     }
 
     private byte[] serviceSettings(String mode, int price, int quota, String cycle, boolean active) throws Exception {

@@ -742,7 +742,10 @@ const ORDER_LIFECYCLE: LifecycleStep[] = [
 
 export function DemoProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname() || '';
-  const skipTenantBackendSync = pathname.startsWith('/admin') || pathname === '/login';
+  const skipTenantBackendSync =
+    pathname.startsWith('/admin') ||
+    pathname === '/login' ||
+    !(pathname.startsWith('/hotel') || pathname.startsWith('/guest') || pathname.startsWith('/staff'));
   const [currentHotelSlug, setCurrentHotelSlugState] = useState<string>('grand-adp');
   const [currentHotelName, setCurrentHotelNameState] = useState<string>('The Grand ADP');
   const [remindersBackendMode, setRemindersBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
@@ -969,6 +972,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             typeTag: r.typeTag,
             typeFull: r.typeFull,
             readiness: r.readiness as Readiness,
+            maintenanceReadiness: (r as { maintenanceReadiness?: CustomRoomSpec['maintenanceReadiness'] }).maintenanceReadiness,
             occupied: r.occupied,
             dnd: r.dnd,
             dndDuration: (r as { dndDuration?: string }).dndDuration,
@@ -7564,7 +7568,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           time: timestamp,
           read: false,
           targetTab: 'services',
-          targetSubtab: 'dnd',
         };
 
         const staffNotif: InAppNotification = {

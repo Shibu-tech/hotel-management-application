@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
@@ -40,10 +42,10 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
   const [query, setQuery] = useState('');
-  const [selected, setSelected] = useState<FrontDeskRequestDto | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
+  const [selected, setSelected] = useGmPopup<FrontDeskRequestDto | null>('incident', null, busyAction);
   const [resolutionNote, setResolutionNote] = useState('');
   const [replyText, setReplyText] = useState('');
-  const [busyAction, setBusyAction] = useState(false);
 
   const syncEscalations = useCallback(
     async (showLoader = false) => {
@@ -73,16 +75,6 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
       window.clearInterval(timer);
     };
   }, [syncEscalations, slug]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelected(null);
-    };
-    if (selected) {
-      window.addEventListener('keydown', onKey);
-      return () => window.removeEventListener('keydown', onKey);
-    }
-  }, [selected]);
 
   const escalatedItems = useMemo(
     () =>
@@ -275,7 +267,7 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
       {selected && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-sm"
-          onClick={() => setSelected(null)}
+          onClick={() => !busyAction && setSelected(null)}
           role="dialog"
           aria-modal="true"
         >
@@ -301,7 +293,7 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
               </div>
               <button
                 type="button"
-                onClick={() => setSelected(null)}
+                onClick={() => !busyAction && setSelected(null)}
                 className="p-2 rounded-xl text-slate-400 hover:text-navy-950 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
                 aria-label="Close escalation details"
               >

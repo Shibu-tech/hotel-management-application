@@ -3,13 +3,16 @@ package com.hotel.backend.service;
 import com.hotel.backend.dto.*;
 import com.hotel.backend.model.Floor;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.MaintenanceIssue;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.RoomType;
 import com.hotel.backend.model.ServiceKey;
 import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +34,7 @@ public class HotelRoomService {
     private final RoomDndService roomDndService;
     private final FrontDeskRealtimeService realtimeService;
     private final ServiceVisibilityService serviceVisibilityService;
+    private MaintenanceIssueRepository maintenanceIssueRepository;
 
     public HotelRoomService(
             HotelRepository hotelRepository,
@@ -47,6 +51,11 @@ public class HotelRoomService {
         this.roomDndService = roomDndService;
         this.realtimeService = realtimeService;
         this.serviceVisibilityService = serviceVisibilityService;
+    }
+
+    @Autowired(required = false)
+    public void setMaintenanceIssueRepository(MaintenanceIssueRepository maintenanceIssueRepository) {
+        this.maintenanceIssueRepository = maintenanceIssueRepository;
     }
 
     @Transactional(readOnly = true)
@@ -131,8 +140,8 @@ public class HotelRoomService {
         }
 
         boolean occupied = Boolean.TRUE.equals(req.getOccupied());
-        String readiness = req.getReadiness() != null ? req.getReadiness().trim().toLowerCase() : "ready";
-        String badgeStatus = occupied ? "OCCUPIED" : (readiness.equalsIgnoreCase("ready") ? "READY" : readiness.toUpperCase());
+        String readiness = "ready";
+        String badgeStatus = occupied ? "OCCUPIED" : "READY";
 
         String pin = req.getPin();
         if (pin == null || pin.isEmpty()) {
@@ -280,8 +289,8 @@ public class HotelRoomService {
                 throw new IllegalStateException("DND can only be activated for an occupied room.");
             }
             if (!rawReadiness.isEmpty() && !rawReadiness.equals(currentReadiness)) {
-                if ("ready".equals(currentReadiness) && !"inspection_pending".equals(readiness)) {
-                    throw new IllegalStateException("A Ready & Vacant room can only move to Awaiting Inspection.");
+                if ("ready".equals(currentReadiness) && !Set.of("inspection_pending", "dirty", "cleaning", "out_of_order").contains(readiness)) {
+                    throw new IllegalStateException("A Ready & Vacant room can move to inspection, cleaning, or maintenance.");
                 }
                 if ("out_of_order".equals(currentReadiness)
                         && !Set.of("ready", "dirty", "cleaning", "inspection_pending", "out_of_order").contains(readiness)) {
@@ -300,6 +309,7 @@ public class HotelRoomService {
                 dndChanged = true;
             }
             room.setDnd(nextDnd);
+            room.setDndUntil(null);
             if (nextDnd) {
                 if (req.getDndDuration() != null && !req.getDndDuration().isBlank()) {
                     room.setDndDuration(req.getDndDuration().trim());
@@ -316,8 +326,14 @@ public class HotelRoomService {
 
         if (!rawReadiness.isEmpty()) {
             room.setReadiness(readiness);
+            if ("out_of_order".equals(readiness)) {
+                room.setMaintenanceReadiness("need_to_repair");
+            } else if ("dirty".equals(readiness) || "cleaning".equals(readiness)) {
+                room.setMaintenanceReadiness("ready");
+            }
             if (req.getDnd() == null && room.isDnd()) {
                 room.setDnd(false);
+                room.setDndUntil(null);
                 dndChanged = true;
             }
         }
@@ -344,6 +360,27 @@ public class HotelRoomService {
         } else if (req.getCleanerAssigned() != null && !req.getCleanerAssigned().isBlank()) {
             String cleaner = req.getCleanerAssigned().trim();
             room.setCleanerAssigned(cleaner.length() > 120 ? cleaner.substring(0, 120) : cleaner);
+        }
+
+        // Stage 4: Passing inspection completes any awaiting-inspection maintenance issues on this room
+        if ("ready".equals(readiness)
+                && ("inspection_pending".equals(currentReadiness) || "inspection_failed".equals(currentReadiness))
+                && maintenanceIssueRepository != null) {
+            List<MaintenanceIssue> awaitingIssues = maintenanceIssueRepository
+                    .findByHotelIdAndRoomNumberOrderByCreatedAtDesc(hotel.getId(), room.getRoomNumber())
+                    .stream()
+                    .filter(i -> i.getStatus() != null && "Awaiting inspection".equalsIgnoreCase(i.getStatus().trim()))
+                    .toList();
+            if (!awaitingIssues.isEmpty()) {
+                for (MaintenanceIssue issue : awaitingIssues) {
+                    issue.setStatus("Completed");
+                }
+                maintenanceIssueRepository.saveAll(awaitingIssues);
+            }
+            if (!"need_to_repair".equalsIgnoreCase(room.getMaintenanceReadiness())
+                    && !"repairing".equalsIgnoreCase(room.getMaintenanceReadiness())) {
+                room.setMaintenanceReadiness("ready");
+            }
         }
 
         Room saved = roomRepository.save(room);

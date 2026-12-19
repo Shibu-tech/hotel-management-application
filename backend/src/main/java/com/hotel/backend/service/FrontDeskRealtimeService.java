@@ -1,6 +1,8 @@
 package com.hotel.backend.service;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
@@ -65,5 +67,18 @@ public class FrontDeskRealtimeService {
         if (!dead.isEmpty()) {
             list.removeAll(dead);
         }
+    }
+
+    public void publishHotelEventAfterCommit(Long hotelId, String eventType, Long requestId) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            publishHotelEvent(hotelId, eventType, requestId);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                publishHotelEvent(hotelId, eventType, requestId);
+            }
+        });
     }
 }

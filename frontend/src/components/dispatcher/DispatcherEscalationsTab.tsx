@@ -28,6 +28,7 @@ import {
   ChevronRight,
   ChevronDown,
 } from 'lucide-react';
+import { RoomServiceEscalations, type useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 import { useDemo } from '@/lib/store';
 import type { WorkItem, SupervisorEscalationRecord, DispatcherDepartment } from '@/types/demo';
 import { EscalateIssueModal } from '@/components/supervisor/EscalateIssueModal';
@@ -35,12 +36,14 @@ import { EscalateIssueModal } from '@/components/supervisor/EscalateIssueModal';
 interface DispatcherEscalationsTabProps {
   department: DispatcherDepartment;
   tasks?: WorkItem[];
+  roomService?: ReturnType<typeof useRoomServiceRequests>;
   onOpenEscalateModal?: () => void;
 }
 
 export function DispatcherEscalationsTab({
   department,
   tasks: propTasks,
+  roomService,
   onOpenEscalateModal,
 }: DispatcherEscalationsTabProps) {
   const {
@@ -90,6 +93,12 @@ export function DispatcherEscalationsTab({
     ...(state.items.department_dispatcher_supervisor ?? []),
     ...(state.items.department_dispatcher ?? []),
   ].filter((t, i, arr) => arr.findIndex((x) => x.id === t.id) === i);
+
+  const roomBlockers = (roomService?.requests ?? []).filter(request =>
+    (priorityFilter === 'all' || priorityFilter === 'normal') &&
+    [request.reference, request.title, request.roomNumber, request.assignee, ...request.history.map(e => e.note)]
+      .some(value => value?.toLowerCase().includes(searchQuery.trim().toLowerCase())),
+  );
 
   // Active fulfiller escalations / blockers
   const forMeTasks = useMemo(() => {
@@ -189,6 +198,8 @@ export function DispatcherEscalationsTab({
   }, [managerTasks, logStatusFilter, searchQuery]);
 
   // -------------------------------------------------------------
+  const forMeCount = forMeTasks.length + roomBlockers.length;
+
   // Handlers for "For Me"
   // -------------------------------------------------------------
   const handleRejectSubmit = (e: React.FormEvent) => {
@@ -368,7 +379,7 @@ export function DispatcherEscalationsTab({
               <div className="flex items-center gap-2">
                 <span className="font-bold text-sm text-white">For Me</span>
                 <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">
-                  {forMeTasks.length}
+                  {forMeCount}
                 </span>
               </div>
               <p className="text-xs text-mist-400">
@@ -604,19 +615,21 @@ export function DispatcherEscalationsTab({
         <div className="space-y-4">
           <div className="flex items-center justify-between text-xs text-mist-400 px-1">
             <span className="font-medium">
-              Showing <strong>{forMeTasks.length}</strong> fulfiller escalation{forMeTasks.length === 1 ? '' : 's'} in {department}
+              Showing <strong>{forMeCount}</strong> fulfiller escalation{forMeCount === 1 ? '' : 's'} in {department}
             </span>
             <span className="text-mist-500 font-mono text-[11px]">
-              Click card or &ldquo;View Details&rdquo; for full pictures & review
+              {roomBlockers.length ? 'Open Request details and history to review the timeline.' : 'Select a card to review the report and any photos.'}
             </span>
           </div>
 
-          {forMeTasks.length === 0 ? (
+          {roomService?.error && <p role="alert" className="text-rose-400">{roomService.error}</p>}
+          {roomService && <RoomServiceEscalations requests={roomBlockers} submit={roomService.submit} />}
+          {forMeCount === 0 && !roomService?.error ? (
             <div className="p-12 rounded-3xl border border-white/10 bg-ink-900/60 text-center space-y-3">
               <CheckCircle2 className="h-10 w-10 text-emerald-400 mx-auto" />
               <h3 className="font-bold text-base text-white">No Active Fulfiller Escalations</h3>
               <p className="text-xs text-mist-400 max-w-md mx-auto">
-                All room attendants, runners, and technicians in <strong>{department}</strong> are currently operating without reported blockers.
+                No reports match the current filters in <strong>{department}</strong>.
               </p>
             </div>
           ) : (

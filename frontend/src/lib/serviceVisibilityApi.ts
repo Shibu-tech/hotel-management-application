@@ -2,18 +2,19 @@ import { apiFetch, parseApiJson } from './authApi';
 
 export type ServiceKey =
   | 'EVENT_CELEBRATION'
-  | 'ROOM_CELEBRATION'
+  | 'ROOM_SERVICE'
   | 'DINING'
   | 'MAINTENANCE'
   | 'SPA'
   | 'FRONT_DESK_REQUEST'
   | 'REMINDER'
   | 'DND'
-  | 'LOST_AND_FOUND';
+  | 'LOST_AND_FOUND'
+  | 'AI_ASSISTANT';
 
 export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'EVENT_CELEBRATION',
-  'ROOM_CELEBRATION',
+  'ROOM_SERVICE',
   'DINING',
   'MAINTENANCE',
   'SPA',
@@ -21,6 +22,7 @@ export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'REMINDER',
   'DND',
   'LOST_AND_FOUND',
+  'AI_ASSISTANT',
 ];
 
 export interface RoleDependencyDto {

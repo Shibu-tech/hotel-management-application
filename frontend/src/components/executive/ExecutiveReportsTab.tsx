@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
+import { useState, useMemo } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -186,35 +188,19 @@ export function ExecutiveReportsTab() {
   const [exporting, setExporting] = useState(false);
 
   // Department report modal state
-  const [selectedDepartmentReport, setSelectedDepartmentReport] = useState<{
+  const [selectedDepartmentReport, setSelectedDepartmentReport] = useGmPopup<{
     name: string;
     percent?: number;
     turnaround?: string;
     count?: number;
     categoryContext?: { category: string; amount: string; share: string };
-  } | null>(null);
+  } | null>('selectedDepartmentReport', null);
 
   // Overview quick cards modal states
-  const [selectedRequestsModal, setSelectedRequestsModal] = useState<'all' | 'resolved' | 'unresolved' | 'blockers' | null>(null);
-  const [showComplaintsModal, setShowComplaintsModal] = useState(false);
-  const [showSlaModal, setShowSlaModal] = useState(false);
+  const [selectedRequestsModal, setSelectedRequestsModal] = useGmPopup<'all' | 'resolved' | 'unresolved' | 'blockers' | null>('selectedRequestsModal', null);
+  const [showComplaintsModal, setShowComplaintsModal] = useGmPopup('showComplaintsModal', false);
+  const [showSlaModal, setShowSlaModal] = useGmPopup('showSlaModal', false);
   const [modalSearchQuery, setModalSearchQuery] = useState('');
-
-  // Close modals on Escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectedDepartmentReport(null);
-        setSelectedRequestsModal(null);
-        setShowComplaintsModal(false);
-        setShowSlaModal(false);
-      }
-    };
-    if (selectedDepartmentReport || selectedRequestsModal || showComplaintsModal || showSlaModal) {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [selectedDepartmentReport, selectedRequestsModal, showComplaintsModal, showSlaModal]);
 
   // Aggregate work items across all roles
   const allWorkItems = useMemo(() => {

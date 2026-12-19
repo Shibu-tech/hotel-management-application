@@ -122,48 +122,52 @@ function suppressGoogleTranslateBanner() {
   }
 }
 
+/** Guards against more than one reload when several callers fire for the same language change. */
+let reloadScheduled = false;
+
+/** Language Google Translate is currently set to ('en' when no cookie is present). */
+function readCurrentTranslateLang(): string {
+  try {
+    const match = document.cookie.match(/(?:^|;\s*)googtrans=([^;]*)/);
+    if (!match) return 'en';
+    const parts = decodeURIComponent(match[1]).split('/').filter(Boolean);
+    return parts[parts.length - 1] || 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+function writeTranslateCookie(targetLang: string) {
+  try {
+    const host = window.location.hostname;
+    const parts = host.split('.');
+    const domains = ['', `; domain=${host}`];
+    if (parts.length > 1) domains.push(`; domain=.${parts.slice(-2).join('.')}`);
+    const value = targetLang === 'en' ? '' : `/auto/${targetLang}`;
+    // English = no translation: expire the cookie so the original page is served.
+    const attrs = targetLang === 'en' ? '; expires=Thu, 01 Jan 1970 00:00:00 GMT' : '';
+    for (const d of domains) {
+      document.cookie = `googtrans=${value}${d}; path=/${attrs}`;
+    }
+  } catch {
+    // Ignore storage restrictions
+  }
+}
+
 /**
- * Sets the Google Translate cookie and triggers translation without ANY page reloads.
+ * Switches the whole page to another language. Google Translate only re-translates cleanly on a
+ * fresh page load, so this sets the cookie and reloads ONCE. If the page is already in the requested
+ * language nothing happens, so repeat calls can never cause a second reload.
  */
 export function translateWholePage(langCode: string) {
   if (typeof window === 'undefined') return;
 
-  const targetLang = langCode === 'en' ? '' : langCode;
-  const cookieValue = targetLang ? `/auto/${targetLang}` : '/auto/en';
+  const targetLang = langCode || 'en';
+  if (reloadScheduled || readCurrentTranslateLang() === targetLang) return;
 
-  // 1. Set Google Translate cookies
-  try {
-    document.cookie = `googtrans=${cookieValue}; path=/;`;
-    const host = window.location.hostname;
-    document.cookie = `googtrans=${cookieValue}; domain=${host}; path=/;`;
-    const parts = host.split('.');
-    if (parts.length > 1) {
-      document.cookie = `googtrans=${cookieValue}; domain=.${parts.slice(-2).join('.')}; path=/;`;
-    }
-  } catch (e) {
-    // Ignore storage restrictions
-  }
-
-  // 2. Safely apply to combo selector if available (NEVER reload the page)
-  function applyToCombo(): boolean {
-    const combo = document.querySelector<HTMLSelectElement>('.goog-te-combo');
-    if (combo) {
-      combo.value = targetLang;
-      combo.dispatchEvent(new Event('change', { bubbles: true }));
-      return true;
-    }
-    return false;
-  }
-
-  if (!applyToCombo()) {
-    let attempts = 0;
-    const interval = setInterval(() => {
-      attempts++;
-      if (applyToCombo() || attempts > 12) {
-        clearInterval(interval);
-      }
-    }, 250);
-  }
+  writeTranslateCookie(targetLang);
+  reloadScheduled = true;
+  window.location.reload();
 }
 
 export function GoogleTranslate() {

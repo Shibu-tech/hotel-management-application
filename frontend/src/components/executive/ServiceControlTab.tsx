@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
@@ -27,7 +29,7 @@ export function ServiceControlTab() {
   const { currentHotelSlug, notify, state, setGuestThemeOption } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
   const guestThemeOption = state.guestThemeOption || 'classic';
-  const [themeSelectorOpen, setThemeSelectorOpen] = useState(false);
+  const [themeSelectorOpen, setThemeSelectorOpen] = useGmPopup('themeSelectorOpen', false);
 
   const [services, setServices] = useState<HotelServiceControlDto[]>([]);
   const [loading, setLoading] = useState(true);

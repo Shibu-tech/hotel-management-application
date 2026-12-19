@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 function isTopBarSafetyAlert(notif: any): boolean {
   const cat = (notif.category || '').toLowerCase();
   const title = (notif.title || '').toLowerCase();
@@ -52,7 +54,9 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { ServiceAuthorityModal } from '@/components/shared/ServiceAuthorityModal';
+import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
+import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { useDemo } from '@/lib/store';
@@ -71,14 +75,20 @@ interface TopBarProps {
 export function TopBar({ active, showRail = true, hideGestureButton = false }: TopBarProps) {
   const router = useRouter();
   const { t } = useI18n();
-  const { logout } = useAuth();
-  const { state, reset, setTheme, markNotificationRead, clearAllNotifications, gestureGuideOpen, setGestureGuideOpen, currentHotelName, currentHotelSlug } = useDemo();
-  const [logoutModalOpen, setLogoutModalOpen] = useState(false);
-  const [policiesModalOpen, setPoliciesModalOpen] = useState(false);
-  const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
+  const { user, logout } = useAuth();
+  const [myPolicies, setMyPolicies] = useState<RolePolicyDto[]>([]);
+  const demo = useDemo();
+  const { state, reset, setTheme, markNotificationRead, clearAllNotifications, currentHotelName, currentHotelSlug } = demo;
+  const gm = active === 'general_manager' || active === 'executive_viewer';
+  const [guideOpen, setGuideOpen] = useGmPopup('gestureGuideOpen', false);
+  const gestureGuideOpen = gm ? guideOpen : demo.gestureGuideOpen;
+  const setGestureGuideOpen = gm ? setGuideOpen : demo.setGestureGuideOpen;
+  const [logoutModalOpen, setLogoutModalOpen] = useGmPopup('logoutModalOpen', false);
+  const [policiesModalOpen, setPoliciesModalOpen] = useGmPopup('policiesModalOpen', false);
+  const [notifDropdownOpen, setNotifDropdownOpen] = useGmPopup('notifDropdownOpen', false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
-  const [profileCardOpen, setProfileCardOpen] = useState(false);
+  const [profileCardOpen, setProfileCardOpen] = useGmPopup('profileCardOpen', false);
   const profileRef = useRef<HTMLDivElement>(null);
 
   const isRole = active !== 'home' && active !== 'guest' && active !== 'site';
@@ -97,92 +107,45 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
     roleId === 'general_manager' ||
     roleId === 'executive_viewer';
 
-  // Active employee record from shared staff roster
-  const staff = roleId
-    ? ((state.staffAccounts ?? []).find((s) => {
-      if (
-        roleId === 'department_dispatcher_supervisor' ||
-        roleId === 'department_dispatcher' ||
-        roleId === 'department_supervisor'
-      ) {
-        const isDispRole =
-          s.roleId === 'department_dispatcher_supervisor' ||
-          s.roleId === 'department_dispatcher' ||
-          s.roleId === 'department_supervisor';
-        if (!isDispRole) return false;
-
-        const activeDept = state.activeDispatcherDept || 'Housekeeping';
-        const d = s.department.toLowerCase();
-        if (activeDept === 'Housekeeping') return d.includes('house');
-        if (activeDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
-        if (activeDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
-        if (activeDept === 'Food & Beverages') return d.includes('food') || d.includes('bev');
-        return true;
-      }
-
-      if (roleId === 'general_manager' || roleId === 'executive_viewer') {
-        return s.roleId === 'general_manager' || s.roleId === 'executive_viewer';
-      }
-
-      return s.roleId === roleId;
-    }) ?? {
-      id: `staff-${roleId}`,
-      name:
-        roleId === 'department_dispatcher_supervisor'
-          ? state.activeDispatcherDept === 'Wellness'
-            ? 'Ananya Deshmukh'
-            : state.activeDispatcherDept === 'Maintenance & Engineering'
-              ? 'Arjun Mehta'
-              : state.activeDispatcherDept === 'Food & Beverages'
-                ? 'Marco Rossi'
-                : 'Meera Nambiar'
-          : role?.name ?? 'Staff Member',
-      employeeId:
-        roleId === 'department_dispatcher_supervisor'
-          ? state.activeDispatcherDept === 'Wellness'
-            ? 'EMP-0118'
-            : state.activeDispatcherDept === 'Maintenance & Engineering'
-              ? 'EMP-0104'
-              : state.activeDispatcherDept === 'Food & Beverages'
-                ? 'EMP-0116'
-                : 'EMP-0105'
-          : 'EMP-0100',
-      email:
-        roleId === 'department_dispatcher_supervisor'
-          ? state.activeDispatcherDept === 'Wellness'
-            ? 'a.deshmukh@thegrandadp.com'
-            : state.activeDispatcherDept === 'Maintenance & Engineering'
-              ? 'a.mehta@thegrandadp.com'
-              : state.activeDispatcherDept === 'Food & Beverages'
-                ? 'm.rossi@thegrandadp.com'
-                : 'm.nambiar@thegrandadp.com'
-          : `${(role?.name ?? 'staff').toLowerCase().replace(/\s+/g, '.')}@grandazure.com`,
-      department:
-        roleId === 'department_dispatcher_supervisor'
-          ? state.activeDispatcherDept || 'Housekeeping'
-          : role?.scopes[0] ?? 'Operations',
-      shift: 'Day' as const,
-      floorZone:
-        roleId === 'department_dispatcher_supervisor'
-          ? state.activeDispatcherDept === 'Wellness'
-            ? 'Level 2 & Wellness Pavilion'
-            : state.activeDispatcherDept === 'Maintenance & Engineering'
-              ? 'All Floors & Plant Rooms'
-              : state.activeDispatcherDept === 'Food & Beverages'
-                ? 'Kitchen & In-Room Dining'
-                : 'Floors 1–5'
-          : 'Property-Wide',
-      financialLimit: 25000,
-      roleId,
-      status: 'active' as const,
-      createdAt: '2026-01-01',
-    })
-    : null;
-
+  const staff = user && roleId ? {
+    name: user.fullName,
+    employeeId: user.employeeCode,
+    department: user.departmentName,
+    email: user.email,
+  } : null;
   const isLight = state.theme === 'light';
   const isFd = roleId === 'front_desk_coordinator';
 
   const [fdUnreadCount, setFdUnreadCount] = useState(0);
+  useEffect(() => {
+    if (!user || !isRole) {
+      setMyPolicies([]);
+      return;
+    }
+    let active = true;
+    const loadPolicies = () => {
+      fetchMyPolicies()
+        .then((rows) => {
+          if (active) setMyPolicies(Array.isArray(rows) ? rows : []);
+        })
+        .catch(() => {
+          if (active) setMyPolicies([]);
+        });
+    };
+    loadPolicies();
+
+    const hotelSlugForStream = user.hotelSlug || currentHotelSlug;
+    let unsubscribe: (() => void) | undefined;
+    if (hotelSlugForStream) {
+      unsubscribe = subscribeHotelFrontDeskStream(hotelSlugForStream, () => {
+        loadPolicies();
+      });
+    }
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }, [user, isRole, currentHotelSlug]);
   useEffect(() => {
     if (!isFd) return;
     const onCount = (e: Event) => {
@@ -263,10 +226,6 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                   <button
                     type="button"
                     onClick={() => {
-                      if (isFd) {
-                        window.dispatchEvent(new CustomEvent('fd-open-profile-drawer'));
-                        return;
-                      }
                       setProfileCardOpen(!profileCardOpen);
                       setNotifDropdownOpen(false);
                     }}
@@ -316,7 +275,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                         className="text-[10px] leading-tight font-medium"
                         style={{ color: isLight ? '#334155' : '#94a3b8' }}
                       >
-                        {staff.department} · {staff.shift} Shift
+                        {role?.name}
                       </p>
                     </div>
                     <span className="h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-emerald-400/20" title="Active on duty" />
@@ -369,17 +328,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                               className="text-xs truncate font-semibold profile-dept-text mt-0.5"
                               style={{ color: isLight ? '#1e40af' : '#93c5fd' }}
                             >
-                              {role?.name || staff.department}
+                              {role?.name || 'Staff'}
                             </p>
-                            <div className="flex items-center gap-1.5 mt-1.5">
-                              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                              <span
-                                className="text-[10px] font-bold uppercase tracking-wider"
-                                style={{ color: isLight ? '#047857' : '#34d399' }}
-                              >
-                                Active · On Duty
-                              </span>
-                            </div>
                           </div>
                         </div>
 
@@ -398,171 +348,71 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                         </button>
                       </div>
 
-                      {/* Logged-In Person Details Panel */}
-                      <div
-                        className="my-4 rounded-2xl p-3.5 space-y-2.5 text-xs border"
-                        style={{
-                          backgroundColor: isLight ? '#f8fafc' : 'rgba(0, 0, 0, 0.4)',
-                          borderColor: isLight ? '#e2e8f0' : 'rgba(51, 65, 85, 0.8)',
-                        }}
-                      >
-                        <div
-                          className="flex items-center justify-between pb-2 border-b"
-                          style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)' }}
-                        >
-                          <span
-                            className="flex items-center gap-2 font-medium"
-                            style={{ color: isLight ? '#475569' : '#cbd5e1' }}
-                          >
-                            <User className="h-3.5 w-3.5 text-amber-500 shrink-0" /> Employee ID
-                          </span>
-                          <span
-                            className="font-mono font-bold"
-                            style={{ color: isLight ? '#b45309' : '#fcd34d' }}
-                          >
-                            {staff.employeeId}
-                          </span>
-                        </div>
-
-                        <div
-                          className="flex items-center justify-between pb-2 border-b"
-                          style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)' }}
-                        >
-                          <span
-                            className="flex items-center gap-2 font-medium"
-                            style={{ color: isLight ? '#475569' : '#cbd5e1' }}
-                          >
-                            <Building className="h-3.5 w-3.5 text-amber-500 shrink-0" /> Department
-                          </span>
-                          <span
-                            className="font-bold text-xs"
-                            style={{ color: isLight ? '#0f172a' : '#ffffff' }}
-                          >
-                            {staff.department}
-                          </span>
-                        </div>
-
-                        <div
-                          className="flex items-center justify-between pb-2 border-b"
-                          style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)' }}
-                        >
-                          <span
-                            className="flex items-center gap-2 font-medium"
-                            style={{ color: isLight ? '#475569' : '#cbd5e1' }}
-                          >
-                            <Clock className="h-3.5 w-3.5 text-amber-500 shrink-0" /> Shift Schedule
-                          </span>
-                          <span
-                            className="font-medium"
-                            style={{ color: isLight ? '#0f172a' : '#e2e8f0' }}
-                          >
-                            {staff.shift} Shift (07:00 - 15:30)
-                          </span>
-                        </div>
-
-                        <div
-                          className="flex items-center justify-between pb-2 border-b"
-                          style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)' }}
-                        >
-                          <span
-                            className="flex items-center gap-2 font-medium"
-                            style={{ color: isLight ? '#475569' : '#cbd5e1' }}
-                          >
-                            <MapPin className="h-3.5 w-3.5 text-amber-500 shrink-0" /> Zone / Station
-                          </span>
-                          <span
-                            className="font-medium"
-                            style={{ color: isLight ? '#0f172a' : '#e2e8f0' }}
-                          >
-                            {('floorZone' in staff ? staff.floorZone : undefined) || 'Property-Wide'}
-                          </span>
-                        </div>
-
-                        <div
-                          className="flex items-center justify-between pb-2 border-b"
-                          style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)' }}
-                        >
-                          <span
-                            className="flex items-center gap-2 font-medium"
-                            style={{ color: isLight ? '#475569' : '#cbd5e1' }}
-                          >
-                            <Mail className="h-3.5 w-3.5 text-amber-500 shrink-0" /> Work Email
-                          </span>
-                          <span
-                            className="font-mono text-[11px] truncate max-w-[190px] font-medium"
-                            style={{ color: isLight ? '#0f172a' : '#e2e8f0' }}
-                          >
-                            {('email' in staff ? staff.email : undefined) || `${staff.name.toLowerCase().replace(/\s+/g, '.')}@grandazure.com`}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center justify-between pt-0.5">
-                          <span
-                            className="flex items-center gap-2 font-medium"
-                            style={{ color: isLight ? '#475569' : '#cbd5e1' }}
-                          >
-                            <CreditCard className="h-3.5 w-3.5 text-amber-500 shrink-0" /> Financial Limit
-                          </span>
-                          <span
-                            className="font-mono font-bold"
-                            style={{ color: isLight ? '#047857' : '#34d399' }}
-                          >
-                            {'financialLimit' in staff && staff.financialLimit ? `₹${staff.financialLimit.toLocaleString('en-IN')}` : 'Operational Scope'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Embedded Policies & Authority Button */}
+                      <dl className="my-4 space-y-2.5 text-xs">
+                        {([
+                          ['Employee ID', staff.employeeId],
+                          ['Department', staff.department],
+                          ['Work Email', staff.email],
+                        ] as const).filter(([, value]) => Boolean(value?.trim())).map(([label, value]) => (
+                          <div key={label} className="flex items-start justify-between gap-4">
+                            <dt className={isLight ? 'text-slate-500' : 'text-mist-400'}>{label}</dt>
+                            <dd className="text-right font-medium break-all">{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {/* Conditional Policies & Authority Card (only when policies exist for this role) + Sign Out */}
                       <div
                         className="pt-2 space-y-2 border-t"
                         style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(51, 65, 85, 0.8)' }}
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setProfileCardOpen(false);
-                            setPoliciesModalOpen(true);
-                          }}
-                          className={cn(
-                            'w-full flex items-center justify-between p-3 rounded-2xl border transition text-left group shadow-sm cursor-pointer',
-                            isLight
-                              ? 'border-amber-300 hover:border-amber-400 hover:bg-amber-100/70'
-                              : 'border-amber-400/50 bg-gradient-to-r from-amber-500/20 to-amber-600/10 hover:from-amber-500/30 hover:to-amber-600/20 text-white shadow-amber-400/10'
-                          )}
-                          style={isLight ? { backgroundColor: '#fffbeb' } : undefined}
-                          title="View service authority limits, policies, and escalation pathways"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <div
-                              className="grid h-8 w-8 place-items-center rounded-xl border shrink-0"
-                              style={{
-                                backgroundColor: isLight ? '#fef3c7' : 'rgba(251, 191, 36, 0.25)',
-                                color: isLight ? '#b45309' : '#fcd34d',
-                                borderColor: isLight ? '#fde68a' : 'rgba(251, 191, 36, 0.5)',
-                              }}
-                            >
-                              <ShieldCheck className="h-4 w-4" aria-hidden />
-                            </div>
-                            <div>
-                              <p
-                                className="text-xs font-bold transition-colors"
-                                style={{ color: isLight ? '#78350f' : '#ffffff' }}
+                        {myPolicies.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileCardOpen(false);
+                              setPoliciesModalOpen(true);
+                            }}
+                            className={cn(
+                              'w-full flex items-center justify-between p-3 rounded-2xl border transition text-left group shadow-sm cursor-pointer',
+                              isLight
+                                ? 'border-amber-300 hover:border-amber-400 hover:bg-amber-100/70'
+                                : 'border-amber-400/50 bg-gradient-to-r from-amber-500/20 to-amber-600/10 hover:from-amber-500/30 hover:to-amber-600/20 text-white shadow-amber-400/10'
+                            )}
+                            style={isLight ? { backgroundColor: '#fffbeb' } : undefined}
+                            title="View published service policies and authority"
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <div
+                                className="grid h-8 w-8 place-items-center rounded-xl border shrink-0"
+                                style={{
+                                  backgroundColor: isLight ? '#fef3c7' : 'rgba(251, 191, 36, 0.25)',
+                                  color: isLight ? '#b45309' : '#fcd34d',
+                                  borderColor: isLight ? '#fde68a' : 'rgba(251, 191, 36, 0.5)',
+                                }}
                               >
-                                Service Policies & Authority
-                              </p>
-                              <p
-                                className="text-[10px]"
-                                style={{ color: isLight ? '#92400e' : 'rgba(252, 211, 77, 0.9)' }}
-                              >
-                                Limits, SOP standards & escalation tiers
-                              </p>
+                                <ShieldCheck className="h-4 w-4" aria-hidden />
+                              </div>
+                              <div>
+                                <p
+                                  className="text-xs font-bold transition-colors"
+                                  style={{ color: isLight ? '#78350f' : '#ffffff' }}
+                                >
+                                  Service Policies &amp; Authority
+                                </p>
+                                <p
+                                  className="text-[10px]"
+                                  style={{ color: isLight ? '#92400e' : 'rgba(252, 211, 77, 0.9)' }}
+                                >
+                                  {myPolicies.length} published {myPolicies.length === 1 ? 'policy' : 'policies'}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                          <ArrowUpRight
-                            className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
-                            style={{ color: isLight ? '#b45309' : '#fcd34d' }}
-                          />
-                        </button>
+                            <ArrowUpRight
+                              className="h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                              style={{ color: isLight ? '#b45309' : '#fcd34d' }}
+                            />
+                          </button>
+                        )}
 
                         {/* Sign out link inside profile card */}
                         <button
@@ -580,7 +430,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                           style={isLight ? { backgroundColor: '#fff1f2', color: '#be123c' } : undefined}
                         >
                           <LogOut className="h-3.5 w-3.5" aria-hidden />
-                          <span>Sign Out Session</span>
+                          <span>Sign Out</span>
                         </button>
                       </div>
                     </div>
@@ -706,16 +556,6 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
                   </button>
                 )}
 
-                {/* Logout Button */}
-                <button
-                  type="button"
-                  onClick={() => setLogoutModalOpen(true)}
-                  className={cn("flex items-center border border-rose-400/30 bg-rose-500/10 font-semibold text-rose-300 transition-colors hover:border-rose-400/50 hover:bg-rose-500/20 hover:text-rose-200", isFd ? "gap-1.5 px-2.5 py-1 text-xs rounded-lg" : "gap-1.5 px-3 py-1.5 text-xs rounded-xl")}
-                  title="Sign out of this staff account"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden />
-                  <span className="hidden sm:inline">{t('nav.signOut')}</span>
-                </button>
               </div>
             ) : (
               /* Public / Portal Login View Controls */
@@ -786,7 +626,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
 
       {/* Realistic Logout Confirmation Modal */}
       {logoutModalOpen && staff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+        <div onClick={gm ? dismissOutside(() => setLogoutModalOpen(false)) : undefined} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-md rounded-3xl border border-white/15 bg-ink-900 p-6 text-white shadow-2xl">
             <div className="flex items-start gap-4">
               <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-rose-400/30 bg-rose-500/10 text-rose-400">
@@ -795,11 +635,11 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
               <div className="min-w-0 flex-1">
                 <h3 className="font-display text-lg text-white">Sign out of employee session?</h3>
                 <p className="mt-1 text-xs text-mist-300">
-                  You are currently logged in as <strong className="text-white">{staff.name}</strong> ({staff.department} · {role?.name}).
+                  You are currently logged in as <strong className="text-white">{staff.name}</strong> ({role?.name}).
                 </p>
                 <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs text-mist-300 space-y-1">
-                  <p><span className="text-mist-400">Employee ID:</span> {staff.employeeId}</p>
-                  <p><span className="text-mist-400">Shift Status:</span> {staff.shift} Shift · Active</p>
+                  {staff.employeeId && <p><span className="text-mist-400">Employee ID:</span> {staff.employeeId}</p>}
+
                   <p className="text-[11px] text-mist-400 mt-1">Unsaved client-side inputs will be stored in your browser session.</p>
                 </div>
               </div>
@@ -825,12 +665,14 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
         </div>
       )}
 
-      {/* Reusable Service Authority & Policies Modal */}
-      {policiesModalOpen && roleId && (
-        <ServiceAuthorityModal
+      {/* Published Role Policies Viewer Modal */}
+      {policiesModalOpen && myPolicies.length > 0 && (
+        <RolePoliciesViewerModal
           isOpen={policiesModalOpen}
           onClose={() => setPoliciesModalOpen(false)}
-          roleId={roleId}
+          policies={myPolicies}
+          roleLabel={role?.name || user?.role || 'Staff'}
+          isLight={isLight}
         />
       )}
       {/* Reusable Gesture & Shortcut Guide Modal */}

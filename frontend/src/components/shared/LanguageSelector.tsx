@@ -1,10 +1,11 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Globe, Check, ChevronDown, Search, X } from 'lucide-react';
 import { useI18n, SupportedLocale } from '@/lib/i18n';
-import { translateWholePage } from '@/components/shared/GoogleTranslate';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -25,7 +26,7 @@ export function LanguageSelector({
 }: LanguageSelectorProps) {
   const { locale, setLocale, availableLocales, localeMeta, t } = useI18n();
   const { state } = useDemo();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useGmPopup('language', false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isMobile, setIsMobile] = useState(false);
@@ -103,15 +104,14 @@ export function LanguageSelector({
       return;
     }
     setLocale(code, { skipGoogleTranslate: disableGoogleTranslate });
-    if (!disableGoogleTranslate) {
-      translateWholePage(code);
-      // Google Translate's DOM-level translation and several server/client rendered
-      // strings only fully apply after a fresh render, so auto-refresh once, right
-      // after the new locale is persisted, instead of requiring a manual reload.
-      if (typeof window !== 'undefined') {
-        window.setTimeout(() => window.location.reload(), 120);
-      }
+    if (typeof window === 'undefined') return;
+    if (disableGoogleTranslate) {
+      // Natively translated views never touch Google Translate, so reload once explicitly
+      // (the new locale is already persisted) to re-render every server/client string.
+      window.setTimeout(() => window.location.reload(), 120);
     }
+    // Google Translate views: setLocale -> translateWholePage already sets the cookie and
+    // reloads exactly once, so nothing more is needed (and a second reload must not be added).
   };
 
   const filteredLocales = useMemo(() => {

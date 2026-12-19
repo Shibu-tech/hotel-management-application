@@ -101,6 +101,13 @@ async function proxyRequest(
     });
   }
 
+  if (backendRes.status === 204 || backendRes.status === 205 || backendRes.status === 304) {
+    return new NextResponse(null, {
+      status: backendRes.status,
+      headers: resHeaders,
+    });
+  }
+
   const responseBody = await backendRes.arrayBuffer();
   return new NextResponse(responseBody, {
     status: backendRes.status,

@@ -257,17 +257,17 @@ class ServiceVisibilityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.globallyEnabled").value(false));
 
-        // Disappears completely from EVERY GM's service list (8 remaining out of 9)
+        // Disappears completely from EVERY GM's service list (9 remaining out of 10)
         mockMvc.perform(get("/api/hotels/hotel-alpha/services")
                         .cookie(gmA.authCookie(), gmA.xsrfCookie()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(8)))
+                .andExpect(jsonPath("$", hasSize(9)))
                 .andExpect(jsonPath("$[*].serviceKey", not(hasItem("LOST_AND_FOUND"))));
 
         mockMvc.perform(get("/api/hotels/hotel-beta/services")
                         .cookie(gmB.authCookie(), gmB.xsrfCookie()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(8)))
+                .andExpect(jsonPath("$", hasSize(9)))
                 .andExpect(jsonPath("$[*].serviceKey", not(hasItem("LOST_AND_FOUND"))));
 
         // GM cannot override a globally killed service

@@ -292,33 +292,40 @@ function FulfillerAppContent() {
         ? isServiceEnabled('SPA')
         : activeDeptKey === 'fnb'
           ? isServiceEnabled('DINING') || isServiceEnabled('EVENT_CELEBRATION')
-          : isServiceEnabled('ROOM_CELEBRATION');
+          : isServiceEnabled('ROOM_SERVICE');
 
   useEffect(() => {
     if (!tasksServiceEnabled && activeTab === 'tasks') {
       setActiveTab('policies');
     }
   }, [tasksServiceEnabled, activeTab]);
-  const profile: FulfillerProfile = user?.fullName
+  const profile: FulfillerProfile = user
     ? {
-      ...baseProfile,
-      employeeName: user.fullName,
-      employeeId: user.employeeCode || baseProfile.employeeId,
-      email: user.email || baseProfile.email,
+      deptKey: activeDeptKey,
       departmentName: user.departmentName || baseProfile.departmentName,
-      supervisorName: dbSupervisorName || 'Department Supervisor',
-      supervisorCode: dbSupervisorCode || baseProfile.supervisorCode,
-      avatarInitials: user.fullName
+      employeeName: user.fullName || user.email || '',
+      employeeId: user.employeeCode || '',
+      roleTitle: user.departmentName ? `${user.departmentName} Task Fulfiller` : 'Task Fulfiller',
+      assignedWork: '',
+      assignedWorkDescription: '',
+      assignedWorkTags: [],
+      avatarInitials: (user.fullName || user.email || 'TF')
         .split(/\s+/)
         .filter(Boolean)
         .slice(0, 2)
         .map((p) => p[0]?.toUpperCase() || '')
-        .join('') || baseProfile.avatarInitials,
+        .join('') || 'TF',
+      colorGradient: baseProfile.colorGradient,
+      badgeTone: baseProfile.badgeTone,
+      supervisorName: dbSupervisorName || '',
+      supervisorCode: dbSupervisorCode || '',
+      zone: '',
+      email: user.email || '',
     }
     : {
       ...baseProfile,
-      supervisorName: dbSupervisorName || 'Department Supervisor',
-      supervisorCode: dbSupervisorCode || baseProfile.supervisorCode,
+      supervisorName: dbSupervisorName || '',
+      supervisorCode: dbSupervisorCode || '',
     };
 
   // Set persona on mount

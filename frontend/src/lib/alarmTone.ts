@@ -1,4 +1,4 @@
-export type AlarmToneId = 'chime' | 'bell' | 'urgent' | 'gentle';
+export type AlarmToneId = string;
 
 export const ALARM_TONES: Array<{ id: AlarmToneId; label: string }> = [
   { id: 'chime', label: 'Concierge Chime' },
@@ -6,6 +6,50 @@ export const ALARM_TONES: Array<{ id: AlarmToneId; label: string }> = [
   { id: 'urgent', label: 'Urgent Alert' },
   { id: 'gentle', label: 'Soft Pulse' },
 ];
+
+/** A Front Desk-uploaded alarm sound (frontend-only, stored as a data URL in localStorage). */
+export interface CustomAlarmTone {
+  id: string;
+  label: string;
+  dataUrl: string;
+}
+
+const CUSTOM_TONES_KEY = 'fd_custom_alarm_tones_v1';
+
+export function loadCustomTones(): CustomAlarmTone[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_TONES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((t): t is CustomAlarmTone => Boolean(t && t.id && t.dataUrl))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCustomTones(list: CustomAlarmTone[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CUSTOM_TONES_KEY, JSON.stringify(list));
+  } catch {
+    // Storage full or blocked; the in-memory selection still works for this session.
+  }
+}
+
+export function addCustomTone(label: string, dataUrl: string): CustomAlarmTone[] {
+  const next = [...loadCustomTones(), { id: `custom-${Date.now()}`, label: label.trim() || 'Custom Sound', dataUrl }];
+  saveCustomTones(next);
+  return next;
+}
+
+export function deleteCustomTone(id: string): CustomAlarmTone[] {
+  const next = loadCustomTones().filter((t) => t.id !== id);
+  saveCustomTones(next);
+  return next;
+}
 
 type NoteSpec = {
   freq: number;
@@ -63,6 +107,18 @@ export function unlockAlarmAudio(): void {
 }
 
 export function playAlarmTone(tone: AlarmToneId = 'chime'): void {
+  if (tone.startsWith('custom-')) {
+    const custom = loadCustomTones().find((t) => t.id === tone);
+    if (custom) {
+      try {
+        const audio = new Audio(custom.dataUrl);
+        void audio.play();
+      } catch {
+        // Ignore playback errors (e.g. blocked by browser autoplay policy)
+      }
+      return;
+    }
+  }
   try {
     const ctx = getAudioContext();
     if (!ctx) return;

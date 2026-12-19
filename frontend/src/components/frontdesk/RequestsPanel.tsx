@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import {
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -40,6 +41,7 @@ import {
   deleteHotelRequestCategory,
   fetchHotelFrontDeskRequests,
   fetchHotelRequestCategories,
+  fetchRoutingStaff,
   isFrontDeskRequestDone,
   isVipRequest,
   sortFrontDeskRequests,
@@ -47,6 +49,7 @@ import {
   type FrontDeskAttachment,
   type FrontDeskRequestDto,
   type RequestCategoryDto,
+  type RoutingStaffDto,
 } from '@/lib/frontDeskRequestsApi';
 import { ROUTE_LABEL, type RouteDept } from '@/lib/frontDesk';
 import { useDemo } from '@/lib/store';
@@ -412,6 +415,7 @@ export function RequestsPanel({
       {routeModalItem && (
         <RouteModal
           item={routeModalItem}
+          slug={slug}
           onConfirmRoute={(payload) =>
             void runAction(
               routeModalItem,
@@ -1001,32 +1005,75 @@ function MessageModal({
 /* Route Modal                                                           */
 /* --------------------------------------------------------------------- */
 
-function RouteModal({
+const ROUTE_ROLE_LABEL: Record<RouteDept, string> = {
+  housekeeping: 'Housekeeping Task Fulfiller',
+  maintenance: 'Maintenance Supervisor',
+  room_service: 'F&B Supervisor',
+  spa: 'Spa Task Fulfiller',
+};
+
+export function RouteModal({
   item,
+  title,
+  slug,
   onConfirmRoute,
   onClose,
 }: {
-  item: FrontDeskRequestDto;
+  item?: FrontDeskRequestDto;
+  title?: string;
+  slug: string;
   onConfirmRoute: (payload: {
     action: 'ROUTE';
     routedTo: string;
+    assigneeId?: number;
     assigneeName: string;
-    slaWindow: string;
     routingInstructions: string;
   }) => void;
   onClose: () => void;
 }) {
   const [dept, setDept] = useState<RouteDept>('housekeeping');
-  const [assignee, setAssignee] = useState('');
+  const [staffList, setStaffList] = useState<RoutingStaffDto[]>([]);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffDropdownOpen, setStaffDropdownOpen] = useState(false);
+  const [selectedStaff, setSelectedStaff] = useState<RoutingStaffDto | null>(null);
   const [instructions, setInstructions] = useState('');
-  const [slaTime, setSlaTime] = useState('30m (Standard SOP)');
+
+  useEffect(() => {
+    let active = true;
+    const deptParam = dept === 'room_service' ? 'fnb' : dept;
+    setStaffLoading(true);
+    setStaffError(null);
+    setSelectedStaff(null);
+    setStaffDropdownOpen(false);
+    fetchRoutingStaff(slug, deptParam)
+      .then((rows) => {
+        if (!active) return;
+        const list = Array.isArray(rows) ? rows : [];
+        setStaffList(list);
+        if (list.length === 1) {
+          setSelectedStaff(list[0]);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setStaffList([]);
+        setStaffError(err instanceof Error ? err.message : 'Unable to load department staff.');
+      })
+      .finally(() => {
+        if (active) setStaffLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slug, dept]);
 
   function submitRoute() {
     onConfirmRoute({
       action: 'ROUTE',
       routedTo: ROUTE_LABEL[dept],
-      assigneeName: assignee.trim(),
-      slaWindow: slaTime,
+      ...(selectedStaff ? { assigneeId: selectedStaff.id } : {}),
+      assigneeName: selectedStaff?.fullName ?? '',
       routingInstructions: instructions.trim(),
     });
     onClose();
@@ -1034,7 +1081,7 @@ function RouteModal({
 
   return (
     <Modal
-      title={`Route Request · ${item.category}`}
+      title={title ?? `Route Request · ${item?.category ?? 'Request'}`}
       onClose={onClose}
       footer={
         <div className="flex w-full items-center justify-between">
@@ -1070,31 +1117,80 @@ function RouteModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <FieldLabel htmlFor="route-assignee">Assign Staff Member (optional)</FieldLabel>
-            <input
-              id="route-assignee"
-              type="text"
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-              placeholder="Staff name"
-              className="field w-full mt-1.5 text-xs"
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="route-sla">SLA Window</FieldLabel>
-            <select
-              id="route-sla"
-              value={slaTime}
-              onChange={(e) => setSlaTime(e.target.value)}
-              className="field w-full mt-1.5 text-xs"
+        <div className="relative">
+          <FieldLabel htmlFor="route-assignee-toggle">
+            Assign Staff · {ROUTE_ROLE_LABEL[dept]}
+          </FieldLabel>
+          <button
+            id="route-assignee-toggle"
+            type="button"
+            onClick={() => setStaffDropdownOpen((prev) => !prev)}
+            className="field w-full mt-1.5 flex items-center justify-between text-left text-xs cursor-pointer"
+          >
+            <span
+              className={
+                selectedStaff
+                  ? 'font-semibold text-slate-900 dark:text-white'
+                  : 'text-slate-500 dark:text-mist-400'
+              }
             >
-              <option value="15m (Urgent Priority)">15m (Urgent Priority)</option>
-              <option value="30m (Standard SOP)">30m (Standard SOP)</option>
-              <option value="60m (Extended Turnaround)">60m (Extended Turnaround)</option>
-            </select>
-          </div>
+              {staffLoading
+                ? 'Loading department staff...'
+                : staffError
+                  ? `Could not load staff`
+                  : selectedStaff
+                    ? `${selectedStaff.fullName} (${selectedStaff.employeeCode})`
+                    : staffList.length === 0
+                      ? `No active ${ROUTE_ROLE_LABEL[dept]} found`
+                      : `Select ${ROUTE_ROLE_LABEL[dept]} (${staffList.length} available)`}
+            </span>
+            <ChevronDown className={cn('h-4 w-4 text-slate-500 dark:text-mist-400 transition-transform', staffDropdownOpen && 'rotate-180')} />
+          </button>
+
+          {staffError && (
+            <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
+              {staffError}
+            </p>
+          )}
+
+          {staffDropdownOpen && (
+            <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-950/95 p-1 shadow-xl space-y-1">
+              {staffList.length === 0 ? (
+                <p className="px-3 py-2 text-[11px] text-slate-500 dark:text-mist-400">
+                  {staffError
+                    ? staffError
+                    : `No active ${ROUTE_ROLE_LABEL[dept]} accounts found for this hotel. Request will route to the department queue.`}
+                </p>
+              ) : (
+                <>
+                  {staffList.map((member) => {
+                    const isSelected = selectedStaff?.id === member.id;
+                    return (
+                      <button
+                        key={member.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStaff(member);
+                          setStaffDropdownOpen(false);
+                        }}
+                        className={cn(
+                          'w-full flex items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition cursor-pointer',
+                          isSelected
+                            ? 'bg-cyan-500/20 text-cyan-900 dark:text-white font-semibold'
+                            : 'text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/5',
+                        )}
+                      >
+                        <span className="truncate">{member.fullName}</span>
+                        <span className="text-[10px] font-mono text-slate-500 dark:text-mist-400 shrink-0 ml-2">
+                          {member.employeeCode}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div>
@@ -1104,7 +1200,7 @@ function RouteModal({
             rows={2}
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
-            placeholder="Staff notes or timing instructions..."
+            placeholder="Staff notes or instructions..."
             className="field w-full mt-1.5 resize-none text-xs"
           />
         </div>

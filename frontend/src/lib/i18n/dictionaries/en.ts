@@ -137,7 +137,6 @@ export const en: TranslationDictionary = {
     complaints: 'Report an Issue',
     lostFound: 'Lost & Found',
     compensation: 'Service Guarantee & Refunds',
-    appGuide: 'App Guide',
     needAssistance: 'Need Assistance?',
     askAssistant: 'Ask our 24/7 AI Concierge',
     currentStay: 'Current Stay',

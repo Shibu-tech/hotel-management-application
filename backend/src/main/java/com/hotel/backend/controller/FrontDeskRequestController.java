@@ -6,6 +6,7 @@ import com.hotel.backend.dto.FrontDeskRequestDtos.CreateGuestRequestInput;
 import com.hotel.backend.dto.FrontDeskRequestDtos.CreateStaffCaseInput;
 import com.hotel.backend.dto.FrontDeskRequestDtos.ReplyInput;
 import com.hotel.backend.dto.FrontDeskRequestDtos.RequestDto;
+import com.hotel.backend.dto.FrontDeskRequestDtos.RoutingStaffDto;
 import com.hotel.backend.dto.FrontDeskRequestDtos.StaffActionInput;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import com.hotel.backend.service.FrontDeskRealtimeService;
@@ -127,6 +128,14 @@ public class FrontDeskRequestController {
             @PathVariable Long id) {
         frontDeskRequestService.deleteCategory(slug, id);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/hotels/{slug}/front-desk-requests/routing-staff")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<List<RoutingStaffDto>> getRoutingStaff(
+            @PathVariable String slug,
+            @RequestParam(required = false) String department) {
+        return ResponseEntity.ok(frontDeskRequestService.listRoutingStaff(slug, department));
     }
 
     @GetMapping("/hotels/{slug}/front-desk-requests")

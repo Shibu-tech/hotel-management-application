@@ -6,14 +6,12 @@ import {
   ConciergeBell,
   Flame,
   MessageSquare,
-  MoonStar,
   Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { BookServiceSubtab } from '@/components/guest/BookServiceSubtab';
 import { RemindersSubtab } from '@/components/guest/RemindersSubtab';
-import { DndSubtab } from '@/components/guest/DndSubtab';
 import { ToFrontDeskSubtab } from '@/components/guest/ToFrontDeskSubtab';
 import type { GuestServicesSubtab, GuestTabProps } from '@/components/guest/types';
 import { GUEST_SUBTAB_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServiceVisibility';
@@ -21,7 +19,6 @@ import { GUEST_SUBTAB_SERVICE_MAP, useGuestPortalServices } from '@/lib/useServi
 const SUBTABS: { id: GuestServicesSubtab; label: string; icon: LucideIcon }[] = [
   { id: 'book', label: 'Book a Service', icon: Sparkles },
   { id: 'reminders', label: 'Reminders', icon: Bell },
-  { id: 'dnd', label: 'DND', icon: MoonStar },
   { id: 'front_desk', label: 'To Front Desk', icon: MessageSquare },
 ];
 
@@ -37,7 +34,7 @@ export function RequestServiceSection(props: GuestTabProps) {
   );
 
   useEffect(() => {
-    if (props.initialSubtab && ['book', 'reminders', 'dnd', 'front_desk'].includes(props.initialSubtab)) {
+    if (props.initialSubtab && ['book', 'reminders', 'front_desk'].includes(props.initialSubtab)) {
       const mapped = GUEST_SUBTAB_SERVICE_MAP[props.initialSubtab];
       if (!mapped || isServiceEnabled(mapped)) {
         setActiveSubtab(props.initialSubtab as GuestServicesSubtab);
@@ -92,7 +89,6 @@ export function RequestServiceSection(props: GuestTabProps) {
       {/* Subtab View */}
       {activeSubtab === 'book' && <BookServiceSubtab {...props} />}
       {activeSubtab === 'reminders' && <RemindersSubtab {...props} />}
-      {activeSubtab === 'dnd' && <DndSubtab {...props} />}
       {activeSubtab === 'front_desk' && <ToFrontDeskSubtab {...props} />}
     </div>
   );

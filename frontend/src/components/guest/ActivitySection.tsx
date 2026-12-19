@@ -511,8 +511,8 @@ function ServiceRequestTimeline({
     numStages === 4
       ? 'grid-cols-4'
       : numStages === 5
-      ? 'grid-cols-5'
-      : 'grid-cols-6';
+        ? 'grid-cols-5'
+        : 'grid-cols-6';
 
   const progressPercent = Math.min(100, Math.max(0, (currentStep / (numStages - 1)) * 100));
 
@@ -1032,8 +1032,8 @@ export function ActivitySection({
         ord.status === 'Rejected' || ord.status === 'Cancelled'
           ? 'danger'
           : ord.status === 'Delivered'
-          ? 'success'
-          : 'info',
+            ? 'success'
+            : 'info',
       room: ord.roomNumber,
       guest: true,
       category: 'room_service',
@@ -1056,8 +1056,8 @@ export function ActivitySection({
           req.status === 'CANCELLED' || req.status === 'ESCALATED'
             ? 'danger'
             : req.status === 'COMPLETED'
-            ? 'success'
-            : 'info',
+              ? 'success'
+              : 'info',
         room: req.roomNumber,
         guest: true,
         category: 'housekeeping',
@@ -1255,7 +1255,7 @@ export function ActivitySection({
     myLostReports.length;
 
   return (
-    <div data-tour="tour-activity-tab" className="space-y-6 sm:space-y-8 pb-12 max-w-7xl mx-auto w-full">
+    <div data-guest-section="activity-tab" className="space-y-6 sm:space-y-8 pb-12 max-w-7xl mx-auto w-full">
       {/* Toast Alert */}
       {toastMessage && (
         <div className="guest-card flex items-start gap-2.5 border-emerald-400/40 bg-emerald-400/10 px-4 py-3 text-xs text-white shadow-lg animate-in fade-in slide-in-from-top duration-300">
@@ -1267,15 +1267,10 @@ export function ActivitySection({
       {/* Header & Filter Pills */}
       <div className="guest-card p-4 sm:p-5 space-y-3.5">
         <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <ListChecks className="h-4 w-4 text-amber-400" />
-              <span>My Activity &amp; Live Tracking</span>
-            </h2>
-            <p className="text-[11px] text-mist-400">
-              Interactive timeline, real-time tracking, quotes &amp; experience feedback for Room {room}
-            </p>
-          </div>
+          <h2 className="text-sm font-bold text-white flex items-center gap-2">
+            <ListChecks className="h-4 w-4 text-amber-400" />
+            <span>My Activity &amp; Live Tracking</span>
+          </h2>
 
           {totalActiveCount > 0 && (
             <span className="px-2.5 py-1 rounded-full bg-amber-400 text-ink-950 font-bold text-[10px] shrink-0">
@@ -1289,11 +1284,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('all')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeFilter === 'all'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'all'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             All Activity ({totalSubmittedTasksCount})
           </button>
@@ -1301,11 +1295,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('active')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-              activeFilter === 'active'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${activeFilter === 'active'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             <Clock className="h-3 w-3" />
             <span>Active Now</span>
@@ -1315,11 +1308,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('dining')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-              activeFilter === 'dining'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${activeFilter === 'dining'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             <UtensilsCrossed className="h-3 w-3" />
             <span>Dining &amp; Custom Dishes</span>
@@ -1333,11 +1325,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('services')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeFilter === 'services'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'services'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             Services &amp; Maintenance ({myWorkItems.filter(i => i.category !== 'room_service').length})
           </button>
@@ -1345,11 +1336,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('refunds')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-              activeFilter === 'refunds'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${activeFilter === 'refunds'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             <Receipt className="h-3 w-3" />
             <span>Refunds &amp; Disputes ({myCompensationRefunds.length})</span>
@@ -1358,11 +1348,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('complaints')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeFilter === 'complaints'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'complaints'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             Complaints ({myComplaints.length})
           </button>
@@ -1370,11 +1359,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('incidents')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-              activeFilter === 'incidents'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${activeFilter === 'incidents'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             <ShieldAlert className="h-3 w-3" />
             <span>Incidents ({myIncidents.length})</span>
@@ -1383,11 +1371,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('messages')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeFilter === 'messages'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'messages'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             Front Desk ({myMessages.length})
           </button>
@@ -1395,11 +1382,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('lost_found')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeFilter === 'lost_found'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'lost_found'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             Lost &amp; Found ({myLostReports.length})
           </button>
@@ -1407,11 +1393,10 @@ export function ActivitySection({
           <button
             type="button"
             onClick={() => setActiveFilter('reminders')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeFilter === 'reminders'
+            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'reminders'
                 ? 'bg-amber-400 text-ink-950 font-bold'
                 : 'bg-white/5 text-mist-300 hover:text-white'
-            }`}
+              }`}
           >
             Reminders ({myReminders.length})
           </button>
@@ -2262,11 +2247,10 @@ export function ActivitySection({
                           {msg.replies.map((rep) => (
                             <div
                               key={rep.id}
-                              className={`p-2.5 rounded-xl text-[11px] ${
-                                rep.sender === 'front_desk'
+                              className={`p-2.5 rounded-xl text-[11px] ${rep.sender === 'front_desk'
                                   ? 'bg-indigo-500/10 border border-indigo-500/20 text-indigo-200'
                                   : 'bg-white/5 text-mist-200'
-                              }`}
+                                }`}
                             >
                               <p className="text-[9px] font-bold opacity-75">{rep.senderName} · {rep.at}</p>
                               <p className="mt-0.5">{rep.text}</p>
@@ -2399,9 +2383,8 @@ export function ActivitySection({
               return (
                 <div
                   key={rem.id}
-                  className={`guest-card overflow-hidden border transition-all ${
-                    isDone ? 'opacity-60 bg-white/[0.02] border-white/5' : 'border-sky-400/20 bg-sky-400/5'
-                  }`}
+                  className={`guest-card overflow-hidden border transition-all ${isDone ? 'opacity-60 bg-white/[0.02] border-white/5' : 'border-sky-400/20 bg-sky-400/5'
+                    }`}
                 >
                   {/* Collapsed Header - Strictly Minimal */}
                   <div
@@ -2453,11 +2436,10 @@ export function ActivitySection({
                         <button
                           type="button"
                           onClick={() => updateGuestReminderStatus(rem.id, isDone ? 'pending' : 'completed')}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                            isDone
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${isDone
                               ? 'border-white/10 text-mist-400 hover:text-white'
                               : 'border-sky-400/40 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
-                          }`}
+                            }`}
                         >
                           {isDone ? 'Mark Active' : 'Mark Completed'}
                         </button>
