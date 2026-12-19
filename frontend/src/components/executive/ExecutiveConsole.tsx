@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, useGmTab } from '@/components/executive/GmNavigation';
+
 import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -22,7 +24,7 @@ import {
   Siren,
   User,
   Users,
-  UtensilsCrossed,
+  Sparkles, UtensilsCrossed,
   X,
   Layers,
   Wrench,
@@ -43,6 +45,7 @@ import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
+import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
 import {
   fetchHotelFrontDeskRequests,
   isFrontDeskRequestDone,
@@ -61,6 +64,7 @@ export type ExecutiveTabId =
   | 'staff-rbac'
   | 'room-service-catalog'
   | 'services-control'
+  | 'role-policies'
   | 'dining-menu'
   | 'spa-pricing'
   | 'dual-sla'
@@ -128,9 +132,9 @@ export function ExecutiveConsole() {
   });
 
   // Navigation & Layout State
-  const [activeTab, setActiveTab] = useState<ExecutiveTabId>('overview');
+  const [activeTab, setActiveTab] = useGmTab();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useGmPopup('mobileDrawerOpen', false);
 
   // Live backend GM escalations count
   const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
@@ -159,7 +163,7 @@ export function ExecutiveConsole() {
   }, [slug]);
 
   // Notifications State
-  const [notifPopoverOpen, setNotifPopoverOpen] = useState(false);
+  const [notifPopoverOpen, setNotifPopoverOpen] = useGmPopup('notifPopoverOpen', false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifPopoverRef = useRef<HTMLDivElement>(null);
 
@@ -200,23 +204,10 @@ export function ExecutiveConsole() {
       }
     }
 
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setNotifPopoverOpen(false);
-        setMobileDrawerOpen(false);
-      }
-    }
-
-    if (notifPopoverOpen || mobileDrawerOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      window.addEventListener('keydown', handleKeyDown);
-    }
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [notifPopoverOpen, mobileDrawerOpen]);
+    if (!notifPopoverOpen) return;
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [notifPopoverOpen, setNotifPopoverOpen]);
 
   // Operational Counts
   const unresolvedComplaintsCount = (
@@ -289,17 +280,23 @@ export function ExecutiveConsole() {
       shortLabel: 'Staff RBAC',
       icon: Users,
     },
-    {
-      id: 'room-service-catalog',
+    ...(isServiceEnabled('ROOM_SERVICE') ? [{
+      id: 'room-service-catalog' as const,
       label: 'Room Services & Cleaning',
       shortLabel: 'Room Services',
-      icon: UtensilsCrossed,
-    },
+      icon: Sparkles,
+    }] : []),
     {
       id: 'services-control',
       label: 'Services & Modules',
       shortLabel: 'Services',
       icon: Sliders,
+    },
+    {
+      id: 'role-policies',
+      label: 'Department & Role Policies',
+      shortLabel: 'Policies',
+      icon: ShieldCheck,
     },
     ...(isServiceEnabled('DINING')
       ? [
@@ -364,7 +361,8 @@ export function ExecutiveConsole() {
   ];
 
   useEffect(() => {
-    if (activeTab === 'dining-menu' && !isServiceEnabled('DINING')) {
+    if ((activeTab === 'room-service-catalog' && !isServiceEnabled('ROOM_SERVICE')) ||
+        (activeTab === 'dining-menu' && !isServiceEnabled('DINING'))) {
       setActiveTab('overview');
     } else if (activeTab === 'front-desk-ops' && !isServiceEnabled('FRONT_DESK_REQUEST')) {
       setActiveTab('overview');
@@ -771,8 +769,17 @@ export function ExecutiveConsole() {
           {/* SERVICES & MODULE CONTROL */}
           {activeTab === 'services-control' && <ServiceControlTab />}
 
+          {/* TIER 2: DEPARTMENT & ROLE POLICIES */}
+          {activeTab === 'role-policies' && (
+            <PolicyMakerView
+              mode="gm"
+              hotelSlug={currentHotelSlug || undefined}
+              isLight={state.theme === 'light'}
+            />
+          )}
+
           {/* DINING & KITCHEN MENU */}
-          {activeTab === 'room-service-catalog' && <RoomServiceCatalogTab />}
+          {activeTab === 'room-service-catalog' && isServiceEnabled('ROOM_SERVICE') && <RoomServiceCatalogTab />}
           {activeTab === 'dining-menu' && isServiceEnabled('DINING') && <AdminDiningTab />}
 
           {/* SPA SERVICES & PRICING */}

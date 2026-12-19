@@ -255,7 +255,7 @@ public class ServiceVisibilityService {
 
         // Broadcast real-time cascade across every active hotel portal (GM, Staff & Guest)
         for (Hotel h : hotelRepository.findAll()) {
-            realtimeService.publishHotelEvent(h.getId(), "SERVICES_UPDATED", null);
+            realtimeService.publishHotelEventAfterCommit(h.getId(), "SERVICES_UPDATED", null);
         }
 
         return new PlatformServiceDto(
@@ -289,7 +289,7 @@ public class ServiceVisibilityService {
         perm.setUpdatedBy(actor);
         permissionRepository.saveAndFlush(perm);
 
-        realtimeService.publishHotelEvent(hotel.getId(), "SERVICES_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "SERVICES_UPDATED", null);
         return buildHotelMatrix(hotel).stream()
                 .filter(dto -> dto.serviceKey().equals(key.name()))
                 .findFirst()
@@ -315,7 +315,7 @@ public class ServiceVisibilityService {
             permissionRepository.save(perm);
         }
         permissionRepository.flush();
-        realtimeService.publishHotelEvent(hotel.getId(), "SERVICES_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "SERVICES_UPDATED", null);
         return buildHotelMatrix(hotel);
     }
 
@@ -360,7 +360,7 @@ public class ServiceVisibilityService {
         perm.setUpdatedBy(principal != null ? principal.getEmail() : "General Manager");
         permissionRepository.saveAndFlush(perm);
 
-        realtimeService.publishHotelEvent(hotel.getId(), "SERVICES_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "SERVICES_UPDATED", null);
         return buildHotelMatrix(hotel).stream()
                 .filter(dto -> dto.serviceKey().equals(key.name()))
                 .findFirst()

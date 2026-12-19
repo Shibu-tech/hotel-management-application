@@ -108,6 +108,7 @@ public class SecurityConfig {
                 // Guest Portal reminders & lost-and-found (authenticated inside controllers via HttpOnly hotel_guest_token cookie)
                 .requestMatchers("/api/guest-reminders", "/api/guest-reminders/**").permitAll()
                 .requestMatchers("/api/guest-lost-found", "/api/guest-lost-found/**").permitAll()
+                .requestMatchers("/api/v1/guest/help/**", "/api/guest-auth/assistant/**").permitAll()
                 // Public hotel directory / basic verification endpoints (non-sensitive)
                 .requestMatchers(HttpMethod.GET, "/api/hotels/public-list").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public", "/api/hotels/*/public/**").permitAll()

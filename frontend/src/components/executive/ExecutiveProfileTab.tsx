@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 import { useState, useMemo } from 'react';
 import {
   AlertCircle,
@@ -321,7 +323,7 @@ export function ExecutiveProfileTab({
   const [subTab, setSubTab] = useState<'profile' | 'notifications'>(initialSubTab ?? 'profile');
 
   // Notifications details modal & filter state
-  const [selectedNotificationForDetails, setSelectedNotificationForDetails] = useState<InAppNotification | null>(null);
+  const [selectedNotificationForDetails, setSelectedNotificationForDetails] = useGmPopup<InAppNotification | null>('selectedNotificationForDetails', null);
   const [notificationFilter, setNotificationFilter] = useState<'all' | 'unread' | 'urgent'>('all');
   const [notificationSearch, setNotificationSearch] = useState('');
 
@@ -754,7 +756,7 @@ export function ExecutiveProfileTab({
 
       {/* Detailed Request Inspection Modal */}
       {selectedNotificationForDetails && activeNotificationDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
+        <div onClick={dismissOutside(() => setSelectedNotificationForDetails(null))} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-white/20 bg-white dark:bg-ink-900 shadow-2xl p-6 space-y-5 text-navy-950 dark:text-white">
             {/* Modal Header */}
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-4">

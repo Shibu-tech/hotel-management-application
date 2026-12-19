@@ -71,99 +71,72 @@ export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
         )}
       >
         <div className="flex items-center gap-4">
-          <div className={cn('grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br font-display text-lg font-bold text-ink-950 shadow-md', activeProfile.colorGradient)}>
+          <div className={cn('grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br font-display text-lg font-bold text-ink-950 shadow-md', activeProfile.colorGradient)}>
             {activeProfile.avatarInitials}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className={cn('text-base font-bold', isLight ? 'text-[#353229]' : 'text-white')}>{activeProfile.employeeName}</h2>
-              <span
-                className={cn(
-                  'rounded-md px-2 py-0.5 text-[10px] font-bold font-mono border',
-                  isLight
-                    ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#353229]'
-                    : 'bg-white/15 text-white border-transparent',
-                )}
-              >
-                {activeProfile.employeeId}
-              </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className={cn('text-base font-bold truncate', isLight ? 'text-[#353229]' : 'text-white')}>{activeProfile.employeeName}</h2>
+              {activeProfile.employeeId && (
+                <span
+                  className={cn(
+                    'rounded-md px-2 py-0.5 text-[10px] font-bold font-mono border',
+                    isLight
+                      ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#353229]'
+                      : 'bg-white/15 text-white border-transparent',
+                  )}
+                >
+                  {activeProfile.employeeId}
+                </span>
+              )}
             </div>
             <p className={cn('text-xs mt-0.5 font-medium', isLight ? 'text-[#686252]' : 'text-mist-200')}>{trPhrase(activeProfile.roleTitle)}</p>
-            <p className={cn('text-[11px]', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{trPhrase(activeProfile.zone)}</p>
+            {activeProfile.email && (
+              <p className={cn('text-[11px] truncate', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{activeProfile.email}</p>
+            )}
           </div>
         </div>
 
-        {/* Assigned Work Callout */}
-        <div
-          className={cn(
-            'mt-3.5 rounded-2xl border p-3 text-xs space-y-1.5 transition-colors',
-            isLight
-              ? 'border-[#e7e2d7] bg-[#fbfaf7]'
-              : 'border-emerald-400/20 bg-emerald-400/[0.04]',
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <span
-              className={cn(
-                'text-[10px] font-bold uppercase tracking-wider',
-                isLight ? 'text-[#353229]' : 'text-emerald-300',
-              )}
-            >
-              {tr('documentedAssignedWork')}
-            </span>
-            <span className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{trPhrase(activeProfile.departmentName)}</span>
-          </div>
-          <p className={cn('text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>{trPhrase(activeProfile.assignedWork)}</p>
-          <div className="flex flex-wrap gap-1.5 pt-1">
-            {activeProfile.assignedWorkTags.map((tag) => (
-              <span
-                key={tag}
+        {/* Real Account Details */}
+        {(activeProfile.departmentName || activeProfile.employeeId || activeProfile.supervisorName) && (
+          <div
+            className={cn(
+              'mt-3.5 grid grid-cols-1 gap-2 border-t pt-3 text-xs sm:grid-cols-2',
+              isLight ? 'border-[#e7e2d7]' : 'border-white/10',
+            )}
+          >
+            {activeProfile.departmentName && (
+              <div
                 className={cn(
-                  'rounded-md px-2 py-0.5 text-[10px] border',
-                  isLight
-                    ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#353229]'
-                    : 'bg-white/10 text-mist-200 border-transparent',
+                  'rounded-xl border p-2.5 transition-colors',
+                  isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/5 bg-white/[0.02]',
                 )}
               >
-                {trPhrase(tag)}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        {/* Supervisor & Shift Details */}
-        <div
-          className={cn(
-            'mt-3 grid grid-cols-2 gap-2 border-t pt-3 text-xs',
-            isLight ? 'border-[#e7e2d7]' : 'border-white/10',
-          )}
-        >
-          <div
-            className={cn(
-              'rounded-xl border p-2.5 transition-colors',
-              isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/5 bg-white/[0.02]',
+                <span className={cn('text-[10px] flex items-center gap-1', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
+                  <Clock className={cn('h-3 w-3', isLight ? 'text-[#353229]' : 'text-sky-400')} /> Department
+                </span>
+                <p className={cn('mt-1 font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>{trPhrase(activeProfile.departmentName)}</p>
+              </div>
             )}
-          >
-            <span className={cn('text-[10px] flex items-center gap-1', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
-              <UserCheck className={cn('h-3 w-3', isLight ? 'text-[#353229]' : 'text-emerald-400')} /> {tr('departmentSupervisor')}
-            </span>
-            <p className={cn('mt-1 font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>{activeProfile.supervisorName}</p>
-            <p className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{activeProfile.supervisorCode} · {trPhrase(activeProfile.departmentName)}</p>
-          </div>
 
-          <div
-            className={cn(
-              'rounded-xl border p-2.5 transition-colors',
-              isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/5 bg-white/[0.02]',
+            {activeProfile.supervisorName && (
+              <div
+                className={cn(
+                  'rounded-xl border p-2.5 transition-colors',
+                  isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/5 bg-white/[0.02]',
+                )}
+              >
+                <span className={cn('text-[10px] flex items-center gap-1', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
+                  <UserCheck className={cn('h-3 w-3', isLight ? 'text-[#353229]' : 'text-emerald-400')} /> {tr('departmentSupervisor')}
+                </span>
+                <p className={cn('mt-1 font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>{activeProfile.supervisorName}</p>
+                {activeProfile.supervisorCode && (
+                  <p className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{activeProfile.supervisorCode}</p>
+                )}
+              </div>
             )}
-          >
-            <span className={cn('text-[10px] flex items-center gap-1', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
-              <Clock className={cn('h-3 w-3', isLight ? 'text-[#353229]' : 'text-sky-400')} /> {tr('currentShift')}
-            </span>
-            <p className={cn('mt-1 font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>{tr('dayShiftWindow')}</p>
-            <p className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{tr('activeDutyWindow')}</p>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Emergency Shift Handover / Relief */}

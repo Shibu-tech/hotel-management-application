@@ -20,7 +20,7 @@ export interface HelpPortalAction {
   targetTab: string;
   targetSubtab?: string;
   prefillCategory?: string;
-  actionType?: 'navigate' | 'tour';
+  actionType?: 'navigate';
 }
 
 export interface HelpFlowNode {
@@ -95,7 +95,7 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'portal_help',
     title: 'Guest Portal Guide',
-    description: 'Track requests, manage alerts, or take the interactive tour',
+    description: 'Track requests and manage alerts',
     icon: 'HelpCircle',
     rootNodeId: 'node_portal_root',
   },
@@ -425,12 +425,7 @@ export const FLOW_NODES: Record<string, HelpFlowNode> = {
     id: 'node_stay_dnd',
     topicId: 'stay_info',
     title: 'Digital Do Not Disturb',
-    message: 'Activating Digital DND alerts our housekeeping, butler, and front desk teams not to ring your chime or knock on your door until you turn it off.',
-    action: {
-      label: 'Manage DND Status',
-      targetTab: 'services',
-      targetSubtab: 'dnd',
-    },
+    message: 'Use the moon icon in the top bar to turn Do Not Disturb on or off, or set a turn-off time.',
     canGoBack: true,
     parentNodeId: 'node_stay_root',
   },
@@ -541,7 +536,6 @@ export const FLOW_NODES: Record<string, HelpFlowNode> = {
     choices: [
       { id: 'portal_activity', label: 'Track My Active Requests', description: 'Live status of housekeeping and dining', nextNodeId: 'node_portal_activity' },
       { id: 'portal_notifications', label: 'Notifications & Hotel Alerts', description: 'Broadcasts and direct messages', nextNodeId: 'node_portal_notifications' },
-      { id: 'portal_tour', label: 'Take App Interactive Tour', description: 'Guided walkthrough of portal buttons', nextNodeId: 'node_portal_tour' },
     ],
     canGoBack: true,
     parentNodeId: 'node_root',
@@ -566,19 +560,6 @@ export const FLOW_NODES: Record<string, HelpFlowNode> = {
     action: {
       label: 'View Notifications Hub',
       targetTab: 'notifications',
-    },
-    canGoBack: true,
-    parentNodeId: 'node_portal_root',
-  },
-  node_portal_tour: {
-    id: 'node_portal_tour',
-    topicId: 'portal_help',
-    title: 'Interactive App Tour',
-    message: 'We can walk you through the top features of our digital portal, including service orders, quick shortcuts, and folio management.',
-    action: {
-      label: 'Start Interactive Tour',
-      targetTab: 'home',
-      actionType: 'tour',
     },
     canGoBack: true,
     parentNodeId: 'node_portal_root',
@@ -818,17 +799,6 @@ export const KEYWORD_RULES: KeywordResolutionRule[] = [
     matchScore: 10,
   },
   // DND / Do Not Disturb
-  {
-    keywords: ['dnd', 'do not disturb', 'privacy', 'quiet', 'do not enter', 'dont disturb'],
-    nodeId: 'node_stay_dnd',
-    topicId: 'stay_info',
-    suggestedAction: {
-      label: 'Manage DND Status',
-      targetTab: 'services',
-      targetSubtab: 'dnd',
-    },
-    matchScore: 10,
-  },
   // Checkout & Departure
   {
     keywords: ['checkout', 'check out', 'check-out', 'departure', 'leave', 'late checkout', 'extend stay', 'luggage'],

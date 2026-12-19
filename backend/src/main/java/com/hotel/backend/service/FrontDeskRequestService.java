@@ -6,17 +6,31 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.backend.dto.FrontDeskRequestDtos.*;
 import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.exception.ResourceNotFoundException;
+import com.hotel.backend.model.Department;
 import com.hotel.backend.model.FrontDeskRequest;
 import com.hotel.backend.model.FrontDeskRequestCategory;
+import com.hotel.backend.model.GuestOrder;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.MaintenanceIssue;
+import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomServiceRequest;
+import com.hotel.backend.model.User;
+import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FrontDeskRequestCategoryRepository;
 import com.hotel.backend.repository.FrontDeskRequestRepository;
+import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -53,6 +67,11 @@ public class FrontDeskRequestService {
     private final FrontDeskNotificationService notificationService;
     private final FrontDeskRealtimeService realtimeService;
     private final ObjectMapper objectMapper;
+    private UserRepository userRepository;
+    private DepartmentRepository departmentRepository;
+    private RoomServiceRequestRepository roomServiceRequestRepository;
+    private MaintenanceIssueRepository maintenanceIssueRepository;
+    private GuestOrderRepository guestOrderRepository;
 
     public FrontDeskRequestService(
             HotelRepository hotelRepository,
@@ -71,6 +90,20 @@ public class FrontDeskRequestService {
         this.notificationService = notificationService;
         this.realtimeService = realtimeService;
         this.objectMapper = objectMapper;
+    }
+
+    @Autowired(required = false)
+    public void setRoutingDependencies(
+            UserRepository userRepository,
+            DepartmentRepository departmentRepository,
+            RoomServiceRequestRepository roomServiceRequestRepository,
+            MaintenanceIssueRepository maintenanceIssueRepository,
+            GuestOrderRepository guestOrderRepository) {
+        this.userRepository = userRepository;
+        this.departmentRepository = departmentRepository;
+        this.roomServiceRequestRepository = roomServiceRequestRepository;
+        this.maintenanceIssueRepository = maintenanceIssueRepository;
+        this.guestOrderRepository = guestOrderRepository;
     }
 
     public Long resolveHotelIdForStaff(String slug) {
@@ -292,6 +325,29 @@ public class FrontDeskRequestService {
     // ------------------------------------------------------------------
 
     @Transactional(readOnly = true)
+    public List<RoutingStaffDto> listRoutingStaff(String slug, String departmentKey) {
+        Hotel hotel = findHotelOrThrow(slug);
+        if (userRepository == null) {
+            return List.of();
+        }
+        String canonicalDept = normalizeRoutingDepartment(departmentKey);
+        Role requiredRole = requiredRoleForRoutingDepartment(canonicalDept);
+        return userRepository.findByHotelIdWithDepartment(hotel.getId()).stream()
+                .filter(User::isActive)
+                .filter(u -> u.getRole() == requiredRole)
+                .filter(u -> u.getDepartment() != null && matchesRoutingDepartment(u.getDepartment().getName(), canonicalDept))
+                .sorted(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER))
+                .map(u -> new RoutingStaffDto(
+                        u.getId(),
+                        u.getFullName(),
+                        u.getEmployeeCode(),
+                        u.getRole().name(),
+                        u.getDepartment().getName()
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<RequestDto> listHotelRequests(String slug) {
         Hotel hotel = findHotelOrThrow(slug);
         Comparator<FrontDeskRequest> vipPriorityOrder = (a, b) -> {
@@ -442,7 +498,21 @@ public class FrontDeskRequestService {
             }
             case "ROUTE" -> {
                 String routedTo = cleanRequired(input != null ? input.routedTo() : null, "Destination department is required.", 100);
-                String assignee = cleanOptional(input != null ? input.assigneeName() : null, 120);
+                String canonicalDept = normalizeRoutingDepartment(routedTo);
+                Role requiredRole = requiredRoleForRoutingDepartment(canonicalDept);
+
+                User assigneeUser = null;
+                if (input != null && input.assigneeId() != null && userRepository != null) {
+                    assigneeUser = userRepository.findByIdAndHotelIdWithDepartment(input.assigneeId(), hotel.getId())
+                            .filter(User::isActive)
+                            .filter(u -> u.getRole() == requiredRole)
+                            .filter(u -> u.getDepartment() != null && matchesRoutingDepartment(u.getDepartment().getName(), canonicalDept))
+                            .orElseThrow(() -> new IllegalArgumentException("Selected staff member is not active in " + routedTo + "."));
+                }
+
+                String assignee = assigneeUser != null
+                        ? assigneeUser.getFullName()
+                        : cleanOptional(input != null ? input.assigneeName() : null, 120);
                 String sla = cleanOptional(input != null ? input.slaWindow() : null, 80);
                 String routingInst = cleanOptional(input != null ? input.routingInstructions() : null, 1000);
 
@@ -453,6 +523,9 @@ public class FrontDeskRequestService {
                 entity.setAssigneeName(assignee);
                 entity.setSlaWindow(sla);
                 entity.setRoutingInstructions(routingInst);
+
+                routeToDepartmentQueue(hotel, entity, canonicalDept, assigneeUser, assignee, routingInst, actor);
+
                 String routeNote = "Forwarded to " + routedTo
                         + (assignee != null ? " (" + assignee + ")" : "")
                         + (routingInst != null ? " — " + routingInst : "");
@@ -497,6 +570,180 @@ public class FrontDeskRequestService {
         notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
         realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_" + action, saved.getId());
         return toDto(saved);
+    }
+
+    private void routeToDepartmentQueue(
+            Hotel hotel,
+            FrontDeskRequest entity,
+            String canonicalDept,
+            User assigneeUser,
+            String assigneeName,
+            String routingInstructions,
+            String actor) {
+        String roomNo = entity.getRoomNumber() != null && !entity.getRoomNumber().isBlank()
+                ? entity.getRoomNumber().trim()
+                : "General";
+        String stayRef = entity.getStayRef() != null && !entity.getStayRef().isBlank()
+                ? entity.getStayRef().trim()
+                : entity.getRequestRef();
+        String combinedDesc = buildRoutedDescription(entity, routingInstructions);
+
+        switch (canonicalDept) {
+            case "housekeeping", "spa" -> {
+                if (roomServiceRequestRepository == null || departmentRepository == null) return;
+                Department dept = departmentRepository.findByHotelIdOrderByNameAsc(hotel.getId()).stream()
+                        .filter(d -> matchesRoutingDepartment(d.getName(), canonicalDept))
+                        .findFirst()
+                        .orElse(null);
+                if (dept == null) return;
+                String title = entity.getCategory() + " · Room " + roomNo;
+                if (title.length() > 240) title = title.substring(0, 240);
+                RoomServiceRequest req = new RoomServiceRequest(
+                        UUID.randomUUID(),
+                        hotel.getId(),
+                        dept.getId(),
+                        roomNo.length() > 20 ? roomNo.substring(0, 20) : roomNo,
+                        stayRef.length() > 60 ? stayRef.substring(0, 60) : stayRef,
+                        title,
+                        combinedDesc,
+                        entity.getGuestName() != null && !entity.getGuestName().isBlank() ? entity.getGuestName() : "Guest"
+                );
+                if (assigneeUser != null) {
+                    req.assign(assigneeUser.getId(), assigneeUser.getFullName(), actor, routingInstructions);
+                }
+                roomServiceRequestRepository.saveAndFlush(req);
+                if ("housekeeping".equals(canonicalDept) && !"General".equalsIgnoreCase(roomNo)) {
+                    roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
+                        room.setReadiness("cleaning");
+                        room.setCleaningCategory("guest_request");
+                        if (!room.isDnd()) {
+                            room.setBadgeStatus("CLEANING");
+                        }
+                        roomRepository.save(room);
+                    });
+                }
+                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+            }
+            case "maintenance" -> {
+                if (maintenanceIssueRepository == null) return;
+                MaintenanceIssue issue = new MaintenanceIssue();
+                issue.setHotel(hotel);
+                issue.setRoomNumber(roomNo);
+                issue.setStayRef(entity.getStayRef());
+                issue.setGuestName(entity.getGuestName());
+                issue.setGuestEmail(entity.getGuestEmail());
+                issue.setGuestPhone(entity.getGuestPhone());
+                issue.setIssueRef("MT-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
+                issue.setCategory(entity.getCategory() != null ? entity.getCategory() : "Maintenance");
+                issue.setTitle(entity.getCategory() + " · Room " + roomNo);
+                issue.setDescription(combinedDesc);
+                issue.setPriority(entity.isVip() ? "high" : "normal");
+                issue.setStatus("Unassigned");
+                issue.setActiveForGuest(true);
+                String note = "Routed from Front Desk (" + entity.getRequestRef() + ")"
+                        + (assigneeName != null ? " to Supervisor " + assigneeName : "")
+                        + (routingInstructions != null ? ": " + routingInstructions : "");
+                issue.setTimelineJson(serializeList(List.of(
+                        new HistoryEntryDto(nowLabel(), "Submitted", actor, note)
+                )));
+                maintenanceIssueRepository.save(issue);
+                if (!"General".equalsIgnoreCase(roomNo)) {
+                    roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
+                        room.setMaintenanceReadiness("need_to_repair");
+                        roomRepository.save(room);
+                    });
+                }
+                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+            }
+            case "fnb" -> {
+                if (guestOrderRepository == null) return;
+                GuestOrder order = new GuestOrder();
+                order.setHotel(hotel);
+                order.setRoomNumber(roomNo);
+                order.setStayRef(entity.getStayRef());
+                order.setGuestName(entity.getGuestName());
+                order.setGuestEmail(entity.getGuestEmail());
+                order.setGuestPhone(entity.getGuestPhone());
+                order.setOrderRef("FB-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
+                String summary = entity.getCategory()
+                        + (entity.getDescription() != null && !entity.getDescription().isBlank()
+                                ? " — " + entity.getDescription()
+                                : "");
+                if (summary.length() > 950) summary = summary.substring(0, 950);
+                order.setItemsSummary(summary);
+                order.setItemsJson("[]");
+                order.setSubtotalAmount(BigDecimal.ZERO);
+                order.setTaxAmount(BigDecimal.ZERO);
+                order.setFinalAmount(BigDecimal.ZERO);
+                order.setAddedToFolio(false);
+                order.setStatus("Order Placed");
+                order.setNotes(combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc);
+                order.setRequestedServiceAt(entity.getPreferredDateTime());
+                order.setActiveForGuest(true);
+                guestOrderRepository.save(order);
+                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+            }
+            default -> {
+                // Unknown routing department; FrontDeskRequest status is already updated.
+            }
+        }
+    }
+
+    private static String buildRoutedDescription(FrontDeskRequest entity, String routingInstructions) {
+        StringBuilder sb = new StringBuilder();
+        if (entity.getDescription() != null && !entity.getDescription().isBlank()) {
+            sb.append(entity.getDescription().trim());
+        }
+        String guestLine = "";
+        if (entity.getGuestName() != null && !entity.getGuestName().isBlank()) {
+            guestLine += entity.getGuestName().trim();
+        }
+        if (entity.getGuestPhone() != null && !entity.getGuestPhone().isBlank()) {
+            guestLine += (guestLine.isEmpty() ? "" : " · ") + entity.getGuestPhone().trim();
+        } else if (entity.getGuestEmail() != null && !entity.getGuestEmail().isBlank()) {
+            guestLine += (guestLine.isEmpty() ? "" : " · ") + entity.getGuestEmail().trim();
+        }
+        if (!guestLine.isEmpty()) {
+            if (!sb.isEmpty()) sb.append("\n");
+            sb.append("Guest: ").append(guestLine);
+        }
+        if (entity.getPreferredDateTime() != null && !entity.getPreferredDateTime().isBlank()) {
+            if (!sb.isEmpty()) sb.append("\n");
+            sb.append("Preferred Time: ").append(entity.getPreferredDateTime().trim());
+        }
+        if (routingInstructions != null && !routingInstructions.isBlank()) {
+            if (!sb.isEmpty()) sb.append("\n");
+            sb.append("Front Desk Instructions: ").append(routingInstructions.trim());
+        }
+        String out = sb.toString();
+        return out.length() > 3900 ? out.substring(0, 3900) : out;
+    }
+
+    private static String normalizeRoutingDepartment(String raw) {
+        String lower = raw != null ? raw.trim().toLowerCase(Locale.ROOT) : "";
+        if (lower.contains("maint") || lower.contains("eng")) return "maintenance";
+        if (lower.contains("food") || lower.contains("beverage") || lower.contains("dining") || lower.contains("f&b") || lower.equals("fnb") || lower.contains("room_service")) return "fnb";
+        if (lower.contains("spa") || lower.contains("wellness")) return "spa";
+        return "housekeeping";
+    }
+
+    private static Role requiredRoleForRoutingDepartment(String canonicalDept) {
+        return switch (canonicalDept) {
+            case "maintenance", "fnb" -> Role.SUPERVISOR;
+            default -> Role.FULFILLER;
+        };
+    }
+
+    private static boolean matchesRoutingDepartment(String deptName, String canonicalDept) {
+        if (deptName == null) return false;
+        String lower = deptName.trim().toLowerCase(Locale.ROOT);
+        return switch (canonicalDept) {
+            case "housekeeping" -> lower.contains("housekeep");
+            case "maintenance" -> lower.contains("maint") || lower.contains("eng");
+            case "fnb" -> lower.contains("dining") || lower.contains("food") || lower.contains("beverage") || lower.contains("f&b");
+            case "spa" -> lower.contains("spa") || lower.contains("wellness");
+            default -> false;
+        };
     }
 
     // ------------------------------------------------------------------

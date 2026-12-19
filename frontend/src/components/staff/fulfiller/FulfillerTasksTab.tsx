@@ -37,11 +37,9 @@ import {
   mapMaintenanceIssueToWorkItem,
   type BackendMaintenanceIssueDto,
 } from '@/lib/maintenanceIssuesApi';
-import {
-  listRoomService,
-  actOnRoomService,
-  type RoomServiceRequest,
-} from '@/lib/roomServiceApi';
+import type { RoomServiceRequest } from '@/lib/roomServiceApi';
+import { useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
 import { FULFILLER_PROFILES, type FulfillerProfile, taskMatchesFulfillerDept, taskMatchesFulfillerAssignee, isTaskAssignedToProfile } from './fulfillerProfiles';
@@ -156,40 +154,30 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   const isLight = state.theme === 'light';
 
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
-  const [dbHousekeepingRequests, setDbHousekeepingRequests] = useState<RoomServiceRequest[]>([]);
+  const isDbOnlyHk = activeProfile.deptKey === 'housekeeping' && Boolean(user?.hotelSlug);
+  const loadRoomTasks = isDbOnlyHk || (activeProfile.deptKey === 'wellness' && Boolean(user?.hotelSlug));
+  const roomService = useRoomServiceRequests(user?.hotelSlug ?? undefined, loadRoomTasks && serviceEnabled);
+  const dbHousekeepingRequests = useMemo(() => roomService.requests ?? [], [roomService.requests]);
 
   useEffect(() => {
-    if (!user?.hotelSlug || !serviceEnabled) {
+    const slug = user?.hotelSlug;
+    if (!slug || !serviceEnabled || activeProfile.deptKey !== 'maintenance') {
       setDbMaintenanceIssues([]);
-      setDbHousekeepingRequests([]);
       return;
     }
     let active = true;
-    let controller = new AbortController();
-    const loadDbTasks = () => {
-      if (activeProfile.deptKey === 'maintenance') {
-        fetchHotelMaintenanceIssues(user.hotelSlug!, true).then((issues) => {
-          if (active) setDbMaintenanceIssues(issues);
-        });
-      }
-      if (activeProfile.deptKey === 'housekeeping') {
-        controller.abort();
-        controller = new AbortController();
-        listRoomService(user.hotelSlug!, controller.signal)
-          .then((reqs) => {
-            if (active) setDbHousekeepingRequests(reqs);
-          })
-          .catch(() => {
-            // Ignore transient abort or network errors
-          });
-      }
-    };
-    loadDbTasks();
-    const timer = window.setInterval(loadDbTasks, 5000);
+    const load = () => fetchHotelMaintenanceIssues(slug, true).then((issues) => {
+      if (active) setDbMaintenanceIssues(issues);
+    });
+    void load();
+    const timer = window.setInterval(load, 5000);
+    const unsubscribe = subscribeHotelFrontDeskStream(slug, () => {
+      void load();
+    });
     return () => {
       active = false;
-      controller.abort();
       window.clearInterval(timer);
+      unsubscribe();
     };
   }, [activeProfile.deptKey, user?.hotelSlug, serviceEnabled]);
 
@@ -219,6 +207,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   const [myFilter, setMyFilter] = useState<MyTasksFilter>('all');
 
   const [selectedTask, setSelectedTask] = useState<WorkItem | null>(null);
+  const [sendingBlocker, setSendingBlocker] = useState(false);
+  const [blockerError, setBlockerError] = useState('');
   const [blockerModalTask, setBlockerModalTask] = useState<WorkItem | null>(null);
   const [reassignModalTask, setReassignModalTask] = useState<WorkItem | null>(null);
   const [blockerReason, setBlockerReason] = useState(BLOCKER_REASONS[0]);
@@ -277,34 +267,35 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       if (st === 'QUEUED') return 'Unassigned';
       if (st === 'ASSIGNED') return 'Assigned';
       if (st === 'IN_PROGRESS') return 'In progress';
-      if (st === 'UNDER_REVIEW') return 'Awaiting inspection';
+      if (st === 'UNDER_REVIEW') return 'Supervisor reviewing';
       if (st === 'ESCALATED') return 'Escalated';
       if (st === 'COMPLETED') return 'Completed';
       if (st === 'CANCELLED') return 'Cancelled';
       return 'Unassigned';
     };
     const dbHkItems: WorkItem[] =
-      activeProfile.deptKey === 'housekeeping'
+      activeProfile.deptKey === 'housekeeping' || activeProfile.deptKey === 'wellness'
         ? dbHousekeepingRequests
             .filter((req) => req.status !== 'CANCELLED')
             .filter(
               (req) =>
                 req.status === 'QUEUED' ||
                 (user?.userId && req.assigneeId === user.userId) ||
-                (req.assignee &&
-                  req.assignee.toLowerCase() === activeProfile.employeeName.toLowerCase()),
+                (user?.fullName &&
+                  req.assignee &&
+                  req.assignee.toLowerCase() === user.fullName.toLowerCase()),
             )
             .map((req) => ({
               id: req.id,
               title: req.title,
-              meta: `Room Service · Room ${req.roomNumber}`,
+              meta: `${activeProfile.deptKey === 'wellness' ? 'Spa & Wellness' : 'Room Service'} · Room ${req.roomNumber}`,
               status: mapHkStatus(req.status),
               chip: mapHkStatus(req.status),
               tone: req.status === 'COMPLETED' ? 'success' : req.status === 'ESCALATED' ? 'danger' : 'info',
               room: req.roomNumber,
               guest: true,
-              category: 'housekeeping',
-              department: 'Housekeeping',
+              category: activeProfile.deptKey === 'wellness' ? 'spa' : 'housekeeping',
+              department: activeProfile.deptKey === 'wellness' ? 'Spa & Wellness' : 'Housekeeping',
               description: req.description,
               ref: req.reference,
               assignee: req.assignee || undefined,
@@ -325,7 +316,6 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       activeProfile.deptKey === 'maintenance'
         ? dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem)
         : [];
-    const isDbOnlyHk = activeProfile.deptKey === 'housekeeping' && Boolean(user?.hotelSlug);
     if (isDbOnlyHk) {
       return dbHkItems;
     }
@@ -353,7 +343,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           isTaskAssignedToProfile(t, activeProfile);
         return isUnassigned || isAssignedToMe;
       });
-  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, dbHousekeepingRequests, user?.userId, user?.hotelSlug]);
+  }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, isDbOnlyHk, dbHousekeepingRequests, user?.userId, user?.fullName, user?.hotelSlug]);
 
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
@@ -384,6 +374,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           task.status === 'In progress' ||
           task.status === 'On the way' ||
           task.status === 'Blocked' ||
+          task.status === 'Escalated' ||
+          task.status === 'Supervisor reviewing' ||
           task.status === 'Awaiting inspection'
         );
       if (myFilter === 'blocked') return task.status === 'Blocked';
@@ -420,6 +412,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       t.status === 'In progress' ||
       t.status === 'On the way' ||
       t.status === 'Blocked' ||
+      t.status === 'Escalated' ||
+      t.status === 'Supervisor reviewing' ||
       t.status === 'Awaiting inspection',
   ).length;
   const blockedCount = myTasks.filter((t) => t.status === 'Blocked').length;
@@ -487,9 +481,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     }
     const dbHk = dbHousekeepingById.get(task.id);
     if (dbHk && user?.hotelSlug) {
-      actOnRoomService(dbHk, 'START', `Accepted & started by ${activeProfile.employeeName}`, user.hotelSlug)
-        .then((updated) => {
-          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      roomService.submit(dbHk, 'START', `Accepted & started by ${activeProfile.employeeName}`)
+        .then(() => {
           notify(`${task.ref || task.title} accepted · Work in progress.`);
         })
         .catch(() => {
@@ -501,6 +494,27 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       label: 'Accept',
       next: 'Accepted',
       message: 'Task accepted',
+    });
+  }
+
+  function handleRevokeTask(task: WorkItem) {
+    const dbIssue = dbMaintenanceById.get(task.id);
+    if (!dbIssue || !user?.hotelSlug) return;
+    updateHotelMaintenanceIssueStatus(
+      user.hotelSlug,
+      dbIssue.id,
+      'Unassigned',
+      `Released back to the queue by ${activeProfile.employeeName}`,
+    ).then((updated) => {
+      if (!updated) {
+        notify('Unable to revoke this task right now. Refresh and try again.');
+        return;
+      }
+      setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      if (selectedTask?.id === task.id) {
+        setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
+      }
+      notify(`${task.ref || task.title} sent back to Need to Repair.`);
     });
   }
 
@@ -524,9 +538,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     }
     const dbHk = dbHousekeepingById.get(task.id);
     if (dbHk && user?.hotelSlug) {
-      actOnRoomService(dbHk, 'START', `Started by ${activeProfile.employeeName}`, user.hotelSlug)
-        .then((updated) => {
-          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      roomService.submit(dbHk, 'START', `Started by ${activeProfile.employeeName}`)
+        .then(() => {
           notify(`${task.ref || task.title} marked In Progress.`);
         })
         .catch(() => {
@@ -568,9 +581,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     }
     const dbHk = dbHousekeepingById.get(photoModalTask.id);
     if (dbHk && user?.hotelSlug) {
-      actOnRoomService(dbHk, 'COMPLETE', `Completed by ${activeProfile.employeeName}`, user.hotelSlug)
-        .then((updated) => {
-          setDbHousekeepingRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      roomService.submit(dbHk, 'COMPLETE', `Completed by ${activeProfile.employeeName}`)
+        .then(() => {
           notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
         })
         .catch(() => {
@@ -628,31 +640,49 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     setPhotoModalError(null);
   }
 
-  function handleBlockerSubmit() {
-    if (!blockerModalTask) return;
-    const finalReason =
-      blockerReason === 'Others'
-        ? (customBlockerReason.trim() ? tr('othersPrefix', { text: customBlockerReason.trim() }) : tr('otherReason'))
-        : blockerReason;
-    advance(
-      'task_fulfiller',
-      blockerModalTask.id,
-      {
-        label: 'Report blocker',
-        next: 'Blocked',
-        message: 'Blocker recorded',
-        variant: 'danger',
-      },
-      finalReason,
-    );
-    if (blockerPhotoPreview) {
-      attachTaskPhoto('task_fulfiller', blockerModalTask.id, blockerPhotoPreview);
-    }
-    notify(`${tr('notifyTaskOnHold', { reason: trPhrase(finalReason) })}${blockerPhotoPreview ? tr('notifyWithPhotoEvidence') : ''}`);
+  function closeBlocker() {
     setBlockerModalTask(null);
+    setBlockerReason(BLOCKER_REASONS[0]);
     setBlockerPhotoPreview(null);
     setBlockerPhotoError(null);
     setCustomBlockerReason('');
+    setBlockerError('');
+  }
+
+  async function handleBlockerSubmit() {
+    if (!blockerModalTask || sendingBlocker) return;
+    const reason = blockerReason === 'Others' ? customBlockerReason.trim() : blockerReason;
+    if (isDbOnlyHk) {
+      const request = dbHousekeepingById.get(blockerModalTask.id);
+      if (!request?.availableActions.includes('ESCALATE')) {
+        setBlockerError('This task has changed. Close and review its current status.');
+        return;
+      }
+      if (!reason) {
+        setBlockerError('Describe the blocker for your supervisor.');
+        return;
+      }
+      setSendingBlocker(true);
+      setBlockerError('');
+      try {
+        await roomService.submit(request, 'ESCALATE', reason);
+      } catch (error) {
+        setBlockerError(error instanceof Error ? error.message : 'Could not send the blocker. Try again.');
+        return;
+      } finally {
+        setSendingBlocker(false);
+      }
+      notify(`${request.reference} · Escalated to supervisor`);
+    } else {
+      const finalReason = blockerReason !== 'Others' ? reason
+        : reason ? tr('othersPrefix', { text: reason }) : tr('otherReason');
+      advance('task_fulfiller', blockerModalTask.id, {
+        label: 'Report blocker', next: 'Blocked', message: 'Blocker recorded', variant: 'danger',
+      }, finalReason);
+      if (blockerPhotoPreview) attachTaskPhoto('task_fulfiller', blockerModalTask.id, blockerPhotoPreview);
+      notify(`${tr('notifyTaskOnHold', { reason: trPhrase(finalReason) })}${blockerPhotoPreview ? tr('notifyWithPhotoEvidence') : ''}`);
+    }
+    closeBlocker();
     if (selectedTask?.id === blockerModalTask.id) {
       setSelectedTask(null);
     }
@@ -1168,8 +1198,19 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
             return (
               <div
                 key={task.id}
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest('button, a, input, select, textarea, [role="button"]')) return;
+                  setSelectedTask(task);
+                }}
+                onKeyDown={(event) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    setSelectedTask(task);
+                  }
+                }}
                 className={cn(
-                  'group relative overflow-hidden rounded-2xl border p-4 transition-all',
+                  'group relative cursor-pointer overflow-hidden rounded-2xl border p-4 transition-all',
                   isLight
                     ? isCompleted
                       ? 'border-[#e7e2d7] bg-[#ffffff]'
@@ -1200,6 +1241,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                                   ? 'border-amber-400/30 bg-amber-400/[0.03]'
                                   : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]',
                 )}
+                tabIndex={0}
+                aria-label={`Open task details: ${task.title}`}
               >
                 {/* Header row: Location, Priority & Badges */}
                 <div className="flex items-center justify-between gap-2">
@@ -1398,9 +1441,17 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                     </span>
                   )}
 
+                  <div className="flex min-w-0 flex-1 items-center">
+                    {(() => {
+                      const instruction = task.description?.match(/Front Desk Instructions:\s*([\s\S]*?)(?=\n(?:Guest:|Preferred Time:)|$)/i)?.[1]?.trim();
+                      return <span title={instruction || 'No Front Desk routing instructions'} className={cn('max-w-full truncate text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+                        {instruction || 'No Front Desk instructions'}
+                      </span>;
+                    })()}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedTask(task)}
+                    onClick={(e) => { e.stopPropagation(); setSelectedTask(task); }}
                     className={cn(
                       'ml-auto text-[11px] flex items-center gap-1 cursor-pointer font-medium',
                       isLight ? 'text-[#353229] hover:text-[#8b7550]' : 'text-mist-400 hover:text-white',
@@ -1426,11 +1477,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                           }
                           const dbHk = dbHousekeepingById.get(task.id);
                           if (dbHk && user?.hotelSlug) {
-                            actOnRoomService(dbHk, 'CLAIM', '', user.hotelSlug)
-                              .then((updated) => {
-                                setDbHousekeepingRequests((prev) =>
-                                  prev.map((r) => (r.id === updated.id ? updated : r)),
-                                );
+                            roomService.submit(dbHk, 'CLAIM', '')
+                              .then(() => {
                                 notify(`${task.ref || task.title} claimed · Added to My Tasks.`);
                               })
                               .catch(() => {
@@ -1470,7 +1518,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       <button
                         type="button"
                         style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
-                        onClick={() => handleAcceptTask(task)}
+                        onClick={(e) => { e.stopPropagation(); handleAcceptTask(task); }}
                         className={cn(
                           'w-full flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer btn-dark',
                           isLight
@@ -1524,6 +1572,16 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('reassign')}
                         </button>
+                        {dbMaintenanceById.has(task.id) && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeTask(task)}
+                            title="Send this ticket back to Need to Repair"
+                            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 transition-colors cursor-pointer hover:bg-amber-500/20"
+                          >
+                            Revoke
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -1569,6 +1627,16 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('reassign')}
                         </button>
+                        {dbMaintenanceById.has(task.id) && (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeTask(task)}
+                            title="Send this ticket back to Need to Repair"
+                            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 transition-colors cursor-pointer hover:bg-amber-500/20"
+                          >
+                            Revoke
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -2140,7 +2208,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 >
                   {tr('close')}
                 </button>
-                {selectedTask.status !== 'Completed' && isTaskAssignedToProfile(selectedTask, activeProfile) && (
+                {selectedTask.status !== 'Completed' && (!isDbOnlyHk || dbHousekeepingById.get(selectedTask.id)?.availableActions.includes('COMPLETE')) && isTaskAssignedToProfile(selectedTask, activeProfile) && (
                   selectedTask.status === 'Awaiting inspection' ? (
                     <div
                       className={cn(
@@ -2198,12 +2266,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setBlockerModalTask(null);
-                    setBlockerPhotoPreview(null);
-                    setBlockerPhotoError(null);
-                    setCustomBlockerReason('');
-                  }}
+                  onClick={closeBlocker}
+                  disabled={sendingBlocker}
                   className={cn(
                     'p-1 rounded-lg transition-colors cursor-pointer',
                     isLight ? 'text-[#686252] hover:text-[#353229] hover:bg-[#f6f3ec]' : 'text-mist-400 hover:text-white hover:bg-white/10',
@@ -2242,7 +2306,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       >
                         <input
                           type="radio"
-                          name="blocker"
+                          name="blocker" disabled={sendingBlocker}
                           checked={isSelected}
                           onChange={() => setBlockerReason(reason)}
                           className="accent-rose-500 h-3.5 w-3.5"
@@ -2256,6 +2320,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                     <div className="pt-1">
                       <textarea
                         value={customBlockerReason}
+                        maxLength={isDbOnlyHk ? 500 : undefined}
+                        disabled={sendingBlocker}
                         onChange={(e) => setCustomBlockerReason(e.target.value)}
                         placeholder={tr('describeIssuePlaceholder')}
                         rows={2}
@@ -2271,8 +2337,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                   )}
                 </div>
 
-                {/* Photo Upload Section */}
-                <div
+                {!isDbOnlyHk && <div
                   className={cn(
                     'rounded-xl border p-3 space-y-2 transition-colors',
                     isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/10 bg-white/[0.03]',
@@ -2400,7 +2465,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       </div>
                     </div>
                   )}
-                </div>
+                </div>}
+                {blockerError && <p role="alert" className="text-sm text-rose-500">{blockerError}</p>}
               </div>
 
               {/* Footer Actions */}
@@ -2412,12 +2478,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    setBlockerModalTask(null);
-                    setBlockerPhotoPreview(null);
-                    setBlockerPhotoError(null);
-                    setCustomBlockerReason('');
-                  }}
+                  onClick={closeBlocker}
+                  disabled={sendingBlocker}
                   className={cn(
                     'rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer',
                     isLight
@@ -2430,9 +2492,10 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 <button
                   type="button"
                   onClick={handleBlockerSubmit}
+                  disabled={sendingBlocker}
                   className="rounded-xl bg-rose-600 hover:bg-rose-700 px-4 py-1.5 text-xs font-bold text-white shadow-sm transition-all cursor-pointer"
                 >
-                  {tr('confirmBlocker')}
+                  {sendingBlocker ? 'Sending…' : tr('confirmBlocker')}
                 </button>
               </div>
             </div>

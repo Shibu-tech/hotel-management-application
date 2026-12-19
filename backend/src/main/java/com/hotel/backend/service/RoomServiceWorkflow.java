@@ -67,13 +67,18 @@ public class RoomServiceWorkflow {
         this.catalog = catalog;
     }
 
-    @Transactional
-    public RequestView submit(String token, CreateRequest input) {
-        GuestSessionResponse guest = guestAuth.verifyGuestSession(token);
+    private Room lockRoom(GuestSessionResponse guest, String token) {
         Room room = rooms.findOneByHotelIdAndRoomNumber(guest.getHotelId(), guest.getRoomNumber())
                 .orElseThrow(() -> new BadCredentialsException("The room stay has ended."));
         entityManager.refresh(room);
         guestAuth.verifyGuestSession(token);
+        return room;
+    }
+
+    @Transactional
+    public RequestView submit(String token, CreateRequest input) {
+        GuestSessionResponse guest = guestAuth.verifyGuestSession(token);
+        Room room = lockRoom(guest, token);
         RoomServiceRequest existing = requests.findById(input.requestId()).orElse(null);
         if (existing != null) {
             requireGuestStay(existing, guest);
@@ -94,6 +99,7 @@ public class RoomServiceWorkflow {
         RoomServiceRequest request = new RoomServiceRequest(input.requestId(), guest.getHotelId(), department.getId(),
                 room.getRoomNumber(), room.getBookingRef(), item.name(), description, input.requestedFor().strip());
         request.recordBilling(input.serviceId(), room.getRoomServiceStayId(), day, quote.nextPriceMinor());
+        RoomServiceCatalog.adjustBalance(room, request.getChargeMinor());
         RoomServiceRequest saved = requests.saveAndFlush(request);
 
         if (isGuestCleaningRequest(saved) && room.isOccupied()) {
@@ -132,9 +138,11 @@ public class RoomServiceWorkflow {
     @Transactional
     public RequestView guestAction(String token, UUID id, ActionRequest input) {
         GuestSessionResponse guest = guestAuth.verifyGuestSession(token);
+        Room room = lockRoom(guest, token);
         RoomServiceRequest request = findForUpdate(id, guest.getHotelId());
         requireGuestStay(request, guest);
         requireAction(request, null, input);
+        RoomServiceCatalog.adjustBalance(room, -request.getChargeMinor());
         request.transition(Status.CANCELLED, "Guest", null);
         RoomServiceRequest saved = requests.saveAndFlush(request);
         syncRoomCleaningAfterTerminalChange(saved);
@@ -230,7 +238,7 @@ public class RoomServiceWorkflow {
     }
 
     private void syncRoomCleaningAfterTerminalChange(RoomServiceRequest completedReq) {
-        if (isCheckoutDeepCleanRequest(completedReq.getTitle())) {
+        if (completedReq.getCatalogServiceId() == null && isCheckoutDeepCleanRequest(completedReq.getTitle())) {
             if (completedReq.getStatus() != Status.COMPLETED) {
                 return;
             }

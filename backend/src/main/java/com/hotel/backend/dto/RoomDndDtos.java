@@ -4,6 +4,7 @@ import com.hotel.backend.model.RoomDndLog;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 
 public final class RoomDndDtos {
@@ -37,12 +38,19 @@ public final class RoomDndDtos {
             boolean dnd,
             String duration,
             String instructions,
+            Instant dndUntil,
+            Instant checkoutAt,
             List<DndLogDto> history
     ) {}
 
     public record UpdateGuestDndRequest(
             boolean active,
             @Size(max = 120) String duration,
-            @Size(max = 1000) String instructions
-    ) {}
+            @Size(max = 1000) String instructions,
+            Instant dndUntil
+    ) {
+        public UpdateGuestDndRequest(boolean active, String duration, String instructions) {
+            this(active, duration, instructions, null);
+        }
+    }
 }

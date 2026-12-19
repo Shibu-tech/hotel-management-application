@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import { useState, useMemo, useEffect } from 'react';
 import {
   Activity,
@@ -82,7 +84,7 @@ export function ExecutiveOverviewTab({
   const { state, currentHotelSlug } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const [timeframe, setTimeframe] = useState<'today' | 'week' | 'month' | 'ytd'>('today');
-  const [selectedDeptPerformance, setSelectedDeptPerformance] = useState<DepartmentPerformanceMetric | null>(null);
+  const [selectedDeptPerformance, setSelectedDeptPerformance] = useGmPopup<DepartmentPerformanceMetric | null>('selectedDeptPerformance', null);
   const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
 
   useEffect(() => {
@@ -105,18 +107,6 @@ export function ExecutiveOverviewTab({
       unsub();
     };
   }, [currentHotelSlug]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setSelectedDeptPerformance(null);
-      }
-    };
-    if (selectedDeptPerformance) {
-      window.addEventListener('keydown', handleKeyDown);
-      return () => window.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [selectedDeptPerformance]);
 
   // Complaints
   const complaints = state.frontDesk?.complaints ?? [];

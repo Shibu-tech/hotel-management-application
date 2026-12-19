@@ -19,7 +19,6 @@ export type GuestServicesSubtab =
   | 'front_desk'
   | 'compensation'
   | 'reminders'
-  | 'dnd'
   | 'complaints'
   | 'lost_found';
 
@@ -44,11 +43,11 @@ export type GuestTabId =
   | 'front_desk'
   | 'compensation'
   | 'reminders'
-  | 'dnd'
   | 'requests'
   | 'folio';
 
 export interface GuestTabProps {
+  onLogout?: () => void;
   room: string;
   roomType?: string | null;
   hotelSlug?: string | null;

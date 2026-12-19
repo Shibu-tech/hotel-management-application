@@ -137,7 +137,6 @@ export const or: TranslationDictionary = {
     complaints: 'ଅଭିଯୋଗ ଦାଖଲ କରନ୍ତୁ',
     lostFound: 'ନଷ୍ଟ-ପ୍ରାପ୍ତ (Lost & Found)',
     compensation: 'ସେବା ପ୍ରତିଶ୍ରୁତି ଓ ରିଫଣ୍ଡ',
-    appGuide: 'ଆପ୍ ମାର୍ଗଦର୍ଶିକା',
     needAssistance: 'ସାହାଯ୍ୟ ଆବଶ୍ୟକ କି?',
     askAssistant: 'ଆମର ୨୪/୭ AI ସହାୟକଙ୍କୁ ପଚାରନ୍ତୁ',
     currentStay: 'ବର୍ତ୍ତମାନର ରହଣି',

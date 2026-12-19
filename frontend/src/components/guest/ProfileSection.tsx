@@ -3,15 +3,16 @@
 import { GuestProfileSubtab } from './GuestProfileSubtab';
 import type { GuestTabProps } from '@/components/guest/types';
 
-export function ProfileSection({ room, guestName, guestEmail, guestPhone, onNavigate }: GuestTabProps) {
+export function ProfileSection({ room, guestName, guestEmail, guestPhone, onNavigate, onLogout }: GuestTabProps) {
   return (
-    <div className="space-y-6 pb-12 max-w-4xl mx-auto w-full">
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
       <GuestProfileSubtab
         room={room}
         guestName={guestName}
         guestEmail={guestEmail}
         guestPhone={guestPhone}
         onNavigate={onNavigate}
+        onLogout={onLogout}
       />
     </div>
   );

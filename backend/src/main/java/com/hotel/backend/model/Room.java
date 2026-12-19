@@ -6,6 +6,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -55,6 +56,9 @@ public class Room {
 
     @Column(name = "dnd_duration", length = 120)
     private String dndDuration;
+
+    @Column(name = "dnd_until")
+    private Instant dndUntil;
 
     @Column(name = "dnd_instructions", length = 1000)
     private String dndInstructions;
@@ -267,6 +271,9 @@ public class Room {
 
     public String getDndDuration() { return dndDuration; }
     public void setDndDuration(String dndDuration) { this.dndDuration = dndDuration; }
+
+    public Instant getDndUntil() { return dndUntil; }
+    public void setDndUntil(Instant dndUntil) { this.dndUntil = dndUntil; }
 
     public String getDndInstructions() { return dndInstructions; }
     public void setDndInstructions(String dndInstructions) { this.dndInstructions = dndInstructions; }

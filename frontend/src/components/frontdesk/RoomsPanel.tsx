@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup } from '@/components/executive/GmNavigation';
+
 import { useState, useMemo, useEffect } from 'react';
 import {
   BedDouble,
@@ -44,11 +46,14 @@ import { getComputedRoomsAndFloors, isScheduledForToday } from '@/lib/inventoryR
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
+import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
 import { ApiError } from '@/lib/authApi';
-import type { RoomRecord, StayRecord, Readiness, Tone, FolioLine } from '@/types/demo';
+import { RouteModal } from '@/components/frontdesk/RequestsPanel';
+import { actOnFrontDeskRequest, createStaffFrontDeskCase } from '@/lib/frontDeskRequestsApi';
+import type { RoomRecord, StayRecord, Readiness, MaintenanceReadiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
   ready: 'success',
@@ -64,12 +69,14 @@ export type StatusFilterId =
   | 'ready'
   | 'occupied'
   | 'dirty_cleaning'
+  | 'maintenance'
   | 'inspection'
   | 'checkin'
   | 'checkout'
   | 'dnd';
 
 export type CleaningSubfilter = 'all' | 'guest_request' | 'checkout';
+export type MaintenanceSubfilter = 'all' | 'need_to_repair' | 'repairing';
 
 /** Room status choices in the Room Details dropdown that are saved to the database. */
 const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
@@ -78,12 +85,15 @@ const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
   'Required Inspection': 'inspection_pending',
   'Awaiting Inspection': 'inspection_pending',
   'Out of Order': 'out_of_order',
+  Maintenance: 'out_of_order',
+  Cleaning: 'dirty',
 };
 
 export interface RoomTileData {
   no: string;
   floor: number;
   readiness: Readiness;
+  maintenanceReadiness?: MaintenanceReadiness;
   occupied: boolean;
   dnd: boolean;
   dndDuration?: string;
@@ -119,25 +129,28 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
     hotelSlug: currentHotelSlug || 'grand-adp',
+    pollIntervalMs: 15000,
   });
   const dndEnabled = isServiceEnabled('DND');
-  const roomServiceEnabled = isServiceEnabled('ROOM_CELEBRATION');
+  const roomServiceEnabled = isServiceEnabled('ROOM_SERVICE');
 
   const [activeStatusFilter, setActiveStatusFilter] = useState<StatusFilterId>('all');
   const [selectedFloorFilter, setSelectedFloorFilter] = useState<number | 'all'>('all');
-  const [isManageModalOpen, setIsManageModalOpen] = useState(false);
+  const [isManageModalOpen, setIsManageModalOpen] = useGmPopup('isManageModalOpen', false);
   const [searchQuery, setSearchQuery] = useState('');
   const [collapsedFloors, setCollapsedFloors] = useState<Record<number, boolean>>({});
   const [cleaningSubfilter, setCleaningSubfilter] = useState<CleaningSubfilter>('all');
+  const [maintenanceSubfilter, setMaintenanceSubfilter] = useState<MaintenanceSubfilter>('all');
 
   // Selected room highlight state (defaults to '303' per specification)
   const [selectedRoomNo, setSelectedRoomNo] = useState<string>('303');
 
   // Room Details Modal State
-  const [drawerRoomNo, setDrawerRoomNo] = useState<string | null>(null);
+  const [drawerRoomNo, setDrawerRoomNo] = useGmPopup<string | null>('drawerRoomNo', null);
   const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'timeline'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
+  const [serviceCharges, setServiceCharges] = useState<RoomServiceCharge[]>([]);
   const [drawerDbOrders, setDrawerDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [drawerDbOrdersLoaded, setDrawerDbOrdersLoaded] = useState(false);
   const [drawerLiveFolioBalance, setDrawerLiveFolioBalance] = useState<string | null>(null);
@@ -156,6 +169,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   }, [roomServiceEnabled, cleaningSubfilter]);
 
   useEffect(() => {
+    setServiceCharges([]);
     if (!drawerRoomNo || !currentHotelSlug) {
       setDrawerDbOrders([]);
       setDrawerDbOrdersLoaded(false);
@@ -166,6 +180,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     let active = true;
     setDrawerDbOrdersLoaded(false);
     const syncDrawerData = () => {
+      if (drawerTab === 'folio') {
+        hotelRoomServiceFolio(currentHotelSlug, drawerRoomNo)
+          .then((charges) => { if (active) setServiceCharges(charges); })
+          .catch(() => { if (active) setServiceCharges([]); });
+      }
       fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
         if (active) {
           setDrawerDbOrders(orders);
@@ -196,7 +215,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   }, [drawerRoomNo, drawerTab, currentHotelSlug]);
 
   // Quick Task Modal
-  const [showAssignTaskModal, setShowAssignTaskModal] = useState(false);
+  const [showAssignTaskModal, setShowAssignTaskModal] = useGmPopup('showAssignTaskModal', false);
   const [taskType, setTaskType] = useState('Turnover Deep Clean');
   const [taskAssignee, setTaskAssignee] = useState('Vikram Singh (Housekeeping)');
   const [taskPriority, setTaskPriority] = useState('Urgent');
@@ -236,8 +255,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     isCheckoutCleaningRoom(r) ||
     r.readiness === 'dirty' ||
     r.readiness === 'cleaning';
+  const isNeedToRepairRoom = (r: RoomTileData) => r.maintenanceReadiness === 'need_to_repair';
+  const isRepairingRoom = (r: RoomTileData) => r.maintenanceReadiness === 'repairing';
+  const isMaintenanceRoom = (r: RoomTileData) => isNeedToRepairRoom(r) || isRepairingRoom(r);
   const isRequiredInspectionRoom = (r: RoomTileData) =>
-    Boolean(!r.occupied && !r.stay && (r.readiness === 'inspection_pending' || r.readiness === 'inspection_failed'));
+    Boolean(r.readiness === 'inspection_pending' || r.readiness === 'inspection_failed');
   const isCheckInTodayRoom = (r: RoomTileData) =>
     Boolean(
       r.stay?.status === 'expected' &&
@@ -256,6 +278,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       ready: allRooms.filter(isReadyRoom).length,
       occupied: allRooms.filter(isBookedRoom).length,
       dirty_cleaning: allRooms.filter(isDirtyCleaningRoom).length,
+      maintenance: allRooms.filter(isMaintenanceRoom).length,
+      need_to_repair: allRooms.filter(isNeedToRepairRoom).length,
+      repairing: allRooms.filter(isRepairingRoom).length,
       inspection: allRooms.filter(isRequiredInspectionRoom).length,
       checkin: allRooms.filter(isCheckInTodayRoom).length,
       checkout: allRooms.filter(isCheckOutTodayRoom).length,
@@ -280,6 +305,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       if (activeStatusFilter === 'dirty_cleaning' && !isDirtyCleaningRoom(r)) return false;
       if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'guest_request' && !isGuestCleaningRoom(r)) return false;
       if (activeStatusFilter === 'dirty_cleaning' && cleaningSubfilter === 'checkout' && !isCheckoutCleaningRoom(r)) return false;
+      if (activeStatusFilter === 'maintenance' && !isMaintenanceRoom(r)) return false;
+      if (activeStatusFilter === 'maintenance' && maintenanceSubfilter === 'need_to_repair' && !isNeedToRepairRoom(r)) return false;
+      if (activeStatusFilter === 'maintenance' && maintenanceSubfilter === 'repairing' && !isRepairingRoom(r)) return false;
       if (activeStatusFilter === 'inspection' && !isRequiredInspectionRoom(r)) return false;
       if (activeStatusFilter === 'checkin' && !isCheckInTodayRoom(r)) return false;
       if (activeStatusFilter === 'checkout' && !isCheckOutTodayRoom(r)) return false;
@@ -293,7 +321,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
       return true;
     });
-  }, [allRooms, activeStatusFilter, cleaningSubfilter, selectedFloorFilter, searchQuery]);
+  }, [allRooms, activeStatusFilter, cleaningSubfilter, maintenanceSubfilter, selectedFloorFilter, searchQuery]);
 
   const toggleFloorCollapse = (fl: number) => {
     setCollapsedFloors((prev) => ({ ...prev, [fl]: !prev[fl] }));
@@ -304,7 +332,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   // Synchronize browser history for the room details drawer to allow Back navigation
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (canManageInventory || typeof window === 'undefined') return;
     const handlePopState = (e: PopStateEvent) => {
       const st = e.state;
       if (st && st.staffRole === 'front-desk') {
@@ -317,13 +345,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+  }, [canManageInventory, setDrawerRoomNo]);
 
   const openRoomDrawer = (no: string) => {
     setDrawerRoomNo(no);
     setDrawerTab('overview');
     setSelectedFolioIds({});
-    if (typeof window !== 'undefined') {
+    if (!canManageInventory && typeof window !== 'undefined') {
       window.history.pushState(
         { staffRole: 'front-desk', tab: 'rooms', roomDrawer: no },
         ''
@@ -333,7 +361,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   const closeRoomDrawer = () => {
     setDrawerRoomNo(null);
-    if (typeof window !== 'undefined' && window.history.state?.roomDrawer) {
+    if (!canManageInventory && typeof window !== 'undefined' && window.history.state?.roomDrawer) {
       window.history.back();
     }
   };
@@ -471,6 +499,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             { id: 'ready', label: 'Ready', count: counts.ready, icon: CheckCircle2, tone: 'text-emerald-400' },
             { id: 'occupied', label: 'Booked', count: counts.occupied, icon: KeyRound, tone: 'text-sky-400' },
             { id: 'dirty_cleaning', label: 'Cleaning', count: counts.dirty_cleaning, icon: Sparkles, tone: 'text-amber-400' },
+            { id: 'maintenance', label: 'Maintenance', count: counts.maintenance, icon: Wrench, tone: 'text-orange-400' },
             { id: 'inspection', label: 'Inspection', count: counts.inspection, icon: ShieldCheck, tone: 'text-slate-300' },
             { id: 'checkin', label: 'Check-In', count: counts.checkin, icon: LogIn, tone: 'text-cyan-300' },
             { id: 'checkout', label: 'Check-Out', count: counts.checkout, icon: LogOut, tone: 'text-amber-300' },
@@ -578,6 +607,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               { id: 'ready', label: 'Ready', count: counts.ready, icon: CheckCircle2, tone: 'text-emerald-400' },
               { id: 'occupied', label: 'Booked', count: counts.occupied, icon: KeyRound, tone: 'text-sky-400' },
               { id: 'dirty_cleaning', label: 'Dirty / Cleaning', count: counts.dirty_cleaning, icon: Sparkles, tone: 'text-amber-400' },
+              { id: 'maintenance', label: 'Maintenance', count: counts.maintenance, icon: Wrench, tone: 'text-orange-400' },
               { id: 'inspection', label: 'Required Inspection', count: counts.inspection, icon: ShieldCheck, tone: 'text-slate-300' },
               { id: 'checkin', label: 'Check-In', count: counts.checkin, icon: LogIn, tone: 'text-cyan-300' },
               { id: 'checkout', label: 'Check-Out', count: counts.checkout, icon: LogOut, tone: 'text-amber-300' },
@@ -667,6 +697,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   setActiveStatusFilter('all');
                   setSelectedFloorFilter('all');
                   setCleaningSubfilter('all');
+                  setMaintenanceSubfilter('all');
                   setSearchQuery('');
                 }}
                 className="text-xs text-amber-500 hover:text-amber-400 flex items-center gap-1 font-semibold shrink-0 cursor-pointer pl-1 whitespace-nowrap"
@@ -720,6 +751,33 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
           </div>
         )}
 
+        {/* Maintenance Sub-stages (only while Maintenance is selected in the sidebar) */}
+        {activeStatusFilter === 'maintenance' && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-3 shrink-0" role="group" aria-label="Maintenance stages">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 shrink-0 mr-1">Maintenance Stage:</span>
+            {([
+              { id: 'all', label: `All (${counts.maintenance})` },
+              { id: 'need_to_repair', label: `Need to Repair (${counts.need_to_repair})` },
+              { id: 'repairing', label: `Repairing (${counts.repairing})` },
+            ] as { id: MaintenanceSubfilter; label: string }[]).map((sf) => (
+              <button
+                key={sf.id}
+                type="button"
+                aria-pressed={maintenanceSubfilter === sf.id}
+                onClick={() => setMaintenanceSubfilter(sf.id)}
+                className={cn(
+                  'rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition shrink-0 cursor-pointer whitespace-nowrap',
+                  maintenanceSubfilter === sf.id
+                    ? 'border-orange-400/60 bg-orange-500/15 text-orange-700 dark:text-orange-300'
+                    : 'border-slate-300/70 dark:border-white/10 text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5',
+                )}
+              >
+                {sf.label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Matrix Header Title */}
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-4 mb-3 shrink-0">
           INVENTORY MATRIX ({filteredRooms.length} ROOMS)
@@ -761,8 +819,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     'bg-[#ffe4e6] text-[#be123c] border border-[#fecdd3] dark:bg-rose-500/25 dark:text-rose-300 dark:border-rose-500/40',
                 };
 
+                const displayBadge = !dndEnabled && room.badgeStatus === 'DND'
+                  ? (isOccupied ? 'OCCUPIED' : 'READY')
+                  : room.badgeStatus;
                 const badgeClass =
-                  badgeColors[room.badgeStatus ?? 'READY'] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+                  badgeColors[displayBadge ?? 'READY'] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
 
                 return (
                   <button
@@ -808,14 +869,26 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
                     {/* Bottom: Status Badge (left) & Floor (right) */}
                     <div className="flex items-center justify-between gap-1 pt-1 mt-auto">
-                      <span
-                        className={cn(
-                          'text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md uppercase tracking-wide leading-tight',
-                          badgeClass
+                      <div className="flex items-center gap-1 flex-wrap min-w-0">
+                        <span
+                          className={cn(
+                            'text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md uppercase tracking-wide leading-tight',
+                            badgeClass
+                          )}
+                        >
+                          {displayBadge}
+                        </span>
+                        {room.maintenanceReadiness === 'need_to_repair' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-rose-500/15 text-rose-600 border border-rose-500/30 dark:text-rose-300">
+                            Need to Repair
+                          </span>
                         )}
-                      >
-                        {room.badgeStatus}
-                      </span>
+                        {room.maintenanceReadiness === 'repairing' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-sky-500/15 text-sky-700 border border-sky-500/30 dark:text-sky-300">
+                            Repairing
+                          </span>
+                        )}
+                      </div>
                       <span className="text-xs font-medium text-slate-500 dark:text-mist-400 shrink-0">
                         Fl {room.floor}
                       </span>
@@ -833,7 +906,8 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       {/* ============================================================== */}
       {drawerRoom && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-sm animate-fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
           onClick={closeRoomDrawer}
         >
           {/* Centered Rounded Modal Container */}
@@ -875,7 +949,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 </span>
                 <select
                   value={
-                    drawerRoom.dnd
+                    dndEnabled && drawerRoom.dnd
                       ? 'DND'
                       : drawerRoom.readiness === 'out_of_order'
                         ? 'Out of Order'
@@ -893,7 +967,16 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   {(() => {
                     const statusOptions: Array<{ value: string; label: string }> = drawerRoom.occupied
                       ? [
-                          { value: 'Occupied', label: 'Occupied (Guest In-House)' },
+                          ...(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
+                            ? [{ value: 'Required Inspection', label: 'Required Inspection' }]
+                            : []),
+                          {
+                            value: 'Occupied',
+                            label:
+                              drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
+                                ? 'Inspection Passed (Booked / In-House)'
+                                : 'Occupied (Guest In-House)',
+                          },
                           { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
                           ...(dndEnabled ? [{ value: 'DND', label: 'DND (Do Not Disturb)' }] : []),
                         ]
@@ -921,6 +1004,8 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             : [
                                 { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
                                 { value: 'Required Inspection', label: 'Required Inspection' },
+                                { value: 'Maintenance', label: 'Maintenance · Need to Repair' },
+                                { value: 'Cleaning', label: 'Cleaning · Dirty Cleaning' },
                               ];
                     return statusOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -930,6 +1015,19 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   })()}
                 </select>
               </div>
+
+              {(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed') && (
+                <button
+                  type="button"
+                  onClick={() => handleDrawerStatusChange(drawerRoom.occupied ? 'Occupied' : 'Ready')}
+                  className="mt-2.5 w-full py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-ink-950 text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Inspection Passed — Mark {drawerRoom.occupied || drawerRoom.stay ? 'Booked' : 'Ready'}
+                  </span>
+                </button>
+              )}
 
               {/* 3 Sub-Tabs inside Centered Modal */}
               <div className="mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
@@ -1280,7 +1378,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   )}
 
                   {/* Active Do Not Disturb (DND) Card */}
-                  {drawerRoom.dnd && (
+                  {dndEnabled && drawerRoom.dnd && (
                     <div className="p-3.5 rounded-xl border border-rose-500/35 bg-rose-500/[0.06] space-y-1.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] uppercase font-bold tracking-wider text-rose-300 flex items-center gap-1.5">
@@ -1364,6 +1462,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     };
                   });
 
+                for (const charge of serviceCharges) {
+                  const id = `catalog-${charge.id}`;
+                  dbOrderLines.push({
+                    id, label: charge.title, amount: charge.amountMinor / 100,
+                    date: charge.date, paid: paidLineIds.has(id),
+                  });
+                }
                 const ordersTotal = Math.round(dbOrderLines.reduce((s, l) => s + l.amount, 0) * 100) / 100;
                 const stayBaseBalance = Math.max(0, Math.round((liveNumericBalance - ordersTotal) * 100) / 100);
 
@@ -1742,7 +1847,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 onClick={() => setShowAssignTaskModal(true)}
                 className="w-full text-xs"
               >
-                Dispatch Cleaner / Assign Task
+                Assign Task
               </Button>
             </div>
           </aside>
@@ -1751,72 +1856,34 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
       {/* Task Assignment Modal */}
       {showAssignTaskModal && drawerRoom && (
-        <Modal
+        <RouteModal
+          slug={currentHotelSlug}
           title={`Assign Task · Room ${drawerRoom.no}`}
-          description="Dispatch task fulfiller from Housekeeping or Engineering"
           onClose={() => setShowAssignTaskModal(false)}
-        >
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="text-xs font-semibold text-mist-300 mb-1 block">Task Type</label>
-              <select
-                value={taskType}
-                onChange={(e) => setTaskType(e.target.value)}
-                className="field w-full text-xs"
-              >
-                <option value="Turnover Deep Clean">Turnover Deep Clean (Check-Out)</option>
-                <option value="Towel / Linen Replenish">Towel / Linen Replenish</option>
-                <option value="AC / Thermostat Check">AC / Thermostat Check</option>
-                <option value="Minibar Restock">Minibar Restock</option>
-                <option value="Luggage Assistance">Luggage Assistance</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-mist-300 mb-1 block">Assignee</label>
-                <select
-                  value={taskAssignee}
-                  onChange={(e) => setTaskAssignee(e.target.value)}
-                  className="field w-full text-xs"
-                >
-                  <option value="Vikram Singh (Housekeeping)">Vikram Singh (Housekeeping)</option>
-                  <option value="Meera Nambiar (Floor Supervisor)">Meera Nambiar (Floor Sup.)</option>
-                  <option value="Arun Patel (Engineering)">Arun Patel (Engineering)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-mist-300 mb-1 block">Priority</label>
-                <select
-                  value={taskPriority}
-                  onChange={(e) => setTaskPriority(e.target.value)}
-                  className="field w-full text-xs"
-                >
-                  <option value="Urgent">Urgent (SLA 15m)</option>
-                  <option value="High">High (SLA 30m)</option>
-                  <option value="Normal">Normal (SLA 60m)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <Button variant="subtle" onClick={() => setShowAssignTaskModal(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="accent"
-                iconLeft={Send}
-                onClick={() => {
-                  setShowAssignTaskModal(false);
-                  handleDrawerStatusChange('Dirty / Cleaning', taskAssignee);
-                }}
-              >
-                Dispatch Task
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          onConfirmRoute={(payload) => {
+            void (async () => {
+              try {
+                const description = payload.routingInstructions.trim() || `Task assigned to ${payload.routedTo}`;
+                const request = await createStaffFrontDeskCase(currentHotelSlug, {
+                  roomNumber: drawerRoom.no,
+                  guestName: drawerRoom.guestName || drawerRoom.stay?.guest || `Room ${drawerRoom.no}`,
+                  channel: 'front_desk',
+                  category: 'Room Task',
+                  description,
+                  additionalInstructions: payload.routingInstructions,
+                  attachments: [],
+                });
+                await actOnFrontDeskRequest(currentHotelSlug, request.id, payload);
+                window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
+                notify(`Room ${drawerRoom.no} task routed to ${payload.assigneeName || payload.routedTo}.`);
+              } catch (error) {
+                notify(error instanceof Error ? error.message : 'Could not route the room task.');
+              } finally {
+                setShowAssignTaskModal(false);
+              }
+            })();
+          }}
+        />
       )}
 
       {/* Dynamic Floor & Room Management Modal (GM Only) */}

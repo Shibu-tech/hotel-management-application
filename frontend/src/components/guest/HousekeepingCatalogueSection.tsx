@@ -10,13 +10,17 @@ import type { GuestTabProps } from './types';
 export function HousekeepingCatalogueSection({ room, onNavigate }: GuestTabProps) {
   const [offers, setOffers] = useState<RoomServiceOffer[] | null>(null);
   const [error, setError] = useState('');
-  const [category, setCategory] = useState<'SERVICE' | 'CLEANING'>('SERVICE');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [chosenCategory, setCategory] = useState<'SERVICE' | 'CLEANING' | null>(null);
+  const [selection, setSelection] = useState<RoomServiceOffer | null>(null);
   const [note, setNote] = useState('');
   const [schedule, setSchedule] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const { send, submitting, error: submissionError } = useRoomServiceSubmission();
-  const selected = offers?.find((offer) => offer.item.id === selectedId);
+  const selected = offers?.find((offer) => offer.item.id === selection?.item.id);
+  const priceChanged = selected && selected.nextPriceMinor !== selection?.nextPriceMinor;
+  const category = chosenCategory ?? (offers?.some(({ item }) => item.settings.category === 'SERVICE') ? 'SERVICE' : 'CLEANING');
+  const visible = offers?.filter(({ item }) => item.settings.category === category);
+  const [revision, refresh] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,33 +40,30 @@ export function HousekeepingCatalogueSection({ room, onNavigate }: GuestTabProps
     }
     void refresh();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [room]);
+  }, [room, revision]);
 
   async function requestService(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || priceChanged || submitting) return;
     const result = await send({
       serviceId: selected.item.id,
       expectedPriceMinor: selected.nextPriceMinor,
       note: note.trim(),
       requestedFor: schedule ? new Date(schedule).toLocaleString() : 'As soon as possible',
     });
+    refresh((value) => value + 1);
     if (!result) return;
-    setSelectedId(null);
+    setSelection(null);
     setConfirmation(`${result.reference} · ${result.chargeMinor ? money(result.chargeMinor / 100) + ' posted to your folio' : 'Complimentary'}`);
-    try {
-      setOffers(await guestRoomServices());
-    } catch {
-      // The catalogue refreshes on its next poll.
-    }
+    window.dispatchEvent(new Event('guest-folio-updated'));
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2" aria-label="Service category">
+      <div className="grid grid-cols-2 gap-2 sm:flex" role="group" aria-label="Service category">
         {(['SERVICE', 'CLEANING'] as const).map((value) => (
           <button key={value} type="button" aria-pressed={category === value} onClick={() => setCategory(value)}
-            className={`rounded-xl border px-4 py-2 text-sm ${category === value ? 'border-amber-400 text-amber-400' : 'border-current/20'}`}>
+            className="guest-chip-btn rounded-xl px-3 py-3 text-sm font-semibold">
             {value === 'SERVICE' ? 'Room Services' : 'Room Cleaning Services'}
           </button>
         ))}
@@ -73,30 +74,37 @@ export function HousekeepingCatalogueSection({ room, onNavigate }: GuestTabProps
       </div>}
       {error && <p role="alert">{error}</p>}
       {!offers && !error && <p>Loading room services…</p>}
-      {offers && !offers.some(({ item }) => item.settings.category === category) && <p>No services are available in this category.</p>}
+      {visible?.length === 0 && <p className="guest-card p-6 text-center text-sm">No services are available in this category.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
-        {offers?.filter(({ item }) => item.settings.category === category).map((offer) => {
+        {visible?.map((offer) => {
           const { item, freeRemaining, nextPriceMinor } = offer;
           const settings = item.settings;
-          return <article key={item.id} className="guest-card min-w-0 space-y-3 p-4">
-            <h3 className="font-semibold">{settings.name}</h3>
-            {!!settings.photos.length && <div className="flex snap-x gap-2 overflow-x-auto">
+          const price = money(settings.priceMinor / 100);
+          return <article key={item.id} className="guest-card flex min-w-0 flex-col overflow-hidden">
+            {settings.photos.length > 0 && <div className="flex snap-x snap-mandatory gap-1 overflow-x-auto" tabIndex={0} aria-label={`${settings.name} photos`}>
               {settings.photos.map((photo, index) => <img key={index} src={photo} alt={`${settings.name} photo ${index + 1}`}
-                className="h-40 w-56 shrink-0 snap-start rounded-lg object-cover" />)}
+                className={`h-44 shrink-0 snap-start object-cover ${settings.photos.length > 1 ? 'w-4/5' : 'w-full'}`} />)}
             </div>}
-            <p className="whitespace-pre-wrap break-words text-sm">{settings.description}</p>
-            {settings.specs && <p className="whitespace-pre-wrap break-words text-sm opacity-80">{settings.specs}</p>}
-            <p className="text-sm font-semibold">{freeRemaining > 0
-              ? `${freeRemaining} of ${settings.freeUses} free uses remaining ${settings.cycle === 'DAY' ? 'today' : 'this stay'}`
-              : nextPriceMinor ? `${money(nextPriceMinor / 100)} per request` : 'Complimentary'}</p>
-            <button type="button" className="rounded-lg bg-amber-400 px-3 py-2 text-sm font-semibold text-black"
-              onClick={() => { setSelectedId(item.id); setSchedule(''); setNote(''); }}>
-              Request {settings.name}
-            </button>
+            <div className="flex flex-1 flex-col gap-3 break-words p-5">
+              <h3 className="text-lg font-bold">{settings.name}</h3>
+              <p className="whitespace-pre-wrap text-sm">{settings.description}</p>
+              {settings.specs && <p className="guest-muted whitespace-pre-wrap text-sm">{settings.specs}</p>}
+              <div className="guest-border mt-auto border-t pt-3">
+                <p className="font-semibold">{nextPriceMinor ? `${price} per request` : 'Complimentary'}</p>
+                {freeRemaining > 0 && <p className="guest-muted mt-1 text-sm">
+                  {freeRemaining} of {settings.freeUses} free uses remaining {settings.cycle === 'DAY' ? 'today' : 'this stay'} · Then {price} per request
+                </p>}
+              </div>
+              <button type="button" className="rounded-xl bg-amber-400 px-4 py-3 text-sm font-bold text-slate-950 hover:bg-amber-300"
+                aria-label={`Request ${settings.name}`} disabled={!!error || submitting}
+                onClick={() => { setSelection(offer); setSchedule(''); setNote(''); setConfirmation(''); }}>
+                Request service
+              </button>
+            </div>
           </article>;
         })}
       </div>
-      {selectedId && <GuestSheet title={selected?.item.settings.name ?? 'Service unavailable'} onClose={() => setSelectedId(null)}>
+      {selection && <GuestSheet title={selected?.item.settings.name ?? 'Service unavailable'} onClose={() => { if (!submitting) setSelection(null); }}>
         {selected ? <form onSubmit={requestService} className="space-y-3">
           <p>{selected.nextPriceMinor ? `${money(selected.nextPriceMinor / 100)} will be posted to your folio.` : 'Complimentary for this request.'}</p>
           <label className="block text-sm">Preferred time (optional)
@@ -105,9 +113,11 @@ export function HousekeepingCatalogueSection({ room, onNavigate }: GuestTabProps
           <label className="block text-sm">Special instructions (optional)
             <textarea className="guest-field block w-full p-2" value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} />
           </label>
-          {submissionError && <p role="alert">{submissionError}</p>}
-          <button type="submit" disabled={submitting || Boolean(error)} className="rounded-lg bg-amber-400 px-3 py-2 font-semibold text-black disabled:opacity-50">
-            {submitting ? 'Sending…' : 'Confirm request'}
+          {error && <p role="alert">{error}</p>}
+          {priceChanged && <p role="alert">The price has changed. Close this window and review the latest offer.</p>}
+          {!priceChanged && submissionError && <p role="alert">{submissionError}</p>}
+          <button type="submit" disabled={submitting || Boolean(error) || priceChanged} className="rounded-lg bg-amber-400 px-3 py-2 font-semibold text-black disabled:opacity-50">
+            {submitting ? 'Sending…' : selected.nextPriceMinor ? `Confirm request · ${money(selected.nextPriceMinor / 100)}` : 'Confirm request'}
           </button>
         </form> : <p>This service is no longer available.</p>}
       </GuestSheet>}

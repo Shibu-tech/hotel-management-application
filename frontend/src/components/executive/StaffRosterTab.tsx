@@ -1,5 +1,7 @@
 'use client';
 
+import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
+
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -59,6 +61,16 @@ const ASSIGNABLE_ROLES: Array<{ value: AssignableRole; label: string; needsDept:
   { value: 'SUPERVISOR', label: 'Supervisor', needsDept: true },
   { value: 'FULFILLER', label: 'Task Fulfiller', needsDept: true },
 ];
+const rolesForDepartment = (dept: FixedDeptKey | ''): typeof ASSIGNABLE_ROLES => {
+  if (dept === 'dining') return ASSIGNABLE_ROLES.filter((r) => r.value !== 'FULFILLER');
+  if (dept === 'spa') return ASSIGNABLE_ROLES.filter((r) => r.value !== 'SUPERVISOR');
+  return ASSIGNABLE_ROLES;
+};
+const departmentsForRole = (role: AssignableRole) => {
+  if (role === 'FULFILLER') return FIXED_DEPARTMENTS.filter((d) => d.key !== 'dining');
+  if (role === 'SUPERVISOR') return FIXED_DEPARTMENTS.filter((d) => d.key !== 'spa');
+  return FIXED_DEPARTMENTS;
+};
 
 const ROLE_DISPLAY: Record<BackendRole, string> = {
   ADMIN: 'Platform Admin',
@@ -97,9 +109,11 @@ export function StaffRosterTab() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
   // Modals
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [editingEmployee, setEditingEmployee] = useState<EmployeeRecord | null>(null);
-  const [tempCredModal, setTempCredModal] = useState<TempCredentialModalState | null>(null);
+  const [submittingCreate, setSubmittingCreate] = useState(false);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useGmPopup('addModalOpen', false, submittingCreate);
+  const [editingEmployee, setEditingEmployee] = useGmPopup<EmployeeRecord | null>('editingEmployee', null, submittingEdit);
+  const [tempCredModal, setTempCredModal] = useGmPopup<TempCredentialModalState | null>('tempCredModal', null);
   const [copiedPass, setCopiedPass] = useState(false);
 
   // Create Employee Form
@@ -109,14 +123,12 @@ export function StaffRosterTab() {
   const [newDeptKey, setNewDeptKey] = useState<FixedDeptKey | ''>('');
   const [newInitialPass, setNewInitialPass] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
-  const [submittingCreate, setSubmittingCreate] = useState(false);
 
   // Edit Employee Form
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState<AssignableRole>('FRONT_DESK');
   const [editDeptKey, setEditDeptKey] = useState<FixedDeptKey | ''>('');
   const [editError, setEditError] = useState<string | null>(null);
-  const [submittingEdit, setSubmittingEdit] = useState(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -530,8 +542,8 @@ export function StaffRosterTab() {
                       <td className="p-4 text-center">
                         <span
                           className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${emp.active
-                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                              : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                            : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
                             }`}
                         >
                           {emp.active ? 'Active' : 'Disabled'}
@@ -568,8 +580,8 @@ export function StaffRosterTab() {
                               onClick={() => handleToggleEmployeeStatus(emp)}
                               title={emp.active ? 'Disable Account' : 'Enable Account'}
                               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${emp.active
-                                  ? 'border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15'
-                                  : 'border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15'
+                                ? 'border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15'
+                                : 'border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15'
                                 }`}
                             >
                               <Power className="w-3 h-3" />
@@ -589,16 +601,13 @@ export function StaffRosterTab() {
 
       {/* Add Employee Modal */}
       {addModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => !submittingCreate && setAddModalOpen(false))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 sm:p-7 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
               <div>
                 <h3 className="text-lg font-serif font-bold text-slate-900 dark:text-white">Add Hotel Employee</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Creates a verified PostgreSQL login account scoped strictly to {hotelLabel}.
-                </p>
               </div>
-              <button type="button" onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
+              <button type="button" disabled={submittingCreate} onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -646,11 +655,16 @@ export function StaffRosterTab() {
                       setNewRole(nextRole);
                       if (!roleNeedsDepartment(nextRole)) {
                         setNewDeptKey('');
+                      } else if (
+                        (nextRole === 'FULFILLER' && newDeptKey === 'dining') ||
+                        (nextRole === 'SUPERVISOR' && newDeptKey === 'spa')
+                      ) {
+                        setNewDeptKey('');
                       }
                     }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
                   >
-                    {ASSIGNABLE_ROLES.map((r) => (
+                    {rolesForDepartment(newDeptKey).map((r) => (
                       <option key={r.value} value={r.value}>
                         {r.label}
                       </option>
@@ -666,11 +680,17 @@ export function StaffRosterTab() {
                     <select
                       value={newDeptKey}
                       required
-                      onChange={(e) => setNewDeptKey(e.target.value as FixedDeptKey | '')}
+                      onChange={(e) => {
+                        const dept = e.target.value as FixedDeptKey | '';
+                        setNewDeptKey(dept);
+                        if (!rolesForDepartment(dept).some((role) => role.value === newRole)) {
+                          setNewRole(dept === 'spa' ? 'FULFILLER' : 'SUPERVISOR');
+                        }
+                      }}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
                     >
                       <option value="">Select department...</option>
-                      {FIXED_DEPARTMENTS.map((d) => (
+                      {departmentsForRole(newRole).map((d) => (
                         <option key={d.key} value={d.key}>
                           {d.label}
                         </option>
@@ -700,7 +720,7 @@ export function StaffRosterTab() {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setAddModalOpen(false)}
+                  disabled={submittingCreate} onClick={() => setAddModalOpen(false)}
                   className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
                 >
                   Cancel
@@ -720,11 +740,11 @@ export function StaffRosterTab() {
 
       {/* Edit Employee Modal */}
       {editingEmployee && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => !submittingEdit && setEditingEmployee(null))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
               <h3 className="text-base font-serif font-bold text-slate-900 dark:text-white">Edit Employee</h3>
-              <button type="button" onClick={() => setEditingEmployee(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
+              <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -761,7 +781,7 @@ export function StaffRosterTab() {
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
                 >
-                  {ASSIGNABLE_ROLES.map((r) => (
+                    {rolesForDepartment(editDeptKey).map((r) => (
                     <option key={r.value} value={r.value}>
                       {r.label}
                     </option>
@@ -777,11 +797,17 @@ export function StaffRosterTab() {
                   <select
                     value={editDeptKey}
                     required
-                    onChange={(e) => setEditDeptKey(e.target.value as FixedDeptKey | '')}
+                    onChange={(e) => {
+                      const dept = e.target.value as FixedDeptKey | '';
+                      setEditDeptKey(dept);
+                      if (!rolesForDepartment(dept).some((role) => role.value === editRole)) {
+                        setEditRole(dept === 'spa' ? 'FULFILLER' : 'SUPERVISOR');
+                      }
+                    }}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
                   >
                     <option value="">Select department...</option>
-                    {FIXED_DEPARTMENTS.map((d) => (
+                    {departmentsForRole(editRole).map((d) => (
                       <option key={d.key} value={d.key}>
                         {d.label}
                       </option>
@@ -791,7 +817,7 @@ export function StaffRosterTab() {
               )}
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setEditingEmployee(null)} className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
                   Cancel
                 </button>
                 <button type="submit" disabled={submittingEdit} className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer">
@@ -805,7 +831,7 @@ export function StaffRosterTab() {
 
       {/* One-Time Temporary Password Modal */}
       {tempCredModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div onClick={dismissOutside(() => setTempCredModal(null))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-3xl border border-amber-400/50 dark:border-amber-500/40 bg-white dark:bg-[#0b1326] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">

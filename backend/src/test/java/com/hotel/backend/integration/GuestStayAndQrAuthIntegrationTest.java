@@ -43,8 +43,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -409,7 +415,7 @@ class GuestStayAndQrAuthIntegrationTest {
         assertNotNull(guestCookie);
         assertNotNull(xsrfCookie);
         assertTrue(guestCookie.getSecure(), "HTTPS guest auth cookies must be Secure");
-        assertEquals(7 * 24 * 60 * 60, guestCookie.getMaxAge(), "The persistent cookie must match the seven-day JWT lifetime");
+        assertEquals(30 * 24 * 60 * 60, guestCookie.getMaxAge(), "The persistent cookie must match the stay-long 30-day minimum JWT lifetime");
         assertEquals(1, guestPortalSessionRepository.count());
 
         mockMvc.perform(get("/api/guest-auth/session").cookie(guestCookie))
@@ -722,6 +728,7 @@ class GuestStayAndQrAuthIntegrationTest {
         stayReq.setCategory("in_house");
         stayReq.setIdDocType("Passport");
         stayReq.setIdDocNumber("Z123456");
+        stayReq.setCheckOutDate(LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(2).toString());
 
         mockMvc.perform(post("/api/hotels/grand-horizon/stays")
                         .cookie(fd.authCookie(), fd.xsrfCookie())
@@ -760,6 +767,35 @@ class GuestStayAndQrAuthIntegrationTest {
         assertTrue(dndRoom.isDnd());
         assertEquals("DND", dndRoom.getBadgeStatus());
         assertFalse(frontDeskNotificationRepository.findByHotelIdAndIsReadFalseOrderByCreatedAtDesc(hotelA.getId()).isEmpty());
+
+        Instant until = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS);
+        var scheduled = new UpdateGuestDndRequest(true, null, "", until);
+        mockMvc.perform(post("/api/guest-auth/dnd")
+                        .cookie(guestCookie, guestXsrf)
+                        .header("X-XSRF-TOKEN", guestXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(scheduled)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dndUntil").value(until.toString()));
+        assertEquals(until, roomRepository.findByHotelAndRoomNumber(hotelA, "305").orElseThrow().getDndUntil());
+
+        var afterCheckout = new UpdateGuestDndRequest(true, null, "", Instant.now().plusSeconds(4 * 86400));
+        mockMvc.perform(post("/api/guest-auth/dnd")
+                        .cookie(guestCookie, guestXsrf)
+                        .header("X-XSRF-TOKEN", guestXsrf.getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(afterCheckout)))
+                .andExpect(status().isBadRequest());
+
+        Room due = roomRepository.findByHotelAndRoomNumber(hotelA, "305").orElseThrow();
+        due.setDndUntil(Instant.now().plusSeconds(1));
+        roomRepository.saveAndFlush(due);
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+            Room expired = roomRepository.findByHotelAndRoomNumber(hotelA, "305").orElseThrow();
+            assertFalse(expired.isDnd());
+            assertNull(expired.getDndUntil());
+            assertEquals("OCCUPIED", expired.getBadgeStatus());
+        });
 
         // Occupied room rejects Out of Order and Awaiting Inspection, allows Dirty / Cleaning
         UpdateRoomStatusRequest invalidOcc = new UpdateRoomStatusRequest();

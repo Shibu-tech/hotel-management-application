@@ -41,6 +41,7 @@ import {
 import {
   ALARM_TONES,
   formatTimeFromMs,
+  loadCustomTones,
   playAlarmTone,
   unlockAlarmAudio,
   type AlarmToneId,
@@ -175,7 +176,9 @@ export function FrontDeskConsole({
   const [alarmTone, setAlarmTone] = useState<AlarmToneId>(() => {
     if (typeof window === 'undefined') return 'chime';
     const saved = window.localStorage.getItem('fd_alarm_tone_v1');
-    return ALARM_TONES.some((t) => t.id === saved) ? (saved as AlarmToneId) : 'chime';
+    const isKnown =
+      ALARM_TONES.some((t) => t.id === saved) || loadCustomTones().some((t) => t.id === saved);
+    return isKnown ? (saved as AlarmToneId) : 'chime';
   });
   const [alarmMuted, setAlarmMuted] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;

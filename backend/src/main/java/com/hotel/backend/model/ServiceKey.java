@@ -129,7 +129,16 @@ public enum ServiceKey {
                                                         "/api/guest-lost-found/**"),
                                         new RoleModuleSpec("FRONT_DESK", null, "fd_lost_found_tab",
                                                         "Front Desk Lost & Found Custody",
-                                                        "/api/hotels/*/lost-found/**")));
+                                                        "/api/hotels/*/lost-found/**"))),
+        AI_ASSISTANT(
+                        "AI Assistant",
+                        "24/7 Gemini-powered Guest Portal AI Concierge widget and guided support endpoints.",
+                        "Guest Concierge",
+                        10,
+                        List.of(
+                                        new RoleModuleSpec("GUEST", null, "guest_ai_assistant",
+                                                        "AI Concierge Assistant Widget",
+                                                        "/api/v1/guest/help/**")));
 
         public record RoleModuleSpec(
                         String roleName,

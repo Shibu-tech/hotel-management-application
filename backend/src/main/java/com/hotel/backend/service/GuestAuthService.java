@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,7 +36,7 @@ import java.util.UUID;
 @Service
 public class GuestAuthService {
 
-    public record GuestLoginResult(GuestSessionResponse session, String token) {}
+    public record GuestLoginResult(GuestSessionResponse session, String token, long lifetimeMs) {}
 
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
@@ -110,11 +112,12 @@ public class GuestAuthService {
                 matchedActiveRoom = roomRepository.save(matchedActiveRoom);
             }
             String jti = UUID.randomUUID().toString();
-            Instant expiresAt = Instant.now().plusMillis(jwtUtil.getGuestExpirationMs());
-            String token = jwtUtil.generateGuestToken(hotel, matchedActiveRoom, canonicalSubject, jti);
+            long lifetimeMs = computeSessionLifetimeMs(matchedActiveRoom);
+            Instant expiresAt = Instant.now().plusMillis(lifetimeMs);
+            String token = jwtUtil.generateGuestToken(hotel, matchedActiveRoom, canonicalSubject, jti, lifetimeMs);
             guestSessionRepository.save(new GuestPortalSession(
                     jti, hotel.getId(), matchedActiveRoom.getRoomNumber(), matchedActiveRoom.getBookingRef(), expiresAt));
-            return new GuestLoginResult(toSessionResponse(hotel, matchedActiveRoom), token);
+            return new GuestLoginResult(toSessionResponse(hotel, matchedActiveRoom), token, lifetimeMs);
         }
 
         // Provide clear feedback when a reservation is registered for arrival but Front Desk hasn't checked them in yet
@@ -233,6 +236,30 @@ public class GuestAuthService {
 
     public long getSessionLifetimeMs() {
         return jwtUtil.getGuestExpirationMs();
+    }
+
+    private long computeSessionLifetimeMs(Room room) {
+        long minMs = jwtUtil.getGuestExpirationMs(); // 30 days minimum
+        long maxMs = 365L * 24L * 60L * 60L * 1000L;
+        if (room == null) {
+            return minMs;
+        }
+        int nights = StayDurationHelper.resolveNights(
+                null, room.getDuration(), room.getCheckInDate(), room.getCheckOutDate());
+        long stayDays = Math.max(0L, nights) + 2L;
+        if (room.getCheckOutDate() != null && !room.getCheckOutDate().isBlank()) {
+            try {
+                LocalDate checkout = LocalDate.parse(room.getCheckOutDate().trim());
+                long daysUntilCheckout = ChronoUnit.DAYS.between(LocalDate.now(), checkout) + 2L;
+                if (daysUntilCheckout > stayDays) {
+                    stayDays = daysUntilCheckout;
+                }
+            } catch (Exception ignored) {
+                // Non-ISO formatted date; nights-based duration already covers it.
+            }
+        }
+        long computedMs = stayDays * 24L * 60L * 60L * 1000L;
+        return Math.min(maxMs, Math.max(minMs, computedMs));
     }
 
     private boolean matchesContact(Room room, boolean isEmailLookup, String normalizedEmail, String normalizedPhone) {

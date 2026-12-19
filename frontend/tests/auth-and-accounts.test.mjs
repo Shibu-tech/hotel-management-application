@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { edgeGesture } from '../src/components/executive/gmGesture.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -492,7 +493,7 @@ describe('7. Front Desk Stay Contact, Passwordless Guest QR Login & Auto-Revocat
     assert.doesNotMatch(hotelQrPageSrc, /PortalLoginView lockedHotel/);
 
     assert.match(qrLoginSrc, /id="guest-qr-identifier"/);
-    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed, verifiedRoomNumber\)/);
+    assert.match(qrLoginSrc, /loginGuestWithIdentifier\(hotel\.id, trimmed, roomNumber\)/);
     assert.match(qrLoginSrc, /router\.replace\(session\.redirectUrl\)/);
     assert.doesNotMatch(qrLoginSrc, /type="password"/);
   });
@@ -585,6 +586,20 @@ describe('8. Live QR Base URL, Clean Vacant Rooms, Room Drawer Contact Copy & Qu
   });
 });
 
+
+describe('GM dashboard navigation', () => {
+  const swipe = (x, end, y = 0) => edgeGesture({ clientX: x, clientY: 0 }, { clientX: end, clientY: y }, 390);
+  it('recognizes inward swipes from either edge', () => {
+    assert.equal(swipe(12, 115, 10), -1);
+    assert.equal(swipe(380, 270, -30), 1);
+  });
+  it('ignores taps, short drags, central carousels and vertical scrolling', () => {
+    assert.equal(swipe(2, 2), 0);
+    assert.equal(swipe(380, 328), 0);
+    assert.equal(swipe(112, 340), 0);
+    assert.equal(swipe(15, 122, 160), 0);
+  });
+});
 
 describe('9. Admin Portal QR Scanners, Centered Modal, Itemized Folio & Unified GM/FD Rooms', () => {
   it('Admin Dashboard renders inline Property Guest QR Scanners and Test Link inside QR modal', () => {
@@ -890,12 +905,27 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(execIncSrc, /r\.status === 'Escalated'/);
   });
 
+  it('Confirm Blocker submits the reason to the room service workflow and feeds the supervisor queue', () => {
+    const source = file => fs.readFileSync(path.join(FRONTEND_SRC, 'components', file), 'utf8');
+    const tasks = source('staff/fulfiller/FulfillerTasksTab.tsx');
+    const supervisor = source('dispatcher-supervisor/DispatcherSupervisorConsole.tsx');
+    const queue = source('dispatcher/DispatcherEscalationsTab.tsx');
+    const handler = tasks.slice(tasks.indexOf('function handleBlockerSubmit'), tasks.indexOf('function handleReassignSubmit'));
+
+    assert.match(tasks, /onClick=\{handleBlockerSubmit\}/);
+    assert.match(handler, /await roomService\.submit\(request, 'ESCALATE', reason\)/);
+    assert.match(handler, /catch \(error\)[^}]*setBlockerError[^}]*return/);
+    assert.match(supervisor, /r\.status === 'ESCALATED'.*r\.status === 'UNDER_REVIEW'/);
+    assert.match(queue, /forMeTasks\.length \+ roomBlockers\.length/);
+    assert.match(queue, /<RoomServiceEscalations requests=\{roomBlockers\}/);
+  });
+
   it('RoomsPanel, Inventory, Guest DND, and RoomServiceWorkflow satisfy strict room status, cleaning, date, and DND rules', () => {
     const roomsPanelSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
     const inventorySrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
-    const dndSubtabSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/DndSubtab.tsx'), 'utf8');
+    const dndQuickActionSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/GuestDndQuickAction.tsx'), 'utf8');
     const useDndSyncSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/useGuestDndSync.ts'), 'utf8');
-    const homeDashSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/guest/HomeDashboard.tsx'), 'utf8');
+    const guestPortalSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/shared/GuestPortalPreview.tsx'), 'utf8');
     const dndServiceSrc = fs.readFileSync(
       path.resolve(__dirname, '../../backend/src/main/java/com/hotel/backend/service/RoomDndService.java'),
       'utf8',
@@ -928,8 +958,9 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(inventorySrc, /isScheduledForToday/);
     assert.match(useDndSyncSrc, /fetchGuestDndState/);
     assert.match(useDndSyncSrc, /updateGuestDndState/);
-    assert.match(dndSubtabSrc, /useGuestDndSync/);
-    assert.match(homeDashSrc, /useGuestDndSync/);
+    assert.match(dndQuickActionSrc, /useGuestDndSync\(room\)/);
+    assert.match(dndQuickActionSrc, /dnd\.setDnd\(active, until\)/);
+    assert.match(guestPortalSrc, /isServiceEnabled\('DND'\) && \(\s*<GuestDndQuickAction/);
     assert.match(dndServiceSrc, /findByHotelIdAndRoomNumber/);
     assert.match(staysServiceSrc, /setCleaningCategory\("checkout"\)/);
     assert.match(staysServiceSrc, /setReadiness\("inspection_pending"\)/);
@@ -974,7 +1005,7 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
 
     for (const key of [
       'EVENT_CELEBRATION',
-      'ROOM_CELEBRATION',
+      'ROOM_SERVICE',
       'DINING',
       'MAINTENANCE',
       'SPA',
@@ -1002,7 +1033,7 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(fdSrc, /isServiceEnabled\('LOST_AND_FOUND'\)/);
     assert.match(fdSrc, /isServiceEnabled\('REMINDER'\)/);
     assert.match(roomsSrc, /isServiceEnabled\('DND'\)/);
-    assert.match(roomsSrc, /isServiceEnabled\('ROOM_CELEBRATION'\)/);
+    assert.match(roomsSrc, /isServiceEnabled\('ROOM_SERVICE'\)/);
     assert.doesNotMatch(roomsSrc, /FOLIO_EXPRESS_CHECKOUT/);
     assert.match(supSrc, /isServiceEnabled\('SPA'\)/);
     assert.match(supSrc, /isServiceEnabled\('MAINTENANCE'\)/);

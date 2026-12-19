@@ -21,7 +21,7 @@ import {
   updateHotelRoomTypePrice,
   type RoomTypeDto,
 } from '@/lib/hotelRoomTypesApi';
-import type { Readiness, CustomRoomSpec } from '@/types/demo';
+import type { CustomRoomSpec } from '@/types/demo';
 
 interface ManageRoomsModalProps {
   isOpen: boolean;
@@ -56,7 +56,6 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
   const [newRoomNo, setNewRoomNo] = useState('');
   const [newRoomFloor, setNewRoomFloor] = useState<string>('');
   const [newRoomTypeTag, setNewRoomTypeTag] = useState('');
-  const [newRoomReadiness, setNewRoomReadiness] = useState<Readiness>('ready');
   const [roomError, setRoomError] = useState<string | null>(null);
   const [roomBusy, setRoomBusy] = useState(false);
 
@@ -180,16 +179,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       floor: selectedFloorNum,
       typeTag: selectedType.tag,
       typeFull: selectedType.name,
-      readiness: newRoomReadiness,
+      readiness: 'ready',
       occupied: false,
-      badgeStatus:
-        newRoomReadiness === 'out_of_order'
-          ? 'OUT_OF_ORDER'
-          : newRoomReadiness === 'inspection_pending'
-          ? 'INSPECTION PENDING'
-          : newRoomReadiness === 'dirty' || newRoomReadiness === 'cleaning'
-          ? 'CLEANING'
-          : 'READY',
+      dnd: false,
+      badgeStatus: 'READY',
     };
 
     setRoomBusy(true);
@@ -201,7 +194,6 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       }
       showToast(`Room ${cleanNo} (${selectedType.name}) added to Floor ${selectedFloorNum}.`);
       setNewRoomNo('');
-      setNewRoomReadiness('ready');
       await loadRoomTypes();
     } finally {
       setRoomBusy(false);
@@ -329,7 +321,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
   );
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
+    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
       <div
         className={`w-full max-w-3xl rounded-2xl border shadow-2xl transition-all relative flex flex-col max-h-[90vh] overflow-hidden ${
           isLight
@@ -755,7 +747,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
                 <form onSubmit={handleAddRoom} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   {/* Floor Selector */}
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
                       Floor *
                     </label>
@@ -775,7 +767,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   {/* Room Number */}
-                  <div className="sm:col-span-2">
+                  <div className="sm:col-span-3">
                     <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
                       Room # *
                     </label>
@@ -790,7 +782,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   {/* Room Type */}
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-5">
                     <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
                       Room Type *
                     </label>
@@ -808,27 +800,6 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                           {opt.name} ({opt.tag}) · {opt.price > 0 ? `${inr(opt.price)}` : 'price not set'}
                         </option>
                       ))}
-                    </select>
-                  </div>
-
-                  {/* Room Status */}
-                  <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
-                      Room Status
-                    </label>
-                    <select
-                      value={newRoomReadiness}
-                      onChange={(e) => setNewRoomReadiness(e.target.value as Readiness)}
-                      className={`w-full px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
-                    >
-                      <option value="ready">Ready</option>
-                      <option value="dirty">Dirty</option>
-                      <option value="cleaning">Dirty / Cleaning</option>
-                      <option value="inspection_pending">Required Inspection</option>
-                      <option value="inspection_failed">Inspection Failed</option>
-                      <option value="out_of_order">Out of Order</option>
                     </select>
                   </div>
 
@@ -950,21 +921,32 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                               </td>
 
                               <td className="py-2.5 px-4">
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
-                                    room.readiness === 'ready'
-                                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
-                                      : room.readiness === 'cleaning'
-                                      ? 'bg-sky-500/15 text-sky-400 border border-sky-500/20'
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                                      room.readiness === 'ready'
+                                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
+                                        : room.readiness === 'cleaning'
+                                        ? 'bg-sky-500/15 text-sky-400 border border-sky-500/20'
+                                        : room.readiness === 'inspection_pending'
+                                        ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20'
+                                        : room.readiness === 'dirty'
+                                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
+                                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
+                                    }`}
+                                  >
+                                    {room.readiness === 'cleaning'
+                                      ? 'DIRTY / CLEANING'
                                       : room.readiness === 'inspection_pending'
-                                      ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20'
-                                      : room.readiness === 'dirty'
-                                      ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
-                                      : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
-                                  }`}
-                                >
-                                  {room.readiness.toUpperCase()}
-                                </span>
+                                      ? 'REQUIRED INSPECTION'
+                                      : room.readiness.replace(/_/g, ' ').toUpperCase()}
+                                  </span>
+                                  {(room as { dnd?: boolean }).dnd && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-500/15 text-indigo-400 border border-indigo-500/20">
+                                      DND
+                                    </span>
+                                  )}
+                                </div>
                               </td>
 
                               <td className="py-2.5 px-4 text-right">

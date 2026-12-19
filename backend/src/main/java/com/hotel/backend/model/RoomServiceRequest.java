@@ -46,6 +46,9 @@ public class RoomServiceRequest {
     @Column(nullable = false)
     private int chargeMinor;
 
+    @Column(nullable = false)
+    private boolean folioPosted;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 24)
     private Status status;
@@ -87,6 +90,7 @@ public class RoomServiceRequest {
         billingStayId = stayId;
         usageDay = day;
         chargeMinor = amount;
+        folioPosted = amount > 0;
     }
 
     public UUID getCatalogServiceId() { return catalogServiceId; }

@@ -96,6 +96,11 @@ export async function guestRoomServices(signal?: AbortSignal): Promise<RoomServi
   return parseApiJson(await apiFetch(requestPath() + '/catalog', { signal }));
 }
 
+export async function hotelRoomServiceFolio(slug: string, room: string): Promise<RoomServiceCharge[]> {
+  const path = `/hotels/${encodeURIComponent(slug)}/rooms/${encodeURIComponent(room)}/room-service-folio`;
+  return parseApiJson(await apiFetch(path));
+}
+
 export async function guestRoomServiceFolio(signal: AbortSignal): Promise<RoomServiceCharge[]> {
   return parseApiJson(await apiFetch(requestPath() + '/folio', { signal }));
 }
