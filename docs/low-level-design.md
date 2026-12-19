@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` on 19 December 2026.
 
 ## Architecture and entry points
 
@@ -138,10 +138,14 @@ The Room Service catalogue submits cleaning and amenity requests to the backend.
 | --- | --- | --- |
 | Guest | Submit → queued. Queued → cancelled. | Housekeeping can see and claim queued work. A guest can cancel before a claim. |
 | Fulfiller | Queued → assigned → in progress → completed. Assigned or in progress → escalated. | The assignee is the only fulfiller who can start, complete or escalate their work. An escalation requires a reason. |
-| Supervisor | Escalated → under review → queued or completed. | The supervisor acknowledges the escalation, then records a reason to requeue or resolve it. Requeue clears the prior assignee. |
+| Supervisor | Escalated → under review → queued or completed. Direct resolution is also allowed. | Acknowledge keeps the issue open. Requeue requires instructions and clears the assignee. Resolve requires a note. Assignment uses the Task tab. |
 | Stay lifecycle | Checkout or move → cancel outstanding room requests. | Open requests for the old room session end. The staff timeline records the closure. |
 
 Writes lock the request row and check the client version before changing status and appending an event. A stale action returns 409. The action response updates its originating screen and other open views poll approximately every three seconds. Guest My Activity and the home pending timeline read the same records as the fulfiller Tasks, supervisor Task and Escalations, and front desk Requests views. Guest event history exposes the statuses and times, with staff authors and notes restricted to staff views. The catalogue section below describes server-priced requests and folio postings.
+
+**Blocker handoff.** [FulfillerTasksTab](../frontend/src/components/staff/fulfiller/FulfillerTasksTab.tsx) previously applied a browser-local task update to a server request. For hotel Housekeeping requests it now checks `availableActions` and sends `POST /api/hotels/{slug}/room-service/{id}/actions` with `action: ESCALATE`, the request version and the selected reason in `note`. A custom note must contain text and is limited to 500 characters. While the request is pending the form disables submission. Failure keeps the dialog open with an error. Only a successful response closes it and confirms the escalation. The API accepts text only. Photo evidence stays on local tasks.
+
+**Supervisor queue.** [DispatcherSupervisorConsole](../frontend/src/components/dispatcher-supervisor/DispatcherSupervisorConsole.tsx) uses the same hotel-scoped `useRoomServiceRequests` feed for Task, the navigation badge and [Escalations → For Me](../frontend/src/components/dispatcher/DispatcherEscalationsTab.tsx). Poll results cannot overwrite a newer request version. The queue counts `ESCALATED` and `UNDER_REVIEW` records alongside local blockers. It displays the latest escalation reason and the actions allowed by the server. Requeue, reassignment, cancellation and completion remove the active blocker even when its history still contains an escalation. Archiving a catalogue item leaves existing requests actionable. See the [browser evidence on pages 11–12](Room-Services-Visual-Guide.pdf#page=11).
 
 Code references. [RoomServiceWorkflow](../backend/src/main/java/com/hotel/backend/service/RoomServiceWorkflow.java), [RoomServiceController](../backend/src/main/java/com/hotel/backend/controller/RoomServiceController.java), [request views](../frontend/src/components/shared/RoomServiceRequests.tsx) and [V2 migration](../backend/src/main/resources/db/migration/V2__room_service_workflow.sql).
 

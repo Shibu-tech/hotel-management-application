@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` on 19 December 2026.
 
 ## Platform administration and staff accounts
 
@@ -67,7 +67,11 @@ Code references. frontend/src/components/shared/GuestPortalPreview.tsx, componen
 | Fulfiller availability | Browser-local | Manage duty/break requests from the navbar duty status control, submit emergency shift-change requests in Profile, view work and performance, and use role-specific notifications, policy, and profile views. Navbar displays a building icon, dynamic hotel and authenticated employee identity, real-time duty/shift status badge (On Duty, Off Duty, On Break, Pending Duty Request, and shift states), inline department/location context, Sign Out, and a Settings popup card containing task chime sound, scoped English/Hindi/Odia language switcher, and theme controls. |
 | Operational visibility | Browser-local | Local work history, shared task references, notifications/chimes, performance and SLA summaries, queue filters and audit views. |
 
-Room service goes to the Housekeeping fulfiller queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. These cross-role workflows share the state of the current browser profile.
+**Room service blockers.** In My Tasks, choose **Blocker**, select a reason or enter up to 500 characters under **Others**, then press **Confirm Blocker**. The fulfiller sees the request reference after the server saves it. A blank custom reason or failed submission leaves the form open. These requests support text reasons only. The guest sees the status without staff notes.
+
+In **Escalations → For Me**, the Housekeeping supervisor can search by reference, room, service, assignee or note. Room service appears under All Priorities and Normal. **Acknowledge escalation** keeps the request counted while the supervisor reviews it. **Return to the queue** makes it claimable again after instructions are entered. **Resolve request** records the resolution and completes the request. Both outcomes clear the active escalation. [Pages 11–12 of the visual guide](Room-Services-Visual-Guide.pdf#page=11) show the browser checks for an archived blanket service and an active cleaning service.
+
+Room service goes to the hotel’s server-backed Housekeeping queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. Browser-local workflows share the state of the current browser profile.
 
 Code references. frontend/src/components/dispatcher-supervisor, components/dispatcher, components/supervisor, components/staff/fulfiller and lib/{store,department-insights,policies}.
 

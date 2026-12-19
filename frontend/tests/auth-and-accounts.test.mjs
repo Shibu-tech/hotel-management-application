@@ -890,6 +890,21 @@ describe('13. Guest Portal Front Desk Requests, Synced Categories & Real DB Work
     assert.match(execIncSrc, /r\.status === 'Escalated'/);
   });
 
+  it('Confirm Blocker submits the reason to the room service workflow and feeds the supervisor queue', () => {
+    const source = file => fs.readFileSync(path.join(FRONTEND_SRC, 'components', file), 'utf8');
+    const tasks = source('staff/fulfiller/FulfillerTasksTab.tsx');
+    const supervisor = source('dispatcher-supervisor/DispatcherSupervisorConsole.tsx');
+    const queue = source('dispatcher/DispatcherEscalationsTab.tsx');
+    const handler = tasks.slice(tasks.indexOf('function handleBlockerSubmit'), tasks.indexOf('function handleReassignSubmit'));
+
+    assert.match(tasks, /onClick=\{handleBlockerSubmit\}/);
+    assert.match(handler, /await roomService\.submit\(request, 'ESCALATE', reason\)/);
+    assert.match(handler, /catch \(error\)[^}]*setBlockerError[^}]*return/);
+    assert.match(supervisor, /r\.status === 'ESCALATED'.*r\.status === 'UNDER_REVIEW'/);
+    assert.match(queue, /forMeTasks\.length \+ roomBlockers\.length/);
+    assert.match(queue, /<RoomServiceEscalations requests=\{roomBlockers\}/);
+  });
+
   it('RoomsPanel, Inventory, Guest DND, and RoomServiceWorkflow satisfy strict room status, cleaning, date, and DND rules', () => {
     const roomsPanelSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/RoomsPanel.tsx'), 'utf8');
     const inventorySrc = fs.readFileSync(path.join(FRONTEND_SRC, 'lib/inventoryRooms.ts'), 'utf8');
