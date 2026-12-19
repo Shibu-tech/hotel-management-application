@@ -162,3 +162,18 @@ export async function updateHotelGuestLostReport(
   );
   return parseApiJson<GuestLostItemRecord>(res);
 }
+
+export async function deleteHotelGuestLostReport(
+  slug: string,
+  reportId: string,
+): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/lost-found/reports/${encodeURIComponent(reportId)}`,
+    {
+      method: 'DELETE',
+    },
+  );
+  if (!res.ok) {
+    await parseApiJson(res);
+  }
+}

@@ -321,7 +321,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
   );
 
   return (
-    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
+    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex min-h-[100dvh] items-center justify-center bg-black/70 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-5">
       <div
         className={`w-full max-w-3xl rounded-2xl border shadow-2xl transition-all relative flex flex-col max-h-[90vh] overflow-hidden ${
           isLight
@@ -392,7 +392,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
                 <form onSubmit={handleAddFloor} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={`mb-1 block text-[11px] font-semibold uppercase ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                       Floor Number *
                     </label>
                     <input
@@ -408,7 +408,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={`mb-1 block text-[11px] font-semibold uppercase ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                       Floor Display Name
                     </label>
                     <input
@@ -421,7 +421,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={`mb-1 block text-[11px] font-semibold uppercase ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                       Wing / Section
                     </label>
                     <input
@@ -817,7 +817,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                 </form>
 
                 {selectedType && (
-                  <p className="mt-2 text-[11px] text-slate-400">
+                  <p className={`mt-2 text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                     {selectedType.name} price: <strong className="text-amber-500">{selectedType.price > 0 ? `${inr(selectedType.price)} / night` : 'not set yet'}</strong> (fixed for every room of this type)
                   </p>
                 )}

@@ -221,7 +221,6 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
   const [reportDateLost, setReportDateLost] = useState('Today');
   const [reportTimeLost, setReportTimeLost] = useState('Afternoon (12:00 - 16:00)');
   const [reportLastLocation, setReportLastLocation] = useState(PRESET_LOCATIONS[0]);
-  const [reportAdditionalInfo, setReportAdditionalInfo] = useState('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
   // Expandable items state
@@ -308,12 +307,10 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
       timeLost: reportTimeLost.trim() || undefined,
       lastLocation: reportLastLocation,
       photoUrl: photoPreview || undefined,
-      additionalInfo: reportAdditionalInfo.trim() || undefined,
     });
 
     setReportItemName('');
     setReportDescription('');
-    setReportAdditionalInfo('');
     setPhotoPreview(null);
     setIsReportModalOpen(false);
     setActiveTab('lost');
@@ -834,21 +831,6 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                 value={reportDescription}
                 onChange={(e) => setReportDescription(e.target.value)}
                 placeholder="Include color, model number, brand, stickers, scratches, case details, or lock screen wallpaper..."
-                className="guest-field w-full px-3 py-2 text-xs"
-              />
-            </div>
-
-            {/* Additional Info */}
-            <div className="space-y-1">
-              <label htmlFor="lf-add" className="guest-muted font-semibold block">
-                Additional Information (Optional)
-              </label>
-              <input
-                id="lf-add"
-                type="text"
-                value={reportAdditionalInfo}
-                onChange={(e) => setReportAdditionalInfo(e.target.value)}
-                placeholder="Alternate phone number, flight departure time, urgency..."
                 className="guest-field w-full px-3 py-2 text-xs"
               />
             </div>

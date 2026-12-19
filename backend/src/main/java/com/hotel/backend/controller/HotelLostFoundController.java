@@ -67,4 +67,13 @@ public class HotelLostFoundController {
             @Valid @RequestBody UpdateGuestLostReportRequest body) {
         return ResponseEntity.ok(lostFoundService.updateReportForHotel(slug, reportId, body));
     }
+
+    @DeleteMapping("/reports/{reportId}")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<Void> deleteLostReport(
+            @PathVariable String slug,
+            @PathVariable Long reportId) {
+        lostFoundService.deleteReportForHotel(slug, reportId);
+        return ResponseEntity.noContent().build();
+    }
 }

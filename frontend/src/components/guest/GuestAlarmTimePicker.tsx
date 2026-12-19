@@ -191,7 +191,7 @@ export function GuestAlarmTimePicker({
       }}
     >
       <div
-        className="relative w-full max-w-xs rounded-3xl border border-cyan-400/30 bg-ink-950 p-5 shadow-2xl text-white space-y-4 ring-1 ring-cyan-400/20"
+        className="relative w-[min(100%,24rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl border border-cyan-400/30 bg-ink-950 p-4 sm:p-5 shadow-2xl text-white space-y-4 ring-1 ring-cyan-400/20"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -249,7 +249,7 @@ export function GuestAlarmTimePicker({
           {/* Center Highlight Lens Indicator */}
           <div className="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 h-11 rounded-xl bg-cyan-400/15 border-y border-cyan-400/40 z-0" />
 
-          <div className="grid grid-cols-3 gap-2 relative z-10 items-center">
+          <div className="grid grid-cols-3 gap-1 sm:gap-2 relative z-10 items-center">
             {/* 1. Hours Column */}
             <div className="space-y-1 text-center">
               <div className="flex items-center justify-center gap-1">
@@ -276,7 +276,7 @@ export function GuestAlarmTimePicker({
               <div
                 ref={hourScrollRef}
                 onScroll={handleHourScroll}
-                className="h-36 overflow-y-auto no-scrollbar space-y-1 py-12 px-1 snap-y snap-mandatory"
+                className="h-32 sm:h-36 overflow-y-auto no-scrollbar space-y-1 py-10 sm:py-12 px-0.5 sm:px-1 snap-y snap-mandatory"
               >
                 {hours.map((h) => {
                   const isSel = selectedHour === h;
@@ -329,7 +329,7 @@ export function GuestAlarmTimePicker({
               <div
                 ref={minuteScrollRef}
                 onScroll={handleMinuteScroll}
-                className="h-36 overflow-y-auto no-scrollbar space-y-1 py-12 px-1 snap-y snap-mandatory"
+                className="h-32 sm:h-36 overflow-y-auto no-scrollbar space-y-1 py-10 sm:py-12 px-0.5 sm:px-1 snap-y snap-mandatory"
               >
                 {minutes.map((m) => {
                   const isSel = selectedMinute === m;
@@ -361,7 +361,7 @@ export function GuestAlarmTimePicker({
               <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider block">
                 Period
               </span>
-              <div className="flex flex-col gap-2 py-4 justify-center h-36">
+              <div className="flex flex-col gap-2 py-4 justify-center h-32 sm:h-36">
                 <button
                   type="button"
                   onClick={() => {
@@ -396,7 +396,7 @@ export function GuestAlarmTimePicker({
         </div>
 
         {/* Quick Time Presets */}
-        <div className="flex items-center justify-between gap-1 pt-1 border-t border-white/10">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-white/10">
           {['07:00 AM', '08:30 AM', '12:00 PM', '06:30 PM'].map((preset) => (
             <button
               key={preset}
@@ -411,7 +411,7 @@ export function GuestAlarmTimePicker({
                 scrollValueIntoCenter(hourScrollRef.current, h, 'smooth');
                 scrollValueIntoCenter(minuteScrollRef.current, m, 'smooth');
               }}
-              className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-mono text-mist-300 border border-white/5"
+              className="min-w-0 px-1.5 sm:px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-mono text-mist-300 border border-white/5"
             >
               {preset}
             </button>
