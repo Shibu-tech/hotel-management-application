@@ -203,6 +203,12 @@ public class HotelEmployeeService {
         if (!dept.isActive()) {
             throw new IllegalArgumentException("Cannot assign employee to an inactive department.");
         }
+        String departmentName = dept.getName().trim().toLowerCase(java.util.Locale.ROOT);
+        boolean dining = departmentName.contains("dining") || departmentName.contains("food") || departmentName.contains("f&b");
+        boolean spa = departmentName.contains("spa") || departmentName.contains("wellness");
+        if ((dining && role == Role.FULFILLER) || (spa && role == Role.SUPERVISOR)) {
+            throw new IllegalArgumentException("This role is not permitted for the selected department.");
+        }
         return dept;
     }
 

@@ -163,6 +163,7 @@ public class RolePolicyService {
         Hotel hotel = findHotelOrThrow(slug);
         String targetRole = normalizeStaffTargetRole(req.targetRole());
         String dept = "FRONT_DESK".equals(targetRole) ? null : normalizeDepartment(req.departmentName());
+        validateDepartmentRolePair(targetRole, dept);
         String sanitized = PolicyHtmlSanitizer.sanitize(req.contentHtml());
         if (sanitized.isBlank()) {
             throw new IllegalArgumentException("Policy content cannot be empty.");
@@ -198,6 +199,7 @@ public class RolePolicyService {
         entity.setDepartmentName(
                 "FRONT_DESK".equals(entity.getTargetRole()) ? null : normalizeDepartment(req.departmentName())
         );
+        validateDepartmentRolePair(entity.getTargetRole(), entity.getDepartmentName());
 
         String sanitized = PolicyHtmlSanitizer.sanitize(req.contentHtml());
         if (sanitized.isBlank()) {
@@ -314,6 +316,20 @@ public class RolePolicyService {
             throw new IllegalArgumentException("Target role must be FRONT_DESK, SUPERVISOR, or FULFILLER.");
         }
         return norm;
+    }
+
+    private static void validateDepartmentRolePair(String targetRole, String departmentName) {
+        if (departmentName == null || departmentName.isBlank()) {
+            return;
+        }
+        String lower = departmentName.trim().toLowerCase(Locale.ROOT);
+        boolean isDining = lower.contains("dining") || lower.contains("food") || lower.contains("f&b");
+        boolean isSpa = lower.contains("spa") || lower.contains("wellness");
+        if (("FULFILLER".equalsIgnoreCase(targetRole) && isDining)
+                || ("SUPERVISOR".equalsIgnoreCase(targetRole) && isSpa)) {
+            throw new IllegalArgumentException(
+                    "Invalid policy target: " + targetRole + " is not permitted for department '" + departmentName + "'.");
+        }
     }
 
     private static String normalizeDepartment(String raw) {

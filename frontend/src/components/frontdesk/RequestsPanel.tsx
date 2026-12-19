@@ -1012,13 +1012,15 @@ const ROUTE_ROLE_LABEL: Record<RouteDept, string> = {
   spa: 'Spa Task Fulfiller',
 };
 
-function RouteModal({
+export function RouteModal({
   item,
+  title,
   slug,
   onConfirmRoute,
   onClose,
 }: {
-  item: FrontDeskRequestDto;
+  item?: FrontDeskRequestDto;
+  title?: string;
   slug: string;
   onConfirmRoute: (payload: {
     action: 'ROUTE';
@@ -1075,7 +1077,7 @@ function RouteModal({
 
   return (
     <Modal
-      title={`Route Request · ${item.category}`}
+      title={title ?? `Route Request · ${item?.category ?? 'Request'}`}
       onClose={onClose}
       footer={
         <div className="flex w-full items-center justify-between">

@@ -29,6 +29,7 @@ import {
   type StaffPolicyTargetRole,
 } from '@/lib/rolePoliciesApi';
 import { cn } from '@/lib/utils';
+import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 
 const STAFF_ROLES: { id: StaffPolicyTargetRole; label: string; hasDept: boolean }[] = [
   { id: 'FRONT_DESK', label: 'Front Desk', hasDept: false },
@@ -74,6 +75,40 @@ export function PolicyMakerView({
   const [previewMode, setPreviewMode] = useState(false);
 
   const [pendingDelete, setPendingDelete] = useState<RolePolicyDto | null>(null);
+  const [hotelStaff, setHotelStaff] = useState<EmployeeRecord[]>([]);
+
+  useEffect(() => {
+    if (mode !== 'gm' || !hotelSlug) { setHotelStaff([]); return; }
+    let active = true;
+    fetchHotelEmployees(hotelSlug).then((rows) => { if (active) setHotelStaff(rows.filter((row) => row.active)); })
+      .catch(() => { if (active) setHotelStaff([]); });
+    return () => { active = false; };
+  }, [mode, hotelSlug]);
+
+  const activeStaffTargets = mode === 'admin' ? [] : STAFF_ROLES.flatMap((role) => {
+    if (role.id === 'FRONT_DESK') return hotelStaff.some((s) => s.role === role.id) ? [role] : [];
+    const depts = Array.from(new Set(hotelStaff
+      .filter((s) => s.role === role.id && s.departmentName)
+      .map((s) => s.departmentName!.trim())
+      .filter((d) => !(role.id === 'FULFILLER' && /^(dining|food|f&b)/i.test(d))
+        && !(role.id === 'SUPERVISOR' && /^(spa|wellness)/i.test(d)))));
+    return depts.length ? [role] : [];
+  });
+  const policyRoles = mode === 'gm' ? activeStaffTargets : STAFF_ROLES;
+
+  // Keep gmRoleFilter synced to an available active role (e.g. when no Front Desk staff exists yet)
+  useEffect(() => {
+    if (mode !== 'gm' || policyRoles.length === 0) return;
+    if (!policyRoles.some((r) => r.id === gmRoleFilter)) {
+      setGmRoleFilter(policyRoles[0].id);
+      setGmDeptFilter('all');
+    }
+  }, [mode, policyRoles, gmRoleFilter]);
+  const availableDepartments = (role: StaffPolicyTargetRole) => role === 'FRONT_DESK' ? [] : Array.from(new Set(hotelStaff
+    .filter((s) => s.active && s.role === role && s.departmentName)
+    .map((s) => s.departmentName!.trim())
+    .filter((d) => !(role === 'FULFILLER' && /^(dining|food|f&b)/i.test(d))
+      && !(role === 'SUPERVISOR' && /^(spa|wellness)/i.test(d)))));
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -121,7 +156,11 @@ export function PolicyMakerView({
     setTargetHotelId(
       adminHotelFilter !== 'all' && adminHotelFilter !== 'global' ? adminHotelFilter : 'global',
     );
-    setTargetRole(gmRoleFilter);
+    setTargetRole(
+      mode === 'gm' && policyRoles.length > 0 && !policyRoles.some((r) => r.id === gmRoleFilter)
+        ? policyRoles[0].id
+        : gmRoleFilter,
+    );
     setTargetDept(gmRoleFilter === 'FRONT_DESK' ? 'all' : gmDeptFilter);
     setError(null);
     setEditorOpen(true);
@@ -318,7 +357,7 @@ export function PolicyMakerView({
         ) : (
           <>
             <div className="flex items-center gap-1.5 flex-wrap">
-              {STAFF_ROLES.map((r) => (
+              {policyRoles.map((r) => (
                 <button
                   key={r.id}
                   type="button"
@@ -351,7 +390,7 @@ export function PolicyMakerView({
                 )}
               >
                 <option value="all">All Departments</option>
-                {FIXED_DEPARTMENTS.map((d) => (
+                {(mode === 'gm' ? availableDepartments(gmRoleFilter) : FIXED_DEPARTMENTS).map((d) => (
                   <option key={d} value={d}>
                     {d}
                   </option>
@@ -527,14 +566,14 @@ export function PolicyMakerView({
                       onChange={(e) => {
                         const r = e.target.value as StaffPolicyTargetRole;
                         setTargetRole(r);
-                        if (r === 'FRONT_DESK') setTargetDept('all');
+                        setTargetDept('all');
                       }}
                       className={cn(
                         'w-full rounded-xl border px-3 py-2 text-xs outline-none',
                         isLight ? 'border-slate-300 bg-white text-slate-900' : 'border-white/10 bg-ink-950 text-white',
                       )}
                     >
-                      {STAFF_ROLES.map((r) => (
+                      {policyRoles.map((r) => (
                         <option key={r.id} value={r.id}>
                           {r.label}
                         </option>
@@ -555,7 +594,7 @@ export function PolicyMakerView({
                         )}
                       >
                         <option value="all">All Departments</option>
-                        {FIXED_DEPARTMENTS.map((d) => (
+                        {(mode === 'gm' ? availableDepartments(targetRole) : FIXED_DEPARTMENTS).map((d) => (
                           <option key={d} value={d}>
                             {d}
                           </option>

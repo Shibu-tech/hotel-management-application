@@ -289,8 +289,8 @@ public class HotelRoomService {
                 throw new IllegalStateException("DND can only be activated for an occupied room.");
             }
             if (!rawReadiness.isEmpty() && !rawReadiness.equals(currentReadiness)) {
-                if ("ready".equals(currentReadiness) && !"inspection_pending".equals(readiness)) {
-                    throw new IllegalStateException("A Ready & Vacant room can only move to Awaiting Inspection.");
+                if ("ready".equals(currentReadiness) && !Set.of("inspection_pending", "dirty", "cleaning", "out_of_order").contains(readiness)) {
+                    throw new IllegalStateException("A Ready & Vacant room can move to inspection, cleaning, or maintenance.");
                 }
                 if ("out_of_order".equals(currentReadiness)
                         && !Set.of("ready", "dirty", "cleaning", "inspection_pending", "out_of_order").contains(readiness)) {
@@ -326,6 +326,11 @@ public class HotelRoomService {
 
         if (!rawReadiness.isEmpty()) {
             room.setReadiness(readiness);
+            if ("out_of_order".equals(readiness)) {
+                room.setMaintenanceReadiness("need_to_repair");
+            } else if ("dirty".equals(readiness) || "cleaning".equals(readiness)) {
+                room.setMaintenanceReadiness("ready");
+            }
             if (req.getDnd() == null && room.isDnd()) {
                 room.setDnd(false);
                 room.setDndUntil(null);

@@ -48,6 +48,8 @@ import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
 import { ApiError } from '@/lib/authApi';
+import { RouteModal } from '@/components/frontdesk/RequestsPanel';
+import { actOnFrontDeskRequest, createStaffFrontDeskCase } from '@/lib/frontDeskRequestsApi';
 import type { RoomRecord, StayRecord, Readiness, MaintenanceReadiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
@@ -80,6 +82,8 @@ const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
   'Required Inspection': 'inspection_pending',
   'Awaiting Inspection': 'inspection_pending',
   'Out of Order': 'out_of_order',
+  Maintenance: 'out_of_order',
+  Cleaning: 'dirty',
 };
 
 export interface RoomTileData {
@@ -990,6 +994,8 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             : [
                                 { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
                                 { value: 'Required Inspection', label: 'Required Inspection' },
+                                { value: 'Maintenance', label: 'Maintenance · Need to Repair' },
+                                { value: 'Cleaning', label: 'Cleaning · Dirty Cleaning' },
                               ];
                     return statusOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>
@@ -1824,7 +1830,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 onClick={() => setShowAssignTaskModal(true)}
                 className="w-full text-xs"
               >
-                Dispatch Cleaner / Assign Task
+                Assign Task
               </Button>
             </div>
           </aside>
@@ -1833,72 +1839,34 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
       {/* Task Assignment Modal */}
       {showAssignTaskModal && drawerRoom && (
-        <Modal
+        <RouteModal
+          slug={currentHotelSlug}
           title={`Assign Task · Room ${drawerRoom.no}`}
-          description="Dispatch task fulfiller from Housekeeping or Engineering"
           onClose={() => setShowAssignTaskModal(false)}
-        >
-          <div className="space-y-3 text-xs">
-            <div>
-              <label className="text-xs font-semibold text-mist-300 mb-1 block">Task Type</label>
-              <select
-                value={taskType}
-                onChange={(e) => setTaskType(e.target.value)}
-                className="field w-full text-xs"
-              >
-                <option value="Turnover Deep Clean">Turnover Deep Clean (Check-Out)</option>
-                <option value="Towel / Linen Replenish">Towel / Linen Replenish</option>
-                <option value="AC / Thermostat Check">AC / Thermostat Check</option>
-                <option value="Minibar Restock">Minibar Restock</option>
-                <option value="Luggage Assistance">Luggage Assistance</option>
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-semibold text-mist-300 mb-1 block">Assignee</label>
-                <select
-                  value={taskAssignee}
-                  onChange={(e) => setTaskAssignee(e.target.value)}
-                  className="field w-full text-xs"
-                >
-                  <option value="Vikram Singh (Housekeeping)">Vikram Singh (Housekeeping)</option>
-                  <option value="Meera Nambiar (Floor Supervisor)">Meera Nambiar (Floor Sup.)</option>
-                  <option value="Arun Patel (Engineering)">Arun Patel (Engineering)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-mist-300 mb-1 block">Priority</label>
-                <select
-                  value={taskPriority}
-                  onChange={(e) => setTaskPriority(e.target.value)}
-                  className="field w-full text-xs"
-                >
-                  <option value="Urgent">Urgent (SLA 15m)</option>
-                  <option value="High">High (SLA 30m)</option>
-                  <option value="Normal">Normal (SLA 60m)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
-              <Button variant="subtle" onClick={() => setShowAssignTaskModal(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="accent"
-                iconLeft={Send}
-                onClick={() => {
-                  setShowAssignTaskModal(false);
-                  handleDrawerStatusChange('Dirty / Cleaning', taskAssignee);
-                }}
-              >
-                Dispatch Task
-              </Button>
-            </div>
-          </div>
-        </Modal>
+          onConfirmRoute={(payload) => {
+            void (async () => {
+              try {
+                const description = payload.routingInstructions.trim() || `Task assigned to ${payload.routedTo}`;
+                const request = await createStaffFrontDeskCase(currentHotelSlug, {
+                  roomNumber: drawerRoom.no,
+                  guestName: drawerRoom.guestName || drawerRoom.stay?.guest || `Room ${drawerRoom.no}`,
+                  channel: 'front_desk',
+                  category: 'Room Task',
+                  description,
+                  additionalInstructions: payload.routingInstructions,
+                  attachments: [],
+                });
+                await actOnFrontDeskRequest(currentHotelSlug, request.id, payload);
+                window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
+                notify(`Room ${drawerRoom.no} task routed to ${payload.assigneeName || payload.routedTo}.`);
+              } catch (error) {
+                notify(error instanceof Error ? error.message : 'Could not route the room task.');
+              } finally {
+                setShowAssignTaskModal(false);
+              }
+            })();
+          }}
+        />
       )}
 
       {/* Dynamic Floor & Room Management Modal (GM Only) */}
