@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview `f7e6c13` incorporates main through `510875e` in the integration merge.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview 2eb65c8 integrates main through 75c7e06 in this update.
 
 ## Architecture and entry points
 
@@ -173,6 +173,8 @@ Migration V11 stores hotel-owned catalogue settings, the billing stay UUID, serv
 The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) adds `folio_posted` and posts previously unrecorded positive, non-cancelled charges once for matching occupied stays. It skips balances marked settled or house account. Review any manual adjustments to existing stays before rollout because the previous version displayed charges without increasing the stored balance.
 
 ## Browser state and operational workflows
+
+**Guest scan and activity.** The scan page caches public hotel details per hotel in sessionStorage for five minutes. Manual retry bypasses the cache. The lookup retries HTTP 429, 502 and 503 responses. The maintenance form uses the stay checkout time to constrain preferred visits. GuestPortalPreview anchors mobile notifications below the header. ActivitySection lists maintenance tickets alongside tracked room service orders.
 
 **Integration with main.** The GM policy editor and removal confirmation use the GM popup stack. [Role policies](../frontend/src/lib/rolePoliciesApi.ts) use hotel-scoped management routes and `GET /api/policies/me` for staff. [Guest DND](../frontend/src/components/guest/GuestDndQuickAction.tsx) uses `GET` and `POST /api/guest-auth/dnd` with an optional end time. The guest assistant requires `AI_ASSISTANT` and stays hidden on room service and cleaning screens. Housekeeping and Wellness load server tasks through the shared request hook, preserving the Housekeeping escalation flow and the Wellness department filter.
 

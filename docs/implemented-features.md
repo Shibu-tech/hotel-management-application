@@ -2,7 +2,7 @@
 
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview `f7e6c13` incorporates main through `510875e` in the integration merge.
+Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview 2eb65c8 integrates main through 75c7e06 in this update.
 
 ## Platform administration and staff accounts
 
@@ -44,6 +44,7 @@ Code references. frontend/src/components/hotel/{HotelWebsite,RoomExplorer,Bookin
 | Feature area | Delivery | Implemented behavior |
 | --- | --- | --- |
 | QR access and session | API-backed | Scan a property QR and sign in with the email or phone recorded at Front Desk. See the assigned room and stay context. Log out or express check out. Checkout, room moves and hotel suspension end access tied to the prior room session. |
+| Guest scan and maintenance | Hybrid | Retry a failed hotel lookup, describe a maintenance issue, choose priority, attach a photo, select a visit time and specify whether staff may enter. Track tickets alongside room service in My Activity. |
 | Home and navigation | Hybrid | Home, Services, My Activity, Notifications and Profile. The portal uses the verified room for its context. Theme options and responsive navigation support discovery. |
 | In-room and hotel services | Browser-local | Submit maintenance issues and use concierge or front-desk request forms. Select scheduling details where available. |
 | Room service catalogue and tracking | API-backed | Request amenities and cleaning, choose a service schedule, see the reference and live status, and cancel while the request is queued. The guest’s home pending timeline and My Activity reflect subsequent actions. |
@@ -106,6 +107,8 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 **Popup behavior.** The controls cover room services, rooms and nested tasks, staff accounts, VIP guests, dining, spa, guest themes, reports, department and incident details, header menus, sign-out and the mobile drawer. Dismissing a confirmation does not perform its action. A room service form waits for uploads or saves to finish. Forward cannot recover explicitly cancelled forms or temporary credentials. Refreshing the dashboard ends popup history.
 
 ### Integration boundaries
+
+**Mobile notification check.** At a 390-pixel viewport a rapid second bell click sometimes left the panel open. A subsequent click or tapping the backdrop closed it.
 
 Payment authorization, settlement, refunds and PMS confirmation are simulated. Other guest service actions, department jobs, operational alerts, and local audit records persist in browser storage. Room service workflow records and history use the backend. The server posts catalogue prices to the current stay’s guest folio. Temporary staff credential resets are implemented through administrative actions. The public forgot-password form provides acknowledgment without a self-service delivery or reset-token workflow.
 
