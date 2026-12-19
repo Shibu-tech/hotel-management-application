@@ -124,9 +124,9 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   if (roleId === 'general_manager' || roleId === 'executive_viewer') {
     return (
       <GmNavigation key={hotelSlug}>
-        <div style={accentVars(role)} className="min-h-screen">
+        <div style={accentVars(role)} className="min-h-screen lg:h-screen w-full lg:overflow-hidden flex flex-col">
           <TopBar active={roleId} />
-          <main className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20">
+          <main className="flex-1 min-h-0 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 lg:pb-6 flex flex-col">
             <ExecutiveConsole />
           </main>
         </div>

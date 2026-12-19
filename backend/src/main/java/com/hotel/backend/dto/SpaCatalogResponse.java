@@ -12,6 +12,7 @@ public class SpaCatalogResponse {
     private String roomNumber;
     private String roomType;
     private List<String> availableRoomTypes = new ArrayList<>();
+    private List<String> categories = new ArrayList<>();
     private List<SpaServiceDto> services = new ArrayList<>();
 
     public SpaCatalogResponse() {}
@@ -37,6 +38,11 @@ public class SpaCatalogResponse {
     public List<String> getAvailableRoomTypes() { return availableRoomTypes; }
     public void setAvailableRoomTypes(List<String> availableRoomTypes) {
         this.availableRoomTypes = availableRoomTypes != null ? availableRoomTypes : new ArrayList<>();
+    }
+
+    public List<String> getCategories() { return categories; }
+    public void setCategories(List<String> categories) {
+        this.categories = categories != null ? categories : new ArrayList<>();
     }
 
     public List<SpaServiceDto> getServices() { return services; }

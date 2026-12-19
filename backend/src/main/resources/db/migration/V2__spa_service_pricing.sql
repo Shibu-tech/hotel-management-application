@@ -10,9 +10,12 @@ CREATE TABLE IF NOT EXISTS hotel_spa_configs (
     hotel_id BIGINT NOT NULL UNIQUE,
     catalog_seeded BOOLEAN NOT NULL DEFAULT FALSE,
     catalog_version BIGINT NOT NULL DEFAULT 1,
+    categories_json TEXT,
     updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_hotel_spa_configs_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
 );
+
+ALTER TABLE hotel_spa_configs ADD COLUMN IF NOT EXISTS categories_json TEXT;
 
 CREATE TABLE IF NOT EXISTS spa_services (
     id BIGSERIAL PRIMARY KEY,

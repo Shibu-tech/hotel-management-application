@@ -340,4 +340,40 @@ class SpaPricingIntegrationTest {
                         .cookie(otherHotelGm.authCookie()))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("GM can add and delete Spa categories and changes sync to Guest Portal")
+    void managesSpaCategoriesAndSyncsGuestPortal() throws Exception {
+        AuthPair gm = signInStaff("gm@grandadp.test");
+
+        // 1. Add custom category
+        mockMvc.perform(post("/api/hotels/grand-adp/spa/categories")
+                        .cookie(gm.authCookie(), gm.xsrfCookie())
+                        .header("X-XSRF-TOKEN", gm.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Ayurveda & Detox\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.categories", hasItem("Ayurveda & Detox")));
+
+        // Verify Guest Portal public catalog receives new category immediately
+        mockMvc.perform(get("/api/hotels/grand-adp/public-spa"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories", hasItem("Ayurveda & Detox")));
+
+        // 2. Delete Wellness category along with its seeded services
+        mockMvc.perform(delete("/api/hotels/grand-adp/spa/categories")
+                        .cookie(gm.authCookie(), gm.xsrfCookie())
+                        .header("X-XSRF-TOKEN", gm.xsrfCookie().getValue())
+                        .param("name", "Wellness")
+                        .param("deleteServices", "true"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories", not(hasItem("Wellness"))))
+                .andExpect(jsonPath("$.services[?(@.category == 'Wellness')]", hasSize(0)));
+
+        // Verify Guest Portal no longer returns deleted category
+        mockMvc.perform(get("/api/hotels/grand-adp/public-spa"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories", not(hasItem("Wellness"))))
+                .andExpect(jsonPath("$.services[?(@.category == 'Wellness')]", hasSize(0)));
+    }
 }
