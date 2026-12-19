@@ -39,6 +39,7 @@ export interface SpaCatalogResponse {
   roomNumber?: string | null;
   roomType?: string | null;
   availableRoomTypes: string[];
+  categories?: string[];
   services: SpaServiceRecord[];
 }
 
@@ -245,6 +246,36 @@ export async function deleteSpaService(slug: string, serviceId: number): Promise
     await parseApiJson(res);
   }
   notifySpaCatalogUpdated(slug);
+}
+
+export async function addSpaCategory(slug: string, name: string): Promise<SpaCatalogResponse> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/spa/categories`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+  const updated = await parseApiJson<SpaCatalogResponse>(res);
+  notifySpaCatalogUpdated(slug);
+  return updated;
+}
+
+export async function deleteSpaCategory(
+  slug: string,
+  name: string,
+  options?: { reassignTo?: string; deleteServices?: boolean },
+): Promise<SpaCatalogResponse> {
+  const query = new URLSearchParams({ name });
+  if (options?.reassignTo?.trim()) {
+    query.set('reassignTo', options.reassignTo.trim());
+  }
+  if (options?.deleteServices) {
+    query.set('deleteServices', 'true');
+  }
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/spa/categories?${query.toString()}`, {
+    method: 'DELETE',
+  });
+  const updated = await parseApiJson<SpaCatalogResponse>(res);
+  notifySpaCatalogUpdated(slug);
+  return updated;
 }
 
 export async function fetchAuthenticatedGuestSpaCatalog(): Promise<SpaCatalogResponse | null> {

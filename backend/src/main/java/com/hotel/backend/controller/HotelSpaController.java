@@ -1,5 +1,6 @@
 package com.hotel.backend.controller;
 
+import com.hotel.backend.dto.ManageSpaCategoryRequest;
 import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.dto.SpaServiceDto;
 import com.hotel.backend.dto.UpdateSpaAvailabilityRequest;
@@ -62,6 +63,24 @@ public class HotelSpaController {
             @PathVariable Long serviceId) {
         hotelSpaService.deleteService(slug, serviceId);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/spa/categories")
+    @PreAuthorize("@tenantAuth.canManageHotelStaff(authentication, #slug)")
+    public ResponseEntity<SpaCatalogResponse> addCategory(
+            @PathVariable String slug,
+            @Valid @RequestBody ManageSpaCategoryRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(hotelSpaService.addCategory(slug, request.getName()));
+    }
+
+    @DeleteMapping("/spa/categories")
+    @PreAuthorize("@tenantAuth.canManageHotelStaff(authentication, #slug)")
+    public ResponseEntity<SpaCatalogResponse> deleteCategory(
+            @PathVariable String slug,
+            @RequestParam String name,
+            @RequestParam(required = false) String reassignTo,
+            @RequestParam(defaultValue = "false") boolean deleteServices) {
+        return ResponseEntity.ok(hotelSpaService.deleteCategory(slug, name, reassignTo, deleteServices));
     }
 
     /**
