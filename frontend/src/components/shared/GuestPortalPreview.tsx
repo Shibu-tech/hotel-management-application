@@ -569,7 +569,7 @@ export function GuestPortalPreview({
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
                 <LanguageSelector isLight={isLight} variant="compact" />
                 <button type="button" onClick={() => {
-                  if (window.matchMedia('(max-width: 767px)').matches) setNotificationSheetOpen(true);
+                  if (window.matchMedia('(max-width: 767px)').matches) setNotificationSheetOpen((open) => !open);
                   else handleNavigate('notifications');
                 }}
                   aria-label={`Notifications${unreadNotifCount ? `, ${unreadNotifCount} unread` : ''}`}
@@ -594,6 +594,21 @@ export function GuestPortalPreview({
                 </button>
 
               </div>
+              {notificationSheetOpen && tabProps && (
+                <div className="absolute inset-x-0 top-full z-50 h-[100dvh] md:hidden">
+                  <button type="button" aria-label="Close notifications" onClick={() => setNotificationSheetOpen(false)}
+                    className="absolute inset-0 h-full w-full bg-black/40 animate-fade-in" />
+                  <section role="dialog" aria-label="Notifications"
+                    className="absolute inset-x-0 top-0 flex max-h-[35dvh] w-full flex-col rounded-b-2xl border border-t-0 border-[var(--gs-border)] bg-[var(--gs-surface)] text-[color:var(--gs-text)] shadow-xl animate-slide-down">
+                    <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2">
+                      <NotificationsSection {...tabProps} onNavigate={(target, subtab) => {
+                        setNotificationSheetOpen(false);
+                        handleNavigate(target, subtab);
+                      }} />
+                    </div>
+                  </section>
+                </div>
+              )}
             </header>
 
             {dndToast && (
@@ -662,21 +677,6 @@ export function GuestPortalPreview({
           </>
         )}
 
-        {notificationSheetOpen && tabProps && (
-          <div className="fixed inset-0 z-[100] md:hidden">
-            <button type="button" aria-label="Close notifications" onClick={() => setNotificationSheetOpen(false)}
-              className="absolute inset-0 h-full w-full bg-black/40 animate-fade-in" />
-            <section role="dialog" aria-modal="true" aria-label="Notifications"
-              className="absolute inset-x-0 top-0 flex max-h-[35vh] w-full flex-col rounded-b-2xl border-b border-white/10 bg-ink-950 shadow-2xl animate-slide-down">
-              <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2">
-                <NotificationsSection {...tabProps} onNavigate={(target, subtab) => {
-                  setNotificationSheetOpen(false);
-                  handleNavigate(target, subtab);
-                }} />
-              </div>
-            </section>
-          </div>
-        )}
 
         {/* LOGOUT CONFIRMATION MODAL */}
         {logoutOpen && (
