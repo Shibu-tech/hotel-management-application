@@ -123,15 +123,15 @@ export function RequestsPanel({
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
 
   const syncRequests = useCallback(
-    async (showSpinner = false) => {
+    async (showSpinner = false, refreshCategories = false) => {
       if (showSpinner) setLoading(true);
       try {
         const [reqs, cats] = await Promise.all([
           fetchHotelFrontDeskRequests(slug),
-          fetchHotelRequestCategories(slug),
+          refreshCategories ? fetchHotelRequestCategories(slug) : Promise.resolve(null),
         ]);
         setRequests(reqs);
-        setCategories(cats);
+        if (cats) setCategories(cats);
         setSelectedCase((prev) =>
           prev ? reqs.find((r) => r.id === prev.id) ?? prev : null,
         );
@@ -152,19 +152,30 @@ export function RequestsPanel({
   );
 
   useEffect(() => {
-    void syncRequests(true);
-    const onNotifSync = () => {
-      void syncRequests(false);
+    void syncRequests(true, true);
+    const onNotifSync = (ev?: Event | { type?: string }) => {
+      if (document.visibilityState !== 'visible') return;
+      const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
+        ? ev.type
+        : '';
+      if (type === 'CATEGORIES_UPDATED') {
+        void fetchHotelRequestCategories(slug).then(setCategories).catch(() => {});
+        return;
+      }
+      if (type && !(type.startsWith('REQUEST_') || type.startsWith('GUEST_'))) {
+        return;
+      }
+      void syncRequests(false, !type);
     };
     window.addEventListener('fd-notifications-updated', onNotifSync);
+    document.addEventListener('visibilitychange', onNotifSync);
+    window.addEventListener('online', onNotifSync);
     const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onNotifSync);
-    const timer = window.setInterval(() => {
-      void syncRequests(false);
-    }, 3000);
     return () => {
       window.removeEventListener('fd-notifications-updated', onNotifSync);
+      document.removeEventListener('visibilitychange', onNotifSync);
+      window.removeEventListener('online', onNotifSync);
       unsubscribeStream();
-      window.clearInterval(timer);
     };
   }, [syncRequests, slug]);
 

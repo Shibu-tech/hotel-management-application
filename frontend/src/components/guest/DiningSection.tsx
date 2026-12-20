@@ -32,6 +32,7 @@ import { displayTime } from '@/components/ui/TimePickerModal';
 import { scheduledDiningTime } from '@/lib/department-insights';
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { money } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import { CustomDishRequestModal } from './CustomDishRequestModal';
@@ -77,6 +78,11 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
 
   useEffect(() => {
     void refreshDiningMenu();
+    return attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['DISH_'],
+      onSync: () => { void refreshDiningMenu(); },
+    });
   }, [currentHotelSlug, refreshDiningMenu]);
 
   // Custom Dish Request states
@@ -409,10 +415,14 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
       });
     };
     syncTrackedOrder();
-    const timer = window.setInterval(syncTrackedOrder, 3000);
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['ORDER_'],
+      onSync: syncTrackedOrder,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [trackingModalOpen, confirmedOrderId]);
 

@@ -19,6 +19,7 @@ import {
   fetchGuestRequestCategories,
   fetchPublicHotelRequestCategories,
   markGuestFrontDeskRequestRead,
+  matchesRealtimeEvent,
   replyToGuestFrontDeskRequest,
   subscribeGuestFrontDeskStream,
   type FrontDeskAttachment,
@@ -59,17 +60,24 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
     setTimeout(() => setToastMessage(null), 4000);
   }
 
-  const refreshAll = useCallback(
+  const refreshCategories = useCallback(async () => {
+    let cats: RequestCategoryDto[];
+    try {
+      cats = await fetchGuestRequestCategories();
+    } catch {
+      cats = await fetchPublicHotelRequestCategories(slug).catch(() => []);
+    }
+    setCategories(cats);
+    setRequestCategory((prev) =>
+      cats.some((c) => c.name === prev) ? prev : cats[0]?.name || '',
+    );
+  }, [slug]);
+
+  const refreshRequests = useCallback(
     async (showSpinner = false) => {
       if (showSpinner) setLoading(true);
       try {
-        let cats: RequestCategoryDto[] = [];
         let reqs: FrontDeskRequestDto[] = [];
-        try {
-          cats = await fetchGuestRequestCategories();
-        } catch {
-          cats = await fetchPublicHotelRequestCategories(slug).catch(() => []);
-        }
         try {
           reqs = await fetchGuestFrontDeskRequests();
           setLoadError(null);
@@ -81,14 +89,6 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
           );
         }
 
-        setCategories(cats);
-        if (cats.length > 0) {
-          setRequestCategory((prev) =>
-            prev && cats.some((c) => c.name === prev) ? prev : cats[0].name,
-          );
-        } else {
-          setRequestCategory('');
-        }
         setRequests(reqs);
         setSelectedRequest((prev) =>
           prev ? reqs.find((r) => r.id === prev.id) ?? prev : null,
@@ -97,32 +97,34 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
         if (showSpinner) setLoading(false);
       }
     },
-    [slug],
+    [],
   );
 
   useEffect(() => {
-    void refreshAll(true);
-    const unsubscribeStream = subscribeGuestFrontDeskStream(() => {
-      void refreshAll(false);
-    });
-    const timer = window.setInterval(() => {
-      void refreshAll(false);
-    }, 3500);
+    void refreshCategories();
+    void refreshRequests(true);
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
-        void refreshAll(false);
+        void refreshCategories();
+        void refreshRequests();
       }
     };
-    const onFocus = () => void refreshAll(false);
+    const unsubscribeStream = subscribeGuestFrontDeskStream((event) => {
+      if (document.visibilityState !== 'visible') return;
+      if (matchesRealtimeEvent(event, ['CATEGORIES_'])) void refreshCategories();
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_'])) void refreshRequests();
+    });
+    const onFocus = () => onVisible();
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onVisible);
     return () => {
       unsubscribeStream();
-      window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onVisible);
     };
-  }, [refreshAll, room]);
+  }, [refreshCategories, refreshRequests, room]);
 
   async function handleSubmitRequest(e: React.FormEvent) {
     e.preventDefault();

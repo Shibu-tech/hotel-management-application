@@ -31,6 +31,7 @@ import {
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
@@ -294,15 +295,15 @@ export function HomeDashboard({
 
   useEffect(() => {
     let active = true;
-    const syncOrders = () => {
-      if (diningEnabled) {
+    const syncOrders = (event?: import('@/lib/frontDeskRequestsApi').RealtimeEvent) => {
+      if (diningEnabled && (!event || event.type?.startsWith('ORDER_'))) {
         fetchMyActiveGuestOrders().then((orders) => {
           if (active) setDbActiveOrders(orders);
-        });
-      } else {
+        }).catch(() => {});
+      } else if (!diningEnabled) {
         setDbActiveOrders([]);
       }
-      if (frontDeskEnabled) {
+      if (frontDeskEnabled && (!event || /^(REQUEST_|GUEST_)/.test(event.type || ''))) {
         fetchGuestFrontDeskRequests()
           .then((reqs) => {
             if (active) setDbFrontDeskRequests(reqs);
@@ -310,15 +311,19 @@ export function HomeDashboard({
           .catch(() => {
             // Ignore when offline preview without guest session
           });
-      } else {
+      } else if (!frontDeskEnabled) {
         setDbFrontDeskRequests([]);
       }
     };
     syncOrders();
-    const timer = window.setInterval(syncOrders, 4000);
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['ORDER_', 'REQUEST_', 'NOTIFICATIONS_', 'GUEST_'],
+      onSync: syncOrders,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [room, diningEnabled, frontDeskEnabled]);
 

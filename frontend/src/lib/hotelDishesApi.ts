@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/authApi';
+import { sharePendingDataRequest } from '@/lib/sharedDataRequest';
 import type { AllergenType, DietaryType, DiningMenuItem, MealTimeSlot } from '@/types/demo';
 
 export interface BackendDishDto {
@@ -51,19 +52,19 @@ export async function fetchHotelDishes(
   slug: string,
   availableOnly = false,
 ): Promise<DiningMenuItem[] | null> {
-  try {
-    const query = availableOnly ? '?availableOnly=true' : '';
-    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/dishes${query}`, {
-      method: 'GET',
-    });
-    if (!res.ok) {
+  return sharePendingDataRequest(`hotel-dishes:${slug}:${availableOnly}`, async () => {
+    try {
+      const query = availableOnly ? '?availableOnly=true' : '';
+      const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/dishes${query}`, {
+        method: 'GET',
+      });
+      if (!res.ok) return null;
+      const data: BackendDishDto[] = await res.json();
+      return Array.isArray(data) ? data.map(mapBackendDishToMenuItem) : [];
+    } catch {
       return null;
     }
-    const data: BackendDishDto[] = await res.json();
-    return Array.isArray(data) ? data.map(mapBackendDishToMenuItem) : [];
-  } catch {
-    return null;
-  }
+  });
 }
 
 export async function createHotelDish(

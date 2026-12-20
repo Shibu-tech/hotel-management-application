@@ -15,6 +15,7 @@ import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.HotelSpaConfigRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.SpaServiceRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -126,6 +127,18 @@ public class HotelSpaService {
     private final HotelSpaConfigRepository hotelSpaConfigRepository;
     private final TransactionTemplate requiresNewTx;
     private final ConcurrentHashMap<Long, Object> hotelSeedLocks = new ConcurrentHashMap<>();
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
+
+    private void publishSpaUpdate(Long hotelId) {
+        if (realtimeService != null && hotelId != null) {
+            realtimeService.publishHotelEventAfterCommit(hotelId, "SPA_UPDATED", null);
+        }
+    }
 
     public HotelSpaService(
             HotelRepository hotelRepository,
@@ -196,6 +209,7 @@ public class HotelSpaService {
 
         SpaService saved = spaServiceRepository.saveAndFlush(entity);
         hotelSpaConfigRepository.incrementCatalogVersion(hotel.getId());
+        publishSpaUpdate(hotel.getId());
         return toDto(saved, null);
     }
 
@@ -210,6 +224,7 @@ public class HotelSpaService {
         applyServiceFields(entity, req, false);
         SpaService saved = spaServiceRepository.saveAndFlush(entity);
         hotelSpaConfigRepository.incrementCatalogVersion(hotel.getId());
+        publishSpaUpdate(hotel.getId());
         return toDto(saved, null);
     }
 
@@ -225,6 +240,7 @@ public class HotelSpaService {
         entity.setAvailable(next);
         SpaService saved = spaServiceRepository.saveAndFlush(entity);
         hotelSpaConfigRepository.incrementCatalogVersion(hotel.getId());
+        publishSpaUpdate(hotel.getId());
         return toDto(saved, null);
     }
 
@@ -238,6 +254,7 @@ public class HotelSpaService {
 
         spaServiceRepository.delete(entity);
         hotelSpaConfigRepository.incrementCatalogVersion(hotel.getId());
+        publishSpaUpdate(hotel.getId());
     }
 
     private void applyServiceFields(SpaService entity, UpsertSpaServiceRequest req, boolean isCreate) {

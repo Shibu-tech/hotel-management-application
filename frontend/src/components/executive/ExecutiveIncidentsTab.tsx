@@ -23,6 +23,7 @@ import {
   actOnFrontDeskRequest,
   fetchHotelFrontDeskRequests,
   isFrontDeskRequestDone,
+  matchesRealtimeEvent,
   subscribeHotelFrontDeskStream,
   type FrontDeskRequestDto,
 } from '@/lib/frontDeskRequestsApi';
@@ -67,12 +68,18 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
 
   useEffect(() => {
     void syncEscalations(true);
-    const onSync = () => void syncEscalations(false);
-    const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onSync);
-    const timer = window.setInterval(onSync, 3500);
+    const onSync = () => {
+      if (document.visibilityState === 'visible') void syncEscalations(false);
+    };
+    const unsubscribeStream = subscribeHotelFrontDeskStream(slug, (event) => {
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE'])) onSync();
+    });
+    document.addEventListener('visibilitychange', onSync);
+    window.addEventListener('online', onSync);
     return () => {
       unsubscribeStream();
-      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onSync);
+      window.removeEventListener('online', onSync);
     };
   }, [syncEscalations, slug]);
 

@@ -62,7 +62,9 @@ public class FrontDeskNotificationService {
         notif.setGuestName(guestName != null && !guestName.isBlank() ? truncate(guestName.trim(), 120, null) : null);
         notif.setActionTab(truncate(actionTab, 40, "requests"));
         notif.setRead(false);
-        return NotificationDto.fromEntity(notificationRepository.save(notif));
+        FrontDeskNotification saved = notificationRepository.save(notif);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", requestId);
+        return NotificationDto.fromEntity(saved);
     }
 
     @Transactional
@@ -76,8 +78,9 @@ public class FrontDeskNotificationService {
         }
         if (notif.getRequestId() != null) {
             markRequestReadInternal(hotel.getId(), notif.getRequestId());
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_MARK_READ", notif.getRequestId());
         }
-        realtimeService.publishHotelEvent(hotel.getId(), "NOTIFICATIONS_UPDATED", notif.getRequestId());
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", notif.getRequestId());
     }
 
     @Transactional
@@ -91,14 +94,17 @@ public class FrontDeskNotificationService {
             notificationRepository.saveAll(unread);
         }
         List<FrontDeskRequest> requests = requestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId());
+        boolean requestsChanged = false;
         for (FrontDeskRequest req : requests) {
             if (req.isFdUnread() || !req.isSeen()) {
                 req.setFdUnread(false);
                 req.setSeen(true);
                 requestRepository.save(req);
+                requestsChanged = true;
             }
         }
-        realtimeService.publishHotelEvent(hotel.getId(), "NOTIFICATIONS_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", null);
+        if (requestsChanged) realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_MARK_READ", null);
     }
 
     @Transactional

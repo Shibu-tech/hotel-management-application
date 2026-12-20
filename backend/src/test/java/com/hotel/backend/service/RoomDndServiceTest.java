@@ -9,6 +9,7 @@ import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Instant;
 import java.util.List;
@@ -27,7 +28,8 @@ class RoomDndServiceTest {
     private final FrontDeskRealtimeService realtime = mock(FrontDeskRealtimeService.class);
     private final ServiceVisibilityService visibility = mock(ServiceVisibilityService.class);
     private final RoomDndService service = new RoomDndService(
-            rooms, logs, hotels, guests, notifications, realtime, visibility, "Asia/Kolkata", "11:00");
+            rooms, logs, hotels, guests, notifications, realtime, visibility,
+            mock(ApplicationEventPublisher.class), "Asia/Kolkata", "11:00");
     private Hotel hotel;
     private Room room;
 
@@ -79,11 +81,16 @@ class RoomDndServiceTest {
 
     @Test
     void expiryClearsBadgeAndPublishesTheRoomUpdate() {
+        room.setId(2L);
         room.setDnd(true);
         room.setDndUntil(Instant.now().minusSeconds(1));
+        when(rooms.findByDndTrueAndDndUntilIsNotNull()).thenReturn(List.of(room));
         when(rooms.findByDndTrueAndDndUntilLessThanEqual(any())).thenReturn(List.of(room));
+        service.recoverScheduledDnd();
+        assertTrue(service.nextScheduledDnd().isPresent());
         service.expireScheduledDnd();
         assertFalse(room.isDnd());
+        assertTrue(service.nextScheduledDnd().isEmpty());
         assertNull(room.getDndUntil());
         assertEquals("OCCUPIED", room.getBadgeStatus());
         verify(realtime).publishHotelEventAfterCommit(1L, "DND_UPDATED", null);

@@ -34,10 +34,16 @@ public class GuestOrderService {
     private final GuestAuthService guestAuthService;
     private final ObjectMapper objectMapper;
     private PushNotificationService pushNotificationService;
+    private FrontDeskRealtimeService realtimeService;
 
     @Autowired(required = false)
     public void setPushNotificationService(PushNotificationService pushNotificationService) {
         this.pushNotificationService = pushNotificationService;
+    }
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
     }
 
     public GuestOrderService(
@@ -149,6 +155,12 @@ public class GuestOrderService {
             }
         }
         GuestOrder saved = guestOrderRepository.save(order);
+        if (realtimeService != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", saved.getId());
+            if (updatedFolio != null) {
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
+            }
+        }
         if (pushNotificationService != null && status != null) {
             String s = status.trim().toLowerCase(Locale.ROOT);
             if (s.equals("confirmed") || s.equals("preparing") || s.equals("out for delivery")) {
@@ -246,6 +258,10 @@ public class GuestOrderService {
         roomRepository.save(room);
 
         GuestOrder savedOrder = guestOrderRepository.save(order);
+        if (realtimeService != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", savedOrder.getId());
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
+        }
         return GuestOrderDto.fromEntity(savedOrder, formattedFolioBalance);
     }
 

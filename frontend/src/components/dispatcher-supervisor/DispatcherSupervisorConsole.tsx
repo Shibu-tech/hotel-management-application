@@ -32,6 +32,7 @@ import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
   fetchHotelMaintenanceIssues,
@@ -247,37 +248,42 @@ export function DispatcherSupervisorConsole() {
   useEffect(() => {
     if (!currentHotelSlug) return;
     let active = true;
-    const loadSupervisorBackendData = () => {
-      fetchHotelEmployees(currentHotelSlug)
+    const loadSupervisorBackendData = (event?: import('@/lib/frontDeskRequestsApi').RealtimeEvent) => {
+      if (!event) fetchHotelEmployees(currentHotelSlug)
         .then((rows) => {
           if (active) setDbEmployees(rows);
         })
         .catch(() => {
           // Ignore transient fetch errors
         });
-      if (diningServiceOn) {
+      if (diningServiceOn && (!event || event.type?.startsWith('ORDER_'))) {
         fetchAllHotelOrders(currentHotelSlug).then((orders) => {
           if (active) setDbOrders(orders);
         });
-      } else {
+      } else if (!diningServiceOn) {
         setDbOrders([]);
       }
-      if (currentDept === 'Maintenance & Engineering' && maintenanceServiceOn) {
+      if (currentDept === 'Maintenance & Engineering' && maintenanceServiceOn && (!event || event.type?.startsWith('MAINTENANCE_'))) {
         fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
           if (active) setDbMaintenanceIssues(issues);
         });
-      } else if (currentDept === 'Maintenance & Engineering') {
+      } else if (currentDept === 'Maintenance & Engineering' && !maintenanceServiceOn) {
         setDbMaintenanceIssues([]);
       }
-      fetchHotelInventory(currentHotelSlug).then((inv) => {
+      if (!event || /^(ROOM_UPDATED|DND_|CLEANING_)/.test(event.type || '')) fetchHotelInventory(currentHotelSlug).then((inv) => {
         if (active && inv?.allRooms) setDbRooms(inv.allRooms);
       });
     };
     loadSupervisorBackendData();
-    const timer = window.setInterval(loadSupervisorBackendData, 5000);
+    const detach = attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug: currentHotelSlug,
+      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_'],
+      onSync: loadSupervisorBackendData,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [currentHotelSlug, currentDept, diningServiceOn, maintenanceServiceOn]);
 

@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/authApi';
+import { sharePendingDataRequest } from '@/lib/sharedDataRequest';
 
 export interface GuestOrderItemPayload {
   dishId?: string;
@@ -114,16 +115,16 @@ export async function placeHotelRoomOrder(
 }
 
 export async function fetchMyActiveGuestOrders(): Promise<BackendGuestOrderDto[]> {
-  try {
-    const res = await apiFetch('/guest-auth/orders', { method: 'GET' });
-    if (!res.ok) {
+  return sharePendingDataRequest('guest-active-orders', async () => {
+    try {
+      const res = await apiFetch('/guest-auth/orders', { method: 'GET' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
       return [];
     }
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
+  });
 }
 
 export async function fetchHotelRoomOrders(
@@ -147,18 +148,18 @@ export async function fetchHotelRoomOrders(
 }
 
 export async function fetchAllHotelOrders(slug: string): Promise<BackendGuestOrderDto[]> {
-  try {
-    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/orders`, {
-      method: 'GET',
-    });
-    if (!res.ok) {
+  return sharePendingDataRequest(`hotel-orders:${slug}`, async () => {
+    try {
+      const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/orders`, {
+        method: 'GET',
+      });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
       return [];
     }
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
+  });
 }
 
 export async function updateHotelOrderStatus(

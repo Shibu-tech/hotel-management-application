@@ -29,6 +29,7 @@ import {
 import { useDemo } from '@/lib/store';
 import type { DiningMenuItem, DietaryType, WorkItem } from '@/types/demo';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import {
   fetchAllHotelOrders,
   updateHotelOrderStatus,
@@ -123,11 +124,16 @@ export function DispatcherMenuOrdersTab() {
 
   useEffect(() => {
     void loadDbOrders();
-    const timer = window.setInterval(() => {
-      void loadDbOrders();
-    }, 10000);
-    return () => window.clearInterval(timer);
-  }, [loadDbOrders]);
+    const detach = attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug: currentHotelSlug,
+      eventPrefixes: ['ORDER_'],
+      onSync: () => {
+        void loadDbOrders();
+      },
+    });
+    return () => detach();
+  }, [loadDbOrders, currentHotelSlug]);
 
   const handleDbOrderStatusChange = async (orderId: string, nextStatus: string, tone?: 'info' | 'warning' | 'success' | 'danger') => {
     const numericId = Number(orderId.replace('db-order-', ''));

@@ -160,7 +160,7 @@ public class GuestReminderService {
                 saved.getGuestName(),
                 "reminders"
         );
-        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
         return GuestReminderDto.fromEntity(saved);
     }
 
@@ -176,7 +176,9 @@ public class GuestReminderService {
         }
 
         applyStatusUpdate(entity, rawStatus);
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -191,6 +193,7 @@ public class GuestReminderService {
         }
 
         reminderRepository.delete(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", id);
     }
 
     // -------------------------------------------------------------------------
@@ -261,7 +264,9 @@ public class GuestReminderService {
         entity.setAlarmState(timerFields.alertAtMs() != null ? "scheduled" : "unscheduled");
         entity.setSnoozeCount(0);
 
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -364,7 +369,9 @@ public class GuestReminderService {
             entity.setSnoozeCount(req.getSnoozeCount());
         }
 
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -373,7 +380,9 @@ public class GuestReminderService {
         GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
                 .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
         applyStatusUpdate(entity, rawStatus);
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -382,6 +391,7 @@ public class GuestReminderService {
         GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
                 .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
         reminderRepository.delete(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", id);
     }
 
     // -------------------------------------------------------------------------

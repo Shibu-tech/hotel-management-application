@@ -35,7 +35,7 @@ function formatNotifTime(raw?: string | null): string {
 
 function sortNotifications(items: HotelNotificationDto[]): HotelNotificationDto[] {
   return [...items].sort((a, b) => {
-    const vipRank = Number(b.category === 'GUEST_REMINDER_VIP') - Number(a.category === 'GUEST_REMINDER_VIP');
+    const vipRank = Number(b.category.toUpperCase().includes('VIP')) - Number(a.category.toUpperCase().includes('VIP'));
     if (vipRank !== 0) return vipRank;
     return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
   });
@@ -90,18 +90,25 @@ export function NotificationsPanel({ onNavigate }: { onNavigate?: (tab: string) 
 
   useEffect(() => {
     void syncNotifications(true);
-    const onSync = () => {
+    const onSync = (ev?: Event | { type?: string }) => {
+      if (document.visibilityState !== 'visible') return;
+      const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
+        ? ev.type
+        : '';
+      if (type && !type.startsWith('NOTIFICATIONS_')) {
+        return;
+      }
       void syncNotifications(false);
     };
     window.addEventListener('fd-notifications-updated', onSync);
+    document.addEventListener('visibilitychange', onSync);
+    window.addEventListener('online', onSync);
     const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onSync);
-    const timer = window.setInterval(() => {
-      void syncNotifications(false);
-    }, 3000);
     return () => {
       window.removeEventListener('fd-notifications-updated', onSync);
+      document.removeEventListener('visibilitychange', onSync);
+      window.removeEventListener('online', onSync);
       unsubscribeStream();
-      window.clearInterval(timer);
     };
   }, [syncNotifications, slug]);
 
@@ -174,7 +181,7 @@ export function NotificationsPanel({ onNavigate }: { onNavigate?: (tab: string) 
           <div className="space-y-2">
             {notifications.map((item) => {
               const isMsg = item.category === 'GUEST_MESSAGE';
-              const isVipReminder = item.category === 'GUEST_REMINDER_VIP';
+              const isVipNotification = item.category.toUpperCase().includes('VIP');
               const Icon = isMsg ? MessageSquare : Bell;
 
               return (
@@ -185,7 +192,7 @@ export function NotificationsPanel({ onNavigate }: { onNavigate?: (tab: string) 
                   <div className="flex items-start gap-2.5 min-w-0 flex-1">
                     <div
                       className={`h-7 w-7 rounded-lg shrink-0 flex items-center justify-center border mt-0.5 ${
-                        isVipReminder
+                        isVipNotification
                           ? 'bg-amber-400/20 border-amber-300/50 text-amber-200'
                           : isMsg
                           ? 'bg-cyan-500/15 border-cyan-400/30 text-cyan-300'
@@ -202,7 +209,7 @@ export function NotificationsPanel({ onNavigate }: { onNavigate?: (tab: string) 
                             Room {item.roomNumber}
                           </span>
                         )}
-                        {isVipReminder && <span className="px-1.5 py-0.5 rounded text-[9px] font-black tracking-wide bg-amber-400/15 text-amber-200 border border-amber-300/30">VIP</span>}
+                        {isVipNotification && <span className="px-1.5 py-0.5 rounded text-[9px] font-black tracking-wide bg-amber-400/15 text-amber-200 border border-amber-300/30">VIP</span>}
                         <span className="font-bold text-white text-xs truncate">
                           {item.title}
                         </span>

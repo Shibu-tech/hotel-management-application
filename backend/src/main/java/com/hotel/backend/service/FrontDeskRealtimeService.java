@@ -1,5 +1,6 @@
 package com.hotel.backend.service;
 
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -17,17 +18,18 @@ public class FrontDeskRealtimeService {
     private final Map<Long, CopyOnWriteArrayList<SseEmitter>> hotelEmitters = new ConcurrentHashMap<>();
 
     public SseEmitter subscribeHotel(Long hotelId) {
-        SseEmitter emitter = new SseEmitter(180_000L);
-        CopyOnWriteArrayList<SseEmitter> list =
-                hotelEmitters.computeIfAbsent(hotelId, k -> new CopyOnWriteArrayList<>());
-        list.add(emitter);
+        // Heartbeats keep the stream active without forcing a reconnect every three minutes.
+        SseEmitter emitter = new SseEmitter(0L);
+        hotelEmitters.compute(hotelId, (id, current) -> {
+            if (current == null) current = new CopyOnWriteArrayList<>();
+            current.add(emitter);
+            return current;
+        });
 
-        Runnable cleanup = () -> {
-            CopyOnWriteArrayList<SseEmitter> current = hotelEmitters.get(hotelId);
-            if (current != null) {
-                current.remove(emitter);
-            }
-        };
+        Runnable cleanup = () -> hotelEmitters.computeIfPresent(hotelId, (id, current) -> {
+            current.remove(emitter);
+            return current.isEmpty() ? null : current;
+        });
         emitter.onCompletion(cleanup);
         emitter.onTimeout(cleanup);
         emitter.onError(ex -> cleanup.run());
@@ -65,7 +67,10 @@ public class FrontDeskRealtimeService {
             }
         }
         if (!dead.isEmpty()) {
-            list.removeAll(dead);
+            hotelEmitters.computeIfPresent(hotelId, (id, current) -> {
+                current.removeAll(dead);
+                return current.isEmpty() ? null : current;
+            });
         }
     }
 
@@ -80,5 +85,34 @@ public class FrontDeskRealtimeService {
                 publishHotelEvent(hotelId, eventType, requestId);
             }
         });
+    }
+
+    /**
+     * Lightweight SSE heartbeat comment sent only to currently connected clients (zero DB queries).
+     * Prevents reverse proxies (Nginx, Render, ALB) from dropping idle real-time streams.
+     */
+    @Scheduled(fixedDelay = 25_000L)
+    public void sendKeepAlive() {
+        for (Map.Entry<Long, CopyOnWriteArrayList<SseEmitter>> entry : hotelEmitters.entrySet()) {
+            Long hotelId = entry.getKey();
+            CopyOnWriteArrayList<SseEmitter> list = entry.getValue();
+            if (list.isEmpty()) {
+                continue;
+            }
+            List<SseEmitter> dead = new java.util.ArrayList<>();
+            for (SseEmitter emitter : list) {
+                try {
+                    emitter.send(SseEmitter.event().comment("keepalive"));
+                } catch (Exception ex) {
+                    dead.add(emitter);
+                }
+            }
+            if (!dead.isEmpty()) {
+                hotelEmitters.computeIfPresent(hotelId, (id, current) -> {
+                    current.removeAll(dead);
+                    return current.isEmpty() ? null : current;
+                });
+            }
+        }
     }
 }

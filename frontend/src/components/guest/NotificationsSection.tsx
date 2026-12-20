@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, Check, X } from 'lucide-react';
-import { fetchGuestFrontDeskRequests, markGuestFrontDeskRequestRead, subscribeGuestFrontDeskStream, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import { fetchGuestFrontDeskRequests, markGuestFrontDeskRequestRead, matchesRealtimeEvent, subscribeGuestFrontDeskStream, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
 import type { GuestTabProps } from './types';
 import type { GuestNotification, HotelAlert, AlertCategory, AlertSeverity } from '@/types/demo';
@@ -75,11 +75,22 @@ export function NotificationsSection({ room, hotelSlug, onNavigate }: GuestTabPr
   }, [storageKey]);
   useEffect(() => {
     let active = true;
-    const sync = () => { fetchGuestFrontDeskRequests().then((items) => { if (active) setRequests(items); }).catch(() => {}); };
-    sync();
-    const unsubscribe = subscribeGuestFrontDeskStream(sync);
-    const timer = window.setInterval(sync, 3500);
-    return () => { active = false; unsubscribe(); window.clearInterval(timer); };
+    const sync = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetchGuestFrontDeskRequests().then((items) => { if (active) setRequests(items); }).catch(() => {});
+    };
+    fetchGuestFrontDeskRequests().then((items) => { if (active) setRequests(items); }).catch(() => {});
+    const unsubscribe = subscribeGuestFrontDeskStream((event) => {
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_'])) sync();
+    });
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('online', sync);
+    return () => {
+      active = false;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('online', sync);
+    };
   }, [room]);
 
   const entries = useMemo(() => {
