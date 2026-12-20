@@ -48,6 +48,7 @@ import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
 import {
   fetchHotelFrontDeskRequests,
   isFrontDeskRequestDone,
+  matchesRealtimeEvent,
   subscribeHotelFrontDeskStream,
 } from '@/lib/frontDeskRequestsApi';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
@@ -152,12 +153,19 @@ export function ExecutiveConsole() {
         .catch(() => {});
     };
     sync();
-    const unsub = subscribeHotelFrontDeskStream(slug, sync);
-    const timer = window.setInterval(sync, 4000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    const unsub = subscribeHotelFrontDeskStream(slug, (event) => {
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE'])) onVisible();
+    });
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
       active = false;
       unsub();
-      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [slug]);
 

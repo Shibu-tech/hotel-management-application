@@ -12,6 +12,7 @@ import com.hotel.backend.repository.GuestLostReportRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.LostFoundClaimRepository;
 import com.hotel.backend.repository.LostFoundItemRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,18 +53,33 @@ public class LostFoundService {
     private final GuestLostReportRepository reportRepository;
     private final HotelRepository hotelRepository;
     private final GuestAuthService guestAuthService;
+    private final FrontDeskNotificationService notificationService;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
+
+    private void publishLostFoundUpdate(Long hotelId) {
+        if (realtimeService != null && hotelId != null) {
+            realtimeService.publishHotelEventAfterCommit(hotelId, "LOST_FOUND_UPDATED", null);
+        }
+    }
 
     public LostFoundService(
             LostFoundItemRepository itemRepository,
             LostFoundClaimRepository claimRepository,
             GuestLostReportRepository reportRepository,
             HotelRepository hotelRepository,
-            GuestAuthService guestAuthService) {
+            GuestAuthService guestAuthService,
+            FrontDeskNotificationService notificationService) {
         this.itemRepository = itemRepository;
         this.claimRepository = claimRepository;
         this.reportRepository = reportRepository;
         this.hotelRepository = hotelRepository;
         this.guestAuthService = guestAuthService;
+        this.notificationService = notificationService;
     }
 
     // -------------------------------------------------------------------------
@@ -140,7 +156,9 @@ public class LostFoundService {
         claim.setStatus("pending_verification");
         claim.setIdType("Room Key & Photo ID Verification");
 
-        return LostFoundClaimDto.fromEntity(claimRepository.save(claim));
+        LostFoundClaim savedClaim = claimRepository.save(claim);
+        publishLostFoundUpdate(hotel.getId());
+        return LostFoundClaimDto.fromEntity(savedClaim);
     }
 
     @Transactional
@@ -181,7 +199,13 @@ public class LostFoundService {
         entity.setSubmittedAt("Today, " + nowTime);
         entity.setHistoryJson(writeHistoryJson(history));
 
-        return GuestLostReportDto.fromEntity(reportRepository.save(entity));
+        GuestLostReport savedReport = reportRepository.save(entity);
+        notificationService.createNotification(hotel, null,
+                session.isVip() ? "VIP_GUEST_LOST_FOUND" : "GUEST_LOST_FOUND",
+                "Lost item report · Room " + session.getRoomNumber(), itemName,
+                session.getRoomNumber(), guestName, "lostfound");
+        publishLostFoundUpdate(hotel.getId());
+        return GuestLostReportDto.fromEntity(savedReport);
     }
 
     // -------------------------------------------------------------------------
@@ -235,7 +259,9 @@ public class LostFoundService {
         item.setLifecycleStatus("Unclaimed");
         item.setClaimed(false);
 
-        return LostFoundItemDto.fromEntity(itemRepository.save(item), false);
+        LostFoundItem savedItem = itemRepository.save(item);
+        publishLostFoundUpdate(hotel.getId());
+        return LostFoundItemDto.fromEntity(savedItem, false);
     }
 
     @Transactional
@@ -259,7 +285,9 @@ public class LostFoundService {
                     });
         }
 
-        return LostFoundItemDto.fromEntity(itemRepository.save(item), false);
+        LostFoundItem savedItem = itemRepository.save(item);
+        publishLostFoundUpdate(hotel.getId());
+        return LostFoundItemDto.fromEntity(savedItem, false);
     }
 
     @Transactional
@@ -268,6 +296,7 @@ public class LostFoundService {
         LostFoundItem item = itemRepository.findByIdAndHotel(itemId, hotel)
                 .orElseThrow(() -> new ResourceNotFoundException("Found item not found with id: " + itemId));
         itemRepository.delete(item);
+        publishLostFoundUpdate(hotel.getId());
     }
 
     @Transactional
@@ -284,7 +313,9 @@ public class LostFoundService {
             itemRepository.save(item);
         }
 
-        return LostFoundClaimDto.fromEntity(claimRepository.save(claim));
+        LostFoundClaim savedClaim = claimRepository.save(claim);
+        publishLostFoundUpdate(hotel.getId());
+        return LostFoundClaimDto.fromEntity(savedClaim);
     }
 
     @Transactional
@@ -314,7 +345,9 @@ public class LostFoundService {
         }
 
         report.setHistoryJson(writeHistoryJson(history));
-        return GuestLostReportDto.fromEntity(reportRepository.save(report));
+        GuestLostReport savedReport = reportRepository.save(report);
+        publishLostFoundUpdate(hotel.getId());
+        return GuestLostReportDto.fromEntity(savedReport);
     }
 
     @Transactional
@@ -323,6 +356,7 @@ public class LostFoundService {
         GuestLostReport report = reportRepository.findByIdAndHotel(reportId, hotel)
                 .orElseThrow(() -> new ResourceNotFoundException("Lost report not found with id: " + reportId));
         reportRepository.delete(report);
+        publishLostFoundUpdate(hotel.getId());
     }
 
     // -------------------------------------------------------------------------

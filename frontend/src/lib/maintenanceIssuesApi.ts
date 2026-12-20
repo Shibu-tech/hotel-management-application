@@ -1,4 +1,5 @@
 import { apiFetch } from '@/lib/authApi';
+import { sharePendingDataRequest } from '@/lib/sharedDataRequest';
 import type { GuestHistoryEntry, WorkItem } from '@/types/demo';
 
 export interface CreateMaintenanceIssuePayload {
@@ -92,31 +93,35 @@ export async function createHotelMaintenanceIssue(
 }
 
 export async function fetchMyActiveMaintenanceIssues(): Promise<BackendMaintenanceIssueDto[]> {
-  try {
-    const res = await apiFetch('/guest-auth/maintenance-issues', { method: 'GET' });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
+  return sharePendingDataRequest('guest-maintenance-issues', async () => {
+    try {
+      const res = await apiFetch('/guest-auth/maintenance-issues', { method: 'GET' });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 export async function fetchHotelMaintenanceIssues(
   slug: string,
   assignedOnly = false,
 ): Promise<BackendMaintenanceIssueDto[]> {
-  try {
-    const res = await apiFetch(
-      `/hotels/${encodeURIComponent(slug)}/maintenance-issues?assignedOnly=${assignedOnly}`,
-      { method: 'GET' },
-    );
-    if (!res.ok) return [];
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
-  }
+  return sharePendingDataRequest(`hotel-maintenance:${slug}:${assignedOnly}`, async () => {
+    try {
+      const res = await apiFetch(
+        `/hotels/${encodeURIComponent(slug)}/maintenance-issues?assignedOnly=${assignedOnly}`,
+        { method: 'GET' },
+      );
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 export async function assignHotelMaintenanceIssue(

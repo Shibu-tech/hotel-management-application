@@ -31,7 +31,7 @@ import {
 } from '@/lib/hotelDishesApi';
 import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { isScheduledForToday } from '@/lib/inventoryRooms';
-import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { subscribeHotelFrontDeskStream, matchesRealtimeEvent } from '@/lib/frontDeskRequestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession, recordGuestServiceFolioCharge } from '@/lib/guestAuthApi';
 import {
@@ -1232,14 +1232,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     };
     syncInventory();
     const onRoomsSync = () => syncInventory();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncInventory();
+    };
     window.addEventListener('fd-rooms-sync', onRoomsSync);
-    const unsubStream = subscribeHotelFrontDeskStream(currentHotelSlug, syncInventory);
-    const timer = window.setInterval(syncInventory, 6000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    const unsubStream = subscribeHotelFrontDeskStream(currentHotelSlug, (ev) => {
+      if (
+        matchesRealtimeEvent(ev, [
+          'ROOM_UPDATED',
+          'STAY_',
+          'DND_',
+        ])
+      ) {
+        syncInventory();
+      }
+    });
     return () => {
       active = false;
       window.removeEventListener('fd-rooms-sync', onRoomsSync);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
       unsubStream();
-      window.clearInterval(timer);
     };
   }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
@@ -1247,15 +1262,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
-    fetchHotelDishes(currentHotelSlug).then((dishes) => {
+    const syncDishes = () => fetchHotelDishes(currentHotelSlug).then((dishes) => {
       if (!isMounted || !dishes) return;
       setState((prev) => ({
         ...prev,
         diningMenu: dishes,
       }));
     });
+    void syncDishes();
+    const unsubscribe = subscribeHotelFrontDeskStream(currentHotelSlug, (event) => {
+      if (matchesRealtimeEvent(event, ['DISH_'])) void syncDishes();
+    });
     return () => {
       isMounted = false;
+      unsubscribe();
     };
   }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 

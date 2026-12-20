@@ -1,5 +1,6 @@
 import type { RoomTileData } from '@/lib/inventoryRooms';
 import { apiFetch, parseApiJson } from '@/lib/authApi';
+import { sharePendingDataRequest } from '@/lib/sharedDataRequest';
 import type { RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 
 export interface BackendFloorDto {
@@ -65,17 +66,17 @@ export interface CreateFloorPayload {
  * Fetch inventory (rooms and floors) from authenticated backend endpoint.
  */
 export async function fetchHotelInventory(slug: string): Promise<BackendInventoryResponse | null> {
-  try {
-    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/rooms`, {
-      method: 'GET',
-    });
-    if (!res.ok) {
+  return sharePendingDataRequest(`hotel-inventory:${slug}`, async () => {
+    try {
+      const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/rooms`, {
+        method: 'GET',
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
       return null;
     }
-    return await res.json();
-  } catch {
-    return null;
-  }
+  });
 }
 
 export async function addHotelRoomWithResult(

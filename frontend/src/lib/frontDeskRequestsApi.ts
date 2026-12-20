@@ -1,4 +1,5 @@
 import { apiFetch, getApiBaseUrl, parseApiJson } from '@/lib/authApi';
+import { invalidatePendingDataRequests, sharePendingDataRequest } from '@/lib/sharedDataRequest';
 
 export interface RequestCategoryDto {
   id: number;
@@ -147,8 +148,10 @@ export async function fetchRoutingStaff(
 // ------------------------------------------------------------------
 
 export async function fetchGuestRequestCategories(): Promise<RequestCategoryDto[]> {
-  const res = await apiFetch('/guest-auth/request-categories', { method: 'GET' });
-  return parseApiJson<RequestCategoryDto[]>(res);
+  return sharePendingDataRequest('guest-request-categories', async () => {
+    const res = await apiFetch('/guest-auth/request-categories', { method: 'GET' });
+    return parseApiJson<RequestCategoryDto[]>(res);
+  });
 }
 
 export async function fetchPublicHotelRequestCategories(slug: string): Promise<RequestCategoryDto[]> {
@@ -159,8 +162,10 @@ export async function fetchPublicHotelRequestCategories(slug: string): Promise<R
 }
 
 export async function fetchGuestFrontDeskRequests(): Promise<FrontDeskRequestDto[]> {
-  const res = await apiFetch('/guest-auth/front-desk-requests', { method: 'GET' });
-  return parseApiJson<FrontDeskRequestDto[]>(res);
+  return sharePendingDataRequest('guest-front-desk-requests', async () => {
+    const res = await apiFetch('/guest-auth/front-desk-requests', { method: 'GET' });
+    return parseApiJson<FrontDeskRequestDto[]>(res);
+  });
 }
 
 export async function createGuestFrontDeskRequest(
@@ -196,10 +201,12 @@ export async function markGuestFrontDeskRequestRead(id: number): Promise<FrontDe
 // ------------------------------------------------------------------
 
 export async function fetchHotelRequestCategories(slug: string): Promise<RequestCategoryDto[]> {
-  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/request-categories`, {
-    method: 'GET',
+  return sharePendingDataRequest(`hotel-request-categories:${slug}`, async () => {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/request-categories`, {
+      method: 'GET',
+    });
+    return parseApiJson<RequestCategoryDto[]>(res);
   });
-  return parseApiJson<RequestCategoryDto[]>(res);
 }
 
 export async function addHotelRequestCategory(
@@ -221,10 +228,12 @@ export async function deleteHotelRequestCategory(slug: string, id: number): Prom
 }
 
 export async function fetchHotelFrontDeskRequests(slug: string): Promise<FrontDeskRequestDto[]> {
-  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/front-desk-requests`, {
-    method: 'GET',
+  return sharePendingDataRequest(`hotel-front-desk-requests:${slug}`, async () => {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/front-desk-requests`, {
+      method: 'GET',
+    });
+    return parseApiJson<FrontDeskRequestDto[]>(res);
   });
-  return parseApiJson<FrontDeskRequestDto[]>(res);
 }
 
 export async function createStaffFrontDeskCase(
@@ -269,10 +278,12 @@ export interface HotelNotificationDto {
 }
 
 export async function fetchHotelNotifications(slug: string): Promise<HotelNotificationDto[]> {
-  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/notifications`, {
-    method: 'GET',
+  return sharePendingDataRequest(`hotel-notifications:${slug}`, async () => {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/notifications`, {
+      method: 'GET',
+    });
+    return parseApiJson<HotelNotificationDto[]>(res);
   });
-  return parseApiJson<HotelNotificationDto[]>(res);
 }
 
 export async function markHotelNotificationRead(slug: string, id: number): Promise<void> {
@@ -289,21 +300,78 @@ export async function markAllHotelNotificationsRead(slug: string): Promise<void>
   await parseApiJson<unknown>(res);
 }
 
+export interface RealtimeEvent {
+  type?: string;
+  hotelId?: number;
+  requestId?: number;
+}
+
+function requestKeyPrefixesForEvent(type?: string): string[] | undefined {
+  if (!type) return undefined;
+  const upper = type.toUpperCase();
+  if (upper.startsWith('ORDER_')) return ['guest-active-orders', 'hotel-orders:'];
+  if (upper.startsWith('DISH_')) return ['hotel-dishes:'];
+  if (upper.startsWith('SPA_')) return ['manager-spa-catalog:'];
+  if (upper.startsWith('MAINTENANCE_')) return ['guest-active-maintenance', 'hotel-maintenance:'];
+  if (upper.startsWith('ROOM_') || upper.startsWith('STAY_') || upper.startsWith('DND_') || upper.startsWith('CLEANING_')) {
+    return ['hotel-inventory:'];
+  }
+  if (upper.startsWith('CATEGORIES_')) return ['guest-request-categories', 'hotel-request-categories:'];
+  if (upper.startsWith('NOTIFICATIONS_')) return ['hotel-notifications:'];
+  if (upper.startsWith('REQUEST_') || upper.startsWith('GUEST_')) {
+    return ['guest-front-desk-requests', 'hotel-front-desk-requests:'];
+  }
+  if (upper.startsWith('SERVICE_') || upper.startsWith('SERVICES_')) return ['service-visibility:'];
+  return undefined;
+}
+
 // One stream per endpoint keeps parallel dashboard widgets from exhausting HTTP/1.1 connections.
 const streams = new Map<string, { source: EventSource; users: number }>();
 
-function subscribe(url: string, onUpdate: () => void): () => void {
+function subscribe(url: string, onUpdate: (event?: RealtimeEvent) => void): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') return () => {};
   let stream = streams.get(url);
   if (!stream) {
     try {
       stream = { source: new EventSource(url, { withCredentials: true }), users: 0 };
+      const source = stream.source;
+      let connected = false;
+      // Invalidate only the affected resource keys before notifying subscribers.
+      // Reconnects dispatch an untyped event so all keys refresh cleanly.
+      source.addEventListener('front-desk-update', (ev: Event) => {
+        let type: string | undefined;
+        try {
+          const data = (ev as MessageEvent).data;
+          if (typeof data === 'string' && data.trim()) {
+            const parsed = JSON.parse(data) as RealtimeEvent;
+            type = parsed?.type;
+          }
+        } catch {
+          type = undefined;
+        }
+        invalidatePendingDataRequests(requestKeyPrefixesForEvent(type));
+      });
+      source.addEventListener('open', () => {
+        if (connected) source.dispatchEvent(new Event('front-desk-update'));
+        connected = true;
+      });
       streams.set(url, stream);
     } catch {
-      return () => {}; // Polling remains active.
+      return () => {}; // Visibility/focus resume remains active.
     }
   }
-  const listener = () => onUpdate();
+  const listener = (ev: Event) => {
+    let parsed: RealtimeEvent | undefined;
+    try {
+      const data = (ev as MessageEvent).data;
+      if (typeof data === 'string' && data.trim()) {
+        parsed = JSON.parse(data) as RealtimeEvent;
+      }
+    } catch {
+      parsed = undefined;
+    }
+    onUpdate(parsed);
+  };
   stream.users++;
   stream.source.addEventListener('front-desk-update', listener);
   return () => {
@@ -315,10 +383,19 @@ function subscribe(url: string, onUpdate: () => void): () => void {
   };
 }
 
-export function subscribeHotelFrontDeskStream(slug: string, onUpdate: () => void) {
+export function matchesRealtimeEvent(event: RealtimeEvent | undefined, prefixes: string[]): boolean {
+  if (!event?.type) return true;
+  const type = event.type.toUpperCase();
+  return prefixes.some((p) => type.startsWith(p.toUpperCase()));
+}
+
+export function subscribeHotelFrontDeskStream(
+  slug: string,
+  onUpdate: (event?: RealtimeEvent) => void,
+) {
   return subscribe(`${getApiBaseUrl()}/hotels/${encodeURIComponent(slug)}/front-desk-stream`, onUpdate);
 }
 
-export function subscribeGuestFrontDeskStream(onUpdate: () => void) {
+export function subscribeGuestFrontDeskStream(onUpdate: (event?: RealtimeEvent) => void) {
   return subscribe(`${getApiBaseUrl()}/guest-auth/front-desk-stream`, onUpdate);
 }

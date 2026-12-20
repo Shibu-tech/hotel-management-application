@@ -155,6 +155,7 @@ public class FrontDeskRequestService {
             hotelRepository.save(hotel);
         }
         FrontDeskRequestCategory saved = categoryRepository.save(new FrontDeskRequestCategory(hotel, cleanName));
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "CATEGORIES_UPDATED", null);
         return CategoryDto.fromEntity(saved);
     }
 
@@ -164,6 +165,7 @@ public class FrontDeskRequestService {
         FrontDeskRequestCategory existing = categoryRepository.findByIdAndHotelId(categoryId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Request category not found for this hotel."));
         categoryRepository.delete(existing);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "CATEGORIES_UPDATED", null);
     }
 
     // ------------------------------------------------------------------
@@ -244,7 +246,7 @@ public class FrontDeskRequestService {
                 saved.getGuestName(),
                 "requests"
         );
-        realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_CREATED", saved.getId());
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_CREATED", saved.getId());
         return toDto(saved);
     }
 
@@ -296,7 +298,7 @@ public class FrontDeskRequestService {
                 saved.getGuestName(),
                 "requests"
         );
-        realtimeService.publishHotelEvent(entity.getHotel().getId(), "GUEST_MESSAGE", saved.getId());
+        realtimeService.publishHotelEventAfterCommit(entity.getHotel().getId(), "GUEST_MESSAGE", saved.getId());
         return toDto(saved);
     }
 
@@ -437,7 +439,7 @@ public class FrontDeskRequestService {
         entity.setRepliesJson(serializeList(List.of()));
 
         FrontDeskRequest saved = requestRepository.save(entity);
-        realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_CREATED", saved.getId());
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_CREATED", saved.getId());
         return toDto(saved);
     }
 
@@ -467,7 +469,7 @@ public class FrontDeskRequestService {
                 entity.setSeen(true);
                 FrontDeskRequest saved = requestRepository.save(entity);
                 notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
-                realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_MARK_READ", saved.getId());
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_MARK_READ", saved.getId());
                 return toDto(saved);
             }
             case "ACKNOWLEDGE" -> {
@@ -568,7 +570,7 @@ public class FrontDeskRequestService {
         entity.setHistoryJson(serializeList(history));
         FrontDeskRequest saved = requestRepository.save(entity);
         notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
-        realtimeService.publishHotelEvent(hotel.getId(), "REQUEST_" + action, saved.getId());
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_" + action, saved.getId());
         return toDto(saved);
     }
 
@@ -620,9 +622,10 @@ public class FrontDeskRequestService {
                             room.setBadgeStatus("CLEANING");
                         }
                         roomRepository.save(room);
+                        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
                     });
                 }
-                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_SERVICE_UPDATED", null);
             }
             case "maintenance" -> {
                 if (maintenanceIssueRepository == null) return;
@@ -651,9 +654,10 @@ public class FrontDeskRequestService {
                     roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
                         room.setMaintenanceReadiness("need_to_repair");
                         roomRepository.save(room);
+                        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
                     });
                 }
-                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "MAINTENANCE_UPDATED", null);
             }
             case "fnb" -> {
                 if (guestOrderRepository == null) return;
@@ -681,7 +685,7 @@ public class FrontDeskRequestService {
                 order.setRequestedServiceAt(entity.getPreferredDateTime());
                 order.setActiveForGuest(true);
                 guestOrderRepository.save(order);
-                realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", null);
             }
             default -> {
                 // Unknown routing department; FrontDeskRequest status is already updated.

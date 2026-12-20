@@ -11,6 +11,7 @@ import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.VipGuestRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +24,12 @@ public class VipGuestService {
     private final VipGuestRepository vipGuestRepository;
     private final RoomRepository roomRepository;
     private final HotelStayService hotelStayService;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
 
     public VipGuestService(
             HotelRepository hotelRepository,
@@ -156,6 +163,9 @@ public class VipGuestService {
         vip.setFolioBalance(roomDto.getFolioBalance());
 
         VipGuest savedVip = vipGuestRepository.save(vip);
+        if (realtimeService != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
+        }
         return VipGuestDto.fromEntity(savedVip, savedRoom);
     }
 

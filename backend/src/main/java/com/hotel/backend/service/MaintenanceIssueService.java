@@ -38,6 +38,7 @@ public class MaintenanceIssueService {
     private final UserRepository userRepository;
     private final GuestAuthService guestAuthService;
     private final ObjectMapper objectMapper;
+    private final FrontDeskNotificationService notificationService;
     private GridFsImageService gridFsImageService;
     private FrontDeskRealtimeService realtimeService;
 
@@ -47,13 +48,15 @@ public class MaintenanceIssueService {
             RoomRepository roomRepository,
             UserRepository userRepository,
             GuestAuthService guestAuthService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            FrontDeskNotificationService notificationService) {
         this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.userRepository = userRepository;
         this.guestAuthService = guestAuthService;
         this.objectMapper = objectMapper;
+        this.notificationService = notificationService;
     }
 
     @Autowired(required = false)
@@ -102,8 +105,12 @@ public class MaintenanceIssueService {
                         "Maintenance issue raised by guest (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
-        publishRoomUpdate(hotel.getId());
+        notificationService.createNotification(hotel, null,
+                session.isVip() ? "VIP_GUEST_MAINTENANCE" : "GUEST_MAINTENANCE",
+                "Maintenance report · Room " + room.getRoomNumber(), issue.getTitle(),
+                room.getRoomNumber(), room.getGuestName(), "rooms");
+        boolean roomChanged = syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
+        publishMaintenanceUpdate(hotel.getId(), roomChanged);
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -142,8 +149,8 @@ public class MaintenanceIssueService {
                 "Maintenance issue raised (" + priority.toUpperCase(Locale.ROOT) + ")"));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
-        publishRoomUpdate(hotel.getId());
+        boolean roomChanged = syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
+        publishMaintenanceUpdate(hotel.getId(), roomChanged);
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -209,9 +216,9 @@ public class MaintenanceIssueService {
         issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), "Assigned", actorName, entryNote));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
-                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room, null, "Assigned"));
-        publishRoomUpdate(hotel.getId());
+        boolean roomChanged = roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
+                .map(room -> syncRoomMaintenanceReadiness(hotel, room, null, "Assigned")).orElse(false);
+        publishMaintenanceUpdate(hotel.getId(), roomChanged);
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -237,9 +244,9 @@ public class MaintenanceIssueService {
         issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), nextStatus, actorName, entryNote));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
-                .ifPresent(room -> syncRoomMaintenanceReadiness(hotel, room, prevStatus, nextStatus));
-        publishRoomUpdate(hotel.getId());
+        boolean roomChanged = roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
+                .map(room -> syncRoomMaintenanceReadiness(hotel, room, prevStatus, nextStatus)).orElse(false);
+        publishMaintenanceUpdate(hotel.getId(), roomChanged);
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -261,6 +268,7 @@ public class MaintenanceIssueService {
             issue.setActiveForGuest(false);
         }
         maintenanceIssueRepository.saveAll(activeIssues);
+        publishMaintenanceUpdate(hotelId, false);
     }
 
     private Hotel resolveHotel(String slug) {
@@ -269,15 +277,16 @@ public class MaintenanceIssueService {
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found for slug: " + slug));
     }
 
-    private void publishRoomUpdate(Long hotelId) {
+    private void publishMaintenanceUpdate(Long hotelId, boolean roomChanged) {
         if (realtimeService != null && hotelId != null) {
-            realtimeService.publishHotelEvent(hotelId, "ROOM_UPDATED", null);
+            realtimeService.publishHotelEventAfterCommit(hotelId, "MAINTENANCE_UPDATED", null);
+            if (roomChanged) realtimeService.publishHotelEventAfterCommit(hotelId, "ROOM_UPDATED", null);
         }
     }
 
-    private void syncRoomMaintenanceReadiness(Hotel hotel, Room room, String prevStatus, String nextStatus) {
+    private boolean syncRoomMaintenanceReadiness(Hotel hotel, Room room, String prevStatus, String nextStatus) {
         if (hotel == null || hotel.getId() == null || room == null || room.getRoomNumber() == null) {
-            return;
+            return false;
         }
         List<MaintenanceIssue> activeIssues = maintenanceIssueRepository
                 .findByHotelIdAndRoomNumberOrderByCreatedAtDesc(hotel.getId(), room.getRoomNumber())
@@ -347,6 +356,7 @@ public class MaintenanceIssueService {
         if (changed) {
             roomRepository.save(room);
         }
+        return changed;
     }
 
     private static boolean isMaintenanceDepartment(String name) {

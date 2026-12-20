@@ -213,15 +213,22 @@ export function FrontDeskConsole({
         if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
       }
     };
-    const interval = window.setInterval(() => {
-      if (remindersEnabled) void syncGuestReminders('staff', currentHotelSlug);
-      if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
-    }, 5_000);
+    const unsubStream = subscribeHotelFrontDeskStream(currentHotelSlug, (ev) => {
+      const t = (ev?.type || '').toUpperCase();
+      if (!t || t.startsWith('REMINDER_')) {
+        if (remindersEnabled) void syncGuestReminders('staff', currentHotelSlug);
+      }
+      if (!t || t.startsWith('LOST_FOUND_')) {
+        if (lostFoundEnabled) void syncLostFound('staff', currentHotelSlug);
+      }
+    });
     window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onVisibility);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.clearInterval(interval);
+      unsubStream();
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onVisibility);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [currentHotelSlug, remindersEnabled, lostFoundEnabled, syncGuestReminders, syncLostFound]);
@@ -402,41 +409,56 @@ export function FrontDeskConsole({
   useEffect(() => {
     const slug = currentHotelSlug || 'grand-adp';
     let active = true;
-    const syncCount = async () => {
+    const syncCount = async (refreshRequests = true, refreshNotifications = true) => {
       const [reqsResult, notifsResult] = await Promise.allSettled([
-        requestsEnabled ? fetchHotelFrontDeskRequests(slug) : Promise.resolve([]),
-        fetchHotelNotifications(slug),
+        refreshRequests && requestsEnabled ? fetchHotelFrontDeskRequests(slug) : Promise.resolve(null),
+        refreshNotifications ? fetchHotelNotifications(slug) : Promise.resolve(null),
       ]);
       if (!active) return;
 
       const reqs = reqsResult.status === 'fulfilled' ? reqsResult.value : null;
-      if (reqs) {
+      if (refreshRequests && (reqs || !requestsEnabled)) {
         setDbRequestsCount(
-          requestsEnabled ? reqs.filter((r) => r.seen === false || Boolean(r.fdUnread)).length : 0,
+          reqs ? reqs.filter((r) => r.seen === false || Boolean(r.fdUnread)).length : 0,
         );
       }
 
+      if (!refreshNotifications) return;
+
       let notifCount = 0;
-      if (notifsResult.status === 'fulfilled') {
+      if (notifsResult.status === 'fulfilled' && notifsResult.value) {
         notifCount = notifsResult.value.length;
       } else if (reqs && requestsEnabled) {
         notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
+      } else {
+        return;
       }
       setDbUnreadNotifCount(notifCount);
       window.dispatchEvent(new CustomEvent('fd-unread-count', { detail: notifCount }));
     };
     void syncCount();
-    const onNotifSync = () => {
-      void syncCount();
+    const onNotifSync = (ev?: Event | { type?: string }) => {
+      if (document.visibilityState !== 'visible') return;
+      const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
+        ? ev.type
+        : '';
+      if (type && !(type.startsWith('REQUEST_') || type.startsWith('NOTIFICATIONS_') || type.startsWith('GUEST_'))) {
+        return;
+      }
+      if (type.startsWith('NOTIFICATIONS_')) void syncCount(false, true);
+      else if (type) void syncCount(true, false);
+      else void syncCount();
     };
     window.addEventListener('fd-notifications-updated', onNotifSync);
+    document.addEventListener('visibilitychange', onNotifSync);
+    window.addEventListener('online', onNotifSync);
     const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onNotifSync);
-    const timer = window.setInterval(onNotifSync, 3000);
     return () => {
       active = false;
       window.removeEventListener('fd-notifications-updated', onNotifSync);
+      document.removeEventListener('visibilitychange', onNotifSync);
+      window.removeEventListener('online', onNotifSync);
       unsubscribeStream();
-      window.clearInterval(timer);
     };
   }, [currentHotelSlug, requestsEnabled]);
 

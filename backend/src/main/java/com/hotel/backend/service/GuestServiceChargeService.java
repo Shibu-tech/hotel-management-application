@@ -26,18 +26,21 @@ public class GuestServiceChargeService {
     private final RoomRepository roomRepository;
     private final VipGuestRepository vipGuestRepository;
     private final GuestAuthService guestAuthService;
+    private final FrontDeskRealtimeService realtimeService;
 
     public GuestServiceChargeService(
             GuestServiceChargeRepository chargeRepository,
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
             VipGuestRepository vipGuestRepository,
-            GuestAuthService guestAuthService) {
+            GuestAuthService guestAuthService,
+            FrontDeskRealtimeService realtimeService) {
         this.chargeRepository = chargeRepository;
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.vipGuestRepository = vipGuestRepository;
         this.guestAuthService = guestAuthService;
+        this.realtimeService = realtimeService;
     }
 
     @Transactional(readOnly = true)
@@ -104,6 +107,7 @@ public class GuestServiceChargeService {
                 chargeAmt
         );
         GuestServiceCharge saved = chargeRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         return GuestServiceChargeDto.fromEntity(saved, formattedBalance);
     }
 }

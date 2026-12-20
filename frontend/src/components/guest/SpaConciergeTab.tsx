@@ -37,6 +37,7 @@ import {
 } from '@/lib/hotelSpaApi';
 import { money } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import type { GuestTabProps } from '@/components/guest/types';
 import {
   SPA_TREATMENTS,
@@ -186,6 +187,19 @@ export function SpaConciergeTab({
     const unsub = subscribeSpaCatalogUpdates(effectiveHotelSlug, () => {
       void loadLiveSpa();
     });
+    if (isAuthenticatedGuest) {
+      const detach = attachRealtimeListeners({
+        scope: 'guest',
+        eventPrefixes: ['SPA_'],
+        onSync: () => {
+          void loadLiveSpa();
+        },
+      });
+      return () => {
+        unsub();
+        detach();
+      };
+    }
     const onFocus = () => {
       void loadLiveSpa();
     };
@@ -194,18 +208,16 @@ export function SpaConciergeTab({
         void loadLiveSpa();
       }
     };
-    const interval = window.setInterval(() => {
-      void loadLiveSpa();
-    }, 10_000);
     window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onVisibility);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       unsub();
-      window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onVisibility);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [effectiveHotelSlug, loadLiveSpa]);
+  }, [effectiveHotelSlug, loadLiveSpa, isAuthenticatedGuest]);
 
   const activeSpaTreatments: LiveSpaTreatment[] = useMemo(() => {
     const source = liveSpaCatalog ?? SPA_TREATMENTS;

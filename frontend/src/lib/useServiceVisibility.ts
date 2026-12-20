@@ -11,11 +11,13 @@ import {
   ServiceKey,
 } from './serviceVisibilityApi';
 import {
+  matchesRealtimeEvent,
   subscribeGuestFrontDeskStream,
   subscribeHotelFrontDeskStream,
 } from './frontDeskRequestsApi';
 
 import { useDemo } from './store';
+import { sharePendingDataRequest } from './sharedDataRequest';
 
 export type ServiceVisibilityScope = 'staff' | 'guest' | 'public';
 
@@ -72,9 +74,8 @@ export function useServiceVisibility(options: {
   scope: ServiceVisibilityScope;
   hotelSlug?: string | null;
   enabled?: boolean;
-  pollIntervalMs?: number;
 }): UseServiceVisibilityResult {
-  const { scope, hotelSlug, enabled = true, pollIntervalMs } = options;
+  const { scope, hotelSlug, enabled = true } = options;
   const cleanSlug = (hotelSlug || '').trim().toLowerCase();
   const cacheKey = `${scope}:${cleanSlug || 'guest'}`;
 
@@ -113,47 +114,50 @@ export function useServiceVisibility(options: {
     if ((scope === 'staff' || scope === 'public') && !cleanSlug) return;
 
     try {
-      let res: EffectiveServicesResponse;
-      if (scope === 'guest') {
-        try {
-          res = await fetchGuestEffectiveServices();
-        } catch (guestErr) {
-          if (cleanSlug) {
-            res = await fetchPublicEffectiveServices(cleanSlug);
-          } else {
+      const res = await sharePendingDataRequest(`service-visibility:${cacheKey}`, async () => {
+        if (scope === 'guest') {
+          try {
+            return await fetchGuestEffectiveServices();
+          } catch (guestErr) {
+            if (cleanSlug) return fetchPublicEffectiveServices(cleanSlug);
             throw guestErr;
           }
         }
-      } else if (scope === 'public') {
-        res = await fetchPublicEffectiveServices(cleanSlug);
-      } else {
-        res = await fetchStaffEffectiveServices(cleanSlug);
-      }
+        if (scope === 'public') return fetchPublicEffectiveServices(cleanSlug);
+        return fetchStaffEffectiveServices(cleanSlug);
+      });
       applyResponse(res);
     } catch {
       // Preserve last verified state if network call fails momentarily
     }
-  }, [enabled, scope, cleanSlug, applyResponse]);
+  }, [enabled, scope, cleanSlug, cacheKey, applyResponse]);
 
   useEffect(() => {
     if (!enabled) return;
     void refresh();
-    if (!pollIntervalMs) return;
-    const poll = window.setInterval(() => void refresh(), pollIntervalMs);
-    return () => window.clearInterval(poll);
-  }, [enabled, refresh, pollIntervalMs]);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [enabled, refresh]);
 
   useEffect(() => {
     if (!enabled) return;
     let unsubscribe = () => {};
+    const handleEvent = (ev?: { type?: string }) => {
+      if (matchesRealtimeEvent(ev, ['SERVICE_', 'SERVICES_'])) {
+        void refresh();
+      }
+    };
     if (scope === 'guest') {
-      unsubscribe = subscribeGuestFrontDeskStream(() => {
-        void refresh();
-      });
+      unsubscribe = subscribeGuestFrontDeskStream(handleEvent);
     } else if (cleanSlug) {
-      unsubscribe = subscribeHotelFrontDeskStream(cleanSlug, () => {
-        void refresh();
-      });
+      unsubscribe = subscribeHotelFrontDeskStream(cleanSlug, handleEvent);
     }
     return () => {
       unsubscribe();

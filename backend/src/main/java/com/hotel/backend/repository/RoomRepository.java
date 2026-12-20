@@ -26,6 +26,8 @@ public interface RoomRepository extends JpaRepository<Room, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     List<Room> findByDndTrueAndDndUntilLessThanEqual(Instant now);
 
+    List<Room> findByDndTrueAndDndUntilIsNotNull();
+
     boolean existsByHotelAndRoomNumber(Hotel hotel, String roomNumber);
 
     long countByHotel(Hotel hotel);

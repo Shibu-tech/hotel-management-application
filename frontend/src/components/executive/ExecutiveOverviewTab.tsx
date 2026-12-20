@@ -101,7 +101,9 @@ export function ExecutiveOverviewTab({
         .catch(() => {});
     };
     syncEsc();
-    const unsub = subscribeHotelFrontDeskStream(slug, syncEsc);
+    const unsub = subscribeHotelFrontDeskStream(slug, (event) => {
+      if (!event?.type || event.type.startsWith('REQUEST_') || event.type === 'GUEST_MESSAGE') syncEsc();
+    });
     return () => {
       active = false;
       unsub();

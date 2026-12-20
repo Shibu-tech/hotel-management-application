@@ -30,6 +30,7 @@ import { GuestDndQuickAction } from '@/components/guest/GuestDndQuickAction';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { GuestConfirm } from '@/components/guest/guestUi';
 import { getApiBaseUrl } from '@/lib/authApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import type { GuestTabId, GuestMainSection } from '@/components/guest/types';
 import { guests } from '@/lib/mockData';
 import { BASE_ROOM_INVENTORY_27 } from '@/lib/inventoryRooms';
@@ -97,7 +98,6 @@ export function GuestPortalPreview({
   const { isServiceEnabled, loaded: servicesLoaded } = useServiceVisibility({
     scope: isAuthenticatedGuestRoute ? 'guest' : 'public',
     hotelSlug: resolvedServiceSlug,
-    pollIntervalMs: 15000,
   });
   const [sessionState, setSessionState] = useState<'loading' | 'active' | 'revoked' | 'none'>(
     isAuthenticatedGuestRoute ? 'loading' : 'none',
@@ -189,23 +189,15 @@ export function GuestPortalPreview({
   useEffect(() => {
     if (!isAuthenticatedGuestRoute) return;
     void verifyGuestSession();
-    const onFocus = () => {
-      void verifyGuestSession();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['STAY_', 'ROOM_'],
+      onSync: () => {
         void verifyGuestSession();
-      }
-    };
-    const interval = window.setInterval(() => {
-      void verifyGuestSession();
-    }, 15_000);
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
+      },
+    });
     return () => {
-      window.clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
+      detach();
     };
   }, [isAuthenticatedGuestRoute, verifyGuestSession]);
 
@@ -219,26 +211,20 @@ export function GuestPortalPreview({
     if (!isAuthenticatedGuestRoute || sessionState !== 'active') return;
     if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
     if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
-    const onFocus = () => {
-      if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
-      if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
-        if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
-      }
-    };
-    const interval = window.setInterval(() => {
-      if (isServiceEnabled('REMINDER')) void syncGuestReminders('guest');
-      if (isServiceEnabled('LOST_AND_FOUND')) void syncLostFound('guest');
-    }, 10_000);
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['REMINDER_', 'LOST_FOUND_'],
+      onSync: (event) => {
+        if ((!event || event.type?.startsWith('REMINDER_')) && isServiceEnabled('REMINDER')) {
+          void syncGuestReminders('guest');
+        }
+        if ((!event || event.type?.startsWith('LOST_FOUND_')) && isServiceEnabled('LOST_AND_FOUND')) {
+          void syncLostFound('guest');
+        }
+      },
+    });
     return () => {
-      window.clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
+      detach();
     };
   }, [isAuthenticatedGuestRoute, sessionState, isServiceEnabled, syncGuestReminders, syncLostFound]);
 
@@ -366,10 +352,14 @@ export function GuestPortalPreview({
         .catch(() => {});
     };
     sync();
-    const timer = window.setInterval(sync, 5000);
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['REQUEST_', 'GUEST_'],
+      onSync: sync,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [isAuthenticatedGuestRoute, valid, room, isServiceEnabled]);
 

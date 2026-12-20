@@ -1,4 +1,5 @@
 import { apiFetch, getApiBaseUrl, parseApiJson } from './authApi';
+import { sharePendingDataRequest } from './sharedDataRequest';
 
 export type SpaPricingMode = 'UNIFORM' | 'ROOM_TYPE_SPECIFIC';
 
@@ -193,8 +194,10 @@ export function resolveEffectiveSpaRates(
 }
 
 export async function fetchManagerSpaCatalog(slug: string): Promise<SpaCatalogResponse> {
-  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/spa/services`);
-  return parseApiJson<SpaCatalogResponse>(res);
+  return sharePendingDataRequest(`manager-spa-catalog:${slug}`, async () => {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/spa/services`);
+    return parseApiJson<SpaCatalogResponse>(res);
+  });
 }
 
 export async function createSpaService(

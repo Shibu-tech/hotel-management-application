@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRoomServiceSubmission } from '@/components/shared/RoomServiceRequests';
 import { guestRoomServices, type RoomServiceOffer } from '@/lib/roomServiceApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { money } from '@/lib/utils';
 import { GuestSheet } from './guestUi';
 import type { GuestTabProps } from './types';
@@ -24,7 +25,6 @@ export function HousekeepingCatalogueSection({ room, onNavigate }: GuestTabProps
 
   useEffect(() => {
     const controller = new AbortController();
-    let timer: number;
     async function refresh() {
       try {
         const result = await guestRoomServices(controller.signal);
@@ -34,12 +34,20 @@ export function HousekeepingCatalogueSection({ room, onNavigate }: GuestTabProps
         }
       } catch (error) {
         if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Could not load services.');
-      } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(refresh, 3000);
       }
     }
     void refresh();
-    return () => { controller.abort(); window.clearTimeout(timer); };
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['CATALOG_ROOM_'],
+      onSync: () => {
+        void refresh();
+      },
+    });
+    return () => {
+      controller.abort();
+      detach();
+    };
   }, [room, revision]);
 
   async function requestService(event: React.FormEvent<HTMLFormElement>) {

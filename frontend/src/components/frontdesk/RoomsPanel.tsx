@@ -50,9 +50,10 @@ import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomService
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { ApiError } from '@/lib/authApi';
 import { RouteModal } from '@/components/frontdesk/RequestsPanel';
-import { actOnFrontDeskRequest, createStaffFrontDeskCase } from '@/lib/frontDeskRequestsApi';
+import { actOnFrontDeskRequest, createStaffFrontDeskCase, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
 import type { RoomRecord, StayRecord, Readiness, MaintenanceReadiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
@@ -129,7 +130,6 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
     hotelSlug: currentHotelSlug || 'grand-adp',
-    pollIntervalMs: 15000,
   });
   const dndEnabled = isServiceEnabled('DND');
   const roomServiceEnabled = isServiceEnabled('ROOM_SERVICE');
@@ -179,19 +179,20 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     }
     let active = true;
     setDrawerDbOrdersLoaded(false);
-    const syncDrawerData = () => {
-      if (drawerTab === 'folio') {
+    const syncDrawerData = (event?: RealtimeEvent) => {
+      const type = event?.type || '';
+      if (drawerTab === 'folio' && (!event || /^(ORDER_|STAY_|ROOM_SERVICE_)/.test(type))) {
         hotelRoomServiceFolio(currentHotelSlug, drawerRoomNo)
           .then((charges) => { if (active) setServiceCharges(charges); })
           .catch(() => { if (active) setServiceCharges([]); });
       }
-      fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
+      if (!event || /^(ORDER_|STAY_)/.test(type)) fetchHotelRoomOrders(currentHotelSlug, drawerRoomNo, true).then((orders) => {
         if (active) {
           setDrawerDbOrders(orders);
           setDrawerDbOrdersLoaded(true);
         }
       });
-      fetchHotelInventory(currentHotelSlug).then((inv) => {
+      if (!event || /^(ROOM_UPDATED|STAY_|DND_|CLEANING_)/.test(type)) fetchHotelInventory(currentHotelSlug).then((inv) => {
         if (!active || !inv) return;
         const match = (inv.allRooms || []).find((r) => r.no === drawerRoomNo) as
           | (typeof inv.allRooms[number] & { earlyCheckIn?: boolean; earlyCheckInFee?: number })
@@ -207,10 +208,15 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       });
     };
     syncDrawerData();
-    const timer = window.setInterval(syncDrawerData, 5000);
+    const detach = attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug: currentHotelSlug,
+      eventPrefixes: ['ROOM_UPDATED', 'ROOM_SERVICE_', 'STAY_', 'ORDER_', 'DND_', 'CLEANING_'],
+      onSync: syncDrawerData,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [drawerRoomNo, drawerTab, currentHotelSlug]);
 

@@ -172,6 +172,7 @@ public class HotelRoomService {
                 .build();
 
         Room saved = roomRepository.save(room);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -181,6 +182,7 @@ public class HotelRoomService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Hotel not found with slug: " + slug));
 
         roomRepository.deleteByHotelAndRoomNumber(hotel, roomNo);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
     }
 
     private static String badgeForReadiness(String readiness) {
@@ -376,6 +378,7 @@ public class HotelRoomService {
                     issue.setStatus("Completed");
                 }
                 maintenanceIssueRepository.saveAll(awaitingIssues);
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "MAINTENANCE_UPDATED", null);
             }
             if (!"need_to_repair".equalsIgnoreCase(room.getMaintenanceReadiness())
                     && !"repairing".equalsIgnoreCase(room.getMaintenanceReadiness())) {
@@ -394,7 +397,7 @@ public class HotelRoomService {
                     "Front Desk"
             );
         }
-        realtimeService.publishHotelEvent(hotel.getId(), dndChanged ? "DND_UPDATED" : "ROOM_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), dndChanged ? "DND_UPDATED" : "ROOM_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 

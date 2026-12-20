@@ -8,6 +8,7 @@ import com.hotel.backend.model.Dish;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.repository.DishRepository;
 import com.hotel.backend.repository.HotelRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,18 @@ public class HotelDishService {
 
     private final HotelRepository hotelRepository;
     private final DishRepository dishRepository;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
+
+    private void publishDishUpdate(Long hotelId) {
+        if (realtimeService != null && hotelId != null) {
+            realtimeService.publishHotelEventAfterCommit(hotelId, "DISH_UPDATED", null);
+        }
+    }
 
     public HotelDishService(HotelRepository hotelRepository, DishRepository dishRepository) {
         this.hotelRepository = hotelRepository;
@@ -68,6 +81,7 @@ public class HotelDishService {
         dish.setCreatedBy(trimOrNull(createdBy));
 
         Dish saved = dishRepository.save(dish);
+        publishDishUpdate(hotel.getId());
         return DishDto.fromEntity(saved);
     }
 
@@ -122,6 +136,7 @@ public class HotelDishService {
         }
 
         Dish saved = dishRepository.save(dish);
+        publishDishUpdate(hotel.getId());
         return DishDto.fromEntity(saved);
     }
 
@@ -132,6 +147,7 @@ public class HotelDishService {
                 .orElseThrow(() -> new ResourceNotFoundException("Dish not found with ID: " + dishId));
         dish.setAvailable(!dish.isAvailable());
         Dish saved = dishRepository.save(dish);
+        publishDishUpdate(hotel.getId());
         return DishDto.fromEntity(saved);
     }
 
@@ -141,6 +157,7 @@ public class HotelDishService {
         Dish dish = dishRepository.findByIdAndHotelId(dishId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Dish not found with ID: " + dishId));
         dishRepository.delete(dish);
+        publishDishUpdate(hotel.getId());
     }
 
     private Hotel resolveHotel(String slug) {
