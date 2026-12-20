@@ -22,7 +22,6 @@ import {
   MessageSquareWarning,
   ShieldCheck,
   Siren,
-  User,
   Users,
   Sparkles, UtensilsCrossed,
   X,
@@ -360,12 +359,6 @@ export function ExecutiveConsole() {
       shortLabel: 'Audit Trail',
       icon: History,
     },
-    {
-      id: 'settings',
-      label: 'Settings & Administration',
-      shortLabel: 'Settings',
-      icon: User,
-    },
   ];
 
   useEffect(() => {
@@ -488,11 +481,11 @@ export function ExecutiveConsole() {
   const activeItem = navItems.find((item) => item.id === activeTab);
 
   return (
-    <div className="w-full pb-16 overflow-x-clip">
+    <div className="w-full pb-16 lg:pb-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
       {/* ============================================================== */}
       {/* MOBILE TOP CONTROLS BAR (< 1024px)                             */}
       {/* ============================================================== */}
-      <div className="lg:hidden mb-4 flex items-center justify-between p-3 sm:p-4 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/90 dark:bg-ink-900/90 shadow-md backdrop-blur-md">
+      <div className="sticky top-[4.5rem] z-30 lg:hidden mb-4 flex items-center justify-between p-3 sm:p-4 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/95 dark:bg-ink-900/95 shadow-md backdrop-blur-md">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -670,15 +663,15 @@ export function ExecutiveConsole() {
       )}
 
       {/* ============================================================== */}
-      {/* MAIN DESKTOP CONSOLE LAYOUT: Sticky Sidebar + Main Content     */}
+      {/* MAIN DESKTOP CONSOLE LAYOUT: Fixed-Viewport Sticky Sidebar + Scrollable Content */}
       {/* ============================================================== */}
-      <div className="flex flex-col items-start gap-6 lg:flex-row">
+      <div className="flex flex-col items-start gap-6 lg:flex-row lg:items-stretch lg:flex-1 lg:min-h-0">
         {/* DESKTOP STICKY SIDEBAR */}
         <aside
           aria-label="Executive Menu"
           className={cn(
-            "hidden lg:flex flex-col shrink-0 sticky top-[4.75rem] self-start max-h-[calc(100vh-5.75rem)] rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-ink-900/90 shadow-2xl backdrop-blur-xl p-3 z-30 transition-all duration-300",
-            sidebarCollapsed ? "w-20" : "w-68"
+            "hidden lg:flex flex-col shrink-0 sticky top-20 self-start max-h-[calc(100vh-6rem)] lg:static lg:h-full lg:max-h-full rounded-3xl border border-slate-200/90 dark:border-white/10 bg-white/80 dark:bg-ink-900/90 shadow-2xl backdrop-blur-xl p-3 z-30 transition-all duration-300",
+            sidebarCollapsed ? "w-20" : "w-[17rem]"
           )}
         >
           {/* Sidebar Top: Collapse Control & Notifications */}
@@ -754,7 +747,7 @@ export function ExecutiveConsole() {
         </aside>
 
         {/* DYNAMIC EXECUTIVE TAB CONTENT AREA */}
-        <main className="min-w-0 w-full flex-1">
+        <main className="min-w-0 w-full flex-1 overflow-x-clip lg:h-full lg:overflow-y-auto lg:pr-1">
           {/* 1. EXECUTIVE DASHBOARD */}
           {activeTab === 'overview' && (
             <ExecutiveOverviewTab

@@ -28,12 +28,15 @@ import { useAuth } from '@/lib/authContext';
 import { ApiError } from '@/lib/authApi';
 import { useDemo } from '@/lib/store';
 import {
+  addSpaCategory,
   createSpaService,
+  deleteSpaCategory,
   deleteSpaService,
   fetchManagerSpaCatalog,
   resolveEffectiveSpaRates,
   toggleSpaServiceAvailability,
   updateSpaService,
+  type SpaCatalogResponse,
   type SpaPricingMode,
   type SpaRoomTypePriceRecord,
   type SpaServiceRecord,
@@ -54,6 +57,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
   const hotelLabel = user?.hotelName || currentHotelName || hotelSlug;
 
   const [services, setServices] = useState<SpaServiceRecord[]>([]);
+  const [categories, setCategories] = useState<string[]>(PRESET_CATEGORIES);
   const [availableRoomTypes, setAvailableRoomTypes] = useState<string[]>([
     'Standard',
     'Deluxe',
@@ -73,6 +77,13 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [modeFilter, setModeFilter] = useState<'all' | SpaPricingMode>('all');
   const [previewRoomType, setPreviewRoomType] = useState<string>('');
+
+  // Category Editor Modal State
+  const [categoryModalOpen, setCategoryModalOpen] = useGmPopup('spaCategoryModal', false, saving);
+  const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [pendingDeleteCategory, setPendingDeleteCategory] = useState<string | null>(null);
+  const [reassignCategoryTarget, setReassignCategoryTarget] = useState<string>('');
 
   // Modal Form State
   const [modalOpen, setModalOpen] = useGmPopup('modalOpen', false, saving);
@@ -99,6 +110,32 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     }, 4000);
   }, []);
 
+  const applyCatalogSnapshot = useCallback((res: SpaCatalogResponse) => {
+    const nextServices = res.services ?? [];
+    setServices(nextServices);
+
+    const nextCategories = Array.isArray(res.categories)
+      ? res.categories.filter((c) => Boolean(c && c.trim()))
+      : Array.from(
+          new Set([
+            ...PRESET_CATEGORIES,
+            ...nextServices.map((s) => s.category?.trim()).filter(Boolean) as string[],
+          ]),
+        );
+    setCategories(nextCategories);
+    setCategoryFilter((prev) =>
+      prev === 'all' || nextCategories.some((c) => c === prev) ? prev : 'all',
+    );
+    setFormCategory((prev) =>
+      nextCategories.includes(prev) ? prev : nextCategories[0] || '',
+    );
+
+    if (Array.isArray(res.availableRoomTypes) && res.availableRoomTypes.length > 0) {
+      setAvailableRoomTypes(res.availableRoomTypes);
+    }
+    setCatalogVersion(res.catalogVersion ?? 1);
+  }, []);
+
   const loadCatalog = useCallback(
     async (silent = false) => {
       if (!hotelSlug) return;
@@ -108,11 +145,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
       try {
         const res = await fetchManagerSpaCatalog(hotelSlug);
-        setServices(res.services ?? []);
-        if (Array.isArray(res.availableRoomTypes) && res.availableRoomTypes.length > 0) {
-          setAvailableRoomTypes(res.availableRoomTypes);
-        }
-        setCatalogVersion(res.catalogVersion ?? 1);
+        applyCatalogSnapshot(res);
       } catch (err) {
         const msg =
           err instanceof ApiError
@@ -124,7 +157,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
         setRefreshing(false);
       }
     },
-    [hotelSlug],
+    [hotelSlug, applyCatalogSnapshot],
   );
 
   useEffect(() => {
@@ -137,12 +170,13 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     });
   }, [hotelSlug, loadCatalog]);
 
-  const categories = useMemo(() => {
-    const set = new Set<string>(PRESET_CATEGORIES);
+  const categoryServiceCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     services.forEach((s) => {
-      if (s.category?.trim()) set.add(s.category.trim());
+      const key = (s.category || '').trim().toLowerCase();
+      if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
     });
-    return Array.from(set);
+    return counts;
   }, [services]);
 
   const filteredServices = useMemo(() => {
@@ -216,11 +250,79 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     return rows;
   }
 
+  function handleOpenCategoryModal() {
+    if (isReadOnly) return;
+    setNewCategoryInput('');
+    setCategoryError(null);
+    setPendingDeleteCategory(null);
+    setReassignCategoryTarget('');
+    setCategoryModalOpen(true);
+  }
+
+  async function handleAddCategory(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (isReadOnly || saving) return;
+    const clean = newCategoryInput.trim().replace(/\s+/g, ' ');
+    if (!clean) {
+      setCategoryError('Enter a category name.');
+      return;
+    }
+    if (categories.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+      setCategoryError(`Category "${clean}" already exists.`);
+      return;
+    }
+    setSaving(true);
+    setCategoryError(null);
+    try {
+      const updated = await addSpaCategory(hotelSlug, clean);
+      applyCatalogSnapshot(updated);
+      setNewCategoryInput('');
+      showToast(`Added category "${clean}". Synced to Add Spa Service & Guest Portal.`);
+    } catch (err) {
+      setCategoryError(err instanceof ApiError ? err.message : 'Unable to add category.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function executeDeleteCategory(
+    categoryName: string,
+    options?: { reassignTo?: string; deleteServices?: boolean },
+  ) {
+    if (isReadOnly || saving) return;
+    setSaving(true);
+    setCategoryError(null);
+    try {
+      const updated = await deleteSpaCategory(hotelSlug, categoryName, options);
+      applyCatalogSnapshot(updated);
+      setPendingDeleteCategory(null);
+      setReassignCategoryTarget('');
+      showToast(`Removed category "${categoryName}". Guest Portal & Add Spa Service updated.`);
+    } catch (err) {
+      setCategoryError(err instanceof ApiError ? err.message : 'Unable to remove category.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleRequestDeleteCategory(categoryName: string) {
+    if (isReadOnly || saving) return;
+    const count = categoryServiceCounts.get(categoryName.trim().toLowerCase()) ?? 0;
+    if (count === 0) {
+      void executeDeleteCategory(categoryName);
+      return;
+    }
+    const remaining = categories.filter((c) => c.toLowerCase() !== categoryName.trim().toLowerCase());
+    setCategoryError(null);
+    setPendingDeleteCategory(categoryName);
+    setReassignCategoryTarget(remaining[0] || '');
+  }
+
   function handleOpenCreate() {
     if (isReadOnly) return;
     setEditingService(null);
     setFormName('');
-    setFormCategory(categories[0] || PRESET_CATEGORIES[0]);
+    setFormCategory(categories[0] || '');
     setFormDurationMins(60);
     setFormDesc('');
     setFormImage(DEFAULT_SPA_IMAGE);
@@ -421,10 +523,20 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
       if (editingService) {
         const updated = await updateSpaService(hotelSlug, editingService.id, payload);
         setServices((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        setCategories((prev) =>
+          prev.some((c) => c.toLowerCase() === updated.category.trim().toLowerCase())
+            ? prev
+            : [...prev, updated.category.trim()],
+        );
         showToast(`Saved "${updated.name}" (${updated.pricingMode === 'UNIFORM' ? 'Case 1: Uniform' : 'Case 2: Room-Type'}). Guest Portal updated.`);
       } else {
         const created = await createSpaService(hotelSlug, payload);
         setServices((prev) => [...prev, created]);
+        setCategories((prev) =>
+          prev.some((c) => c.toLowerCase() === created.category.trim().toLowerCase())
+            ? prev
+            : [...prev, created.category.trim()],
+        );
         showToast(`Added "${created.name}" to Spa catalog. Guest Portal updated.`);
       }
       setCatalogVersion((v) => v + 1);
@@ -442,151 +554,168 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
   }
 
   return (
-    <div className="space-y-6 pb-10">
-      {/* Header Banner */}
-      <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/70 p-5 sm:p-6 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="grid h-10 w-10 place-items-center rounded-2xl bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-400/30">
-                <Flower2 className="h-5 w-5" />
-              </span>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
-                    Spa Services &amp; Pricing Control
-                  </h2>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-400/15 text-amber-700 dark:text-amber-300 border border-amber-400/30">
-                    {hotelLabel}
-                  </span>
+    <div className="space-y-4 pb-10">
+      {/* Top Controls: 1st Navbar (Header + KPIs) & 2nd Navbar (Search + Category Editor + Filters) */}
+      <div className="space-y-4">
+        {/* Header Banner (1st Navbar) */}
+        <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-ink-900/90 p-4 sm:p-5 shadow-sm backdrop-blur-md">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="grid h-9 w-9 place-items-center rounded-2xl bg-purple-500/15 text-purple-600 dark:text-purple-300 border border-purple-400/30">
+                  <Flower2 className="h-4.5 w-4.5" />
+                </span>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                      Spa Services &amp; Pricing Control
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-400/15 text-amber-700 dark:text-amber-300 border border-amber-400/30">
+                      {hotelLabel}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-mist-400">
+                    Switch seamlessly between Uniform Pricing (Case 1) and Room-Type-Specific Pricing (Case 2). Changes reflect live in the Guest Portal.
+                  </p>
                 </div>
-                <p className="text-xs text-slate-500 dark:text-mist-400">
-                  Switch seamlessly between Uniform Pricing (Case 1) and Room-Type-Specific Pricing (Case 2). Changes reflect live in the Guest Portal.
-                </p>
               </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => void loadCatalog(true)}
+                disabled={refreshing}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+                <span>Sync (v{catalogVersion})</span>
+              </button>
+
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add Spa Service</span>
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => void loadCatalog(true)}
-              disabled={refreshing}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-              <span>Sync (v{catalogVersion})</span>
+          {/* Summary KPI Strip */}
+          <div className="mt-3.5 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-mist-400">Total Spa Services</p>
+              <p className="mt-0.5 text-lg font-black text-slate-900 dark:text-white">{stats.total}</p>
+            </div>
+            <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-500/[0.06] px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Live in Guest Portal</p>
+              <p className="mt-0.5 text-lg font-black text-emerald-700 dark:text-emerald-300">{stats.active}</p>
+            </div>
+            <div className="rounded-2xl border border-sky-200 dark:border-sky-500/20 bg-sky-50/60 dark:bg-sky-500/[0.06] px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Case 1 · Uniform</p>
+              <p className="mt-0.5 text-lg font-black text-sky-700 dark:text-sky-300">{stats.uniformCount}</p>
+            </div>
+            <div className="rounded-2xl border border-purple-200 dark:border-purple-500/25 bg-purple-50/60 dark:bg-purple-500/[0.08] px-3 py-2">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Case 2 · Room-Type</p>
+              <p className="mt-0.5 text-lg font-black text-purple-700 dark:text-purple-300">{stats.roomSpecificCount}</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Feedback Toast / Error */}
+        {toast && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-50 dark:bg-emerald-500/15 px-4 py-2.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+            <span className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              {toast}
+            </span>
+            <button type="button" onClick={() => setToast(null)} className="cursor-pointer opacity-70 hover:opacity-100">
+              <X className="h-4 w-4" />
             </button>
+          </div>
+        )}
 
-            {!isReadOnly && (
-              <button
-                type="button"
-                onClick={handleOpenCreate}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition cursor-pointer"
+        {error && (
+          <div className="flex items-center gap-2 rounded-2xl border border-rose-400/40 bg-rose-50 dark:bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-800 dark:text-rose-200">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Search, Filters & Room-Type Rate Preview (2nd Navbar) */}
+        <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-ink-900/90 p-3 flex flex-col lg:flex-row lg:items-center gap-2.5 shadow-sm backdrop-blur-md">
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search spa treatments, descriptions, categories..."
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                aria-label="Filter by Spa category"
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-mist-200 focus:outline-none"
               >
-                <Plus className="h-4 w-4" />
-                <span>Add Spa Service</span>
-              </button>
-            )}
-          </div>
-        </div>
+                <option value="all">All Categories ({services.length})</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
 
-        {/* Summary KPI Strip */}
-        <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-mist-400">Total Spa Services</p>
-            <p className="mt-1 text-xl font-black text-slate-900 dark:text-white">{stats.total}</p>
-          </div>
-          <div className="rounded-2xl border border-emerald-200 dark:border-emerald-500/20 bg-emerald-50/60 dark:bg-emerald-500/[0.06] p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">Live in Guest Portal</p>
-            <p className="mt-1 text-xl font-black text-emerald-700 dark:text-emerald-300">{stats.active}</p>
-          </div>
-          <div className="rounded-2xl border border-sky-200 dark:border-sky-500/20 bg-sky-50/60 dark:bg-sky-500/[0.06] p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">Case 1 · Uniform</p>
-            <p className="mt-1 text-xl font-black text-sky-700 dark:text-sky-300">{stats.uniformCount}</p>
-          </div>
-          <div className="rounded-2xl border border-purple-200 dark:border-purple-500/25 bg-purple-50/60 dark:bg-purple-500/[0.08] p-3">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">Case 2 · Room-Type</p>
-            <p className="mt-1 text-xl font-black text-purple-700 dark:text-purple-300">{stats.roomSpecificCount}</p>
-          </div>
-        </div>
-      </div>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  onClick={handleOpenCategoryModal}
+                  title="Edit Spa Categories"
+                  aria-label="Edit Spa Categories"
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 p-2 text-slate-600 dark:text-mist-300 hover:border-purple-400 hover:text-purple-600 dark:hover:text-purple-300 transition cursor-pointer"
+                >
+                  <Edit2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
 
-      {/* Feedback Toast / Error */}
-      {toast && (
-        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-400/40 bg-emerald-50 dark:bg-emerald-500/15 px-4 py-3 text-xs font-semibold text-emerald-800 dark:text-emerald-200">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {toast}
-          </span>
-          <button type="button" onClick={() => setToast(null)} className="cursor-pointer opacity-70 hover:opacity-100">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {error && (
-        <div className="flex items-center gap-2 rounded-2xl border border-rose-400/40 bg-rose-50 dark:bg-rose-500/15 px-4 py-3 text-xs font-semibold text-rose-800 dark:text-rose-200">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Search, Filters & Room-Type Rate Preview */}
-      <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/60 p-3.5 flex flex-col lg:flex-row lg:items-center gap-3">
-        <div className="relative flex-1 min-w-0">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search spa treatments, descriptions, categories..."
-            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Filter by Spa category"
-            className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-mist-200 focus:outline-none"
-          >
-            <option value="all">All Categories ({services.length})</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={modeFilter}
-            onChange={(e) => setModeFilter(e.target.value as 'all' | SpaPricingMode)}
-            aria-label="Filter by pricing mode"
-            className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-mist-200 focus:outline-none"
-          >
-            <option value="all">All Pricing Modes</option>
-            <option value="UNIFORM">Case 1: Uniform Pricing</option>
-            <option value="ROOM_TYPE_SPECIFIC">Case 2: Room-Type Pricing</option>
-          </select>
-
-          <div className="flex items-center gap-1.5 rounded-xl border border-purple-300/60 dark:border-purple-400/30 bg-purple-50/70 dark:bg-purple-500/10 px-2.5 py-1.5">
-            <BedDouble className="h-3.5 w-3.5 text-purple-600 dark:text-purple-300 shrink-0" />
-            <span className="text-[11px] font-semibold text-purple-800 dark:text-purple-200 whitespace-nowrap">Preview Room:</span>
             <select
-              value={previewRoomType}
-              onChange={(e) => setPreviewRoomType(e.target.value)}
-              aria-label="Preview Guest Portal price for room type"
-              className="bg-transparent text-xs font-bold text-purple-900 dark:text-white focus:outline-none cursor-pointer"
+              value={modeFilter}
+              onChange={(e) => setModeFilter(e.target.value as 'all' | SpaPricingMode)}
+              aria-label="Filter by pricing mode"
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-mist-200 focus:outline-none"
             >
-              <option value="" className="bg-white dark:bg-ink-950">Default (Uniform)</option>
-              {availableRoomTypes.map((rt) => (
-                <option key={rt} value={rt} className="bg-white dark:bg-ink-950">
-                  {rt}
-                </option>
-              ))}
+              <option value="all">All Pricing Modes</option>
+              <option value="UNIFORM">Case 1: Uniform Pricing</option>
+              <option value="ROOM_TYPE_SPECIFIC">Case 2: Room-Type Pricing</option>
             </select>
+
+            <div className="flex items-center gap-1.5 rounded-xl border border-purple-300/60 dark:border-purple-400/30 bg-purple-50/70 dark:bg-purple-500/10 px-2.5 py-1.5">
+              <BedDouble className="h-3.5 w-3.5 text-purple-600 dark:text-purple-300 shrink-0" />
+              <span className="text-[11px] font-semibold text-purple-800 dark:text-purple-200 whitespace-nowrap">Preview Room:</span>
+              <select
+                value={previewRoomType}
+                onChange={(e) => setPreviewRoomType(e.target.value)}
+                aria-label="Preview Guest Portal price for room type"
+                className="bg-transparent text-xs font-bold text-purple-900 dark:text-white focus:outline-none cursor-pointer"
+              >
+                <option value="" className="bg-white dark:bg-ink-950">Default (Uniform)</option>
+                {availableRoomTypes.map((rt) => (
+                  <option key={rt} value={rt} className="bg-white dark:bg-ink-950">
+                    {rt}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -801,6 +930,160 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
       {deleting && <ConfirmRemoval name={deleting.name} onClose={() => setDeleting(null)}
         onConfirm={() => void handleDeleteService(deleting)} />}
+
+      {/* Edit Spa Categories Modal */}
+      {categoryModalOpen && (
+        <div
+          onClick={dismissOutside(() => !saving && setCategoryModalOpen(false))}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+        >
+          <div className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-900 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Tag className="h-4 w-4 text-purple-500" />
+                  <span>Edit Spa Categories</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-mist-400 mt-0.5">
+                  Add or remove categories. Updates reflect in Add Spa Service &amp; Guest Portal.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setCategoryModalOpen(false)}
+                className="p-1.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-mist-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {categoryError && (
+              <div className="flex items-center gap-2 rounded-xl border border-rose-400/40 bg-rose-50 dark:bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{categoryError}</span>
+              </div>
+            )}
+
+            {/* Add New Category with Plus (+) Button */}
+            <form onSubmit={(e) => void handleAddCategory(e)} className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newCategoryInput}
+                onChange={(e) => setNewCategoryInput(e.target.value)}
+                placeholder="Add new category..."
+                maxLength={80}
+                className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
+              />
+              <button
+                type="submit"
+                disabled={saving || !newCategoryInput.trim()}
+                title="Add Category"
+                aria-label="Add Category"
+                className="inline-flex items-center justify-center rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 p-2 text-white shadow-sm transition cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </form>
+
+            {/* Category List with Delete Button beside each Category */}
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+              {categories.length === 0 ? (
+                <p className="text-center text-xs text-slate-400 dark:text-mist-400 py-6">
+                  No categories yet. Add one above using the + button.
+                </p>
+              ) : (
+                categories.map((cat) => {
+                  const count = categoryServiceCounts.get(cat.trim().toLowerCase()) ?? 0;
+                  const isPendingConfirm = pendingDeleteCategory === cat;
+                  const otherCategories = categories.filter(
+                    (c) => c.toLowerCase() !== cat.trim().toLowerCase(),
+                  );
+
+                  return (
+                    <div
+                      key={cat}
+                      className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold text-slate-800 dark:text-white truncate">
+                            {cat}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-mist-300 shrink-0">
+                            {count} {count === 1 ? 'service' : 'services'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => handleRequestDeleteCategory(cat)}
+                          title={`Delete "${cat}"`}
+                          aria-label={`Delete category ${cat}`}
+                          className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-500/25 bg-rose-50 dark:bg-rose-500/10 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {isPendingConfirm && (
+                        <div className="rounded-xl border border-amber-300/60 dark:border-amber-400/30 bg-amber-50/80 dark:bg-amber-500/10 p-2.5 space-y-2 text-[11px]">
+                          <p className="font-semibold text-amber-900 dark:text-amber-200">
+                            &quot;{cat}&quot; has {count} {count === 1 ? 'service' : 'services'}. What should happen to them?
+                          </p>
+                          {otherCategories.length > 0 && (
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={reassignCategoryTarget}
+                                onChange={(e) => setReassignCategoryTarget(e.target.value)}
+                                className="flex-1 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-900 px-2 py-1 text-[11px] font-semibold text-slate-800 dark:text-white"
+                              >
+                                {otherCategories.map((target) => (
+                                  <option key={target} value={target}>
+                                    Move to: {target}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={saving || !reassignCategoryTarget}
+                                onClick={() =>
+                                  void executeDeleteCategory(cat, { reassignTo: reassignCategoryTarget })
+                                }
+                                className="rounded-lg bg-purple-600 hover:bg-purple-500 text-white px-2.5 py-1 font-bold cursor-pointer"
+                              >
+                                Move &amp; Delete
+                              </button>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setPendingDeleteCategory(null)}
+                              className="rounded-lg border border-slate-200 dark:border-white/15 px-2.5 py-1 font-semibold text-slate-600 dark:text-mist-300 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void executeDeleteCategory(cat, { deleteServices: true })}
+                              className="rounded-lg bg-rose-600 hover:bg-rose-500 text-white px-2.5 py-1 font-bold cursor-pointer"
+                            >
+                              Delete Category &amp; Services
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create / Configure Pricing Modal */}
       {modalOpen && (

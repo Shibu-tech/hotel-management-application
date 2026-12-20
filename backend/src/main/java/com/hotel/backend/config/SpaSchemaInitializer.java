@@ -63,10 +63,12 @@ public class SpaSchemaInitializer implements BeanFactoryPostProcessor {
                             hotel_id BIGINT NOT NULL UNIQUE,
                             catalog_seeded BOOLEAN NOT NULL DEFAULT FALSE,
                             catalog_version BIGINT NOT NULL DEFAULT 1,
+                            categories_json TEXT,
                             updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                             CONSTRAINT fk_hotel_spa_configs_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
                         )
                         """);
+                    st.execute("ALTER TABLE hotel_spa_configs ADD COLUMN IF NOT EXISTS categories_json TEXT");
                     st.execute("""
                         CREATE TABLE IF NOT EXISTS spa_services (
                             id BIGSERIAL PRIMARY KEY,

@@ -1,5 +1,7 @@
 package com.hotel.backend.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.dto.SpaRoomTypePriceDto;
 import com.hotel.backend.dto.SpaServiceDto;
@@ -32,13 +34,19 @@ import java.util.stream.Collectors;
 @Service
 public class HotelSpaService {
 
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
+    private static final List<String> DEFAULT_CATEGORIES = List.of(
+            "Essential Spa",
+            "Exotic & Luxury Experiences",
+            "Wellness");
+
     private static final List<String> DEFAULT_ROOM_TYPES = List.of(
             "Standard",
             "Deluxe",
             "Suite",
             "Executive Suite",
-            "Presidential Suite"
-    );
+            "Presidential Suite");
 
     private static final List<String> TIER_KEYWORDS = List.of(
             "presidential",
@@ -48,8 +56,7 @@ public class HotelSpaService {
             "deluxe",
             "standard",
             "accessible",
-            "villa"
-    );
+            "villa");
 
     private record SeedTreatment(
             String sourceKey,
@@ -61,65 +68,81 @@ public class HotelSpaService {
             int couplePrice,
             boolean supportsCouple,
             String desc,
-            String image
-    ) {}
+            String image) {
+    }
 
     private static final List<SeedTreatment> BASELINE_TREATMENTS = List.of(
-            new SeedTreatment("spa-es-1", "Classic Swedish Relaxation Massage", "Essential Spa", "60 min", 60, 2800, 5200, true,
+            new SeedTreatment("spa-es-1", "Classic Swedish Relaxation Massage", "Essential Spa", "60 min", 60, 2800,
+                    5200, true,
                     "Gentle rhythmic gliding strokes with organic cold-pressed jojoba oil to ease daily fatigue and boost circulation.",
                     "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-2", "Aromatherapy Harmonizing Massage", "Essential Spa", "60 min", 60, 3200, 5800, true,
+            new SeedTreatment("spa-es-2", "Aromatherapy Harmonizing Massage", "Essential Spa", "60 min", 60, 3200, 5800,
+                    true,
                     "Custom-blended pure botanical essential oils (French Lavender, Sweet Orange & Bergamot) restoring inner equilibrium.",
                     "https://images.unsplash.com/photo-1600334129128-685c5582fd35?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-3", "Deep Tissue Muscle Recovery", "Essential Spa", "60 min", 60, 3400, 6200, true,
+            new SeedTreatment("spa-es-3", "Deep Tissue Muscle Recovery", "Essential Spa", "60 min", 60, 3400, 6200,
+                    true,
                     "Firm, targeted neuromuscular acupressure and warm compresses targeting deep knots and postural tension.",
                     "https://images.unsplash.com/photo-1519823551278-64ac92734fb1?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-4", "Head, Neck & Shoulder De-Stressor", "Essential Spa", "45 min", 45, 1800, 3400, true,
+            new SeedTreatment("spa-es-4", "Head, Neck & Shoulder De-Stressor", "Essential Spa", "45 min", 45, 1800,
+                    3400, true,
                     "Focused acupressure on scalp, neck vertebrae and shoulder blades with cooling peppermint balm.",
                     "https://images.unsplash.com/photo-1515377905703-c4788e51af15?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-5", "Revitalizing Foot Reflexology", "Essential Spa", "45 min", 45, 1600, 3000, true,
+            new SeedTreatment("spa-es-5", "Revitalizing Foot Reflexology", "Essential Spa", "45 min", 45, 1600, 3000,
+                    true,
                     "Therapeutic foot soak with Epsom salts followed by zone acupressure to stimulate vital organ meridians.",
                     "https://images.unsplash.com/photo-1519824145371-296894a0dc91?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-6", "Himalayan Pink Rock Salt Body Scrub", "Essential Spa", "45 min", 45, 2200, 4000, true,
+            new SeedTreatment("spa-es-6", "Himalayan Pink Rock Salt Body Scrub", "Essential Spa", "45 min", 45, 2200,
+                    4000, true,
                     "Exfoliating mineral crystal scrub infused with sweet almond oil and rosemary, revealing soft, radiant skin.",
                     "https://images.unsplash.com/photo-1507652313519-d4e9174996dd?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-7", "Hydra-Marine Radiance Facial", "Essential Spa", "60 min", 60, 2900, 5400, true,
+            new SeedTreatment("spa-es-7", "Hydra-Marine Radiance Facial", "Essential Spa", "60 min", 60, 2900, 5400,
+                    true,
                     "Botanical deep cleanse, hyaluronic ultrasound infusion, and marine collagen mask restoring moisture balance.",
                     "https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-es-8", "Thermal Steam, Cedar Sauna & Jacuzzi", "Essential Spa", "45 min", 45, 950, 1700, true,
+            new SeedTreatment("spa-es-8", "Thermal Steam, Cedar Sauna & Jacuzzi", "Essential Spa", "45 min", 45, 950,
+                    1700, true,
                     "Eucalyptus steam room, Finnish dry cedar sauna, and hydrotherapy thermal jacuzzi session.",
                     "https://images.unsplash.com/photo-1584132967334-10e028bd69f7?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-ex-1", "Volcanic Basalt Hot Stone Therapy", "Exotic & Luxury Experiences", "90 min", 90, 4200, 7800, true,
+            new SeedTreatment("spa-ex-1", "Volcanic Basalt Hot Stone Therapy", "Exotic & Luxury Experiences", "90 min",
+                    90, 4200, 7800, true,
                     "Heated river stones placed along chakra energy centers combined with warm herbal oil body massage.",
                     "https://images.unsplash.com/photo-1540555700478-4be289fbecef?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-ex-2", "Authentic Balinese Floral Ritual", "Exotic & Luxury Experiences", "75 min", 75, 3600, 6800, true,
+            new SeedTreatment("spa-ex-2", "Authentic Balinese Floral Ritual", "Exotic & Luxury Experiences", "75 min",
+                    75, 3600, 6800, true,
                     "Indonesian skin rolling, gentle palm pressure, and aromatic frangipani balm promoting serenity.",
                     "https://images.unsplash.com/photo-1596178065887-1198b6148b2b?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-ex-3", "Traditional Royal Thai Herbal Massage", "Exotic & Luxury Experiences", "90 min", 90, 3800, 7200, true,
+            new SeedTreatment("spa-ex-3", "Traditional Royal Thai Herbal Massage", "Exotic & Luxury Experiences",
+                    "90 min", 90, 3800, 7200, true,
                     "Passive yoga stretches, rhythmic Sen energy line pressure, and warm herbal compress poultices (loose attire provided).",
                     "https://images.unsplash.com/photo-1512290900672-1f5be6e25586?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-ex-4", "Ayurvedic Abhyanga & Shirodhara", "Exotic & Luxury Experiences", "90 min", 90, 4800, 8900, true,
+            new SeedTreatment("spa-ex-4", "Ayurvedic Abhyanga & Shirodhara", "Exotic & Luxury Experiences", "90 min",
+                    90, 4800, 8900, true,
                     "Two-hand warm dosha oil massage followed by continuous rhythmic stream of medicinal herb oil on the third eye.",
                     "https://images.unsplash.com/photo-1616394584738-fc6e612e71b9?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-ex-5", "24K Pure Gold Cellular Facial", "Exotic & Luxury Experiences", "75 min", 75, 5500, 9900, true,
+            new SeedTreatment("spa-ex-5", "24K Pure Gold Cellular Facial", "Exotic & Luxury Experiences", "75 min", 75,
+                    5500, 9900, true,
                     "Prestige anti-aging therapy with 24-karat gold leaf sheets, micro-current lifting, and caviar collagen serum.",
                     "https://images.unsplash.com/photo-1512290903048-791e8f81711d?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-ex-6", "The Grand Azure Couples Romance Journey", "Exotic & Luxury Experiences", "120 min", 120, 8500, 8500, true,
+            new SeedTreatment("spa-ex-6", "The Grand Azure Couples Romance Journey", "Exotic & Luxury Experiences",
+                    "120 min", 120, 8500, 8500, true,
                     "Private VIP Spa Pavilion, dual side-by-side aromatherapy massage, rose petal milk bath, and vintage champagne flutes.",
                     "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=600&q=80"),
             new SeedTreatment("spa-wl-1", "Morning Beachfront Hatha Yoga", "Wellness", "60 min", 60, 1200, 2200, true,
                     "Gentle sunrise asanas, pranayama breathing, and restorative stretches conducted in our sea-facing open pavilion.",
                     "https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-wl-2", "Sound Bath & Mindfulness Meditation", "Wellness", "45 min", 45, 1400, 2600, true,
+            new SeedTreatment("spa-wl-2", "Sound Bath & Mindfulness Meditation", "Wellness", "45 min", 45, 1400, 2600,
+                    true,
                     "Acoustic healing session with Tibetan singing bowls and guided visualization to dissolve mental fatigue.",
                     "https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-wl-3", "Pranayama Breathwork & Stress Detox", "Wellness", "45 min", 45, 1100, 2000, true,
+            new SeedTreatment("spa-wl-3", "Pranayama Breathwork & Stress Detox", "Wellness", "45 min", 45, 1100, 2000,
+                    true,
                     "Ancient yogic breath control techniques promoting lung capacity and parasympathetic calming.",
                     "https://images.unsplash.com/photo-1518611012118-696072aa579a?auto=format&fit=crop&w=600&q=80"),
-            new SeedTreatment("spa-wl-4", "Personal Holistic Wellness Consultation", "Wellness", "60 min", 60, 2500, 4500, true,
+            new SeedTreatment("spa-wl-4", "Personal Holistic Wellness Consultation", "Wellness", "60 min", 60, 2500,
+                    4500, true,
                     "One-on-one session with our master wellness director: posture check, Ayurvedic body typing, and custom routine.",
-                    "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=600&q=80")
-    );
+                    "https://images.unsplash.com/photo-1576091160399-112ba8d25d1d?auto=format&fit=crop&w=600&q=80"));
 
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
@@ -160,6 +183,12 @@ public class HotelSpaService {
         Hotel hotel = resolveHotel(slug);
         HotelSpaConfig config = ensureCatalogInitialized(hotel);
         List<SpaService> entities = spaServiceRepository.findByHotelIdOrderByCategoryAscIdAsc(hotel.getId());
+        return buildManagerCatalogResponse(hotel, config, entities);
+    }
+
+    private SpaCatalogResponse buildManagerCatalogResponse(
+            Hotel hotel, HotelSpaConfig config, List<SpaService> entities) {
+        List<String> categories = resolveCategories(config, entities);
         List<String> roomTypes = collectHotelRoomTypes(hotel, entities);
 
         SpaCatalogResponse response = new SpaCatalogResponse();
@@ -167,6 +196,7 @@ public class HotelSpaService {
         response.setHotelSlug(hotel.getSlug());
         response.setHotelName(hotel.getName());
         response.setCatalogVersion(config.getCatalogVersion());
+        response.setCategories(categories);
         response.setAvailableRoomTypes(roomTypes);
         response.setServices(entities.stream().map(s -> toDto(s, null)).collect(Collectors.toList()));
         return response;
@@ -182,7 +212,11 @@ public class HotelSpaService {
     public SpaCatalogResponse getGuestCatalogForHotel(Hotel hotel, String roomNumber, String explicitRoomType) {
         HotelSpaConfig config = ensureCatalogInitialized(hotel);
         String resolvedRoomType = resolveRoomType(hotel, roomNumber, explicitRoomType);
-        List<SpaService> activeEntities = spaServiceRepository.findByHotelIdAndAvailableTrueOrderByCategoryAscIdAsc(hotel.getId());
+        List<SpaService> allEntities = spaServiceRepository.findByHotelIdOrderByCategoryAscIdAsc(hotel.getId());
+        List<String> categories = resolveCategories(config, allEntities);
+        List<SpaService> activeEntities = allEntities.stream()
+                .filter(SpaService::isAvailable)
+                .collect(Collectors.toList());
         List<String> roomTypes = collectHotelRoomTypes(hotel, activeEntities);
 
         SpaCatalogResponse response = new SpaCatalogResponse();
@@ -192,6 +226,7 @@ public class HotelSpaService {
         response.setCatalogVersion(config.getCatalogVersion());
         response.setRoomNumber(roomNumber);
         response.setRoomType(resolvedRoomType);
+        response.setCategories(categories);
         response.setAvailableRoomTypes(roomTypes);
         response.setServices(activeEntities.stream().map(s -> toDto(s, resolvedRoomType)).collect(Collectors.toList()));
         return response;
@@ -200,7 +235,7 @@ public class HotelSpaService {
     @Transactional
     public SpaServiceDto createService(String slug, UpsertSpaServiceRequest req) {
         Hotel hotel = resolveHotel(slug);
-        ensureCatalogInitialized(hotel);
+        HotelSpaConfig config = ensureCatalogInitialized(hotel);
 
         SpaService entity = new SpaService();
         entity.setHotel(hotel);
@@ -208,6 +243,7 @@ public class HotelSpaService {
         applyServiceFields(entity, req, true);
 
         SpaService saved = spaServiceRepository.saveAndFlush(entity);
+        ensureCategoryPresent(config, saved.getCategory());
         hotelSpaConfigRepository.incrementCatalogVersion(hotel.getId());
         publishSpaUpdate(hotel.getId());
         return toDto(saved, null);
@@ -216,16 +252,102 @@ public class HotelSpaService {
     @Transactional
     public SpaServiceDto updateService(String slug, Long serviceId, UpsertSpaServiceRequest req) {
         Hotel hotel = resolveHotel(slug);
-        ensureCatalogInitialized(hotel);
+        HotelSpaConfig config = ensureCatalogInitialized(hotel);
 
         SpaService entity = spaServiceRepository.findByIdAndHotelId(serviceId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Spa service not found for hotel " + slug));
 
         applyServiceFields(entity, req, false);
         SpaService saved = spaServiceRepository.saveAndFlush(entity);
+        ensureCategoryPresent(config, saved.getCategory());
         hotelSpaConfigRepository.incrementCatalogVersion(hotel.getId());
         publishSpaUpdate(hotel.getId());
         return toDto(saved, null);
+    }
+
+    @Transactional
+    public SpaCatalogResponse addCategory(String slug, String rawName) {
+        Hotel hotel = resolveHotel(slug);
+        HotelSpaConfig config = ensureCatalogInitialized(hotel);
+        String clean = normalizeCategoryInput(rawName);
+
+        List<SpaService> entities = spaServiceRepository.findByHotelIdOrderByCategoryAscIdAsc(hotel.getId());
+        List<String> categories = resolveCategories(config, entities);
+
+        boolean duplicate = categories.stream().anyMatch(c -> c.equalsIgnoreCase(clean));
+        if (duplicate) {
+            throw new IllegalArgumentException("Category already exists: " + clean);
+        }
+
+        categories.add(clean);
+        config.setCategoriesJson(serializeCategories(categories));
+        config.bumpVersion();
+        HotelSpaConfig savedConfig = hotelSpaConfigRepository.saveAndFlush(config);
+        return buildManagerCatalogResponse(hotel, savedConfig, entities);
+    }
+
+    @Transactional
+    public SpaCatalogResponse deleteCategory(String slug, String rawName, String reassignTo, boolean deleteServices) {
+        Hotel hotel = resolveHotel(slug);
+        HotelSpaConfig config = ensureCatalogInitialized(hotel);
+        String targetName = rawName != null ? rawName.trim() : "";
+        if (targetName.isEmpty()) {
+            throw new IllegalArgumentException("Category name is required.");
+        }
+
+        List<SpaService> entities = spaServiceRepository.findByHotelIdOrderByCategoryAscIdAsc(hotel.getId());
+        List<String> categories = resolveCategories(config, entities);
+
+        int matchIndex = -1;
+        for (int i = 0; i < categories.size(); i++) {
+            if (categories.get(i).equalsIgnoreCase(targetName)) {
+                matchIndex = i;
+                break;
+            }
+        }
+        if (matchIndex < 0) {
+            throw new ResourceNotFoundException("Spa category not found: " + targetName);
+        }
+
+        String exactDeletedCategory = categories.remove(matchIndex);
+        List<SpaService> matchingServices = entities.stream()
+                .filter(s -> s.getCategory() != null && s.getCategory().trim().equalsIgnoreCase(exactDeletedCategory))
+                .collect(Collectors.toList());
+
+        if (!matchingServices.isEmpty()) {
+            String cleanReassign = reassignTo != null ? reassignTo.trim() : "";
+            if (!cleanReassign.isEmpty()) {
+                if (cleanReassign.equalsIgnoreCase(exactDeletedCategory)) {
+                    throw new IllegalArgumentException(
+                            "Replacement category must be different from the deleted category.");
+                }
+                String canonicalTarget = categories.stream()
+                        .filter(c -> c.equalsIgnoreCase(cleanReassign))
+                        .findFirst()
+                        .orElse(cleanReassign);
+                if (categories.stream().noneMatch(c -> c.equalsIgnoreCase(canonicalTarget))) {
+                    categories.add(canonicalTarget);
+                }
+                for (SpaService svc : matchingServices) {
+                    svc.setCategory(canonicalTarget);
+                }
+                spaServiceRepository.saveAll(matchingServices);
+                spaServiceRepository.flush();
+            } else if (deleteServices) {
+                spaServiceRepository.deleteAll(matchingServices);
+                spaServiceRepository.flush();
+                entities = spaServiceRepository.findByHotelIdOrderByCategoryAscIdAsc(hotel.getId());
+            } else {
+                throw new IllegalArgumentException(
+                        "Category \"" + exactDeletedCategory + "\" has " + matchingServices.size()
+                                + " service(s). Reassign them or confirm removing the services.");
+            }
+        }
+
+        config.setCategoriesJson(serializeCategories(categories));
+        config.bumpVersion();
+        HotelSpaConfig savedConfig = hotelSpaConfigRepository.saveAndFlush(config);
+        return buildManagerCatalogResponse(hotel, savedConfig, entities);
     }
 
     @Transactional
@@ -294,8 +416,10 @@ public class HotelSpaService {
         entity.setSupportsCouple(supportsCouple);
         entity.setAvailable(req.getAvailable() != null ? req.getAvailable() : (isCreate || entity.isAvailable()));
 
-        // Preserve configured custom room prices when switching back to UNIFORM unless explicit list is supplied.
-        // On create in UNIFORM mode, only persist room-type rows if any active custom override was explicitly sent.
+        // Preserve configured custom room prices when switching back to UNIFORM unless
+        // explicit list is supplied.
+        // On create in UNIFORM mode, only persist room-type rows if any active custom
+        // override was explicitly sent.
         if (req.getRoomTypePrices() != null) {
             boolean shouldSync = !isCreate
                     || pricingMode == SpaPricingMode.ROOM_TYPE_SPECIFIC
@@ -325,7 +449,8 @@ public class HotelSpaService {
         for (Map.Entry<String, SpaRoomTypePriceDto> entry : dedupedInput.entrySet()) {
             String norm = entry.getKey();
             SpaRoomTypePriceDto dto = entry.getValue();
-            BigDecimal single = sanitizePrice(dto.getSinglePrice(), "Room type single price (" + dto.getRoomType().trim() + ")");
+            BigDecimal single = sanitizePrice(dto.getSinglePrice(),
+                    "Room type single price (" + dto.getRoomType().trim() + ")");
             BigDecimal couple = dto.getCouplePrice() != null
                     ? sanitizePrice(dto.getCouplePrice(), "Room type couple price (" + dto.getRoomType().trim() + ")")
                     : single.multiply(BigDecimal.valueOf(2));
@@ -373,11 +498,13 @@ public class HotelSpaService {
                 .map(SpaRoomTypePriceDto::fromEntity)
                 .collect(Collectors.toList()));
 
-        if (entity.getPricingMode() == SpaPricingMode.ROOM_TYPE_SPECIFIC && targetRoomType != null && !targetRoomType.isBlank()) {
+        if (entity.getPricingMode() == SpaPricingMode.ROOM_TYPE_SPECIFIC && targetRoomType != null
+                && !targetRoomType.isBlank()) {
             SpaServiceRoomPrice matched = matchRoomPrice(entity.getRoomPrices(), targetRoomType);
             if (matched != null) {
                 dto.setEffectivePrice(matched.getSinglePrice());
-                dto.setEffectiveCouplePrice(entity.isSupportsCouple() ? matched.getCouplePrice() : matched.getSinglePrice());
+                dto.setEffectiveCouplePrice(
+                        entity.isSupportsCouple() ? matched.getCouplePrice() : matched.getSinglePrice());
                 dto.setAppliedRoomType(matched.getRoomType());
                 dto.setHasCustomRoomPrice(true);
                 return dto;
@@ -385,7 +512,8 @@ public class HotelSpaService {
         }
 
         dto.setEffectivePrice(entity.getUniformPrice());
-        dto.setEffectiveCouplePrice(entity.isSupportsCouple() ? entity.getUniformCouplePrice() : entity.getUniformPrice());
+        dto.setEffectiveCouplePrice(
+                entity.isSupportsCouple() ? entity.getUniformCouplePrice() : entity.getUniformPrice());
         dto.setAppliedRoomType(null);
         dto.setHasCustomRoomPrice(false);
         return dto;
@@ -404,7 +532,8 @@ public class HotelSpaService {
             }
         }
 
-        // 2. Tier/category match (e.g. "Executive Suite" matches "Suite" or vice versa, "Deluxe King" matches "Deluxe")
+        // 2. Tier/category match (e.g. "Executive Suite" matches "Suite" or vice versa,
+        // "Deluxe King" matches "Deluxe")
         for (String tier : TIER_KEYWORDS) {
             if (normalizedTarget.contains(tier)) {
                 for (SpaServiceRoomPrice rp : prices) {
@@ -458,10 +587,15 @@ public class HotelSpaService {
     }
 
     private HotelSpaConfig ensureCatalogInitialized(Hotel hotel) {
+        Optional<HotelSpaConfig> currentTxConfig = hotelSpaConfigRepository.findByHotelId(hotel.getId());
+        if (currentTxConfig.isPresent() && currentTxConfig.get().isCatalogSeeded()) {
+            return currentTxConfig.get();
+        }
+
         Object lock = hotelSeedLocks.computeIfAbsent(hotel.getId(), ignored -> new Object());
         synchronized (lock) {
             try {
-                HotelSpaConfig result = requiresNewTx.execute(status -> {
+                requiresNewTx.execute(status -> {
                     Optional<HotelSpaConfig> existingOpt = hotelSpaConfigRepository.findByHotelId(hotel.getId());
                     if (existingOpt.isPresent()) {
                         HotelSpaConfig existing = existingOpt.get();
@@ -479,11 +613,9 @@ public class HotelSpaService {
                         seedBaselineServices(hotel);
                     }
                     HotelSpaConfig created = new HotelSpaConfig(hotel, true, 1L);
+                    created.setCategoriesJson(serializeCategories(DEFAULT_CATEGORIES));
                     return hotelSpaConfigRepository.save(created);
                 });
-                if (result != null) {
-                    return result;
-                }
             } catch (DataIntegrityViolationException ex) {
                 return hotelSpaConfigRepository.findByHotelId(hotel.getId())
                         .orElseThrow(() -> ex);
@@ -523,8 +655,80 @@ public class HotelSpaService {
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with slug: " + slug));
     }
 
+    private String normalizeCategoryInput(String raw) {
+        String clean = raw != null ? raw.trim().replaceAll("\\s+", " ") : "";
+        if (clean.isEmpty()) {
+            throw new IllegalArgumentException("Category name is required.");
+        }
+        if (clean.length() > 80) {
+            throw new IllegalArgumentException("Category name must be 80 characters or fewer.");
+        }
+        return clean;
+    }
+
+    private List<String> resolveCategories(HotelSpaConfig config, List<SpaService> hotelServices) {
+        if (config.getCategoriesJson() == null) {
+            LinkedHashMap<String, String> merged = new LinkedHashMap<>();
+            for (String preset : DEFAULT_CATEGORIES) {
+                merged.putIfAbsent(preset.toLowerCase(Locale.ROOT), preset);
+            }
+            if (hotelServices != null) {
+                for (SpaService svc : hotelServices) {
+                    if (svc.getCategory() != null && !svc.getCategory().isBlank()) {
+                        String clean = svc.getCategory().trim();
+                        merged.putIfAbsent(clean.toLowerCase(Locale.ROOT), clean);
+                    }
+                }
+            }
+            List<String> initial = new ArrayList<>(merged.values());
+            config.setCategoriesJson(serializeCategories(initial));
+            hotelSpaConfigRepository.saveAndFlush(config);
+            return initial;
+        }
+
+        try {
+            List<String> parsed = OBJECT_MAPPER.readValue(config.getCategoriesJson(),
+                    new TypeReference<List<String>>() {
+                    });
+            LinkedHashMap<String, String> deduped = new LinkedHashMap<>();
+            if (parsed != null) {
+                for (String item : parsed) {
+                    if (item != null && !item.trim().isEmpty()) {
+                        String clean = item.trim();
+                        deduped.putIfAbsent(clean.toLowerCase(Locale.ROOT), clean);
+                    }
+                }
+            }
+            return new ArrayList<>(deduped.values());
+        } catch (Exception ex) {
+            return new ArrayList<>(DEFAULT_CATEGORIES);
+        }
+    }
+
+    private void ensureCategoryPresent(HotelSpaConfig config, String category) {
+        if (category == null || category.trim().isEmpty()) {
+            return;
+        }
+        List<String> existing = resolveCategories(config, List.of());
+        String clean = category.trim();
+        if (existing.stream().noneMatch(c -> c.equalsIgnoreCase(clean))) {
+            existing.add(clean);
+            config.setCategoriesJson(serializeCategories(existing));
+            hotelSpaConfigRepository.saveAndFlush(config);
+        }
+    }
+
+    private String serializeCategories(List<String> categories) {
+        try {
+            return OBJECT_MAPPER.writeValueAsString(categories != null ? categories : List.of());
+        } catch (Exception ex) {
+            throw new IllegalStateException("Unable to serialize Spa categories.", ex);
+        }
+    }
+
     public static String normalizeRoomType(String raw) {
-        if (raw == null) return "";
+        if (raw == null)
+            return "";
         return raw.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }
 }

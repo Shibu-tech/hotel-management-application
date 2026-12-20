@@ -26,6 +26,9 @@ public class HotelSpaConfig {
     @Column(name = "catalog_version", nullable = false)
     private long catalogVersion = 1L;
 
+    @Column(name = "categories_json", columnDefinition = "TEXT")
+    private String categoriesJson;
+
     @UpdateTimestamp
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
@@ -49,6 +52,9 @@ public class HotelSpaConfig {
 
     public long getCatalogVersion() { return catalogVersion; }
     public void setCatalogVersion(long catalogVersion) { this.catalogVersion = catalogVersion; }
+
+    public String getCategoriesJson() { return categoriesJson; }
+    public void setCategoriesJson(String categoriesJson) { this.categoriesJson = categoriesJson; }
 
     public void bumpVersion() { this.catalogVersion += 1L; }
 

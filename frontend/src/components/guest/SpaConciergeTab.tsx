@@ -88,6 +88,7 @@ export function SpaConciergeTab({
   const { state, submitGuestRequest, currentHotelSlug } = useDemo();
   const effectiveHotelSlug = hotelSlug || currentHotelSlug || 'grand-adp';
   const [liveSpaCatalog, setLiveSpaCatalog] = useState<LiveSpaTreatment[] | null>(null);
+  const [liveSpaCategories, setLiveSpaCategories] = useState<string[] | null>(null);
   const [resolvedRoomType, setResolvedRoomType] = useState<string | null>(roomType ?? null);
 
   // Top Section Navigation: Spa & Wellness | Concierge | Recreation
@@ -156,6 +157,15 @@ export function SpaConciergeTab({
     if (catalog && Array.isArray(catalog.services)) {
       const mapped = catalog.services.map(mapServerSpaService);
       setLiveSpaCatalog(mapped);
+      if (Array.isArray(catalog.categories)) {
+        const nextCats = catalog.categories.filter((c) => Boolean(c && c.trim()));
+        setLiveSpaCategories(nextCats);
+        setSpaCategory((prev) =>
+          prev === 'all' || nextCats.some((c) => c === prev) ? prev : 'all',
+        );
+      } else {
+        setLiveSpaCategories(null);
+      }
       if (catalog.roomType) {
         setResolvedRoomType(catalog.roomType);
       } else if (roomType) {
@@ -215,12 +225,15 @@ export function SpaConciergeTab({
   }, [liveSpaCatalog]);
 
   const spaCategories = useMemo(() => {
-    const base = ['Essential Spa', 'Exotic & Luxury Experiences', 'Wellness'];
+    const base =
+      liveSpaCatalog !== null && liveSpaCategories !== null
+        ? liveSpaCategories
+        : ['Essential Spa', 'Exotic & Luxury Experiences', 'Wellness'];
     const extras = activeSpaTreatments
       .map((t) => t.category)
       .filter((c) => c && !base.includes(c));
     return ['all', ...base, ...Array.from(new Set(extras))];
-  }, [activeSpaTreatments]);
+  }, [activeSpaTreatments, liveSpaCatalog, liveSpaCategories]);
 
   // Filtered Spa Treatments
   const filteredSpa = useMemo(() => {
@@ -574,70 +587,80 @@ export function SpaConciergeTab({
           </div>
 
           {/* Treatments Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5.5">
-            {filteredSpa.map((treatment) => (
-              <div
-                key={treatment.id}
-                className="guest-card p-3.5 flex flex-col justify-between gap-3 hover:border-purple-400/40 transition-all group"
-              >
-                <div className="space-y-2.5">
-                  {/* Media */}
-                  <div className="relative h-40 w-full rounded-2xl overflow-hidden bg-ink-950 border border-white/10 shadow-md">
-                    <img
-                      src={treatment.image}
-                      alt={treatment.name}
-                      className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      loading="lazy"
-                    />
-                    <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-ink-950/80 backdrop-blur-md border border-white/10 text-[10px] font-bold text-purple-300">
-                      {treatment.category}
-                    </div>
-                    {treatment.hasCustomRoomPrice && treatment.appliedRoomType && (
-                      <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-purple-500/85 backdrop-blur-md border border-purple-300/40 text-[10px] font-bold text-white">
-                        {treatment.appliedRoomType} Rate
+          {filteredSpa.length === 0 ? (
+            <div className="guest-card p-8 text-center space-y-1.5 border border-white/10">
+              <Flower2 className="h-7 w-7 mx-auto text-purple-400/75" />
+              <p className="text-sm font-bold text-white">No Spa treatments in this category yet</p>
+              <p className="text-xs text-mist-400">
+                Try another category or clear your search filter.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5.5">
+              {filteredSpa.map((treatment) => (
+                <div
+                  key={treatment.id}
+                  className="guest-card p-3.5 flex flex-col justify-between gap-3 hover:border-purple-400/40 transition-all group"
+                >
+                  <div className="space-y-2.5">
+                    {/* Media */}
+                    <div className="relative h-40 w-full rounded-2xl overflow-hidden bg-ink-950 border border-white/10 shadow-md">
+                      <img
+                        src={treatment.image}
+                        alt={treatment.name}
+                        className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        loading="lazy"
+                      />
+                      <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-ink-950/80 backdrop-blur-md border border-white/10 text-[10px] font-bold text-purple-300">
+                        {treatment.category}
                       </div>
-                    )}
-                    <div className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-ink-950/90 text-amber-300 font-mono font-bold text-xs border border-white/10">
-                      ₹{treatment.price}
+                      {treatment.hasCustomRoomPrice && treatment.appliedRoomType && (
+                        <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-purple-500/85 backdrop-blur-md border border-purple-300/40 text-[10px] font-bold text-white">
+                          {treatment.appliedRoomType} Rate
+                        </div>
+                      )}
+                      <div className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-ink-950/90 text-amber-300 font-mono font-bold text-xs border border-white/10">
+                        ₹{treatment.price}
+                      </div>
+                    </div>
+
+                    {/* Info */}
+                    <div>
+                      <h3 className="text-sm font-bold text-white group-hover:text-purple-300 transition-colors">
+                        {treatment.name}
+                      </h3>
+                      <p className="text-[11px] text-mist-400 mt-1 line-clamp-2 leading-relaxed">
+                        {treatment.desc}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Info */}
-                  <div>
-                    <h3 className="text-sm font-bold text-white group-hover:text-purple-300 transition-colors">
-                      {treatment.name}
-                    </h3>
-                    <p className="text-[11px] text-mist-400 mt-1 line-clamp-2 leading-relaxed">
-                      {treatment.desc}
-                    </p>
+                  <div className="pt-2 border-t border-white/5 flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs text-mist-400">
+                      <Clock className="h-3.5 w-3.5 text-purple-400" />
+                      <span>{treatment.duration}</span>
+                      {treatment.supportsCouple && (
+                        <span className="text-[10px] text-purple-300 font-semibold ml-1">
+                          &bull; Couple Option
+                        </span>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBookingSpa(treatment);
+                        setSpaSessionType('single');
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-purple-500 text-white font-bold text-xs hover:bg-purple-400 active:scale-95 transition-all shadow-md"
+                    >
+                      Book
+                    </button>
                   </div>
                 </div>
-
-                <div className="pt-2 border-t border-white/5 flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs text-mist-400">
-                    <Clock className="h-3.5 w-3.5 text-purple-400" />
-                    <span>{treatment.duration}</span>
-                    {treatment.supportsCouple && (
-                      <span className="text-[10px] text-purple-300 font-semibold ml-1">
-                        &bull; Couple Option
-                      </span>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBookingSpa(treatment);
-                      setSpaSessionType('single');
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl bg-purple-500 text-white font-bold text-xs hover:bg-purple-400 active:scale-95 transition-all shadow-md"
-                  >
-                    Book
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
