@@ -283,6 +283,7 @@ public class HotelSpaService {
         config.setCategoriesJson(serializeCategories(categories));
         config.bumpVersion();
         HotelSpaConfig savedConfig = hotelSpaConfigRepository.saveAndFlush(config);
+        publishSpaUpdate(hotel.getId());
         return buildManagerCatalogResponse(hotel, savedConfig, entities);
     }
 
@@ -347,6 +348,7 @@ public class HotelSpaService {
         config.setCategoriesJson(serializeCategories(categories));
         config.bumpVersion();
         HotelSpaConfig savedConfig = hotelSpaConfigRepository.saveAndFlush(config);
+        publishSpaUpdate(hotel.getId());
         return buildManagerCatalogResponse(hotel, savedConfig, entities);
     }
 
