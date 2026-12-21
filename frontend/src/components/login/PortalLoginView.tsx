@@ -366,6 +366,11 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             return;
           }
         }
+        if (res.status === 429) {
+          setStaffPresetsError(true);
+          setLoadingStaffPresets(false);
+          return;
+        }
       } catch {
         // Retry if backend is waking up from cold start
       }
