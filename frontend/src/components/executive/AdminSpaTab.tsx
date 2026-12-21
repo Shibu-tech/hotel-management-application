@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
 import { ApiError } from '@/lib/authApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { useDemo } from '@/lib/store';
 import {
   addSpaCategory,
