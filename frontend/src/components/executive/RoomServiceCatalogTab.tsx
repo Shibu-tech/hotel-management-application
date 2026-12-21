@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BellRing, Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { manageRoomServices, changeRoomService, type RoomServiceItem, type RoomServiceSettings } from '@/lib/roomServiceApi';
 import { money } from '@/lib/utils';
 

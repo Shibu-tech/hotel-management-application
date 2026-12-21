@@ -1,4 +1,5 @@
 import { apiFetch, getApiBaseUrl, parseApiJson } from './authApi';
+import { sharePendingDataRequest } from './sharedDataRequest';
 import type { RoomServiceRequest } from './roomServiceApi';
 
 export type SpaPricingMode = 'UNIFORM' | 'ROOM_TYPE_SPECIFIC';
