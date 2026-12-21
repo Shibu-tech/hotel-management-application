@@ -13,6 +13,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import {
   fetchGmHotelServices,
   HotelServiceControlDto,
@@ -36,8 +37,8 @@ export function ServiceControlTab() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadServices = useCallback(async () => {
-    setLoading(true);
+  const loadServices = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await fetchGmHotelServices(slug);
@@ -45,13 +46,17 @@ export function ServiceControlTab() {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to load hotel services.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [slug]);
 
   useEffect(() => {
     void loadServices();
-  }, [loadServices]);
+    return attachRealtimeListeners({
+      scope: 'hotel', hotelSlug: slug, eventPrefixes: ['SERVICES_'],
+      onSync: () => { void loadServices(true); },
+    });
+  }, [slug, loadServices]);
 
   const handleToggle = async (svc: HotelServiceControlDto, nextEnabled: boolean) => {
     setBusyKey(svc.serviceKey);

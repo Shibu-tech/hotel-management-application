@@ -17,6 +17,7 @@ import {
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { guestRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { useGuestPortalServices } from '@/lib/useServiceVisibility';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { money } from '@/lib/utils';
 import type { GuestTabProps } from '@/components/guest/types';
 import type { FolioLine } from '@/types/demo';
@@ -78,21 +79,25 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, on
   const [dbCatalogCharges, setDbCatalogCharges] = useState<RoomServiceCharge[]>([]);
   const [dbLoaded, setDbLoaded] = useState(false);
 
-  const syncProfileAndFolio = useCallback(() => {
+  const syncProfileAndFolio = useCallback((event?: import('@/lib/frontDeskRequestsApi').RealtimeEvent) => {
     const controller = new AbortController();
+    const type = event?.type || '';
+    const refreshStay = !event || /^(ROOM_UPDATED|STAY_)/.test(type);
+    const refreshOrders = diningEnabled && (!event || /^(ORDER_|STAY_)/.test(type));
+    const refreshCharges = !event || /^(ROOM_UPDATED|STAY_|ROOM_SERVICE_)/.test(type);
     Promise.all([
-      fetchGuestSession(),
-      diningEnabled ? fetchMyActiveGuestOrders() : Promise.resolve([] as BackendGuestOrderDto[]),
-      fetchMyGuestServiceCharges(),
-      guestRoomServiceFolio(controller.signal).catch(() => [] as RoomServiceCharge[]),
+      refreshStay ? fetchGuestSession() : Promise.resolve(null),
+      refreshOrders ? fetchMyActiveGuestOrders() : Promise.resolve(null),
+      refreshCharges ? fetchMyGuestServiceCharges() : Promise.resolve(null),
+      refreshCharges ? guestRoomServiceFolio(controller.signal).catch(() => [] as RoomServiceCharge[]) : Promise.resolve(null),
     ]).then(([sessionRes, orders, serviceCharges, catalogCharges]) => {
       if (controller.signal.aborted) return;
-      if (sessionRes.status === 'active') {
+      if (sessionRes?.status === 'active') {
         setLiveSession(sessionRes.session);
       }
-      setDbOrders(orders);
-      setDbServiceCharges(serviceCharges);
-      setDbCatalogCharges(Array.isArray(catalogCharges) ? catalogCharges : []);
+      if (orders || !diningEnabled) setDbOrders(orders ?? []);
+      if (serviceCharges) setDbServiceCharges(serviceCharges);
+      if (catalogCharges) setDbCatalogCharges(catalogCharges);
       setDbLoaded(true);
     });
     return () => {
@@ -102,15 +107,17 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, on
 
   useEffect(() => {
     const cancel = syncProfileAndFolio();
-    const timer = window.setInterval(syncProfileAndFolio, 4000);
     const onRefresh = () => syncProfileAndFolio();
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['ROOM_', 'STAY_', 'ORDER_', 'ROOM_SERVICE_'],
+      onSync: (event) => { syncProfileAndFolio(event); },
+    });
     window.addEventListener('guest-folio-updated', onRefresh);
-    window.addEventListener('focus', onRefresh);
     return () => {
       cancel();
-      window.clearInterval(timer);
+      detach();
       window.removeEventListener('guest-folio-updated', onRefresh);
-      window.removeEventListener('focus', onRefresh);
     };
   }, [room, syncProfileAndFolio]);
 

@@ -162,7 +162,13 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
   useEffect(() => {
     void loadCatalog(false);
-  }, [loadCatalog]);
+    return attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug,
+      eventPrefixes: ['SPA_'],
+      onSync: () => { void loadCatalog(true); },
+    });
+  }, [hotelSlug, loadCatalog]);
 
   const categoryServiceCounts = useMemo(() => {
     const counts = new Map<string, number>();

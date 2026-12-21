@@ -134,8 +134,12 @@ public class RoomServiceWorkflow {
                         "rooms"
                 );
             }
-            realtimeService.publishHotelEvent(guest.getHotelId(), "CLEANING_REQUESTED", null);
+            realtimeService.publishHotelEventAfterCommit(guest.getHotelId(), "CLEANING_REQUESTED", null);
         }
+        if (saved.getChargeMinor() != 0 || (isGuestCleaningRequest(saved) && room.isOccupied())) {
+            realtimeService.publishHotelEventAfterCommit(guest.getHotelId(), "ROOM_UPDATED", null);
+        }
+        realtimeService.publishHotelEventAfterCommit(guest.getHotelId(), "ROOM_SERVICE_UPDATED", null);
         return view(saved, null);
     }
 
@@ -335,6 +339,10 @@ public class RoomServiceWorkflow {
         }
         request.transition(Status.CANCELLED, "Guest", null);
         RoomServiceRequest saved = requests.saveAndFlush(request);
+        if (request.getChargeMinor() != 0) {
+            realtimeService.publishHotelEventAfterCommit(saved.getHotelId(), "ROOM_UPDATED", null);
+        }
+        realtimeService.publishHotelEventAfterCommit(saved.getHotelId(), "ROOM_SERVICE_UPDATED", null);
         syncRoomCleaningAfterTerminalChange(saved);
         return view(saved, null);
     }
@@ -389,6 +397,7 @@ public class RoomServiceWorkflow {
             case CANCEL -> throw new AccessDeniedException("Only the requesting guest can cancel queued work.");
         }
         RoomServiceRequest saved = requests.saveAndFlush(request);
+        realtimeService.publishHotelEventAfterCommit(saved.getHotelId(), "ROOM_SERVICE_UPDATED", null);
         if (input.action() == Action.ASSIGN && saved.getAssigneeId() != null && pushNotificationService != null) {
             pushNotificationService.notifyUser(
                     saved.getAssigneeId(),
@@ -460,7 +469,7 @@ public class RoomServiceWorkflow {
                 room.setReadiness("ready");
                 room.setBadgeStatus(room.isDnd() ? "DND" : "READY");
                 rooms.save(room);
-                realtimeService.publishHotelEvent(completedReq.getHotelId(), "ROOM_UPDATED", null);
+                realtimeService.publishHotelEventAfterCommit(completedReq.getHotelId(), "ROOM_UPDATED", null);
             }
             return;
         }
@@ -491,7 +500,7 @@ public class RoomServiceWorkflow {
             room.setReadiness("ready");
             room.setBadgeStatus(room.isDnd() ? "DND" : (room.isOccupied() ? "OCCUPIED" : "READY"));
             rooms.save(room);
-            realtimeService.publishHotelEvent(completedReq.getHotelId(), "ROOM_UPDATED", null);
+            realtimeService.publishHotelEventAfterCommit(completedReq.getHotelId(), "ROOM_UPDATED", null);
         }
     }
 

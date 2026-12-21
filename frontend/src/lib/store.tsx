@@ -31,7 +31,7 @@ import {
 } from '@/lib/hotelDishesApi';
 import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { isScheduledForToday } from '@/lib/inventoryRooms';
-import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { subscribeHotelFrontDeskStream, matchesRealtimeEvent } from '@/lib/frontDeskRequestsApi';
 import { placeGuestDiningOrderWithResult, placeHotelRoomOrderWithResult } from '@/lib/guestOrdersApi';
 import { checkoutGuestPortalSession, recordGuestServiceFolioCharge } from '@/lib/guestAuthApi';
 import {
@@ -55,6 +55,7 @@ import {
   deleteHotelFoundItem,
   releaseHotelLostFoundClaim,
   updateHotelGuestLostReport,
+  deleteHotelGuestLostReport,
 } from '@/lib/lostFoundApi';
 import { INITIAL_DINING_CATEGORIES } from '@/components/guest/diningData';
 import { seedEventsConfig } from '@/components/guest/eventsData';
@@ -617,6 +618,7 @@ interface DemoApi {
   releaseLostFoundClaim: (claimId: string) => void;
   deleteLostFoundItem: (itemId: string) => void;
   updateGuestLostReportStatus: (reportId: string, status: LostItemStatus, staffNotes?: string) => void;
+  deleteGuestLostReport: (reportId: string) => Promise<void>;
   /** Phase 4: Safety Alert Broadcast Engine */
   submitSecuritySafetyAlert: (alert: {
     title: string;
@@ -1232,14 +1234,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     };
     syncInventory();
     const onRoomsSync = () => syncInventory();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncInventory();
+    };
     window.addEventListener('fd-rooms-sync', onRoomsSync);
-    const unsubStream = subscribeHotelFrontDeskStream(currentHotelSlug, syncInventory);
-    const timer = window.setInterval(syncInventory, 6000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
+    const unsubStream = subscribeHotelFrontDeskStream(currentHotelSlug, (ev) => {
+      if (
+        matchesRealtimeEvent(ev, [
+          'ROOM_UPDATED',
+          'STAY_',
+          'DND_',
+        ])
+      ) {
+        syncInventory();
+      }
+    });
     return () => {
       active = false;
       window.removeEventListener('fd-rooms-sync', onRoomsSync);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
       unsubStream();
-      window.clearInterval(timer);
     };
   }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
@@ -1247,15 +1264,20 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
-    fetchHotelDishes(currentHotelSlug).then((dishes) => {
+    const syncDishes = () => fetchHotelDishes(currentHotelSlug).then((dishes) => {
       if (!isMounted || !dishes) return;
       setState((prev) => ({
         ...prev,
         diningMenu: dishes,
       }));
     });
+    void syncDishes();
+    const unsubscribe = subscribeHotelFrontDeskStream(currentHotelSlug, (event) => {
+      if (matchesRealtimeEvent(event, ['DISH_'])) void syncDishes();
+    });
     return () => {
       isMounted = false;
+      unsubscribe();
     };
   }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
 
@@ -4360,6 +4382,34 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [notify],
   );
 
+  const deleteGuestLostReport = useCallback<DemoApi['deleteGuestLostReport']>(
+    async (reportId) => {
+      const mode = lostFoundBackendModeRef.current;
+      if (mode === 'staff') {
+        try {
+          await deleteHotelGuestLostReport(currentHotelSlugRef.current, reportId);
+          setState((prev) => ({
+            ...prev,
+            guestLostReports: (prev.guestLostReports ?? []).filter((r) => r.id !== reportId),
+          }));
+          notify('Missing report permanently deleted');
+        } catch (err: unknown) {
+          const msg = err instanceof Error && err.message ? err.message : 'Unable to delete missing report.';
+          notify(msg);
+          throw err;
+        }
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        guestLostReports: (prev.guestLostReports ?? []).filter((r) => r.id !== reportId),
+      }));
+      notify('Missing report deleted');
+    },
+    [notify],
+  );
+
   const expressCheckout = useCallback<DemoApi['expressCheckout']>(
     (room, guestName) => {
       const turnoverItem: WorkItem = {
@@ -6753,10 +6803,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       }
       remindersBackendModeRef.current = mode;
       setRemindersBackendMode(mode);
-      const activeOnly = fetched.filter((r) => r.status !== 'completed');
       setState((prev) => ({
         ...prev,
-        guestReminders: activeOnly,
+        guestReminders: fetched,
       }));
     },
     [],
@@ -6841,31 +6890,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     (id, status) => {
       const mode = remindersBackendModeRef.current;
       const nextStatus = status || 'pending';
-
-      // Once fulfilled/completed, erase the reminder cleanly from state and database
-      if (nextStatus === 'completed') {
-        setState((prev) => ({
-          ...prev,
-          guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
-        }));
-        if (mode === 'guest' || mode === 'staff') {
-          const req =
-            mode === 'guest'
-              ? deleteMyGuestReminder(id)
-              : deleteHotelReminder(currentHotelSlugRef.current, id);
-          void req
-            .then(() => {
-              notify('Reminder completed and removed');
-            })
-            .catch((err: unknown) => {
-              const msg = err instanceof Error && err.message ? err.message : 'Unable to remove completed reminder.';
-              notify(msg);
-            });
-          return;
-        }
-        notify('Reminder completed and removed');
-        return;
-      }
 
       if (mode === 'guest' || mode === 'staff') {
         const req =
@@ -7018,6 +7042,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const deleteGuestReminder = useCallback<DemoApi['deleteGuestReminder']>(
     (id) => {
       const mode = remindersBackendModeRef.current;
+      const previous = (state.guestReminders ?? seedGuestReminders).find((r) => r.id === id);
+      setState((prev) => ({
+        ...prev,
+        guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
+      }));
       if (mode === 'guest' || mode === 'staff') {
         const req =
           mode === 'guest'
@@ -7025,26 +7054,26 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             : deleteHotelReminder(currentHotelSlugRef.current, id);
         void req
           .then(() => {
-            setState((prev) => ({
-              ...prev,
-              guestReminders: (prev.guestReminders ?? []).filter((r) => r.id !== id),
-            }));
             notify('Guest reminder deleted');
           })
           .catch((err: unknown) => {
+            if (previous) {
+              setState((prev) => ({
+                ...prev,
+                guestReminders: (prev.guestReminders ?? []).some((r) => r.id === id)
+                  ? prev.guestReminders
+                  : [previous, ...(prev.guestReminders ?? [])],
+              }));
+            }
             const msg = err instanceof Error && err.message ? err.message : 'Unable to delete reminder.';
             notify(msg);
           });
         return;
       }
 
-      setState((prev) => ({
-        ...prev,
-        guestReminders: (prev.guestReminders ?? seedGuestReminders).filter((r) => r.id !== id),
-      }));
       notify('Guest reminder deleted');
     },
-    [notify],
+    [notify, state.guestReminders],
   );
 
   const submitSecuritySafetyAlert = useCallback<DemoApi['submitSecuritySafetyAlert']>(
@@ -8495,6 +8524,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       releaseLostFoundClaim,
       deleteLostFoundItem,
       updateGuestLostReportStatus,
+      deleteGuestLostReport,
       submitSecuritySafetyAlert,
       validateSafetyAlertByFrontDesk,
       approveSafetyAlertByManager,
@@ -8635,6 +8665,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       releaseLostFoundClaim,
       deleteLostFoundItem,
       updateGuestLostReportStatus,
+      deleteGuestLostReport,
       submitSecuritySafetyAlert,
       validateSafetyAlertByFrontDesk,
       approveSafetyAlertByManager,

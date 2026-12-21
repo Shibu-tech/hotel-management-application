@@ -50,6 +50,7 @@ backend/.flattened-pom.xml
 
 # Personal learning notes (private, never push)
 PROJECT_LEARN.md
+CLOUD_MIGRATION_AND_SCALING_AUDIT.md
 
 # Operating System Files
 .DS_Store

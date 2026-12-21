@@ -32,6 +32,7 @@ import { displayTime } from '@/components/ui/TimePickerModal';
 import { scheduledDiningTime } from '@/lib/department-insights';
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { money } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import { CustomDishRequestModal } from './CustomDishRequestModal';
@@ -77,6 +78,11 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
 
   useEffect(() => {
     void refreshDiningMenu();
+    return attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['DISH_'],
+      onSync: () => { void refreshDiningMenu(); },
+    });
   }, [currentHotelSlug, refreshDiningMenu]);
 
   // Custom Dish Request states
@@ -409,10 +415,14 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
       });
     };
     syncTrackedOrder();
-    const timer = window.setInterval(syncTrackedOrder, 3000);
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['ORDER_'],
+      onSync: syncTrackedOrder,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [trackingModalOpen, confirmedOrderId]);
 
@@ -595,37 +605,16 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
         </div>
       )}
 
-      {/* DISTINCT CUSTOMISE YOUR ORDER CARD */}
-      <div className="guest-card p-4 sm:p-5 border-amber-400/30 bg-gradient-to-r from-amber-500/10 via-amber-400/[0.04] to-ink-900/40 relative overflow-hidden shadow-lg">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/20 text-amber-300 border border-amber-400/30 shrink-0">
-                <ChefHat className="h-5 w-5" />
-              </span>
-              <div>
-                <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-                  <span>Customise Your Order</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-mono font-bold uppercase">
-                    Chef&apos;s Table
-                  </span>
-                </h3>
-              </div>
-            </div>
-            <p className="text-xs text-mist-300 max-w-xl pl-0 sm:pl-11">
-              Can&apos;t find what you&apos;re craving? Tell us what you&apos;d like, and we&apos;ll check if we can prepare it.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setCustomDishModalOpen(true)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 shadow-md transition-all shrink-0 cursor-pointer self-start sm:self-auto"
-          >
-            <UtensilsCrossed className="h-3.5 w-3.5" />
-            <span>Request a Custom Dish</span>
-          </button>
-        </div>
+      {/* Minimal Request a Custom Dish Button */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setCustomDishModalOpen(true)}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 shadow-md transition-all cursor-pointer"
+        >
+          <UtensilsCrossed className="h-3.5 w-3.5" />
+          <span>Request a Custom Dish</span>
+        </button>
       </div>
 
       {/* 2. COMPACT FOOD FILTERS & ALLERGENS */}

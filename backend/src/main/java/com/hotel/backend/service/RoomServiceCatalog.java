@@ -7,6 +7,7 @@ import com.hotel.backend.model.Room;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import jakarta.validation.constraints.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.access.AccessDeniedException;
@@ -43,6 +44,18 @@ public class RoomServiceCatalog {
     private final JdbcClient db;
     private final GuestAuthService guests;
     private final RoomRepository rooms;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
+
+    private void publishCatalogUpdate(Long hotelId) {
+        if (realtimeService != null && hotelId != null) {
+            realtimeService.publishHotelEventAfterCommit(hotelId, "CATALOG_ROOM_UPDATED", null);
+        }
+    }
 
     public RoomServiceCatalog(JdbcClient db, GuestAuthService guests, RoomRepository rooms) {
         this.db = db;
@@ -81,12 +94,15 @@ public class RoomServiceCatalog {
                 .param("price", settings.mode() == Mode.FREE ? 0 : settings.priceMinor())
                 .param("uses", settings.mode() == Mode.QUOTA ? settings.freeUses() : 0)
                 .param("cycle", settings.cycle().name()).param("active", settings.active()).update());
+        publishCatalogUpdate(hotel);
         return target;
     }
 
     public void remove(String slug, AuthenticatedUserPrincipal staff, UUID id) {
+        Long hotel = managerHotel(slug, staff);
         requireChanged(db.sql("UPDATE room_service_catalog SET archived=TRUE, active=FALSE WHERE id=:id AND hotel_id=:hotel AND archived=FALSE")
-                .param("id", id).param("hotel", managerHotel(slug, staff)).update());
+                .param("id", id).param("hotel", hotel).update());
+        publishCatalogUpdate(hotel);
     }
 
     @Transactional(readOnly = true)

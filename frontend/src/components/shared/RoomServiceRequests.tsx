@@ -9,7 +9,11 @@ import {
   type RoomServiceRequest,
   type RoomServiceStatus,
 } from '@/lib/roomServiceApi';
-import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import {
+  matchesRealtimeEvent,
+  subscribeGuestFrontDeskStream,
+  subscribeHotelFrontDeskStream,
+} from '@/lib/frontDeskRequestsApi';
 
 export const roomServiceStatusLabels: Record<RoomServiceStatus, string> = {
   QUEUED: 'Waiting for room service',
@@ -173,7 +177,6 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
     setError('');
     if (!enabled) return;
     const controller = new AbortController();
-    let timer: number | undefined;
     async function refresh() {
       try {
         const latest = await listRoomService(hotelSlug, controller.signal);
@@ -190,19 +193,30 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
         if (!controller.signal.aborted) {
           setError(error instanceof Error ? error.message : 'Room service requests are unavailable.');
         }
-      } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(refresh, 3000);
       }
     }
     void refresh();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    const handleEvent = (ev?: { type?: string }) => {
+      if (matchesRealtimeEvent(ev, ['ROOM_SERVICE_', 'CLEANING_'])) {
+        void refresh();
+      }
+    };
     const unsubscribe = hotelSlug
-      ? subscribeHotelFrontDeskStream(hotelSlug, () => {
-          void refresh();
-        })
-      : () => {};
+      ? subscribeHotelFrontDeskStream(hotelSlug, handleEvent)
+      : subscribeGuestFrontDeskStream(handleEvent);
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
       unsubscribe();
     };
   }, [enabled, hotelSlug, stayRef]);

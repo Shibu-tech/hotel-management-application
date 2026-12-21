@@ -137,7 +137,7 @@ describe('Guest Reminders API & Guest Portal -> Front Desk Wiring', () => {
     assert.match(panelSrc, /remindersBackendConnected/);
   });
 
-  it('GuestAlarmTimePicker updates selection on scroll/portal and RemindersSubtab preserves day prefix', () => {
+  it('GuestAlarmTimePicker remains scrollable and the guest reminder form bounds local date/time inputs', () => {
     const pickerSrc = fs.readFileSync(
       path.join(FRONTEND_SRC, 'components/guest/GuestAlarmTimePicker.tsx'),
       'utf8',
@@ -150,7 +150,9 @@ describe('Guest Reminders API & Guest Portal -> Front Desk Wiring', () => {
     assert.match(pickerSrc, /onScroll=\{handleHourScroll\}/);
     assert.match(pickerSrc, /onScroll=\{handleMinuteScroll\}/);
     assert.match(pickerSrc, /createPortal\(modalNode,\s*document\.body\)/);
-    assert.match(subtabSrc, /dayPrefix\s*\?\s*`\$\{dayPrefix\},\s*\$\{newTime\}`\s*:\s*newTime/);
+    assert.match(subtabSrc, /type="date"[\s\S]*?min=\{minDate\}[\s\S]*?max=\{maxDate\}/);
+    assert.match(subtabSrc, /type="time"[\s\S]*?min=\{minTime\}[\s\S]*?max=\{maxTime\}/);
+    assert.match(subtabSrc, /function openNewReminder\(\)[\s\S]*?setDueDate\(toDateInputValue\(initial\)\)[\s\S]*?setDueTime\(toTimeInputValue\(initial\)\)/);
   });
 
   it('Front Desk Set Time modal preserves edits, configures alarm tones, and removes Test Alarm', () => {
@@ -225,10 +227,22 @@ describe('Guest Reminders API & Guest Portal -> Front Desk Wiring', () => {
     assert.match(consoleSrc, /rem\.alarm\?\.state === 'unscheduled'/);
     assert.match(consoleSrc, /nowMs >= alertAtMs/);
 
-    // Completed reminders are erased from state and backend database once fulfilled
-    assert.match(storeSrc, /nextStatus === 'completed'/);
+    // Completed reminders stay persisted and are grouped in a deletable History tab
+    assert.match(storeSrc, /updateHotelReminderStatus\(currentHotelSlugRef\.current,\s*id,\s*nextStatus\)/);
+    assert.match(storeSrc, /guestReminders:\s*fetched/);
+    assert.match(panelSrc, /export type ReminderTab = 'all' \| 'upcoming' \| 'overdue' \| 'history'/);
+    assert.match(panelSrc, /activeTab === 'history'[\s\S]*?rem\.status === 'completed'/);
+    assert.match(panelSrc, /setPendingDeleteReminder\(rem\)/);
+    assert.match(panelSrc, /bg-black\/50[\s\S]*?backdrop-blur-sm/);
+    assert.match(panelSrc, /deleteGuestReminder\(pendingDeleteReminder\.id\)/);
     assert.match(storeSrc, /deleteHotelReminder\(currentHotelSlugRef\.current,\s*id\)/);
-    assert.match(storeSrc, /deleteMyGuestReminder\(id\)/);
-    assert.doesNotMatch(panelSrc, /'completed'\s*\]\s*as\s*ReminderTab\[\]/);
+
+    // Guest reminder notifications carry hotel-scoped VIP metadata and refresh the live unread stream
+    const serviceSrc = fs.readFileSync(path.resolve(__dirname, '../../backend/src/main/java/com/hotel/backend/service/GuestReminderService.java'), 'utf8');
+    const notifPanelSrc = fs.readFileSync(path.join(FRONTEND_SRC, 'components/frontdesk/NotificationsPanel.tsx'), 'utf8');
+    assert.match(serviceSrc, /notificationService\.createNotification\([\s\S]*?vipGuest \? "GUEST_REMINDER_VIP"/);
+    assert.match(serviceSrc, /publishHotelEventAfterCommit\(hotel\.getId\(\), "NOTIFICATIONS_UPDATED"/);
+    assert.match(notifPanelSrc, /sortNotifications\(list\)/);
+    assert.match(notifPanelSrc, /GUEST_REMINDER_VIP/);
   });
 });

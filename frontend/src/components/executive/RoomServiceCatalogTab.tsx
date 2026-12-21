@@ -56,12 +56,20 @@ export function RoomServiceCatalogTab() {
     setItems(null);
     if (!slug) return;
     const controller = new AbortController();
-    manageRoomServices(slug, controller.signal).then((data) => {
-      if (!controller.signal.aborted) setItems(data);
-    }).catch((error) => {
-      if (!controller.signal.aborted) setError(error.message);
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      manageRoomServices(slug, controller.signal).then((data) => {
+        if (!controller.signal.aborted && current === revision) setItems(data);
+      }).catch((error) => {
+        if (!controller.signal.aborted && current === revision) setError(error.message);
+      });
+    };
+    refresh();
+    const detach = attachRealtimeListeners({
+      scope: 'hotel', hotelSlug: slug, eventPrefixes: ['CATALOG_ROOM_'], onSync: refresh,
     });
-    return () => controller.abort();
+    return () => { controller.abort(); detach(); };
   }, [slug]);
 
   useEffect(() => {

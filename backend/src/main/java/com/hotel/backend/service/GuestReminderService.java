@@ -12,12 +12,17 @@ import com.hotel.backend.repository.GuestReminderRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -34,16 +39,28 @@ public class GuestReminderService {
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final GuestAuthService guestAuthService;
+    private final FrontDeskNotificationService notificationService;
+    private final FrontDeskRealtimeService realtimeService;
+    private final ZoneId hotelZone;
+    private final LocalTime checkoutTime;
 
     public GuestReminderService(
             GuestReminderRepository reminderRepository,
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
-            GuestAuthService guestAuthService) {
+            GuestAuthService guestAuthService,
+            FrontDeskNotificationService notificationService,
+            FrontDeskRealtimeService realtimeService,
+            @Value("${app.hotel.time-zone:Asia/Kolkata}") String hotelZone,
+            @Value("${app.hotel.checkout-time:11:00}") String checkoutTime) {
         this.reminderRepository = reminderRepository;
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.guestAuthService = guestAuthService;
+        this.notificationService = notificationService;
+        this.realtimeService = realtimeService;
+        this.hotelZone = ZoneId.of(hotelZone);
+        this.checkoutTime = LocalTime.parse(checkoutTime);
     }
 
     // -------------------------------------------------------------------------
@@ -67,8 +84,28 @@ public class GuestReminderService {
         GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
         Hotel hotel = findHotelByIdOrThrow(session.getHotelId());
 
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, session.getRoomNumber())
+                .filter(Room::isOccupied)
+                .orElseThrow(() -> new AccessDeniedException("An active room booking is required to schedule a reminder."));
+        String bookingRef = cleanOptional(session.getBookingRef());
+        if (bookingRef != null && !bookingRef.equals(cleanOptional(room.getBookingRef()))) {
+            throw new AccessDeniedException("This guest session is not linked to the active room booking.");
+        }
+
         String title = cleanRequired(req.getTitle(), "Reminder title is required.");
         TimeFields timeFields = resolveTimeFields(req.getDueDateTime(), req.getDueDate(), req.getDueTime(), "Tomorrow");
+        Instant reminderAt = parseReminderAt(timeFields, room);
+        Instant now = Instant.now();
+        if (reminderAt.isBefore(now)) {
+            throw new IllegalArgumentException("Reminder time cannot be in the past.");
+        }
+        Instant checkoutAt = parseCheckoutAt(room);
+        if (checkoutAt == null) {
+            throw new IllegalArgumentException("A valid checkout date and time is required to schedule a reminder.");
+        }
+        if (reminderAt.isAfter(checkoutAt)) {
+            throw new IllegalArgumentException("Reminder time cannot be after the guest's checkout time.");
+        }
         String dueDateTime = timeFields.dueDateTime();
         String dueDate = timeFields.dueDate();
         String dueTime = timeFields.dueTime();
@@ -88,7 +125,7 @@ public class GuestReminderService {
         entity.setGuestName(session.getGuestName() != null && !session.getGuestName().isBlank()
                 ? session.getGuestName()
                 : "Guest");
-        entity.setBookingRef(cleanOptional(session.getBookingRef()));
+        entity.setBookingRef(cleanOptional(room.getBookingRef()));
         entity.setTitle(title);
         entity.setDescription(description);
         entity.setSpecialInstructions(notes);
@@ -101,7 +138,7 @@ public class GuestReminderService {
         entity.setCreatedBy(entity.getGuestName() + " (Guest Portal)");
         entity.setAssignedTo(cleanOptional(req.getAssignedTo()) != null ? cleanOptional(req.getAssignedTo()) : "Front Desk Team");
         // Guest requests do NOT auto-start an alarm; Front Desk manually sets the alarm.
-        TimerFields timerFields = resolveTimers(req.getRequestedAtMs(), null, dueDate, dueTime, 0);
+        TimerFields timerFields = resolveTimers(reminderAt.toEpochMilli(), null, dueDate, dueTime, 0);
         entity.setLeadMinutes(null);
         entity.setRequestedAtMs(timerFields.requestedAtMs());
         entity.setAlertAtMs(null);
@@ -109,7 +146,22 @@ public class GuestReminderService {
         entity.setAlarmState("unscheduled");
         entity.setSnoozeCount(0);
 
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        boolean vipGuest = session.isVip();
+        notificationService.createNotification(
+                hotel,
+                null,
+                vipGuest ? "GUEST_REMINDER_VIP" : "GUEST_REMINDER",
+                vipGuest ? "VIP guest reminder" : "New guest reminder",
+                (vipGuest ? "VIP guest " : "Guest ") + saved.getGuestName()
+                        + " requested: " + saved.getTitle()
+                        + (saved.getDueDateTime() != null ? " · " + saved.getDueDateTime() : ""),
+                saved.getRoomNumber(),
+                saved.getGuestName(),
+                "reminders"
+        );
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -124,7 +176,9 @@ public class GuestReminderService {
         }
 
         applyStatusUpdate(entity, rawStatus);
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -139,6 +193,7 @@ public class GuestReminderService {
         }
 
         reminderRepository.delete(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", id);
     }
 
     // -------------------------------------------------------------------------
@@ -209,7 +264,9 @@ public class GuestReminderService {
         entity.setAlarmState(timerFields.alertAtMs() != null ? "scheduled" : "unscheduled");
         entity.setSnoozeCount(0);
 
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -312,7 +369,9 @@ public class GuestReminderService {
             entity.setSnoozeCount(req.getSnoozeCount());
         }
 
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -321,7 +380,9 @@ public class GuestReminderService {
         GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
                 .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
         applyStatusUpdate(entity, rawStatus);
-        return GuestReminderDto.fromEntity(reminderRepository.save(entity));
+        GuestReminder saved = reminderRepository.save(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", saved.getId());
+        return GuestReminderDto.fromEntity(saved);
     }
 
     @Transactional
@@ -330,6 +391,7 @@ public class GuestReminderService {
         GuestReminder entity = reminderRepository.findByIdAndHotel(id, hotel)
                 .orElseThrow(() -> new ResourceNotFoundException("Reminder not found with id: " + id));
         reminderRepository.delete(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REMINDER_UPDATED", id);
     }
 
     // -------------------------------------------------------------------------
@@ -446,6 +508,101 @@ public class GuestReminderService {
 
     private boolean looksLikeTimeOnly(String value) {
         return value != null && value.trim().matches("^\\d{1,2}:\\d{2}(\\s*(?i)(AM|PM))?$");
+    }
+
+    private Instant parseReminderAt(TimeFields fields, Room room) {
+        String rawDateTime = cleanOptional(fields.dueDateTime());
+        if (rawDateTime != null) {
+            try { return OffsetDateTime.parse(rawDateTime).toInstant(); } catch (DateTimeParseException ignored) {}
+            try { return Instant.parse(rawDateTime); } catch (DateTimeParseException ignored) {}
+            try { return LocalDateTime.parse(rawDateTime.replace(' ', 'T')).atZone(hotelZone).toInstant(); } catch (DateTimeParseException ignored) {}
+        }
+
+        LocalDate date = parseReminderDate(fields.dueDate(), room);
+        LocalTime time = parseReminderTime(fields.dueTime());
+        if (date == null || time == null) {
+            throw new IllegalArgumentException("A valid reminder date and time are required.");
+        }
+        return date.atTime(time).atZone(hotelZone).toInstant();
+    }
+
+    private LocalDate parseReminderDate(String raw, Room room) {
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        try { return LocalDate.parse(value); } catch (DateTimeParseException ignored) {}
+        if ("today".equalsIgnoreCase(value)) return LocalDate.now(hotelZone);
+        if ("tomorrow".equalsIgnoreCase(value)) return LocalDate.now(hotelZone).plusDays(1);
+        if ("departure day".equalsIgnoreCase(value)) return parseFlexibleCheckoutDate(room);
+        return StayDurationHelper.parseFlexibleDate(value);
+    }
+
+    private LocalTime parseReminderTime(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        try { return LocalTime.parse(value); } catch (DateTimeParseException ignored) {}
+        Matcher matcher = TIME_PATTERN.matcher(value);
+        if (!matcher.find()) return null;
+        int hour = Integer.parseInt(matcher.group(1));
+        int minute = Integer.parseInt(matcher.group(2));
+        String ampm = matcher.group(3);
+        if (ampm != null) {
+            if (hour < 1 || hour > 12) return null;
+            if ("PM".equalsIgnoreCase(ampm) && hour < 12) hour += 12;
+            if ("AM".equalsIgnoreCase(ampm) && hour == 12) hour = 0;
+        }
+        if (hour > 23 || minute > 59) return null;
+        return LocalTime.of(hour, minute);
+    }
+
+    private Instant parseCheckoutAt(Room room) {
+        String raw = room.getCheckOutDate();
+        if (raw == null || raw.isBlank()) return null;
+        String value = raw.trim();
+        try { return OffsetDateTime.parse(value).toInstant(); } catch (DateTimeParseException ignored) {}
+        try { return LocalDateTime.parse(value.replace(' ', 'T')).atZone(hotelZone).toInstant(); } catch (DateTimeParseException ignored) {}
+
+        LocalTime time = checkoutTime;
+        int separator = value.lastIndexOf('·');
+        if (separator >= 0) {
+            LocalTime parsedTime = parseReminderTime(value.substring(separator + 1).trim());
+            if (parsedTime != null) {
+                time = parsedTime;
+                value = value.substring(0, separator).trim();
+            }
+        }
+        LocalDate date = StayDurationHelper.parseFlexibleDate(value);
+        if (date == null) return null;
+        if (!value.matches(".*\\b\\d{4}\\b.*")) {
+            LocalDate checkIn = StayDurationHelper.parseFlexibleDate(room.getCheckInDate());
+            LocalDate today = LocalDate.now(hotelZone);
+            if (checkIn != null) {
+                if (room.getCheckInDate() == null || !room.getCheckInDate().matches(".*\\b\\d{4}\\b.*")) {
+                    checkIn = checkIn.withYear(today.getYear());
+                    if (checkIn.isAfter(today)) checkIn = checkIn.minusYears(1);
+                }
+                date = date.withYear(checkIn.getYear());
+                if (date.isBefore(checkIn)) date = date.plusYears(1);
+            } else {
+                date = date.withYear(today.getYear());
+            }
+        }
+        return date.atTime(time).atZone(hotelZone).toInstant();
+    }
+
+    private LocalDate parseFlexibleCheckoutDate(Room room) {
+        String raw = room.getCheckOutDate();
+        if (raw == null) return null;
+        String value = raw.trim();
+        int separator = value.lastIndexOf('·');
+        if (separator >= 0) value = value.substring(0, separator).trim();
+        try { return LocalDate.parse(value); } catch (DateTimeParseException ignored) {}
+        LocalDate date = StayDurationHelper.parseFlexibleDate(value);
+        if (date != null && !value.matches(".*\\b\\d{4}\\b.*")) {
+            LocalDate today = LocalDate.now(hotelZone);
+            date = date.withYear(today.getYear());
+            if (date.isBefore(today.minusMonths(6))) date = date.plusYears(1);
+        }
+        return date;
     }
 
     private static final Pattern TIME_PATTERN = Pattern.compile("(\\d{1,2}):(\\d{2})\\s*(AM|PM)?", Pattern.CASE_INSENSITIVE);

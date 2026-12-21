@@ -13,6 +13,7 @@ import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomDndLogRepository;
 import com.hotel.backend.repository.RoomRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +26,10 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class RoomDndService {
@@ -36,8 +41,10 @@ public class RoomDndService {
     private final FrontDeskNotificationService notificationService;
     private final FrontDeskRealtimeService realtimeService;
     private final ServiceVisibilityService serviceVisibilityService;
+    private final ApplicationEventPublisher events;
     private final ZoneId hotelZone;
     private final LocalTime checkoutTime;
+    private final ConcurrentHashMap<Long, Instant> scheduledExpiries = new ConcurrentHashMap<>();
 
     public RoomDndService(
             RoomRepository roomRepository,
@@ -47,6 +54,7 @@ public class RoomDndService {
             FrontDeskNotificationService notificationService,
             FrontDeskRealtimeService realtimeService,
             ServiceVisibilityService serviceVisibilityService,
+            ApplicationEventPublisher events,
             @Value("${app.hotel.time-zone:Asia/Kolkata}") String hotelZone,
             @Value("${app.hotel.checkout-time:11:00}") String checkoutTime) {
         this.roomRepository = roomRepository;
@@ -56,6 +64,7 @@ public class RoomDndService {
         this.notificationService = notificationService;
         this.realtimeService = realtimeService;
         this.serviceVisibilityService = serviceVisibilityService;
+        this.events = events;
         this.hotelZone = ZoneId.of(hotelZone);
         this.checkoutTime = LocalTime.parse(checkoutTime);
     }
@@ -141,6 +150,14 @@ public class RoomDndService {
                 "rooms"
         );
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "DND_UPDATED", null);
+        Long roomId = room.getId();
+        Instant expiry = room.isDnd() ? room.getDndUntil() : null;
+        afterCommit(() -> {
+            if (roomId == null) return;
+            if (expiry == null) scheduledExpiries.remove(roomId);
+            else scheduledExpiries.put(roomId, expiry);
+            events.publishEvent(new ScheduleChanged());
+        });
 
         return toStateResponse(room, loadLogs(hotel.getId(), room));
     }
@@ -207,12 +224,45 @@ public class RoomDndService {
         return room.isDnd() && room.getDndUntil() != null && !room.getDndUntil().isAfter(now);
     }
 
+    @Transactional(readOnly = true)
+    public void recoverScheduledDnd() {
+        for (Room room : roomRepository.findByDndTrueAndDndUntilIsNotNull()) {
+            scheduledExpiries.putIfAbsent(room.getId(), room.getDndUntil());
+        }
+    }
+
+    public record ScheduleChanged() {}
+
+    public Optional<Instant> nextScheduledDnd() {
+        return scheduledExpiries.values().stream().min(Instant::compareTo);
+    }
+
     @Transactional
     public void expireScheduledDnd() {
         Instant now = Instant.now();
+        var due = new java.util.HashMap<Long, Instant>();
+        scheduledExpiries.forEach((id, expiry) -> {
+            if (!expiry.isAfter(now)) due.put(id, expiry);
+        });
+        if (due.isEmpty()) return;
         for (Room room : roomRepository.findByDndTrueAndDndUntilLessThanEqual(now)) {
             expireIfDue(room, now);
         }
+        // Also discard timers cleared by checkout or another room update.
+        afterCommit(() -> due.forEach((id, expiry) -> scheduledExpiries.remove(id, expiry)));
+    }
+
+    private static void afterCommit(Runnable action) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            action.run();
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                action.run();
+            }
+        });
     }
 
     private void expireIfDue(Room room, Instant now) {
@@ -233,6 +283,15 @@ public class RoomDndService {
 
     @Transactional
     public void recordStaffDndChange(Hotel hotel, Room room, boolean active, String duration, String instructions, String staffActor) {
+        if (room.getId() != null) {
+            Long roomId = room.getId();
+            Instant expiry = active ? room.getDndUntil() : null;
+            afterCommit(() -> {
+                if (expiry == null) scheduledExpiries.remove(roomId);
+                else scheduledExpiries.put(roomId, expiry);
+                events.publishEvent(new ScheduleChanged());
+            });
+        }
         recordLog(hotel, room, active, duration, instructions, staffActor != null && !staffActor.isBlank() ? staffActor : "Front Desk");
     }
 

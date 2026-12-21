@@ -180,13 +180,23 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       if (active) setDbMaintenanceIssues(issues);
     });
     void load();
-    const timer = window.setInterval(load, 5000);
-    const unsubscribe = subscribeHotelFrontDeskStream(slug, () => {
-      void load();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void load();
+      }
+    };
+    const unsubscribe = subscribeHotelFrontDeskStream(slug, (ev) => {
+      const t = (ev?.type || '').toUpperCase();
+      if (!t || t.startsWith('MAINTENANCE_')) {
+        onVisible();
+      }
     });
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
       active = false;
-      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
       unsubscribe();
     };
   }, [activeProfile.deptKey, user?.hotelSlug, serviceEnabled]);

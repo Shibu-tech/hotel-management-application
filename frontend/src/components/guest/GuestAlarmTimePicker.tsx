@@ -13,6 +13,22 @@ export interface GuestAlarmTimePickerProps {
   placeholder?: string;
   className?: string;
   id?: string;
+  minTime?: string; // 24h "HH:mm" lower bound (inclusive)
+  maxTime?: string; // 24h "HH:mm" upper bound (inclusive)
+}
+
+function to24HourTime(hour12: number, minute: number, ampm: 'AM' | 'PM'): string {
+  let h = hour12 % 12;
+  if (ampm === 'PM') h += 12;
+  return `${String(h).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+function format24To12Label(time24: string): string {
+  const [hRaw, mRaw] = time24.split(':').map(Number);
+  if (Number.isNaN(hRaw) || Number.isNaN(mRaw)) return time24;
+  const period = hRaw >= 12 ? 'PM' : 'AM';
+  const h12 = hRaw % 12 === 0 ? 12 : hRaw % 12;
+  return `${String(h12).padStart(2, '0')}:${String(mRaw).padStart(2, '0')} ${period}`;
 }
 
 function parseCurrentValue(val: string) {
@@ -45,6 +61,8 @@ export function GuestAlarmTimePicker({
   placeholder = 'Select time...',
   className,
   id,
+  minTime,
+  maxTime,
 }: GuestAlarmTimePickerProps) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -173,7 +191,16 @@ export function GuestAlarmTimePicker({
     setIsOpen(false);
   }
 
+  const selected24 = to24HourTime(selectedHour, selectedMinute, selectedAmPm);
+  const timeBoundError =
+    minTime && selected24 < minTime
+      ? `Choose a time at or after ${format24To12Label(minTime)}.`
+      : maxTime && selected24 > maxTime
+        ? `Choose a time at or before ${format24To12Label(maxTime)}.`
+        : null;
+
   function handleConfirmTime() {
+    if (timeBoundError) return;
     setIsImmediately(false);
     const formatted = `${String(selectedHour).padStart(2, '0')}:${String(selectedMinute).padStart(2, '0')} ${selectedAmPm}`;
     onChange(formatted);
@@ -191,7 +218,7 @@ export function GuestAlarmTimePicker({
       }}
     >
       <div
-        className="relative w-full max-w-xs rounded-3xl border border-cyan-400/30 bg-ink-950 p-5 shadow-2xl text-white space-y-4 ring-1 ring-cyan-400/20"
+        className="relative w-[min(100%,24rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-3xl border border-cyan-400/30 bg-ink-950 p-4 sm:p-5 shadow-2xl text-white space-y-4 ring-1 ring-cyan-400/20"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -245,38 +272,69 @@ export function GuestAlarmTimePicker({
         </div>
 
         {/* Alarm Wheel Columns */}
-        <div className="relative py-2">
-          {/* Center Highlight Lens Indicator */}
-          <div className="pointer-events-none absolute left-0 right-0 top-1/2 -translate-y-1/2 h-11 rounded-xl bg-cyan-400/15 border-y border-cyan-400/40 z-0" />
+        <div className="space-y-1.5">
+          {/* Column Headers (separated so highlight lens centers strictly on wheel rows) */}
+          <div className="grid grid-cols-[1fr_1fr_5rem] gap-2 items-center text-center">
+            <div className="flex items-center justify-center gap-0.5">
+              <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider">
+                Hour
+              </span>
+              <button
+                type="button"
+                onClick={() => stepHour(-1)}
+                className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
+                aria-label="Previous hour"
+              >
+                <ChevronUp className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepHour(1)}
+                className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
+                aria-label="Next hour"
+              >
+                <ChevronDown className="h-3 w-3" />
+              </button>
+            </div>
 
-          <div className="grid grid-cols-3 gap-2 relative z-10 items-center">
-            {/* 1. Hours Column */}
-            <div className="space-y-1 text-center">
-              <div className="flex items-center justify-center gap-1">
-                <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider">
-                  Hour
-                </span>
-                <button
-                  type="button"
-                  onClick={() => stepHour(-1)}
-                  className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
-                  aria-label="Previous hour"
-                >
-                  <ChevronUp className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepHour(1)}
-                  className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
-                  aria-label="Next hour"
-                >
-                  <ChevronDown className="h-3 w-3" />
-                </button>
-              </div>
+            <div className="flex items-center justify-center gap-0.5">
+              <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider">
+                Minute
+              </span>
+              <button
+                type="button"
+                onClick={() => stepMinute(-1)}
+                className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
+                aria-label="Previous minute"
+              >
+                <ChevronUp className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepMinute(1)}
+                className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
+                aria-label="Next minute"
+              >
+                <ChevronDown className="h-3 w-3" />
+              </button>
+            </div>
+
+            <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider block">
+              Period
+            </span>
+          </div>
+
+          {/* Wheel Row: Highlight Lens frames ONLY Hour & Minute; AM/PM sits separately to the right */}
+          <div className="grid grid-cols-[1fr_1fr_5rem] gap-2 items-center">
+            <div className="relative col-span-2 grid grid-cols-2 gap-1">
+              {/* Center Highlight Lens Indicator (Hour & Minute ONLY) */}
+              <div className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 h-10 rounded-xl bg-cyan-400/15 border border-cyan-400/40 z-0" />
+
+              {/* 1. Hours Column */}
               <div
                 ref={hourScrollRef}
                 onScroll={handleHourScroll}
-                className="h-36 overflow-y-auto no-scrollbar space-y-1 py-12 px-1 snap-y snap-mandatory"
+                className="relative z-10 h-32 sm:h-36 overflow-y-auto no-scrollbar py-[44px] sm:py-[52px] px-1 snap-y snap-mandatory"
               >
                 {hours.map((h) => {
                   const isSel = selectedHour === h;
@@ -290,7 +348,7 @@ export function GuestAlarmTimePicker({
                         setIsImmediately(false);
                         scrollValueIntoCenter(hourScrollRef.current, h, 'smooth');
                       }}
-                      className={`w-full py-2 rounded-lg text-sm font-mono font-bold transition-all snap-center ${
+                      className={`w-full h-10 flex items-center justify-center rounded-lg text-sm font-mono font-bold transition-all snap-center ${
                         isSel
                           ? 'text-cyan-300 scale-110'
                           : 'text-mist-500 hover:text-mist-300 opacity-60 hover:opacity-100'
@@ -301,35 +359,12 @@ export function GuestAlarmTimePicker({
                   );
                 })}
               </div>
-            </div>
 
-            {/* 2. Minutes Column */}
-            <div className="space-y-1 text-center">
-              <div className="flex items-center justify-center gap-1">
-                <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider">
-                  Minute
-                </span>
-                <button
-                  type="button"
-                  onClick={() => stepMinute(-1)}
-                  className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
-                  aria-label="Previous minute"
-                >
-                  <ChevronUp className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => stepMinute(1)}
-                  className="p-0.5 rounded text-mist-400 hover:text-cyan-300"
-                  aria-label="Next minute"
-                >
-                  <ChevronDown className="h-3 w-3" />
-                </button>
-              </div>
+              {/* 2. Minutes Column */}
               <div
                 ref={minuteScrollRef}
                 onScroll={handleMinuteScroll}
-                className="h-36 overflow-y-auto no-scrollbar space-y-1 py-12 px-1 snap-y snap-mandatory"
+                className="relative z-10 h-32 sm:h-36 overflow-y-auto no-scrollbar py-[44px] sm:py-[52px] px-1 snap-y snap-mandatory"
               >
                 {minutes.map((m) => {
                   const isSel = selectedMinute === m;
@@ -343,7 +378,7 @@ export function GuestAlarmTimePicker({
                         setIsImmediately(false);
                         scrollValueIntoCenter(minuteScrollRef.current, m, 'smooth');
                       }}
-                      className={`w-full py-2 rounded-lg text-sm font-mono font-bold transition-all snap-center ${
+                      className={`w-full h-10 flex items-center justify-center rounded-lg text-sm font-mono font-bold transition-all snap-center ${
                         isSel
                           ? 'text-cyan-300 scale-110'
                           : 'text-mist-500 hover:text-mist-300 opacity-60 hover:opacity-100'
@@ -356,47 +391,48 @@ export function GuestAlarmTimePicker({
               </div>
             </div>
 
-            {/* 3. AM / PM Column */}
-            <div className="space-y-1 text-center flex flex-col justify-between">
-              <span className="text-[10px] font-bold text-mist-400 uppercase tracking-wider block">
-                Period
-              </span>
-              <div className="flex flex-col gap-2 py-4 justify-center h-36">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAmPm('AM');
-                    setIsImmediately(false);
-                  }}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-                    selectedAmPm === 'AM'
-                      ? 'bg-amber-400 text-ink-950 shadow-md ring-1 ring-amber-300 font-black'
-                      : 'bg-white/5 text-mist-400 hover:text-white border border-white/10'
-                  }`}
-                >
-                  AM
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedAmPm('PM');
-                    setIsImmediately(false);
-                  }}
-                  className={`py-2 px-3 rounded-xl text-xs font-bold transition-all ${
-                    selectedAmPm === 'PM'
-                      ? 'bg-amber-400 text-ink-950 shadow-md ring-1 ring-amber-300 font-black'
-                      : 'bg-white/5 text-mist-400 hover:text-white border border-white/10'
-                  }`}
-                >
-                  PM
-                </button>
-              </div>
+            {/* 3. AM / PM Column (separate, unobstructed) */}
+            <div className="flex flex-col gap-2 justify-center h-32 sm:h-36">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAmPm('AM');
+                  setIsImmediately(false);
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                  selectedAmPm === 'AM'
+                    ? 'bg-amber-400 text-ink-950 shadow-md ring-1 ring-amber-300 font-black'
+                    : 'bg-white/5 text-mist-400 hover:text-white border border-white/10'
+                }`}
+              >
+                AM
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedAmPm('PM');
+                  setIsImmediately(false);
+                }}
+                className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
+                  selectedAmPm === 'PM'
+                    ? 'bg-amber-400 text-ink-950 shadow-md ring-1 ring-amber-300 font-black'
+                    : 'bg-white/5 text-mist-400 hover:text-white border border-white/10'
+                }`}
+              >
+                PM
+              </button>
             </div>
           </div>
         </div>
 
+        {timeBoundError && (
+          <p className="text-[11px] text-rose-300 text-center font-medium" role="alert">
+            {timeBoundError}
+          </p>
+        )}
+
         {/* Quick Time Presets */}
-        <div className="flex items-center justify-between gap-1 pt-1 border-t border-white/10">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-white/10">
           {['07:00 AM', '08:30 AM', '12:00 PM', '06:30 PM'].map((preset) => (
             <button
               key={preset}
@@ -411,7 +447,7 @@ export function GuestAlarmTimePicker({
                 scrollValueIntoCenter(hourScrollRef.current, h, 'smooth');
                 scrollValueIntoCenter(minuteScrollRef.current, m, 'smooth');
               }}
-              className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-mono text-mist-300 border border-white/5"
+              className="min-w-0 px-1.5 sm:px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-mono text-mist-300 border border-white/5"
             >
               {preset}
             </button>
@@ -429,8 +465,9 @@ export function GuestAlarmTimePicker({
           </button>
           <button
             type="button"
+            disabled={Boolean(timeBoundError)}
             onClick={handleConfirmTime}
-            className="flex-1 py-2 px-4 rounded-xl bg-cyan-400 text-ink-950 font-bold text-xs hover:bg-cyan-300 shadow-md flex items-center justify-center gap-1.5 transition-all"
+            className="flex-1 py-2 px-4 rounded-xl bg-cyan-400 text-ink-950 font-bold text-xs hover:bg-cyan-300 shadow-md flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Check className="h-3.5 w-3.5 stroke-[3]" />
             <span>Confirm Time</span>

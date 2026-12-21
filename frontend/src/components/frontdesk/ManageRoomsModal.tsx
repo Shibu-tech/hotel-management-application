@@ -333,7 +333,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
   );
 
   return (
-    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-xs animate-in fade-in duration-200">
+    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex min-h-[100dvh] items-center justify-center bg-black/70 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-5">
       <div
         className={`w-full max-w-3xl rounded-2xl border shadow-2xl transition-all relative flex flex-col max-h-[90vh] overflow-hidden ${
           isLight

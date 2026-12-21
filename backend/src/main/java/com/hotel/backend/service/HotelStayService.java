@@ -241,7 +241,7 @@ public class HotelStayService {
 
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
-        realtimeService.publishHotelEvent(hotel.getId(), "STAY_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -289,7 +289,7 @@ public class HotelStayService {
 
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
-        realtimeService.publishHotelEvent(hotel.getId(), "STAY_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -362,7 +362,7 @@ public class HotelStayService {
             source.setCleaningCategory(null);
             source.setCleanerAssigned(null);
             roomRepository.save(source);
-            realtimeService.publishHotelEvent(hotel.getId(), "ROOM_UPDATED", null);
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         }
 
         // Assign fresh session ref on destination room so old room tokens remain unusable
@@ -445,7 +445,7 @@ public class HotelStayService {
                 .toList();
         roomServiceRequests.deleteAll(closedRequests);
 
-        realtimeService.publishHotelEvent(hotelId, "STAY_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotelId, "STAY_UPDATED", null);
     }
 
     private RoomDto clearRoomStay(Hotel hotel, String roomNumber) {
@@ -465,7 +465,7 @@ public class HotelStayService {
         }
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
-        realtimeService.publishHotelEvent(hotel.getId(), "STAY_UPDATED", null);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -555,6 +555,7 @@ public class HotelStayService {
                     order.setActiveForGuest(false);
                 }
                 guestOrderRepository.saveAll(activeOrders);
+                realtimeService.publishHotelEventAfterCommit(room.getHotel().getId(), "ORDER_UPDATED", null);
             }
             // Archive guest portal maintenance issue visibility while preserving records in DB
             List<MaintenanceIssue> activeIssues = (room.getBookingRef() != null && !room.getBookingRef().isBlank())
@@ -567,6 +568,7 @@ public class HotelStayService {
                     issue.setActiveForGuest(false);
                 }
                 maintenanceIssueRepository.saveAll(activeIssues);
+                realtimeService.publishHotelEventAfterCommit(room.getHotel().getId(), "MAINTENANCE_UPDATED", null);
             }
             // Mark matching active/expected VIP guest profile as checked out while preserving history
             List<VipGuest> activeVips = findMatchingVipGuests(room.getHotel(), room.getBookingRef(), room.getRoomNumber());
@@ -639,7 +641,9 @@ public class HotelStayService {
         room.setIdDocType(req.getIdDocType().trim());
         room.setIdDocNumber(req.getIdDocNumber().trim());
         room.setIdVerified(true);
-        return RoomDto.fromEntity(roomRepository.save(room));
+        Room saved = roomRepository.save(room);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
+        return RoomDto.fromEntity(saved);
     }
 
     @Transactional
@@ -661,6 +665,7 @@ public class HotelStayService {
         room.setGuestPhone(contact.phone());
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, null, cleanRoomNo, saved.getBookingRef());
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 
@@ -722,6 +727,7 @@ public class HotelStayService {
         room.setFolioBalance(cleanOptional(folioBalance));
         Room saved = roomRepository.save(room);
         syncActiveVipRecords(hotel, saved, null, cleanRoomNo, saved.getBookingRef());
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         return RoomDto.fromEntity(saved);
     }
 

@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CircleCheck,
   ClipboardPlus,
   Clock,
   Crown,
@@ -124,15 +123,15 @@ export function RequestsPanel({
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
 
   const syncRequests = useCallback(
-    async (showSpinner = false) => {
+    async (showSpinner = false, refreshCategories = false) => {
       if (showSpinner) setLoading(true);
       try {
         const [reqs, cats] = await Promise.all([
           fetchHotelFrontDeskRequests(slug),
-          fetchHotelRequestCategories(slug),
+          refreshCategories ? fetchHotelRequestCategories(slug) : Promise.resolve(null),
         ]);
         setRequests(reqs);
-        setCategories(cats);
+        if (cats) setCategories(cats);
         setSelectedCase((prev) =>
           prev ? reqs.find((r) => r.id === prev.id) ?? prev : null,
         );
@@ -153,19 +152,30 @@ export function RequestsPanel({
   );
 
   useEffect(() => {
-    void syncRequests(true);
-    const onNotifSync = () => {
-      void syncRequests(false);
+    void syncRequests(true, true);
+    const onNotifSync = (ev?: Event | { type?: string }) => {
+      if (document.visibilityState !== 'visible') return;
+      const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
+        ? ev.type
+        : '';
+      if (type === 'CATEGORIES_UPDATED') {
+        void fetchHotelRequestCategories(slug).then(setCategories).catch(() => {});
+        return;
+      }
+      if (type && !(type.startsWith('REQUEST_') || type.startsWith('GUEST_'))) {
+        return;
+      }
+      void syncRequests(false, !type);
     };
     window.addEventListener('fd-notifications-updated', onNotifSync);
+    document.addEventListener('visibilitychange', onNotifSync);
+    window.addEventListener('online', onNotifSync);
     const unsubscribeStream = subscribeHotelFrontDeskStream(slug, onNotifSync);
-    const timer = window.setInterval(() => {
-      void syncRequests(false);
-    }, 3000);
     return () => {
       window.removeEventListener('fd-notifications-updated', onNotifSync);
+      document.removeEventListener('visibilitychange', onNotifSync);
+      window.removeEventListener('online', onNotifSync);
       unsubscribeStream();
-      window.clearInterval(timer);
     };
   }, [syncRequests, slug]);
 
@@ -367,14 +377,6 @@ export function RequestsPanel({
               selectedCase,
               { action: 'COMPLETE' },
               `Request marked completed.`,
-              true,
-            )
-          }
-          onCloseCase={(notes) =>
-            void runAction(
-              selectedCase,
-              { action: 'RESOLVE', note: notes },
-              `Request resolved and closed.`,
               true,
             )
           }
@@ -614,7 +616,6 @@ function CaseDetailDrawer({
   onRoute,
   onEscalateGm,
   onComplete,
-  onCloseCase,
   onOpenLightbox,
 }: {
   item: FrontDeskRequestDto;
@@ -623,11 +624,8 @@ function CaseDetailDrawer({
   onRoute: () => void;
   onEscalateGm: (reason?: string) => void;
   onComplete: () => void;
-  onCloseCase: (notes: string) => void;
   onOpenLightbox: (attachments: FrontDeskAttachment[], index: number) => void;
 }) {
-  const [resolutionInput, setResolutionInput] = useState(item.resolutionNotes || '');
-  const [showClosePrompt, setShowClosePrompt] = useState(false);
   const [showEscalatePrompt, setShowEscalatePrompt] = useState(false);
   const [escalateInput, setEscalateInput] = useState('');
 
@@ -636,13 +634,13 @@ function CaseDetailDrawer({
   const hasUnreadGuestMsg = Boolean(item.fdUnread && item.lastReplySender === 'guest');
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-end p-2 sm:p-5 bg-black/60 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/50 backdrop-blur-sm animate-fade-in">
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <aside
         role="dialog"
         aria-modal="true"
         aria-label={`Request Details: ${item.category}`}
-        className="fd-dialog relative z-10 w-[95vw] sm:w-[85vw] md:w-[60vw] lg:w-[46%] max-w-2xl h-[92vh] max-h-[92vh] rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/90 backdrop-blur-2xl flex flex-col overflow-hidden ring-1 ring-white/10"
+        className="fd-dialog relative z-10 w-[95vw] sm:w-[85vw] md:w-[70vw] max-w-3xl h-[92vh] max-h-[92vh] rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/90 backdrop-blur-2xl flex flex-col overflow-hidden ring-1 ring-white/10"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-4 sm:px-5 py-3.5 sm:py-4 shrink-0 bg-white/[0.02]">
           <div className="min-w-0 flex items-center gap-2">
@@ -825,36 +823,6 @@ function CaseDetailDrawer({
             </div>
           )}
 
-          {showClosePrompt && (
-            <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 space-y-2.5">
-              <span className="text-xs font-bold text-emerald-300 block">
-                Close &amp; Record Resolution
-              </span>
-              <textarea
-                rows={2}
-                value={resolutionInput}
-                onChange={(e) => setResolutionInput(e.target.value)}
-                placeholder="Resolution details..."
-                className="field w-full text-xs"
-              />
-              <div className="flex justify-end gap-2">
-                <Button size="sm" variant="subtle" onClick={() => setShowClosePrompt(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  size="sm"
-                  variant="accent"
-                  disabled={!resolutionInput.trim()}
-                  onClick={() => {
-                    onCloseCase(resolutionInput.trim());
-                    setShowClosePrompt(false);
-                  }}
-                >
-                  Confirm Close Case
-                </Button>
-              </div>
-            </div>
-          )}
         </div>
 
         <div className="p-3.5 sm:p-4 border-t border-white/10 bg-white/[0.02] shrink-0 flex flex-wrap items-center justify-between gap-2">
@@ -879,32 +847,12 @@ function CaseDetailDrawer({
                 size="sm"
                 variant="subtle"
                 iconLeft={ShieldAlert}
-                onClick={() => {
-                  setShowClosePrompt(false);
-                  setShowEscalatePrompt(true);
-                }}
+                onClick={() => setShowEscalatePrompt(true)}
               >
                 Escalate GM
               </Button>
             )}
-            {!isDone(item) && (
-              <>
-                <Button size="sm" variant="accent" iconLeft={CheckCircle2} onClick={onComplete}>
-                  Mark Done
-                </Button>
-                <Button
-                  size="sm"
-                  variant="subtle"
-                  iconLeft={CircleCheck}
-                  onClick={() => {
-                    setShowEscalatePrompt(false);
-                    setShowClosePrompt(true);
-                  }}
-                >
-                  Close Case
-                </Button>
-              </>
-            )}
+            {!isDone(item) && <Button size="sm" variant="accent" iconLeft={CheckCircle2} onClick={onComplete}>Mark Done</Button>}
           </div>
         </div>
       </aside>

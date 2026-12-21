@@ -26,12 +26,24 @@ export function useGuestDndSync(room: string) {
 
   useEffect(() => {
     void refresh();
-    const unsubscribe = subscribeGuestFrontDeskStream(() => void refresh());
-    const poll = window.setInterval(() => void refresh(), 15000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    const unsubscribe = subscribeGuestFrontDeskStream((ev) => {
+      const t = (ev?.type || '').toUpperCase();
+      if (!t || t.startsWith('DND_') || t.startsWith('ROOM_')) {
+        onVisible();
+      }
+    });
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('online', onVisible);
     return () => {
       revision.current++;
       unsubscribe();
-      window.clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('online', onVisible);
     };
   }, [refresh]);
 
@@ -39,7 +51,7 @@ export function useGuestDndSync(room: string) {
     if (!snapshot?.dnd || !snapshot.dndUntil) return;
     const remaining = Date.parse(snapshot.dndUntil) - Date.now();
     if (!Number.isFinite(remaining)) return;
-    if (remaining > 2147483000) return; // The periodic refresh handles longer stays.
+    if (remaining > 2147483000) return; // The server's SSE update handles longer stays.
     const timer = window.setTimeout(() => {
       setSnapshot((current) => current ? { ...current, dnd: false, dndUntil: null } : current);
       void refresh();

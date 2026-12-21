@@ -40,7 +40,8 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
-import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
+import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, matchesRealtimeEvent, type FrontDeskRequestDto, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
 import {
   fetchMyActiveMaintenanceIssues,
   mapMaintenanceIssueToWorkItem,
@@ -980,26 +981,30 @@ export function ActivitySection({
 
   useEffect(() => {
     let active = true;
-    const loadActiveOrders = () => {
-      fetchMyActiveGuestOrders().then((orders) => {
+    const loadActiveOrders = (event?: RealtimeEvent) => {
+      if (matchesRealtimeEvent(event, ['ORDER_'])) fetchMyActiveGuestOrders().then((orders) => {
         if (active) setDbActiveOrders(orders);
-      });
-      fetchGuestFrontDeskRequests()
+      }).catch(() => {});
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_'])) fetchGuestFrontDeskRequests()
         .then((reqs) => {
           if (active) setDbFrontDeskRequests(reqs);
         })
         .catch(() => {
           // Ignore when offline demo preview without guest cookie
         });
-      fetchMyActiveMaintenanceIssues().then((issues) => {
+      if (matchesRealtimeEvent(event, ['MAINTENANCE_'])) fetchMyActiveMaintenanceIssues().then((issues) => {
         if (active) setDbMaintenanceIssues(issues);
-      });
+      }).catch(() => {});
     };
     loadActiveOrders();
-    const timer = window.setInterval(loadActiveOrders, 4000);
+    const detach = attachRealtimeListeners({
+      scope: 'guest',
+      eventPrefixes: ['ORDER_', 'REQUEST_', 'GUEST_', 'MAINTENANCE_'],
+      onSync: loadActiveOrders,
+    });
     return () => {
       active = false;
-      window.clearInterval(timer);
+      detach();
     };
   }, [room]);
 
