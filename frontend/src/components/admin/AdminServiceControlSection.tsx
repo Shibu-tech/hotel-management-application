@@ -87,27 +87,45 @@ export function AdminGlobalKillSwitchPanel({
     <section
       className={cn(
         'rounded-2xl border p-5 shadow-xl space-y-4',
-        isLight ? 'bg-white border-slate-200' : 'bg-[#0c1426] border-white/10',
+        isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900' : 'bg-[#0c1426] border-white/10 text-slate-100',
       )}
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/10">
+      <div className={cn(
+        'flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b',
+        isLight ? 'border-slate-200' : 'border-white/10',
+      )}>
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+          <div className={cn(
+            'w-10 h-10 rounded-xl border flex items-center justify-center shrink-0',
+            isLight
+              ? 'bg-amber-50 border-amber-200 text-amber-700'
+              : 'bg-amber-500/15 border-amber-500/30 text-amber-400',
+          )}>
             <Power className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-serif font-bold">Global Service Kill-Switches</h2>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              <span className={cn(
+                'px-2 py-0.5 rounded-full text-[11px] font-semibold border',
+                isLight
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+              )}>
                 {activeCount} / {services.length || MASTER_SERVICE_KEYS.length} Global ON
               </span>
               {killedCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                <span className={cn(
+                  'px-2 py-0.5 rounded-full text-[11px] font-semibold border',
+                  isLight
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : 'bg-rose-500/15 text-rose-400 border-rose-500/30',
+                )}>
                   {killedCount} Globally Killed
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className={cn('text-xs mt-0.5', isLight ? 'text-slate-600' : 'text-slate-400')}>
               Killing a service globally immediately removes its module from every General Manager, Staff portal, and Guest portal on the platform.
             </p>
           </div>
@@ -130,7 +148,10 @@ export function AdminGlobalKillSwitchPanel({
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+        <div className={cn(
+          'p-3 rounded-xl border text-xs flex items-center gap-2',
+          isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/10 border-rose-500/30 text-rose-300',
+        )}>
           <ShieldAlert className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -157,16 +178,26 @@ export function AdminGlobalKillSwitchPanel({
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-sm">{svc.displayName}</span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    <span className={cn(
+                      'px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider border',
+                      isLight
+                        ? 'bg-amber-50 text-amber-700 border-amber-200'
+                        : 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+                    )}>
                       {svc.category}
                     </span>
                     {isKilled && (
-                      <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                      <span className={cn(
+                        'px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border',
+                        isLight
+                          ? 'bg-rose-100 text-rose-700 border-rose-200'
+                          : 'bg-rose-500/20 text-rose-400 border-rose-500/30',
+                      )}>
                         Globally Killed
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-400 mt-1">{svc.description}</p>
+                  <p className={cn('text-xs mt-1', isLight ? 'text-slate-600' : 'text-slate-400')}>{svc.description}</p>
                 </div>
 
                 <ServiceToggleSwitch
@@ -273,25 +304,31 @@ export function HotelServiceAssignmentModal({
   const effectiveCount = matrix.filter((m) => m.effectiveEnabled).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className={cn('fixed inset-0 z-50 backdrop-blur-xs flex items-center justify-center p-4', isLight ? 'bg-slate-900/45' : 'bg-black/75')}>
       <div
         className={cn(
           'w-full max-w-3xl rounded-3xl border p-6 shadow-2xl max-h-[90vh] flex flex-col gap-4',
           isLight
-            ? 'bg-white border-slate-200 text-slate-900'
+            ? 'bg-[#ffffff] border-slate-200 text-slate-900'
             : 'bg-[#0b1325] border-white/15 text-slate-100',
         )}
       >
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+        <div className={cn(
+          'flex items-start justify-between gap-3 pb-3 border-b',
+          isLight ? 'border-slate-200' : 'border-white/10',
+        )}>
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+            <div className={cn(
+              'w-10 h-10 rounded-xl border flex items-center justify-center shrink-0',
+              isLight ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-amber-500/15 border-amber-500/30 text-amber-400',
+            )}>
               <Sliders className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <h2 className="text-lg font-serif font-bold truncate">
                 Hotel Service Entitlements · {hotel.name}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className={cn('text-xs', isLight ? 'text-slate-600' : 'text-slate-400')}>
                 Only services enabled globally AND assigned below appear in /{hotel.slug}&rsquo;s General Manager dashboard.
               </p>
             </div>
@@ -300,7 +337,10 @@ export function HotelServiceAssignmentModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-400 cursor-pointer"
+            className={cn(
+              'p-1.5 rounded-lg cursor-pointer',
+              isLight ? 'hover:bg-slate-100 text-slate-500' : 'hover:bg-white/10 text-slate-400',
+            )}
           >
             <X className="w-4 h-4" />
           </button>
@@ -308,10 +348,16 @@ export function HotelServiceAssignmentModal({
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 font-semibold">
+            <span className={cn(
+              'px-2.5 py-1 rounded-full border font-semibold',
+              isLight ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+            )}>
               {assignedCount} / {matrix.length} Assigned to Hotel
             </span>
-            <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-semibold">
+            <span className={cn(
+              'px-2.5 py-1 rounded-full border font-semibold',
+              isLight ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
+            )}>
               {effectiveCount} Active Live
             </span>
           </div>
@@ -321,7 +367,12 @@ export function HotelServiceAssignmentModal({
               type="button"
               disabled={bulkBusy || loading}
               onClick={() => void handleBulkAssign(true)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer disabled:opacity-50"
+              className={cn(
+                'px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-50',
+                isLight
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25',
+              )}
             >
               Allow All
             </button>
@@ -329,7 +380,12 @@ export function HotelServiceAssignmentModal({
               type="button"
               disabled={bulkBusy || loading}
               onClick={() => void handleBulkAssign(false)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500/25 cursor-pointer disabled:opacity-50"
+              className={cn(
+                'px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-50',
+                isLight
+                  ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+                  : 'bg-rose-500/15 text-rose-400 border-rose-500/30 hover:bg-rose-500/25',
+              )}
             >
               Revoke All
             </button>
@@ -338,7 +394,10 @@ export function HotelServiceAssignmentModal({
 
         <div className="overflow-y-auto pr-1 space-y-2.5 flex-1">
           {loadError && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-2">
+            <div className={cn(
+              'p-3 rounded-xl border text-xs flex items-center justify-between gap-2',
+              isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/10 border-rose-500/30 text-rose-300',
+            )}>
               <div className="flex items-center gap-2">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
                 <span>{loadError}</span>
@@ -346,15 +405,18 @@ export function HotelServiceAssignmentModal({
               <button
                 type="button"
                 onClick={() => void loadMatrix()}
-                className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 font-semibold cursor-pointer"
+                className={cn(
+                  'px-2.5 py-1 rounded-lg font-semibold cursor-pointer',
+                  isLight ? 'bg-rose-100 hover:bg-rose-200' : 'bg-rose-500/20 hover:bg-rose-500/30',
+                )}
               >
                 Retry
               </button>
             </div>
           )}
           {loading && matrix.length === 0 ? (
-            <div className="p-10 text-center text-xs text-slate-400">
-              <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-amber-400" />
+            <div className={cn('p-10 text-center text-xs', isLight ? 'text-slate-500' : 'text-slate-400')}>
+              <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-amber-500" />
               Loading hotel service matrix...
             </div>
           ) : (
@@ -377,7 +439,10 @@ export function HotelServiceAssignmentModal({
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-sm">{svc.displayName}</span>
                       {!svc.globallyEnabled && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                        <span className={cn(
+                          'px-1.5 py-0.5 rounded text-[10px] font-bold border',
+                          isLight ? 'bg-rose-100 text-rose-700 border-rose-200' : 'bg-rose-500/20 text-rose-400 border-rose-500/30',
+                        )}>
                           Killed Globally
                         </span>
                       )}
@@ -386,8 +451,12 @@ export function HotelServiceAssignmentModal({
                           className={cn(
                             'inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold border',
                             svc.gmEnabled
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+                              ? isLight
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                              : isLight
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-amber-500/15 text-amber-400 border-amber-500/30',
                           )}
                         >
                           {svc.gmEnabled ? (
@@ -399,7 +468,7 @@ export function HotelServiceAssignmentModal({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5">{svc.description}</p>
+                    <p className={cn('text-xs mt-0.5', isLight ? 'text-slate-600' : 'text-slate-400')}>{svc.description}</p>
                   </div>
 
                   <ServiceToggleSwitch
