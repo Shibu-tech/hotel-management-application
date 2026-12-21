@@ -17,6 +17,8 @@ public class AuthResponse {
     private String hotelSlug;
     private Long departmentId;
     private String departmentName;
+    private String gender;
+    private String dutyStatus;
     private boolean mustChangePassword;
     private String redirectUrl;
 
@@ -35,6 +37,25 @@ public class AuthResponse {
             String departmentName,
             boolean mustChangePassword,
             String redirectUrl) {
+        this(userId, email, fullName, role, employeeCode, hotelId, hotelName, hotelSlug,
+                departmentId, departmentName, null, "ON_DUTY", mustChangePassword, redirectUrl);
+    }
+
+    public AuthResponse(
+            Long userId,
+            String email,
+            String fullName,
+            Role role,
+            String employeeCode,
+            Long hotelId,
+            String hotelName,
+            String hotelSlug,
+            Long departmentId,
+            String departmentName,
+            String gender,
+            String dutyStatus,
+            boolean mustChangePassword,
+            String redirectUrl) {
         this.userId = userId;
         this.email = email;
         this.fullName = fullName;
@@ -45,6 +66,8 @@ public class AuthResponse {
         this.hotelSlug = hotelSlug;
         this.departmentId = departmentId;
         this.departmentName = departmentName;
+        this.gender = gender;
+        this.dutyStatus = (dutyStatus != null && !dutyStatus.isBlank()) ? dutyStatus : "ON_DUTY";
         this.mustChangePassword = mustChangePassword;
         this.redirectUrl = redirectUrl;
     }
@@ -64,6 +87,8 @@ public class AuthResponse {
         private String hotelSlug;
         private Long departmentId;
         private String departmentName;
+        private String gender;
+        private String dutyStatus = "ON_DUTY";
         private boolean mustChangePassword;
         private String redirectUrl;
 
@@ -77,12 +102,14 @@ public class AuthResponse {
         public Builder hotelSlug(String hotelSlug) { this.hotelSlug = hotelSlug; return this; }
         public Builder departmentId(Long departmentId) { this.departmentId = departmentId; return this; }
         public Builder departmentName(String departmentName) { this.departmentName = departmentName; return this; }
+        public Builder gender(String gender) { this.gender = gender; return this; }
+        public Builder dutyStatus(String dutyStatus) { this.dutyStatus = dutyStatus; return this; }
         public Builder mustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; return this; }
         public Builder redirectUrl(String redirectUrl) { this.redirectUrl = redirectUrl; return this; }
 
         public AuthResponse build() {
             return new AuthResponse(userId, email, fullName, role, employeeCode, hotelId, hotelName,
-                    hotelSlug, departmentId, departmentName, mustChangePassword, redirectUrl);
+                    hotelSlug, departmentId, departmentName, gender, dutyStatus, mustChangePassword, redirectUrl);
         }
     }
 
@@ -115,6 +142,12 @@ public class AuthResponse {
 
     public String getDepartmentName() { return departmentName; }
     public void setDepartmentName(String departmentName) { this.departmentName = departmentName; }
+
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+
+    public String getDutyStatus() { return dutyStatus; }
+    public void setDutyStatus(String dutyStatus) { this.dutyStatus = dutyStatus; }
 
     public boolean isMustChangePassword() { return mustChangePassword; }
     public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }

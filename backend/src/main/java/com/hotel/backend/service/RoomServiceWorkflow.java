@@ -4,6 +4,7 @@ import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.dto.RoomServiceDtos.Action;
 import com.hotel.backend.dto.RoomServiceDtos.ActionRequest;
 import com.hotel.backend.dto.RoomServiceDtos.CreateRequest;
+import com.hotel.backend.dto.RoomServiceDtos.CreateSpaBookingRequest;
 import com.hotel.backend.dto.RoomServiceDtos.Event;
 import com.hotel.backend.dto.RoomServiceDtos.RequestView;
 import com.hotel.backend.exception.ResourceNotFoundException;
@@ -19,6 +20,7 @@ import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.repository.VipGuestRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import jakarta.persistence.EntityManager;
 import org.springframework.security.access.AccessDeniedException;
@@ -26,9 +28,14 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -44,6 +51,8 @@ public class RoomServiceWorkflow {
     private final FrontDeskRealtimeService realtimeService;
     private final EntityManager entityManager;
     private final RoomServiceCatalog catalog;
+    private final HotelSpaService hotelSpaService;
+    private final VipGuestRepository vipGuestRepository;
     private PushNotificationService pushNotificationService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -54,7 +63,9 @@ public class RoomServiceWorkflow {
     public RoomServiceWorkflow(RoomServiceRequestRepository requests, DepartmentRepository departments,
                                GuestAuthService guestAuth, HotelRepository hotels, RoomRepository rooms,
                                UserRepository users, FrontDeskNotificationService notificationService,
-                               FrontDeskRealtimeService realtimeService, EntityManager entityManager, RoomServiceCatalog catalog) {
+                               FrontDeskRealtimeService realtimeService, EntityManager entityManager,
+                               RoomServiceCatalog catalog, HotelSpaService hotelSpaService,
+                               VipGuestRepository vipGuestRepository) {
         this.requests = requests;
         this.departments = departments;
         this.guestAuth = guestAuth;
@@ -65,6 +76,8 @@ public class RoomServiceWorkflow {
         this.realtimeService = realtimeService;
         this.entityManager = entityManager;
         this.catalog = catalog;
+        this.hotelSpaService = hotelSpaService;
+        this.vipGuestRepository = vipGuestRepository;
     }
 
     private Room lockRoom(GuestSessionResponse guest, String token) {
@@ -126,6 +139,181 @@ public class RoomServiceWorkflow {
         return view(saved, null);
     }
 
+    @Transactional
+    public RequestView submitSpaBooking(String token, CreateSpaBookingRequest input) {
+        GuestSessionResponse guest = guestAuth.verifyGuestSession(token);
+        Room room = lockRoom(guest, token);
+        RoomServiceRequest existing = requests.findById(input.requestId()).orElse(null);
+        if (existing != null) {
+            requireGuestStay(existing, guest);
+            return view(existing, null);
+        }
+
+        Hotel hotel = hotels.findById(guest.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found."));
+        Department spaDepartment = resolveOrCreateSpaDepartment(hotel);
+
+        String roomType = room.getTypeFull() != null && !room.getTypeFull().isBlank()
+                ? room.getTypeFull()
+                : room.getTypeTag();
+        HotelSpaService.SpaBookingQuote quote = hotelSpaService.resolveGuestSpaQuote(
+                guest.getHotelId(),
+                roomType,
+                input.spaServiceId(),
+                input.sessionType(),
+                input.peopleCount());
+
+        if (room.getRoomServiceStayId() == null) {
+            room.setRoomServiceStayId(UUID.randomUUID());
+            rooms.save(room);
+        }
+        var day = RoomServiceCatalog.businessDay(Instant.now());
+        int chargeMinor = input.chargeToFolio()
+                ? quote.totalAmountInr().multiply(BigDecimal.valueOf(100))
+                        .setScale(0, RoundingMode.HALF_UP).intValueExact()
+                : 0;
+
+        String sessionLabel = switch (quote.sessionType()) {
+            case "couple" -> "Couple Session (Dual Therapists · 2 People)";
+            case "group" -> "Group Session (" + quote.peopleCount() + " People)";
+            default -> "Individual Session (1 Person)";
+        };
+        String title = "Spa · " + quote.serviceName() + " (" + sessionLabel + ")";
+        if (title.length() > 240) {
+            title = title.substring(0, 240);
+        }
+
+        String therapistLabel = switch (input.therapistPreference() == null ? "none"
+                : input.therapistPreference().trim().toLowerCase(Locale.ROOT)) {
+            case "female" -> "Female Therapist";
+            case "male" -> "Male Therapist";
+            default -> "No Preference";
+        };
+        String billingSummary = input.chargeToFolio()
+                ? "Billed to Room " + room.getRoomNumber() + " folio upon completion (₹" + quote.totalAmountInr().stripTrailingZeros().toPlainString() + ")"
+                : "Pay at Spa Reception (₹" + quote.totalAmountInr().stripTrailingZeros().toPlainString() + ")";
+
+        StringBuilder desc = new StringBuilder();
+        desc.append("Treatment: ").append(quote.serviceName()).append(" (").append(sessionLabel).append(")\n");
+        desc.append("Guests: ").append(quote.peopleCount()).append(quote.peopleCount() == 1 ? " person\n" : " people\n");
+        desc.append("Duration: ").append(quote.duration()).append("\n");
+        desc.append("Appointment Time: ").append(input.requestedFor().strip()).append("\n");
+        desc.append("Therapist Preference: ").append(therapistLabel).append("\n");
+        desc.append("Billing: ").append(billingSummary);
+        if (input.note() != null && !input.note().isBlank()) {
+            desc.append("\n\nGuest Notes: ").append(input.note().strip());
+        }
+
+        RoomServiceRequest request = new RoomServiceRequest(
+                input.requestId(),
+                guest.getHotelId(),
+                spaDepartment.getId(),
+                room.getRoomNumber(),
+                room.getBookingRef(),
+                title,
+                desc.toString(),
+                input.requestedFor().strip());
+        request.recordDeferredBilling(room.getRoomServiceStayId(), day, chargeMinor);
+
+        String normTherapistPref = input.therapistPreference() == null
+                ? "none"
+                : input.therapistPreference().trim().toLowerCase(Locale.ROOT);
+        User assignedTherapist = resolveEligibleSpaFulfiller(
+                guest.getHotelId(),
+                spaDepartment.getId(),
+                normTherapistPref);
+        if (assignedTherapist != null) {
+            String routingNote = switch (normTherapistPref) {
+                case "male" -> "Directed to active On-Duty Male Spa Task Fulfiller: " + assignedTherapist.getFullName();
+                case "female" -> "Directed to active On-Duty Female Spa Task Fulfiller: " + assignedTherapist.getFullName();
+                default -> "Directed to active On-Duty Spa Task Fulfiller: " + assignedTherapist.getFullName();
+            };
+            request.assign(
+                    assignedTherapist.getId(),
+                    assignedTherapist.getFullName(),
+                    "Spa Auto-Dispatch",
+                    routingNote);
+        }
+
+        RoomServiceRequest saved = requests.saveAndFlush(request);
+        if (assignedTherapist != null && pushNotificationService != null) {
+            pushNotificationService.notifyUser(
+                    assignedTherapist.getId(),
+                    "New Spa Booking · Room " + saved.getRoomNumber(),
+                    saved.getTitle(),
+                    Map.of(
+                            "type", "room_service_task",
+                            "roomNumber", saved.getRoomNumber(),
+                            "taskId", String.valueOf(saved.getId())));
+        }
+
+        realtimeService.publishHotelEvent(guest.getHotelId(), "ROOM_SERVICE_UPDATED", null);
+        return view(saved, null);
+    }
+
+    private User resolveEligibleSpaFulfiller(Long hotelId, Long spaDepartmentId, String therapistPref) {
+        if (hotelId == null || spaDepartmentId == null) {
+            return null;
+        }
+        String requiredGender = switch (therapistPref) {
+            case "male" -> "MALE";
+            case "female" -> "FEMALE";
+            default -> null;
+        };
+
+        List<User> eligible = users.findByHotelIdWithDepartment(hotelId).stream()
+                .filter(u -> u.getRole() == Role.FULFILLER)
+                .filter(User::isActive)
+                .filter(User::isOnDuty)
+                .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), spaDepartmentId))
+                .filter(u -> requiredGender == null
+                        || (u.getGender() != null && requiredGender.equalsIgnoreCase(u.getGender().trim())))
+                .toList();
+        if (eligible.isEmpty()) {
+            return null;
+        }
+
+        Map<Long, Integer> activeLoads = new HashMap<>();
+        List<RoomServiceRequest> deptRequests =
+                requests.findByHotelIdAndDepartmentIdOrderByCreatedAtDesc(hotelId, spaDepartmentId);
+        for (RoomServiceRequest req : deptRequests) {
+            if (req.getAssigneeId() != null
+                    && req.getStatus() != Status.COMPLETED
+                    && req.getStatus() != Status.CANCELLED) {
+                activeLoads.merge(req.getAssigneeId(), 1, Integer::sum);
+            }
+        }
+
+        return eligible.stream()
+                .min(Comparator
+                        .<User>comparingInt(u -> activeLoads.getOrDefault(u.getId(), 0))
+                        .thenComparing(User::getId))
+                .orElse(null);
+    }
+
+    private Department resolveOrCreateSpaDepartment(Hotel hotel) {
+        List<Department> activeDepts = departments.findByHotelIdAndActiveTrueOrderByNameAsc(hotel.getId());
+        for (Department dept : activeDepts) {
+            String name = dept.getName() == null ? "" : dept.getName().toLowerCase(Locale.ROOT);
+            if (name.contains("spa") || name.contains("well")) {
+                return dept;
+            }
+        }
+        return departments.findByHotelIdAndNameIgnoreCase(hotel.getId(), "Spa")
+                .map(existing -> {
+                    if (!existing.isActive()) {
+                        existing.setActive(true);
+                        return departments.save(existing);
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> departments.save(Department.builder()
+                        .hotel(hotel)
+                        .name("Spa")
+                        .active(true)
+                        .build()));
+    }
+
     @Transactional(readOnly = true)
     public List<RequestView> guestRequests(String token) {
         GuestSessionResponse guest = guestAuth.verifyGuestSession(token);
@@ -142,7 +330,9 @@ public class RoomServiceWorkflow {
         RoomServiceRequest request = findForUpdate(id, guest.getHotelId());
         requireGuestStay(request, guest);
         requireAction(request, null, input);
-        RoomServiceCatalog.adjustBalance(room, -request.getChargeMinor());
+        if (request.isFolioPosted()) {
+            RoomServiceCatalog.adjustBalance(room, -request.getChargeMinor());
+        }
         request.transition(Status.CANCELLED, "Guest", null);
         RoomServiceRequest saved = requests.saveAndFlush(request);
         syncRoomCleaningAfterTerminalChange(saved);
@@ -208,6 +398,26 @@ public class RoomServiceWorkflow {
                             "type", "room_service_task",
                             "roomNumber", saved.getRoomNumber(),
                             "taskId", String.valueOf(saved.getId())));
+        }
+        if (saved.getStatus() == Status.COMPLETED && saved.getChargeMinor() > 0 && !saved.isFolioPosted()) {
+            Room room = rooms.findOneByHotelIdAndRoomNumber(saved.getHotelId(), saved.getRoomNumber()).orElse(null);
+            if (room != null && room.isOccupied() && Objects.equals(room.getBookingRef(), saved.getStayRef())) {
+                RoomServiceCatalog.adjustBalance(room, saved.getChargeMinor());
+                rooms.save(room);
+
+                if (room.getHotel() != null && vipGuestRepository != null) {
+                    var vipMatches = vipGuestRepository.findByHotelAndRoomNumberAndStatusIn(
+                            room.getHotel(), room.getRoomNumber(), List.of("ACTIVE", "EXPECTED"));
+                    if (!vipMatches.isEmpty()) {
+                        vipMatches.forEach(vg -> vg.setFolioBalance(room.getFolioBalance()));
+                        vipGuestRepository.saveAll(vipMatches);
+                    }
+                }
+
+                saved.markFolioPosted();
+                saved = requests.saveAndFlush(saved);
+                realtimeService.publishHotelEvent(saved.getHotelId(), "ROOM_UPDATED", null);
+            }
         }
         if (saved.getStatus() == Status.COMPLETED || saved.getStatus() == Status.CANCELLED) {
             syncRoomCleaningAfterTerminalChange(saved);

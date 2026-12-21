@@ -290,14 +290,21 @@ export function VipGuestsBoard({
           aria-pressed={statusFilter === f.id}
           onClick={() => setStatusFilter(f.id as typeof statusFilter)}
           className={cn(
-            'rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer',
+            'inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap transition cursor-pointer',
             statusFilter === f.id
-              ? 'chip-accent'
-              : 'border-white/10 text-mist-300 hover:bg-white/5 hover:text-white',
+              ? 'chip-accent shadow-xs'
+              : 'border-white/10 bg-white/[0.03] text-mist-300 hover:bg-white/5 hover:text-white',
           )}
         >
-          {f.label}{' '}
-          <span className="ml-1 tabular-nums opacity-80">{f.count}</span>
+          <span>{f.label}</span>
+          <span
+            className={cn(
+              'rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none',
+              statusFilter === f.id ? 'bg-amber-400/20' : 'bg-white/10 text-mist-200',
+            )}
+          >
+            {f.count}
+          </span>
         </button>
       ))}
     </div>
@@ -310,8 +317,8 @@ export function VipGuestsBoard({
   return (
     <div className="space-y-5">
       {/* Header & Subtabs */}
-      <div className="sticky top-0 z-30 flex flex-col gap-3 border-b border-white/10 bg-ink-900/95 py-3 backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="sticky top-0 z-30 flex flex-col gap-3 rounded-2xl border border-white/10 bg-ink-900/95 px-4 py-3.5 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           {roleMode === 'general_manager' && (
             <h2 className="text-lg font-bold text-white">VIP Guests</h2>
           )}
@@ -344,7 +351,7 @@ export function VipGuestsBoard({
                   activeSubTab === 'requests'
                     ? 'chip-accent'
                     : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white',
-                )}
+              )}
               >
                 <Inbox className="h-3.5 w-3.5" />
                 <span>VIP Active Requests &amp; SLA</span>
@@ -362,7 +369,7 @@ export function VipGuestsBoard({
           variant="accent"
           iconLeft={UserPlus}
           onClick={() => setShowRegisterModal(true)}
-          className="shrink-0 self-start sm:self-auto"
+          className="h-9 w-full shrink-0 justify-center rounded-xl px-4 text-xs font-semibold whitespace-nowrap sm:w-auto"
         >
           Add VIP Member
         </Button>

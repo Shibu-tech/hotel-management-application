@@ -96,6 +96,10 @@ export interface WorkItem {
   owner?: string;
   /** quoted fee for a concierge / upsell request, posted to the folio only after the guest accepts */
   fee?: number;
+  /** deferred service charge (e.g. spa booking) posted to room folio only once task fulfiller completes it */
+  pendingFolioCharge?: { label: string; amount: number };
+  /** prevents posting pendingFolioCharge more than once */
+  pendingFolioChargeApplied?: boolean;
   /** department a Front Desk case was routed to */
   routedTo?: string;
   /** reference of the original guest case when this is a routed department task */

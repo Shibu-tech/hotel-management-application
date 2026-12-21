@@ -4,6 +4,7 @@ import { ConfirmRemoval } from './ConfirmRemoval';
 import { useGmPopup, dismissOutside } from './GmNavigation';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   BedDouble,
@@ -925,10 +926,10 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
         onConfirm={() => void handleDeleteService(deleting)} />}
 
       {/* Edit Spa Categories Modal */}
-      {categoryModalOpen && (
+      {categoryModalOpen && typeof document !== 'undefined' && createPortal(
         <div
           onClick={dismissOutside(() => !saving && setCategoryModalOpen(false))}
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+          className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150"
         >
           <div className="w-full max-w-md max-h-[88vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-900 p-5 shadow-2xl space-y-4">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-3">
@@ -1075,12 +1076,13 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Create / Configure Pricing Modal */}
-      {modalOpen && (
-        <div onClick={dismissOutside(() => !saving && setModalOpen(false))} className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+      {modalOpen && typeof document !== 'undefined' && createPortal(
+        <div onClick={dismissOutside(() => !saving && setModalOpen(false))} className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-900 p-5 sm:p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-3">
               <div>
@@ -1381,7 +1383,8 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

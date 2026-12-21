@@ -101,6 +101,9 @@ export function LanguageSelector({
   const handleSelect = (code: SupportedLocale) => {
     setIsOpen(false);
     if (code === locale) {
+      if (!disableGoogleTranslate && typeof window !== 'undefined') {
+        window.__applyGoogleTranslate?.(code);
+      }
       return;
     }
     setLocale(code, { skipGoogleTranslate: disableGoogleTranslate });

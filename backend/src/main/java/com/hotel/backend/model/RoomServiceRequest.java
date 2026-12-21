@@ -93,6 +93,18 @@ public class RoomServiceRequest {
         folioPosted = amount > 0;
     }
 
+    public void recordDeferredBilling(UUID stayId, LocalDate day, int amount) {
+        catalogServiceId = null;
+        billingStayId = stayId;
+        usageDay = day;
+        chargeMinor = Math.max(0, amount);
+        folioPosted = false;
+    }
+
+    public boolean isFolioPosted() { return folioPosted; }
+
+    public void markFolioPosted() { folioPosted = true; }
+
     public UUID getCatalogServiceId() { return catalogServiceId; }
 
     public int getChargeMinor() { return chargeMinor; }

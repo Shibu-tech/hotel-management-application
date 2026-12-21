@@ -3,6 +3,7 @@
 import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Building2,
@@ -31,6 +32,7 @@ import {
   toggleHotelEmployeeStatus,
   updateHotelEmployee,
   type DepartmentRecord,
+  type EmployeeGender,
   type EmployeeRecord,
 } from '@/lib/hotelEmployeesApi';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
@@ -89,7 +91,8 @@ interface TempCredentialModalState {
 
 export function StaffRosterTab() {
   const { user, registerDevQuickAccessEntry } = useAuth();
-  const { currentHotelSlug, currentHotelName } = useDemo();
+  const { state, currentHotelSlug, currentHotelName } = useDemo();
+  const isLight = state.theme === 'light';
 
   // Authoritative hotel slug from authenticated backend session (fallback to current route slug for ADMIN)
   const hotelSlug = (user?.role === 'ADMIN' ? currentHotelSlug : user?.hotelSlug) || currentHotelSlug;
@@ -121,6 +124,7 @@ export function StaffRosterTab() {
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<AssignableRole>('FRONT_DESK');
   const [newDeptKey, setNewDeptKey] = useState<FixedDeptKey | ''>('');
+  const [newGender, setNewGender] = useState<EmployeeGender>('');
   const [newInitialPass, setNewInitialPass] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -128,6 +132,7 @@ export function StaffRosterTab() {
   const [editName, setEditName] = useState('');
   const [editRole, setEditRole] = useState<AssignableRole>('FRONT_DESK');
   const [editDeptKey, setEditDeptKey] = useState<FixedDeptKey | ''>('');
+  const [editGender, setEditGender] = useState<EmployeeGender>('');
   const [editError, setEditError] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -233,6 +238,7 @@ export function StaffRosterTab() {
         email: newEmail.trim().toLowerCase(),
         role: newRole,
         departmentId: resolvedDeptId,
+        gender: newGender || undefined,
         initialPassword: newInitialPass.trim() || undefined,
       });
 
@@ -254,6 +260,7 @@ export function StaffRosterTab() {
       setNewEmail('');
       setNewRole('FRONT_DESK');
       setNewDeptKey('');
+      setNewGender('');
       setNewInitialPass('');
 
       setTempCredModal({
@@ -275,6 +282,8 @@ export function StaffRosterTab() {
     setEditName(emp.fullName);
     setEditRole(emp.role as AssignableRole);
     setEditDeptKey(normalizeDeptKey(emp.departmentName) ?? '');
+    const g = (emp.gender || '').toUpperCase();
+    setEditGender(g === 'MALE' || g === 'FEMALE' || g === 'OTHER' ? g : '');
     setEditError(null);
   };
 
@@ -299,6 +308,7 @@ export function StaffRosterTab() {
         fullName: editName.trim(),
         role: editRole,
         departmentId: resolvedDeptId,
+        gender: editGender,
       });
       setEmployees((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setEditingEmployee(null);
@@ -349,6 +359,38 @@ export function StaffRosterTab() {
       showToast(err instanceof Error ? err.message : 'Unable to reset employee password.');
     }
   };
+
+  const modalBackdropCls = 'fixed inset-0 z-[1100] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4';
+  const modalCardCls = `w-full rounded-3xl border shadow-2xl space-y-4 ${
+    isLight
+      ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+      : 'border-white/15 bg-[#0b1326] text-slate-100'
+  }`;
+  const modalHeaderCls = `flex items-center justify-between pb-3 border-b ${
+    isLight ? 'border-slate-200' : 'border-white/10'
+  }`;
+  const modalTitleCls = isLight ? 'text-slate-900' : 'text-[#ffffff]';
+  const modalCloseBtnCls = `p-1.5 rounded-lg transition-colors cursor-pointer ${
+    isLight ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-100' : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/5'
+  }`;
+  const modalLabelCls = `block text-xs font-semibold mb-1 ${
+    isLight ? 'text-slate-700' : 'text-slate-300'
+  }`;
+  const modalFieldCls = `w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+    isLight
+      ? 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:border-amber-500'
+      : 'bg-[#060c18] border-white/10 text-[#ffffff] placeholder:text-slate-500 focus:border-amber-400'
+  }`;
+  const modalCancelBtnCls = `px-4 py-2 rounded-xl text-xs border cursor-pointer transition-colors ${
+    isLight
+      ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-slate-50'
+      : 'border-white/10 text-slate-300 hover:bg-white/5'
+  }`;
+  const modalErrorCls = `p-3 rounded-xl border text-xs flex items-center gap-2 ${
+    isLight
+      ? 'bg-rose-50 border-rose-200 text-rose-700'
+      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+  }`;
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -522,7 +564,20 @@ export function StaffRosterTab() {
                       </td>
                       <td className="p-4">
                         <span className="font-bold text-slate-900 dark:text-white block text-sm">{emp.fullName}</span>
-                        <span className="text-[11px] font-mono text-slate-500 dark:text-mist-400 block">{emp.email}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-mist-400">{emp.email}</span>
+                          {emp.gender && (
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                              emp.gender === 'FEMALE'
+                                ? 'bg-pink-50 dark:bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-200 dark:border-pink-500/30'
+                                : emp.gender === 'MALE'
+                                  ? 'bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-500/30'
+                                  : 'bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-mist-300 border-slate-200 dark:border-white/15'
+                            }`}>
+                              {emp.gender === 'FEMALE' ? 'Female' : emp.gender === 'MALE' ? 'Male' : 'Other'}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="p-4">
                         <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-white">
@@ -548,6 +603,17 @@ export function StaffRosterTab() {
                         >
                           {emp.active ? 'Active' : 'Disabled'}
                         </span>
+                        {emp.active && emp.role === 'FULFILLER' && (
+                          <span className={`block text-[10px] font-semibold mt-1 ${
+                            emp.dutyStatus === 'OFF_DUTY'
+                              ? 'text-slate-500 dark:text-mist-400'
+                              : emp.dutyStatus === 'ON_BREAK'
+                                ? 'text-sky-600 dark:text-sky-300'
+                                : 'text-emerald-600 dark:text-emerald-300'
+                          }`}>
+                            {emp.dutyStatus === 'OFF_DUTY' ? 'Off Duty' : emp.dutyStatus === 'ON_BREAK' ? 'On Break' : 'On Duty'}
+                          </span>
+                        )}
                         {emp.mustChangePassword && (
                           <span className="block text-[10px] text-amber-600 dark:text-amber-300 mt-1">
                             Password change pending
@@ -600,20 +666,20 @@ export function StaffRosterTab() {
       </div>
 
       {/* Add Employee Modal */}
-      {addModalOpen && (
-        <div onClick={dismissOutside(() => !submittingCreate && setAddModalOpen(false))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 sm:p-7 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
+      {addModalOpen && typeof document !== 'undefined' && createPortal(
+        <div onClick={dismissOutside(() => !submittingCreate && setAddModalOpen(false))} className={modalBackdropCls}>
+          <div className={`${modalCardCls} max-w-lg p-6 sm:p-7`}>
+            <div className={modalHeaderCls}>
               <div>
-                <h3 className="text-lg font-serif font-bold text-slate-900 dark:text-white">Add Hotel Employee</h3>
+                <h3 className={`text-lg font-serif font-bold ${modalTitleCls}`}>Add Hotel Employee</h3>
               </div>
-              <button type="button" disabled={submittingCreate} onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
+              <button type="button" disabled={submittingCreate} onClick={() => setAddModalOpen(false)} className={modalCloseBtnCls}>
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {createError && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+              <div className={modalErrorCls}>
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{createError}</span>
               </div>
@@ -621,32 +687,32 @@ export function StaffRosterTab() {
 
             <form onSubmit={handleCreateEmployee} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Full Name *</label>
+                <label className={modalLabelCls}>Full Name *</label>
                 <input
                   type="text"
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Rohan Mehta"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                  className={modalFieldCls}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Work Email *</label>
+                <label className={modalLabelCls}>Work Email *</label>
                 <input
                   type="email"
                   required
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   placeholder="rohan.mehta@hotel.com"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                  className={modalFieldCls}
                 />
               </div>
 
               <div className={roleNeedsDepartment(newRole) ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'grid grid-cols-1 gap-3'}>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Permitted Role *</label>
+                  <label className={modalLabelCls}>Permitted Role *</label>
                   <select
                     aria-label="Permitted role for new employee"
                     value={newRole}
@@ -662,7 +728,7 @@ export function StaffRosterTab() {
                         setNewDeptKey('');
                       }
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                    className={modalFieldCls}
                   >
                     {rolesForDepartment(newDeptKey).map((r) => (
                       <option key={r.value} value={r.value}>
@@ -674,7 +740,7 @@ export function StaffRosterTab() {
 
                 {roleNeedsDepartment(newRole) && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    <label className={modalLabelCls}>
                       Department *
                     </label>
                     <select
@@ -687,7 +753,7 @@ export function StaffRosterTab() {
                           setNewRole(dept === 'spa' ? 'FULFILLER' : 'SUPERVISOR');
                         }
                       }}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                      className={modalFieldCls}
                     >
                       <option value="">Select department...</option>
                       {departmentsForRole(newRole).map((d) => (
@@ -701,7 +767,24 @@ export function StaffRosterTab() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className={modalLabelCls}>
+                  Gender (Used for Spa therapist routing)
+                </label>
+                <select
+                  aria-label="Gender of new employee"
+                  value={newGender}
+                  onChange={(e) => setNewGender(e.target.value as EmployeeGender)}
+                  className={modalFieldCls}
+                >
+                  <option value="">Not specified</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="MALE">Male</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+
+              <div>
+                <label className={modalLabelCls}>
                   Initial Temporary Password (Optional — leave blank to auto-generate)
                 </label>
                 <input
@@ -710,18 +793,33 @@ export function StaffRosterTab() {
                   value={newInitialPass}
                   onChange={(e) => setNewInitialPass(e.target.value)}
                   placeholder="Min 8 chars, or leave blank for random password"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                  className={modalFieldCls}
                 />
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                   Stored with BCrypt hashing. Employee will be required to set a personal password on first login.
                 </p>
+              </div>
+
+              <div>
+                <label className={modalLabelCls}>Gender</label>
+                <select
+                  aria-label="Gender for editing employee"
+                  value={editGender}
+                  onChange={(e) => setEditGender(e.target.value as EmployeeGender)}
+                  className={modalFieldCls}
+                >
+                  <option value="">Not specified</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="MALE">Male</option>
+                  <option value="OTHER">Other</option>
+                </select>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
                   disabled={submittingCreate} onClick={() => setAddModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                  className={modalCancelBtnCls}
                 >
                   Cancel
                 </button>
@@ -735,40 +833,42 @@ export function StaffRosterTab() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Edit Employee Modal */}
-      {editingEmployee && (
-        <div onClick={dismissOutside(() => !submittingEdit && setEditingEmployee(null))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1326] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-white/10">
-              <h3 className="text-base font-serif font-bold text-slate-900 dark:text-white">Edit Employee</h3>
-              <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer">
+      {editingEmployee && typeof document !== 'undefined' && createPortal(
+        <div onClick={dismissOutside(() => !submittingEdit && setEditingEmployee(null))} className={modalBackdropCls}>
+          <div className={`${modalCardCls} max-w-md p-6`}>
+            <div className={modalHeaderCls}>
+              <h3 className={`text-base font-serif font-bold ${modalTitleCls}`}>Edit Employee</h3>
+              <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className={modalCloseBtnCls}>
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {editError && (
-              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs">
-                {editError}
+              <div className={modalErrorCls}>
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{editError}</span>
               </div>
             )}
 
             <form onSubmit={handleUpdateEmployee} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
+                <label className={modalLabelCls}>Full Name</label>
                 <input
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                  className={modalFieldCls}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Permitted Role *</label>
+                <label className={modalLabelCls}>Permitted Role *</label>
                 <select
                   aria-label="Permitted role for editing employee"
                   value={editRole}
@@ -779,7 +879,7 @@ export function StaffRosterTab() {
                       setEditDeptKey('');
                     }
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                  className={modalFieldCls}
                 >
                     {rolesForDepartment(editDeptKey).map((r) => (
                     <option key={r.value} value={r.value}>
@@ -791,7 +891,7 @@ export function StaffRosterTab() {
 
               {roleNeedsDepartment(editRole) && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className={modalLabelCls}>
                     Department *
                   </label>
                   <select
@@ -804,7 +904,7 @@ export function StaffRosterTab() {
                         setEditRole(dept === 'spa' ? 'FULFILLER' : 'SUPERVISOR');
                       }
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 text-sm text-slate-900 dark:text-white"
+                    className={modalFieldCls}
                   >
                     <option value="">Select department...</option>
                     {departmentsForRole(editRole).map((d) => (
@@ -816,8 +916,23 @@ export function StaffRosterTab() {
                 </div>
               )}
 
+              <div>
+                <label className={modalLabelCls}>Gender</label>
+                <select
+                  aria-label="Gender for editing employee"
+                  value={editGender}
+                  onChange={(e) => setEditGender(e.target.value as EmployeeGender)}
+                  className={modalFieldCls}
+                >
+                  <option value="">Not specified</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="MALE">Male</option>
+                  <option value="OTHER">Other</option>
+                </select>
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className="px-4 py-2 rounded-xl text-xs border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer">
+                <button type="button" disabled={submittingEdit} onClick={() => setEditingEmployee(null)} className={modalCancelBtnCls}>
                   Cancel
                 </button>
                 <button type="submit" disabled={submittingEdit} className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer">
@@ -826,38 +941,49 @@ export function StaffRosterTab() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* One-Time Temporary Password Modal */}
-      {tempCredModal && (
-        <div onClick={dismissOutside(() => setTempCredModal(null))} className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-3xl border border-amber-400/50 dark:border-amber-500/40 bg-white dark:bg-[#0b1326] p-6 shadow-2xl space-y-4 text-slate-900 dark:text-slate-100">
+      {tempCredModal && typeof document !== 'undefined' && createPortal(
+        <div onClick={dismissOutside(() => setTempCredModal(null))} className={modalBackdropCls}>
+          <div className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-4 ${
+            isLight
+              ? 'border-amber-400/60 bg-[#ffffff] text-slate-900'
+              : 'border-amber-500/40 bg-[#0b1326] text-slate-100'
+          }`}>
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${
+                isLight
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+                  : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+              }`}>
                 <CheckCircle2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-serif font-bold text-slate-900 dark:text-white">{tempCredModal.title}</h3>
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                <h3 className={`text-base font-serif font-bold ${modalTitleCls}`}>{tempCredModal.title}</h3>
+                <p className={`text-[11px] ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>
                   Displayed ONCE only. Stored as a BCrypt hash — cannot be retrieved later.
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl bg-slate-50 dark:bg-[#060c18] border border-slate-200 dark:border-white/10 p-4 space-y-2 text-xs">
-              <div><span className="text-slate-500 dark:text-slate-400">Name:</span> <strong className="text-slate-900 dark:text-white">{tempCredModal.employee.fullName}</strong></div>
-              <div><span className="text-slate-500 dark:text-slate-400">Employee ID:</span> <strong className="font-mono text-amber-700 dark:text-amber-300">{tempCredModal.employee.employeeCode}</strong></div>
-              <div><span className="text-slate-500 dark:text-slate-400">Role:</span> <strong className="text-slate-900 dark:text-white">{ROLE_DISPLAY[tempCredModal.employee.role]}</strong></div>
+            <div className={`rounded-xl border p-4 space-y-2 text-xs ${
+              isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#060c18] border-white/10'
+            }`}>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Name:</span> <strong className={modalTitleCls}>{tempCredModal.employee.fullName}</strong></div>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Employee ID:</span> <strong className={`font-mono ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>{tempCredModal.employee.employeeCode}</strong></div>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Role:</span> <strong className={modalTitleCls}>{ROLE_DISPLAY[tempCredModal.employee.role]}</strong></div>
               {tempCredModal.employee.departmentName && (
-                <div><span className="text-slate-500 dark:text-slate-400">Department:</span> <strong className="text-sky-700 dark:text-sky-300">{tempCredModal.employee.departmentName}</strong></div>
+                <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Department:</span> <strong className={isLight ? 'text-sky-700' : 'text-sky-300'}>{tempCredModal.employee.departmentName}</strong></div>
               )}
-              <div><span className="text-slate-500 dark:text-slate-400">Email:</span> <strong className="font-mono text-slate-900 dark:text-white">{tempCredModal.employee.email}</strong></div>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Email:</span> <strong className={`font-mono ${modalTitleCls}`}>{tempCredModal.employee.email}</strong></div>
 
-              <div className="pt-2 border-t border-slate-200 dark:border-white/10 flex items-center justify-between gap-2">
+              <div className={`pt-2 border-t flex items-center justify-between gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                 <div>
-                  <span className="text-slate-500 dark:text-slate-400 block">Temporary Password:</span>
-                  <code className="text-sm font-mono font-bold text-emerald-700 dark:text-emerald-400">{tempCredModal.temporaryPassword}</code>
+                  <span className={`block ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Temporary Password:</span>
+                  <code className={`text-sm font-mono font-bold ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`}>{tempCredModal.temporaryPassword}</code>
                 </div>
                 <button
                   type="button"
@@ -866,9 +992,13 @@ export function StaffRosterTab() {
                     setCopiedPass(true);
                     setTimeout(() => setCopiedPass(false), 2000);
                   }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-200/80 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-800 dark:text-white text-xs font-semibold cursor-pointer"
+                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    isLight
+                      ? 'bg-slate-200/80 hover:bg-slate-200 text-slate-800'
+                      : 'bg-white/10 hover:bg-white/15 text-[#ffffff]'
+                  }`}
                 >
-                  {copiedPass ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedPass ? <Check className={`w-3.5 h-3.5 ${isLight ? 'text-emerald-600' : 'text-emerald-400'}`} /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedPass ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
@@ -884,11 +1014,16 @@ export function StaffRosterTab() {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-white dark:bg-[#0c1424]/95 border border-amber-400/50 dark:border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs font-medium shadow-xl dark:shadow-2xl">
+        <div className={`fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border text-xs font-medium ${
+          isLight
+            ? 'bg-[#ffffff] border-amber-400/60 text-amber-800 shadow-xl'
+            : 'bg-[#0c1424]/95 border-amber-500/30 text-amber-200 shadow-2xl'
+        }`}>
           {toast}
         </div>
       )}

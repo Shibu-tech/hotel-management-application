@@ -57,6 +57,10 @@ public class SpaSchemaInitializer implements BeanFactoryPostProcessor {
                     return;
                 }
                 try (Statement st = conn.createStatement()) {
+                    if (tableExists(conn, "users")) {
+                        st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(20)");
+                        st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS duty_status VARCHAR(24) NOT NULL DEFAULT 'ON_DUTY'");
+                    }
                     st.execute("""
                         CREATE TABLE IF NOT EXISTS hotel_spa_configs (
                             id BIGSERIAL PRIMARY KEY,

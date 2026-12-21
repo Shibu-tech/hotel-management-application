@@ -149,8 +149,18 @@ interface FulfillerTasksTabProps {
 export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerTasksTabProps) {
   const { tr, trPhrase, trRoom } = useFulfillerI18n();
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
-  const { user } = useAuth();
+  const { user, updateMyDutyStatus } = useAuth();
   const { state, advance, attachTaskPhoto, requestTaskReassignment, claimTask, notify, setFulfillerAvailability } = useDemo();
+
+  const syncAvailability = (next: 'on_duty' | 'break' | 'off_duty') => {
+    setFulfillerAvailability(next);
+    if (user) {
+      const mapped = next === 'break' ? 'ON_BREAK' : next === 'off_duty' ? 'OFF_DUTY' : 'ON_DUTY';
+      void updateMyDutyStatus(mapped).catch(() => {
+        // Keep local optimistic update
+      });
+    }
+  };
   const isLight = state.theme === 'light';
 
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
@@ -584,6 +594,9 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       roomService.submit(dbHk, 'COMPLETE', `Completed by ${activeProfile.employeeName}`)
         .then(() => {
           notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('guest-folio-updated'));
+          }
         })
         .catch(() => {
           notify('Unable to complete task right now. Refresh and try again.');
@@ -600,15 +613,21 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
 
     attachTaskPhoto('task_fulfiller', photoModalTask.id, finalPhoto);
 
+    const completesDirectly = activeProfile.deptKey === 'wellness';
+    const nextStatus = completesDirectly ? 'Completed' : 'Awaiting inspection';
     advance(
       'task_fulfiller',
       photoModalTask.id,
       {
-        label: 'Submit for inspection',
-        next: 'Awaiting inspection',
-        message: `Work completed by ${activeProfile.employeeName}. Submitted for supervisor inspection`,
+        label: completesDirectly ? 'Mark completed' : 'Submit for inspection',
+        next: nextStatus,
+        message: completesDirectly
+          ? `Spa service completed by ${activeProfile.employeeName}.`
+          : `Work completed by ${activeProfile.employeeName}. Submitted for supervisor inspection`,
       },
-      `Work finished with photo evidence by ${activeProfile.employeeName}. Awaiting sign-off by Supervisor ${activeProfile.supervisorName}`,
+      completesDirectly
+        ? `Spa service completed with proof by ${activeProfile.employeeName}. Room folio updated.`
+        : `Work finished with photo evidence by ${activeProfile.employeeName}. Awaiting sign-off by Supervisor ${activeProfile.supervisorName}`,
     );
 
     if (selectedTask?.id === photoModalTask.id) {
@@ -616,15 +635,17 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         prev
           ? {
               ...prev,
-              status: 'Awaiting inspection',
+              status: nextStatus,
               photoUrl: finalPhoto,
               photoAttached: true,
               history: [
                 ...(prev.history ?? []),
                 {
                   at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                  status: 'Awaiting inspection',
-                  note: `Work completed with photo proof by ${activeProfile.employeeName}. Submitted for quality inspection by Supervisor ${activeProfile.supervisorName}`,
+                  status: nextStatus,
+                  note: completesDirectly
+                    ? `Spa service completed by ${activeProfile.employeeName}.`
+                    : `Work completed with photo proof by ${activeProfile.employeeName}. Submitted for quality inspection by Supervisor ${activeProfile.supervisorName}`,
                   actor: activeProfile.employeeName,
                   role: 'Task Fulfiller',
                 },
@@ -634,7 +655,11 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       );
     }
 
-    notify(tr('notifyWorkSubmitted', { supervisor: activeProfile.supervisorName }));
+    notify(
+      completesDirectly
+        ? `${photoModalTask.ref || photoModalTask.title} marked Completed.`
+        : tr('notifyWorkSubmitted', { supervisor: activeProfile.supervisorName }),
+    );
     setPhotoModalTask(null);
     setPhotoModalPreview(null);
     setPhotoModalError(null);
@@ -652,7 +677,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   async function handleBlockerSubmit() {
     if (!blockerModalTask || sendingBlocker) return;
     const reason = blockerReason === 'Others' ? customBlockerReason.trim() : blockerReason;
-    if (isDbOnlyHk) {
+    if (isDbOnlyHk || dbHousekeepingById.has(blockerModalTask.id)) {
       const request = dbHousekeepingById.get(blockerModalTask.id);
       if (!request?.availableActions.includes('ESCALATE')) {
         setBlockerError('This task has changed. Close and review its current status.');
@@ -1052,7 +1077,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
             style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
             onClick={() => {
               completeBreakRequest();
-              setFulfillerAvailability('on_duty');
+              syncAvailability('on_duty');
             }}
             className={cn(
               'shrink-0 rounded-xl px-3 py-1 text-[11px] font-bold transition-colors cursor-pointer btn-dark',
@@ -1100,9 +1125,9 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               onClick={() => {
                 approveBreakRequest();
                 const targetType = breakRequest.requestType;
-                if (targetType === 'on_duty') setFulfillerAvailability('on_duty');
-                else if (targetType === 'off_duty') setFulfillerAvailability('off_duty');
-                else if (targetType === 'break') setFulfillerAvailability('break');
+                if (targetType === 'on_duty') syncAvailability('on_duty');
+                else if (targetType === 'off_duty') syncAvailability('off_duty');
+                else if (targetType === 'break') syncAvailability('break');
               }}
               className="rounded-xl bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-600 cursor-pointer"
               title={tr('simulateApprovalTitle')}
@@ -2827,7 +2852,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         profile={activeProfile}
         isLight={isLight}
         currentAvail={currentAvail}
-        onSetAvailability={setFulfillerAvailability}
+        onSetAvailability={syncAvailability}
         onNotify={notify}
         initialType={dutyModalInitialType}
       />

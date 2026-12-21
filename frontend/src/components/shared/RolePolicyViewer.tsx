@@ -19,7 +19,7 @@ export function PolicyHtmlRenderer({
         'text-sm leading-relaxed',
         isLight ? 'text-slate-700' : 'text-slate-200',
         '[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1.5',
-        isLight ? '[&_h1]:text-slate-900 [&_h2]:text-slate-900 [&_h3]:text-slate-800' : '[&_h1]:text-white [&_h2]:text-white [&_h3]:text-amber-200',
+        isLight ? '[&_h1]:text-slate-900 [&_h2]:text-slate-900 [&_h3]:text-slate-800' : '[&_h1]:text-[#ffffff] [&_h2]:text-[#ffffff] [&_h3]:text-amber-200',
         '[&_h2]:text-base [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1',
         '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1',
         '[&_p]:my-1',
@@ -54,8 +54,8 @@ export function RolePoliciesViewerModal({
         className={cn(
           'relative w-full max-w-2xl max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
           isLight
-            ? 'border-slate-200 bg-white text-slate-900'
-            : 'border-white/15 bg-ink-900 text-white',
+            ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+            : 'border-white/15 bg-ink-900 text-[#ffffff]',
         )}
       >
         <div
@@ -91,7 +91,7 @@ export function RolePoliciesViewerModal({
               'grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer shrink-0',
               isLight
                 ? 'border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-                : 'border-white/10 text-mist-400 hover:bg-white/10 hover:text-white',
+                : 'border-white/10 text-mist-400 hover:bg-white/10 hover:text-[#ffffff]',
             )}
             aria-label="Close policies"
           >

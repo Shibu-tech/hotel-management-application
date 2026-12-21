@@ -1046,10 +1046,13 @@ export function ActivitySection({
     const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
     const fromDbRoomService: WorkItem[] = (roomService.requests ?? []).map((req) => {
       const labelStatus = roomServiceStatusLabels[req.status] || req.status;
+      const isSpaReq =
+        (req.departmentName && /spa|well/i.test(req.departmentName)) ||
+        req.title.toLowerCase().startsWith('spa ·');
       return {
         id: `rs-${req.id}`,
         title: req.title,
-        meta: `Room Service · ${req.requestedFor} · Room ${req.roomNumber}`,
+        meta: `${isSpaReq ? 'Spa & Wellness' : 'Room Service'} · ${req.requestedFor} · Room ${req.roomNumber}`,
         status: labelStatus,
         chip: labelStatus,
         tone:
@@ -1060,7 +1063,7 @@ export function ActivitySection({
               : 'info',
         room: req.roomNumber,
         guest: true,
-        category: 'housekeeping',
+        category: isSpaReq ? 'spa' : 'housekeeping',
         description: req.description,
         ref: req.reference,
         createdAt: req.createdAt,

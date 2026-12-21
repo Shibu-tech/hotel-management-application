@@ -377,8 +377,10 @@ export interface GuestRequestInput {
   chip?: string;
   tone?: WorkItem['tone'];
   amount?: number;
-  /** optional immediate charge posted to the room folio (e.g. a spa booking) */
+  /** optional immediate charge posted to the room folio (e.g. an immediate purchase) */
   folioCharge?: { label: string; amount: number };
+  /** deferred folio charge posted only after the service task is marked Completed by the fulfiller */
+  pendingFolioCharge?: { label: string; amount: number };
   /** override the default simulated status timeline */
   lifecycle?: LifecycleStep[];
 }
@@ -1443,6 +1445,29 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
       setState((prev) => {
         const nextItems = { ...prev.items };
+        let nextFolios = prev.folios;
+        const shouldPostDeferred =
+          (t.next === 'Completed' || t.next === 'Closed') &&
+          Boolean(item!.pendingFolioCharge) &&
+          !item!.pendingFolioChargeApplied &&
+          Boolean(item!.room);
+
+        if (shouldPostDeferred && item!.room && item!.pendingFolioCharge) {
+          const roomNo = item!.room;
+          nextFolios = {
+            ...prev.folios,
+            [roomNo]: [
+              ...(prev.folios[roomNo] ?? []),
+              {
+                id: `fo-done-${item!.id}`,
+                label: item!.pendingFolioCharge.label,
+                amount: item!.pendingFolioCharge.amount,
+                date: new Date().toISOString(),
+              },
+            ],
+          };
+        }
+
         // Update matching items across all role queues
         (Object.keys(nextItems) as RoleId[]).forEach((otherRoleId) => {
           nextItems[otherRoleId] = nextItems[otherRoleId].map((other) => {
@@ -1455,6 +1480,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 ...other,
                 status: targetStatus,
                 selfRequested: t.marksSelf ? true : other.selfRequested,
+                pendingFolioChargeApplied: shouldPostDeferred ? true : other.pendingFolioChargeApplied,
                 blockerReason:
                   targetStatus === 'Blocked'
                     ? (reason ?? other.blockerReason)
@@ -1477,6 +1503,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               {
                 ...item!,
                 status: t.next,
+                pendingFolioChargeApplied: shouldPostDeferred ? true : item!.pendingFolioChargeApplied,
                 blockerReason: t.next === 'Blocked' ? (reason ?? item!.blockerReason) : undefined,
                 history: [...(item!.history ?? []), historyEntry],
               },
@@ -1523,6 +1550,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         return {
           ...prev,
           items: nextItems,
+          folios: nextFolios,
           notifications: fulfillerNotifs,
           feed: [{ id: uid(), at: nowLabel(), role: roleById[roleId]?.short ?? 'Staff', text }, ...prev.feed].slice(0, 30),
           revokedRooms:
@@ -1613,6 +1641,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         description: input.description,
         priority: input.priority ?? 'normal',
         amount: input.amount,
+        pendingFolioCharge: input.pendingFolioCharge,
         ref,
         createdAt,
         dnd: input.dnd,

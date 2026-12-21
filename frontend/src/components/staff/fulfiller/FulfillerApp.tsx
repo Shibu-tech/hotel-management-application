@@ -178,7 +178,7 @@ function resolveNavbarDutyStatus(params: {
 function FulfillerAppContent() {
   const { tr, trPhrase } = useFulfillerI18n();
   const router = useRouter();
-  const { user, loading: authLoading, logout } = useAuth();
+  const { user, loading: authLoading, logout, updateMyDutyStatus } = useAuth();
   const {
     state,
     currentHotelSlug,
@@ -201,7 +201,31 @@ function FulfillerAppContent() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const prevTaskCountRef = useRef<number | null>(null);
 
-  const currentAvail = state.fulfillerAvailability ?? 'on_duty';
+  const backendAvailability: 'on_duty' | 'break' | 'off_duty' | undefined =
+    user?.dutyStatus === 'ON_BREAK'
+      ? 'break'
+      : user?.dutyStatus === 'OFF_DUTY'
+        ? 'off_duty'
+        : user?.dutyStatus === 'ON_DUTY'
+          ? 'on_duty'
+          : undefined;
+  const currentAvail = backendAvailability ?? state.fulfillerAvailability ?? 'on_duty';
+
+  useEffect(() => {
+    if (backendAvailability && hydrated && state.fulfillerAvailability !== backendAvailability) {
+      setFulfillerAvailability(backendAvailability);
+    }
+  }, [backendAvailability, hydrated, setFulfillerAvailability, state.fulfillerAvailability]);
+
+  const handleSyncAvailability = (next: 'on_duty' | 'break' | 'off_duty') => {
+    setFulfillerAvailability(next);
+    if (user) {
+      const mapped = next === 'break' ? 'ON_BREAK' : next === 'off_duty' ? 'OFF_DUTY' : 'ON_DUTY';
+      void updateMyDutyStatus(mapped).catch(() => {
+        // Keep optimistic UI state; next refresh reconciles
+      });
+    }
+  };
 
   const searchParams = useSearchParams();
   const rawParam = (searchParams?.get('dept') || '').toLowerCase();
@@ -438,7 +462,7 @@ function FulfillerAppContent() {
     hasPendingShiftChange: state.shiftChangeRequest?.status === 'pending',
     matchedStaff,
     matchedShift,
-    globalAvailability: state.fulfillerAvailability,
+    globalAvailability: backendAvailability ?? state.fulfillerAvailability,
   });
 
   const dutyStatusMeta = (() => {
@@ -1512,7 +1536,7 @@ function FulfillerAppContent() {
           profile={profile}
           isLight={isLight}
           currentAvail={currentAvail}
-          onSetAvailability={setFulfillerAvailability}
+          onSetAvailability={handleSyncAvailability}
           onNotify={notify}
         />
 

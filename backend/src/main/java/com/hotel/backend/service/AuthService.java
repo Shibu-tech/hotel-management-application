@@ -163,12 +163,27 @@ public class AuthService {
         log.info("Password reset inquiry received for normalized identifier hash={}", normalizedEmail.hashCode());
     }
 
+    @Transactional
+    public AuthResponse updateDutyStatus(AuthenticatedUserPrincipal principal, String rawDutyStatus) {
+        if (principal == null) {
+            throw new BadCredentialsException("Authenticated user not found.");
+        }
+        User user = userRepository.findByIdWithTenant(principal.getUserId())
+                .orElseThrow(() -> new BadCredentialsException("Authenticated user not found."));
+        user.setDutyStatus(HotelEmployeeService.normalizeDutyStatus(rawDutyStatus));
+        User saved = userRepository.save(user);
+        return toAuthResponse(saved);
+    }
+
     public AuthResponse toAuthResponse(User user) {
         String hotelSlug = user.getHotel() != null ? user.getHotel().getSlug() : null;
         String hotelName = user.getHotel() != null ? user.getHotel().getName() : null;
         Long hotelId = user.getHotel() != null ? user.getHotel().getId() : null;
         Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
         String deptName = user.getDepartment() != null ? user.getDepartment().getName() : null;
+        String dutyStatus = (user.getDutyStatus() != null && !user.getDutyStatus().isBlank())
+                ? user.getDutyStatus()
+                : "ON_DUTY";
 
         return AuthResponse.builder()
                 .userId(user.getId())
@@ -181,6 +196,8 @@ public class AuthService {
                 .hotelSlug(hotelSlug)
                 .departmentId(deptId)
                 .departmentName(deptName)
+                .gender(user.getGender())
+                .dutyStatus(dutyStatus)
                 .mustChangePassword(user.isMustChangePassword())
                 .redirectUrl(JwtUtil.computeRedirectUrl(user.getRole(), hotelSlug))
                 .build();
