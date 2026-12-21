@@ -88,6 +88,7 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
   const [assignmentMode, setAssignmentMode] = useState<'unassigned' | 'assigned'>('unassigned');
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     setDepartment(resolvedDeptId);
@@ -144,8 +145,6 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
   const staffAccounts = staffSource.filter(
     (s) => s.roleId === 'task_fulfiller' && departmentMatches(s.department, department),
   );
-
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
