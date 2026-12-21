@@ -4,6 +4,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { X, Sparkles, Plus, Clock, UserCheck, AlertTriangle, Layers, MapPin, CheckCircle2, Trash2, Lock } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import {
+  createHotelMaintenanceIssue,
+  assignHotelMaintenanceIssue,
+} from '@/lib/maintenanceIssuesApi';
 import type { StaffAccount } from '@/types/demo';
 
 interface CreateTaskModalProps {
@@ -11,6 +15,7 @@ interface CreateTaskModalProps {
   onClose: () => void;
   lockedDepartment?: string;
   staffList?: StaffAccount[];
+  onTaskCreated?: () => void;
 }
 
 const DEPARTMENTS = [
@@ -36,7 +41,7 @@ function departmentMatches(deptA: string, deptB: string): boolean {
   return normalizeDepartmentId(deptA) === normalizeDepartmentId(deptB);
 }
 
-export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList }: CreateTaskModalProps) {
+export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, onTaskCreated }: CreateTaskModalProps) {
   const { state, currentHotelSlug, createDispatcherTask } = useDemo();
   const { user } = useAuth();
 
@@ -140,8 +145,11 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList }
     (s) => s.roleId === 'task_fulfiller' && departmentMatches(s.department, department),
   );
 
-  function handleSubmit(e: React.FormEvent) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!title.trim()) {
       setError('Task title is required.');
       return;
@@ -149,16 +157,62 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList }
 
     let assigneeName: string | undefined = undefined;
     let assigneeId: string | undefined = undefined;
+    let matchedStaff: StaffAccount | undefined = undefined;
 
     if (assignmentMode === 'assigned') {
       if (!selectedStaffId) {
         setError('Please select an employee to assign this task to, or choose "Leave Unassigned".');
         return;
       }
-      const staff = staffAccounts.find((s) => s.id === selectedStaffId || s.employeeId === selectedStaffId);
-      if (staff) {
-        assigneeName = staff.name;
-        assigneeId = staff.employeeId || staff.id;
+      matchedStaff = staffAccounts.find((s) => s.id === selectedStaffId || s.employeeId === selectedStaffId);
+      if (matchedStaff) {
+        assigneeName = matchedStaff.name;
+        assigneeId = matchedStaff.employeeId || matchedStaff.id;
+      }
+    }
+
+    if (department === 'Maintenance & Engineering' && currentHotelSlug) {
+      const cleanRoom = room.trim();
+      if (!cleanRoom) {
+        setError('Room number is required for Maintenance & Engineering tasks.');
+        return;
+      }
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        const mappedPriority =
+          priority === 'urgent' || priority === 'vip' ? 'urgent' : 'normal';
+        const created = await createHotelMaintenanceIssue(currentHotelSlug, {
+          roomNumber: cleanRoom,
+          category,
+          title: title.trim(),
+          description: description.trim() || `Manual dispatch: ${title.trim()}`,
+          priority: mappedPriority,
+        });
+        if (!created.issue) {
+          setError(created.error || 'Failed to save maintenance task to the database.');
+          setIsSubmitting(false);
+          return;
+        }
+        if (assignmentMode === 'assigned' && matchedStaff) {
+          const numericUserId = Number(String(matchedStaff.id).replace(/^emp-/, ''));
+          if (Number.isFinite(numericUserId)) {
+            await assignHotelMaintenanceIssue(
+              currentHotelSlug,
+              created.issue.id,
+              numericUserId,
+              `Assigned to ${matchedStaff.name} on task creation`,
+            );
+          }
+        }
+        onTaskCreated?.();
+        setIsSubmitting(false);
+        onClose();
+        return;
+      } catch {
+        setError('Unable to reach server to create maintenance task.');
+        setIsSubmitting(false);
+        return;
       }
     }
 
