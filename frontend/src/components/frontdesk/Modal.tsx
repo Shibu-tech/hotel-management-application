@@ -12,10 +12,12 @@ interface ModalProps {
   footer?: ReactNode;
   /** Rendered in the header's top-right corner, just before the close (X) button. */
   headerAction?: ReactNode;
+  /** Optional Tailwind backdrop class (e.g. "bg-black/65 backdrop-blur-xs") overriding the default overlay. */
+  backdropClassName?: string;
 }
 
 /** Accessible dialog: Portaled to document.body so parent transforms and sticky scroll containers don't displace it. */
-export function Modal({ title, description, onClose, children, footer, headerAction }: ModalProps) {
+export function Modal({ title, description, onClose, children, footer, headerAction, backdropClassName }: ModalProps) {
   const [mounted, setMounted] = useState(false);
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -52,8 +54,12 @@ export function Modal({ title, description, onClose, children, footer, headerAct
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fd-backdrop fixed inset-0 z-[1100] flex items-center justify-center p-2.5 sm:p-6"
-      style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+      className={
+        backdropClassName
+          ? `fd-backdrop fixed inset-0 z-[1100] flex items-center justify-center p-2.5 sm:p-6 ${backdropClassName}`
+          : 'fd-backdrop fixed inset-0 z-[1100] flex items-center justify-center p-2.5 sm:p-6'
+      }
+      style={backdropClassName ? undefined : { background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
     >
       <div
         ref={ref}
@@ -85,7 +91,7 @@ export function Modal({ title, description, onClose, children, footer, headerAct
           </div>
         </header>
         <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-3.5 sm:py-4 space-y-4">{children}</div>
-        {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.08] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">{footer}</footer>}
+        {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.08] bg-white/[0.02] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">{footer}</footer>}
       </div>
     </div>,
     document.body

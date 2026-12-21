@@ -141,9 +141,11 @@ function writeTranslateCookie(targetLang: string) {
   try {
     const host = window.location.hostname;
     const parts = host.split('.');
-    const domains = ['', `; domain=${host}`];
-    if (parts.length > 1) domains.push(`; domain=.${parts.slice(-2).join('.')}`);
-    const value = targetLang === 'en' ? '' : `/auto/${targetLang}`;
+    const domains = [''];
+    if (parts.length > 1) {
+      domains.push(`; domain=${host}`, `; domain=.${parts.slice(-2).join('.')}`);
+    }
+    const value = targetLang === 'en' ? '' : `/en/${targetLang}`;
     // English = no translation: expire the cookie so the original page is served.
     const attrs = targetLang === 'en' ? '; expires=Thu, 01 Jan 1970 00:00:00 GMT' : '';
     for (const d of domains) {

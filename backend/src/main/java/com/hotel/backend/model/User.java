@@ -56,6 +56,12 @@ public class User {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "gender", length = 20)
+    private String gender;
+
+    @Column(name = "duty_status", length = 24)
+    private String dutyStatus = "ON_DUTY";
+
     @Column(name = "must_change_password", nullable = false)
     private boolean mustChangePassword = false;
 
@@ -94,6 +100,28 @@ public class User {
             long tokenVersion,
             LocalDateTime createdAt,
             LocalDateTime updatedAt) {
+        this(id, email, password, fullName, role, employeeCode, hotel, department, active,
+                null, "ON_DUTY", mustChangePassword, failedLoginAttempts, lockedUntil, tokenVersion, createdAt, updatedAt);
+    }
+
+    public User(
+            Long id,
+            String email,
+            String password,
+            String fullName,
+            Role role,
+            String employeeCode,
+            Hotel hotel,
+            Department department,
+            boolean active,
+            String gender,
+            String dutyStatus,
+            boolean mustChangePassword,
+            int failedLoginAttempts,
+            LocalDateTime lockedUntil,
+            long tokenVersion,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt) {
         this.id = id;
         this.email = email;
         this.password = password;
@@ -103,6 +131,8 @@ public class User {
         this.hotel = hotel;
         this.department = department;
         this.active = active;
+        this.gender = gender;
+        this.dutyStatus = (dutyStatus != null && !dutyStatus.isBlank()) ? dutyStatus : "ON_DUTY";
         this.mustChangePassword = mustChangePassword;
         this.failedLoginAttempts = failedLoginAttempts;
         this.lockedUntil = lockedUntil;
@@ -125,6 +155,8 @@ public class User {
         private Hotel hotel;
         private Department department;
         private boolean active = true;
+        private String gender;
+        private String dutyStatus = "ON_DUTY";
         private boolean mustChangePassword = false;
         private int failedLoginAttempts = 0;
         private LocalDateTime lockedUntil;
@@ -141,6 +173,8 @@ public class User {
         public Builder hotel(Hotel hotel) { this.hotel = hotel; return this; }
         public Builder department(Department department) { this.department = department; return this; }
         public Builder active(boolean active) { this.active = active; return this; }
+        public Builder gender(String gender) { this.gender = gender; return this; }
+        public Builder dutyStatus(String dutyStatus) { this.dutyStatus = dutyStatus; return this; }
         public Builder mustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; return this; }
         public Builder failedLoginAttempts(int failedLoginAttempts) { this.failedLoginAttempts = failedLoginAttempts; return this; }
         public Builder lockedUntil(LocalDateTime lockedUntil) { this.lockedUntil = lockedUntil; return this; }
@@ -150,7 +184,7 @@ public class User {
 
         public User build() {
             return new User(id, email, password, fullName, role, employeeCode, hotel, department,
-                    active, mustChangePassword, failedLoginAttempts, lockedUntil, tokenVersion, createdAt, updatedAt);
+                    active, gender, dutyStatus, mustChangePassword, failedLoginAttempts, lockedUntil, tokenVersion, createdAt, updatedAt);
         }
     }
 
@@ -202,6 +236,17 @@ public class User {
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+
+    public String getDutyStatus() { return dutyStatus; }
+    public void setDutyStatus(String dutyStatus) { this.dutyStatus = dutyStatus; }
+
+    @Transient
+    public boolean isOnDuty() {
+        return dutyStatus == null || dutyStatus.isBlank() || "ON_DUTY".equalsIgnoreCase(dutyStatus.trim());
+    }
 
     public boolean isMustChangePassword() { return mustChangePassword; }
     public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }

@@ -6,12 +6,15 @@ import com.hotel.backend.dto.GuestServiceChargeDto;
 import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.dto.RoomDndDtos.DndStateResponse;
 import com.hotel.backend.dto.RoomDndDtos.UpdateGuestDndRequest;
+import com.hotel.backend.dto.RoomServiceDtos.CreateSpaBookingRequest;
+import com.hotel.backend.dto.RoomServiceDtos.RequestView;
 import com.hotel.backend.dto.ServiceVisibilityDtos.EffectiveServicesResponse;
 import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.service.GuestAuthService;
 import com.hotel.backend.service.GuestServiceChargeService;
 import com.hotel.backend.service.HotelSpaService;
 import com.hotel.backend.service.RoomDndService;
+import com.hotel.backend.service.RoomServiceWorkflow;
 import com.hotel.backend.service.ServiceVisibilityService;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -38,6 +41,7 @@ public class GuestAuthController {
     private final RoomDndService roomDndService;
     private final ServiceVisibilityService serviceVisibilityService;
     private final HotelSpaService hotelSpaService;
+    private final RoomServiceWorkflow roomServiceWorkflow;
     private final boolean cookieSecure;
     private final String cookieSameSite;
 
@@ -47,6 +51,7 @@ public class GuestAuthController {
             RoomDndService roomDndService,
             ServiceVisibilityService serviceVisibilityService,
             HotelSpaService hotelSpaService,
+            RoomServiceWorkflow roomServiceWorkflow,
             @Value("${app.cookie.secure:false}") boolean cookieSecure,
             @Value("${app.cookie.same-site:Lax}") String cookieSameSite) {
         this.guestAuthService = guestAuthService;
@@ -54,6 +59,7 @@ public class GuestAuthController {
         this.roomDndService = roomDndService;
         this.serviceVisibilityService = serviceVisibilityService;
         this.hotelSpaService = hotelSpaService;
+        this.roomServiceWorkflow = roomServiceWorkflow;
         this.cookieSecure = cookieSecure;
         this.cookieSameSite = cookieSameSite;
     }
@@ -119,6 +125,15 @@ public class GuestAuthController {
             clearGuestCookie(httpResponse, httpRequest);
             throw ex;
         }
+    }
+
+    @PostMapping("/spa-bookings")
+    public ResponseEntity<RequestView> bookGuestSpaService(
+            HttpServletRequest httpRequest,
+            @Valid @RequestBody CreateSpaBookingRequest request) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+                .body(roomServiceWorkflow.submitSpaBooking(token, request));
     }
 
     @PostMapping("/checkout")

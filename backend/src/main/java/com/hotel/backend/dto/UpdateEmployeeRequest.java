@@ -16,6 +16,9 @@ public class UpdateEmployeeRequest {
 
     private Long departmentId;
 
+    @Size(max = 20, message = "Gender cannot exceed 20 characters")
+    private String gender;
+
     public UpdateEmployeeRequest() {}
 
     public String getFullName() { return fullName; }
@@ -26,4 +29,7 @@ public class UpdateEmployeeRequest {
 
     public Long getDepartmentId() { return departmentId; }
     public void setDepartmentId(Long departmentId) { this.departmentId = departmentId; }
+
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
 }

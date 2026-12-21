@@ -22,6 +22,8 @@ export interface AuthSessionUser {
   hotelSlug?: string | null;
   departmentId?: number | null;
   departmentName?: string | null;
+  gender?: string | null;
+  dutyStatus?: 'ON_DUTY' | 'ON_BREAK' | 'OFF_DUTY' | string | null;
   mustChangePassword: boolean;
   redirectUrl: string;
 }
@@ -268,4 +270,14 @@ export async function requestForgotPassword(email: string): Promise<{ message: s
     body: JSON.stringify({ email: email.trim().toLowerCase() }),
   });
   return parseApiJson<{ message: string }>(res);
+}
+
+export async function updateMyDutyStatusOnBackend(
+  dutyStatus: 'ON_DUTY' | 'ON_BREAK' | 'OFF_DUTY',
+): Promise<AuthSessionUser> {
+  const res = await apiFetch('/auth/duty-status', {
+    method: 'PATCH',
+    body: JSON.stringify({ dutyStatus }),
+  });
+  return parseApiJson<AuthSessionUser>(res);
 }

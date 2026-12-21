@@ -81,6 +81,14 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Logged out successfully."));
     }
 
+    @PatchMapping("/duty-status")
+    public ResponseEntity<AuthResponse> updateDutyStatus(
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
+            @RequestBody Map<String, String> body) {
+        String dutyStatus = body != null ? body.get("dutyStatus") : null;
+        return ResponseEntity.ok(authService.updateDutyStatus(principal, dutyStatus));
+    }
+
     @PostMapping("/change-password")
     public ResponseEntity<AuthResponse> changePassword(
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal,

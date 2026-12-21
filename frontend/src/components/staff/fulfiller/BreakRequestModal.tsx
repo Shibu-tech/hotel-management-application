@@ -175,8 +175,15 @@ export function BreakRequestModal({
   const isOnBreak = currentAvail === 'break';
 
   const modalContent = (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
+    <div
+      onClick={onClose}
+      className={cn(
+        'fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 backdrop-blur-sm animate-in fade-in duration-150 transition-colors',
+        isLight ? 'bg-[#1c1a15]/45' : 'bg-black/80',
+      )}
+    >
       <div
+        onClick={(e) => e.stopPropagation()}
         className={cn(
           'w-full max-w-lg rounded-3xl border p-4 sm:p-6 shadow-2xl transition-all max-h-[92vh] overflow-y-auto no-scrollbar flex flex-col',
           isLight
@@ -188,7 +195,7 @@ export function BreakRequestModal({
         <div
           className={cn(
             'flex items-start justify-between gap-3 border-b pb-3 shrink-0',
-            isLight ? 'border-[#e7e2d7]' : 'border-white/10',
+            isLight ? 'border-[#e7e2d7]' : 'border-[rgba(165,130,95,0.2)]',
           )}
         >
           <div className="flex items-center gap-2.5">
@@ -203,7 +210,7 @@ export function BreakRequestModal({
               <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <h3 className={cn('text-sm sm:text-base font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
+              <h3 className={cn('text-sm sm:text-base font-bold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                 {isPending
                   ? tr('dutyReqPendingApprovalTitle')
                   : isOnBreak
@@ -219,10 +226,10 @@ export function BreakRequestModal({
             type="button"
             onClick={onClose}
             className={cn(
-              'grid h-7 w-7 place-items-center rounded-lg transition-colors cursor-pointer shrink-0',
+              'grid h-7 w-7 place-items-center rounded-lg transition-colors cursor-pointer shrink-0 border',
               isLight
-                ? 'bg-[#f6f3ec] text-[#686252] hover:text-[#353229]'
-                : 'bg-white/10 text-mist-300 hover:text-white',
+                ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#686252] hover:text-[#353229] hover:bg-[#ebe2cc]'
+                : 'border-[rgba(165,130,95,0.24)] bg-[#232329] text-[#d9cebe] hover:text-[#f7f4ed]',
             )}
             title={tr('close')}
           >
@@ -237,7 +244,7 @@ export function BreakRequestModal({
               className={cn(
                 'rounded-2xl border p-4 text-center space-y-2',
                 isLight
-                  ? 'border-[#ded6c1] bg-[#ebe2cc]/30'
+                  ? 'border-[#ded6c1] bg-[#f6f3ec]'
                   : 'border-[rgba(165,130,95,0.35)] bg-[rgba(200,169,110,0.08)]',
               )}
             >
@@ -245,13 +252,13 @@ export function BreakRequestModal({
                 className={cn(
                   'mx-auto grid h-11 w-11 place-items-center rounded-full border',
                   isLight
-                    ? 'border-[#b7b09e] bg-white text-[#353229]'
+                    ? 'border-[#b7b09e] bg-[#ffffff] text-[#353229]'
                     : 'border-[rgba(165,130,95,0.4)] bg-[#1a1918] text-[#dfc187]',
                 )}
               >
                 <Coffee className="h-5 w-5 animate-pulse" />
               </div>
-              <h4 className={cn('text-sm font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
+              <h4 className={cn('text-sm font-bold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                 {tr('youAreCurrentlyOnBreak')}
               </h4>
               <p className={cn('text-xs max-w-sm mx-auto leading-relaxed', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
@@ -265,7 +272,7 @@ export function BreakRequestModal({
               className={cn(
                 'w-full flex items-center justify-center gap-2 rounded-xl py-2.5 px-4 text-xs font-bold transition-all shadow-xs cursor-pointer',
                 isLight
-                  ? 'bg-[#353229] text-white hover:bg-[#484438]'
+                  ? 'bg-[#353229] text-[#ffffff] hover:bg-[#484438]'
                   : 'bg-[#dfc187] text-[#14120e] hover:bg-[#e8cf9a]',
               )}
             >
@@ -282,20 +289,20 @@ export function BreakRequestModal({
               className={cn(
                 'rounded-2xl border p-3.5 space-y-3',
                 isLight
-                  ? 'border-amber-300 bg-amber-50/60'
+                  ? 'border-amber-300 bg-amber-50'
                   : 'border-amber-400/30 bg-amber-400/[0.06]',
               )}
             >
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
-                  <Clock className="h-4 w-4 animate-spin text-amber-700 shrink-0" />
+                <span className={cn('flex items-center gap-1.5 text-xs font-bold', isLight ? 'text-amber-900' : 'text-amber-300')}>
+                  <Clock className={cn('h-4 w-4 animate-spin shrink-0', isLight ? 'text-amber-700' : 'text-amber-300')} />
                   {tr('awaitingSupervisorApproval')}
                 </span>
                 <span
                   className={cn(
                     'rounded-full px-2 py-0.5 text-[10px] font-mono font-bold border uppercase',
                     isLight
-                      ? 'border-amber-300 bg-white text-amber-900'
+                      ? 'border-amber-300 bg-[#ffffff] text-amber-900'
                       : 'border-amber-400/40 bg-amber-400/20 text-amber-200',
                   )}
                 >
@@ -306,33 +313,33 @@ export function BreakRequestModal({
               <div
                 className={cn(
                   'rounded-xl border p-3 text-xs space-y-1.5',
-                  isLight ? 'border-[#e7e2d7] bg-white' : 'border-white/10 bg-black/40',
+                  isLight ? 'border-[#e7e2d7] bg-[#ffffff]' : 'border-[rgba(165,130,95,0.2)] bg-black/40',
                 )}
               >
                 <div className="flex items-center justify-between">
-                  <span className={cn('font-bold', isLight ? 'text-[#353229]' : 'text-white')}>
+                  <span className={cn('font-bold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                     {trPhrase(breakRequest?.title || 'Duty Request')}
                   </span>
-                  <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
+                  <span className={cn('text-[10px] font-mono', isLight ? 'text-[#8c8472]' : 'text-[#a69886]')}>
                     {breakRequest?.requestedAt}
                   </span>
                 </div>
-                <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-300')}>
+                <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-[#d9cebe]')}>
                   {tr('reasonLabel')} <strong>{trPhrase(breakRequest?.reason)}</strong>
                 </p>
                 {breakRequest?.durationMinutes && (
-                  <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-mist-300')}>
+                  <p className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-[#d9cebe]')}>
                     {tr('requestedDurationLabel')} <strong>{tr('minutesUnit', { count: breakRequest.durationMinutes })}</strong>
                   </p>
                 )}
                 {breakRequest?.customReason && (
-                  <p className={cn('text-[11px] italic pt-1 border-t', isLight ? 'border-[#e7e2d7] text-[#686252]' : 'border-white/10 text-mist-300')}>
+                  <p className={cn('text-[11px] italic pt-1 border-t', isLight ? 'border-[#e7e2d7] text-[#686252]' : 'border-white/10 text-[#d9cebe]')}>
                     &ldquo;{breakRequest.customReason}&rdquo;
                   </p>
                 )}
               </div>
 
-              <p className={cn('text-[11px] leading-relaxed', isLight ? 'text-[#686252]' : 'text-mist-300')}>
+              <p className={cn('text-[11px] leading-relaxed', isLight ? 'text-[#686252]' : 'text-[#d9cebe]')}>
                 {tr('supervisorNotifiedRoster', { supervisor: profile.supervisorName })}
               </p>
             </div>
@@ -344,8 +351,8 @@ export function BreakRequestModal({
                 className={cn(
                   'w-full sm:flex-1 rounded-xl border py-2 px-3 text-xs font-semibold transition-colors cursor-pointer text-center',
                   isLight
-                    ? 'border-[#e7e2d7] bg-white text-[#686252] hover:bg-[#f6f3ec]'
-                    : 'border-white/10 bg-white/[0.04] text-mist-300 hover:text-white',
+                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#686252] hover:bg-[#f6f3ec]'
+                    : 'border-[rgba(165,130,95,0.24)] bg-[#232329] text-[#d9cebe] hover:text-[#f7f4ed]',
                 )}
               >
                 {tr('cancelRequest')}
@@ -357,7 +364,7 @@ export function BreakRequestModal({
                 className={cn(
                   'w-full sm:flex-1 flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-bold transition-all shadow-xs cursor-pointer',
                   isLight
-                    ? 'bg-[#353229] text-white hover:bg-[#484438]'
+                    ? 'bg-[#353229] text-[#ffffff] hover:bg-[#484438]'
                     : 'bg-[#dfc187] text-[#14120e] hover:bg-[#e8cf9a]',
                 )}
                 title={tr('simulateApprovalTitle')}
@@ -372,10 +379,17 @@ export function BreakRequestModal({
           <div className="mt-3.5 flex-1 flex flex-col space-y-3.5 overflow-y-auto no-scrollbar">
             {/* Request Type Selector: 3 Tabs */}
             <div>
-              <label className={cn('block text-[11px] font-semibold uppercase tracking-wider mb-1.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+              <label className={cn('block text-[11px] font-semibold uppercase tracking-wider mb-1.5', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
                 {tr('selectRequestType')}
               </label>
-              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl border border-inherit bg-white/[0.02]">
+              <div
+                className={cn(
+                  'grid grid-cols-3 gap-1.5 p-1 rounded-2xl border',
+                  isLight
+                    ? 'border-[#e7e2d7] bg-[#f6f3ec]'
+                    : 'border-[rgba(165,130,95,0.25)] bg-[#202026]',
+                )}
+              >
                 {/* On Duty */}
                 <button
                   type="button"
@@ -384,11 +398,11 @@ export function BreakRequestModal({
                     'flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-semibold transition-all cursor-pointer',
                     activeType === 'on_duty'
                       ? isLight
-                        ? 'bg-[#353229] text-white shadow-xs'
+                        ? 'bg-[#353229] text-[#ffffff] shadow-xs'
                         : 'bg-[#dfc187] text-[#14120e] shadow-xs'
                       : isLight
-                        ? 'border border-transparent text-[#686252] hover:text-[#353229] hover:bg-[#f6f3ec]'
-                        : 'border border-transparent text-[#d9cebe] hover:text-white hover:bg-white/[0.04]',
+                        ? 'border border-transparent text-[#686252] hover:text-[#353229] hover:bg-[#ebe2cc]'
+                        : 'border border-transparent text-[#d9cebe] hover:text-[#f7f4ed] hover:bg-[#2a2a32]',
                   )}
                 >
                   <Shield className="h-3.5 w-3.5" />
@@ -403,11 +417,11 @@ export function BreakRequestModal({
                     'flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-semibold transition-all cursor-pointer',
                     activeType === 'off_duty'
                       ? isLight
-                        ? 'bg-[#353229] text-white shadow-xs'
+                        ? 'bg-[#353229] text-[#ffffff] shadow-xs'
                         : 'bg-[#dfc187] text-[#14120e] shadow-xs'
                       : isLight
-                        ? 'border border-transparent text-[#686252] hover:text-[#353229] hover:bg-[#f6f3ec]'
-                        : 'border border-transparent text-[#d9cebe] hover:text-white hover:bg-white/[0.04]',
+                        ? 'border border-transparent text-[#686252] hover:text-[#353229] hover:bg-[#ebe2cc]'
+                        : 'border border-transparent text-[#d9cebe] hover:text-[#f7f4ed] hover:bg-[#2a2a32]',
                   )}
                 >
                   <Power className="h-3.5 w-3.5" />
@@ -422,11 +436,11 @@ export function BreakRequestModal({
                     'flex items-center justify-center gap-1.5 rounded-xl py-2 px-2 text-xs font-semibold transition-all cursor-pointer',
                     activeType === 'break'
                       ? isLight
-                        ? 'bg-[#353229] text-white shadow-xs'
+                        ? 'bg-[#353229] text-[#ffffff] shadow-xs'
                         : 'bg-[#dfc187] text-[#14120e] shadow-xs'
                       : isLight
-                        ? 'border border-transparent text-[#686252] hover:text-[#353229] hover:bg-[#f6f3ec]'
-                        : 'border border-transparent text-[#d9cebe] hover:text-white hover:bg-white/[0.04]',
+                        ? 'border border-transparent text-[#686252] hover:text-[#353229] hover:bg-[#ebe2cc]'
+                        : 'border border-transparent text-[#d9cebe] hover:text-[#f7f4ed] hover:bg-[#2a2a32]',
                   )}
                 >
                   <Coffee className="h-3.5 w-3.5" />
@@ -438,7 +452,7 @@ export function BreakRequestModal({
             {/* TAB 1: ON DUTY REASONS */}
             {activeType === 'on_duty' && (
               <div className="space-y-2">
-                <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
+                <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                   {tr('selectOnDutyReason')}
                 </label>
                 <div className="space-y-1.5 max-h-[38vh] overflow-y-auto no-scrollbar pr-0.5">
@@ -453,10 +467,10 @@ export function BreakRequestModal({
                           isSelected
                             ? isLight
                               ? 'border-[#353229] bg-[#f6f3ec] shadow-2xs font-medium'
-                              : 'border-[#dfc187] bg-[#dfc187]/10 text-white font-medium'
+                              : 'border-[#dfc187] bg-[#dfc187]/10 text-[#f7f4ed] font-medium'
                             : isLight
-                              ? 'border-[#e7e2d7] bg-white text-[#686252] hover:bg-[#fbfaf7]'
-                              : 'border-white/10 bg-white/[0.03] text-mist-300 hover:bg-white/[0.05]',
+                              ? 'border-[#e7e2d7] bg-[#ffffff] text-[#686252] hover:bg-[#fbfaf7]'
+                              : 'border-[rgba(165,130,95,0.2)] bg-[#1f1f24] text-[#d9cebe] hover:bg-[#26262d]',
                         )}
                       >
                         <input
@@ -467,10 +481,10 @@ export function BreakRequestModal({
                           className={cn('mt-0.5', isLight ? 'accent-[#353229]' : 'accent-[#dfc187]')}
                         />
                         <div className="min-w-0 flex-1">
-                          <span className={cn('text-xs font-semibold block', isLight ? 'text-[#353229]' : 'text-white')}>
+                          <span className={cn('text-xs font-semibold block', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                             {trPhrase(opt.label)}
                           </span>
-                          <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+                          <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
                             {trPhrase(opt.desc)}
                           </span>
                         </div>
@@ -488,8 +502,8 @@ export function BreakRequestModal({
                         className={cn(
                           'w-full rounded-xl border p-2 text-xs focus:outline-none resize-none',
                           isLight
-                            ? 'border-[#b7b09e] bg-white text-[#353229] placeholder-[#8c8472] focus:border-[#353229]'
-                            : 'border-white/20 bg-white/[0.04] text-white placeholder:text-mist-400 focus:border-[#dfc187]',
+                            ? 'border-[#b7b09e] bg-[#ffffff] text-[#353229] placeholder:text-[#8c8472] focus:border-[#353229]'
+                            : 'border-[rgba(165,130,95,0.3)] bg-[#232329] text-[#f7f4ed] placeholder:text-[#a69886] focus:border-[#dfc187]',
                         )}
                         autoFocus
                       />
@@ -502,7 +516,7 @@ export function BreakRequestModal({
             {/* TAB 2: OFF DUTY REASONS */}
             {activeType === 'off_duty' && (
               <div className="space-y-2">
-                <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
+                <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                   {tr('selectOffDutyReason')}
                 </label>
                 <div className="space-y-1.5 max-h-[38vh] overflow-y-auto no-scrollbar pr-0.5">
@@ -517,10 +531,10 @@ export function BreakRequestModal({
                           isSelected
                             ? isLight
                               ? 'border-[#353229] bg-[#f6f3ec] shadow-2xs font-medium'
-                              : 'border-[#dfc187] bg-[#dfc187]/10 text-white font-medium'
+                              : 'border-[#dfc187] bg-[#dfc187]/10 text-[#f7f4ed] font-medium'
                             : isLight
-                              ? 'border-[#e7e2d7] bg-white text-[#686252] hover:bg-[#fbfaf7]'
-                              : 'border-white/10 bg-white/[0.03] text-mist-300 hover:bg-white/[0.05]',
+                              ? 'border-[#e7e2d7] bg-[#ffffff] text-[#686252] hover:bg-[#fbfaf7]'
+                              : 'border-[rgba(165,130,95,0.2)] bg-[#1f1f24] text-[#d9cebe] hover:bg-[#26262d]',
                         )}
                       >
                         <input
@@ -531,10 +545,10 @@ export function BreakRequestModal({
                           className={cn('mt-0.5', isLight ? 'accent-[#353229]' : 'accent-[#dfc187]')}
                         />
                         <div className="min-w-0 flex-1">
-                          <span className={cn('text-xs font-semibold block', isLight ? 'text-[#353229]' : 'text-white')}>
+                          <span className={cn('text-xs font-semibold block', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                             {trPhrase(opt.label)}
                           </span>
-                          <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+                          <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
                             {trPhrase(opt.desc)}
                           </span>
                         </div>
@@ -552,8 +566,8 @@ export function BreakRequestModal({
                         className={cn(
                           'w-full rounded-xl border p-2 text-xs focus:outline-none resize-none',
                           isLight
-                            ? 'border-[#b7b09e] bg-white text-[#353229] placeholder-[#8c8472] focus:border-[#353229]'
-                            : 'border-white/20 bg-white/[0.04] text-white placeholder:text-mist-400 focus:border-[#dfc187]',
+                            ? 'border-[#b7b09e] bg-[#ffffff] text-[#353229] placeholder:text-[#8c8472] focus:border-[#353229]'
+                            : 'border-[rgba(165,130,95,0.3)] bg-[#232329] text-[#f7f4ed] placeholder:text-[#a69886] focus:border-[#dfc187]',
                         )}
                         autoFocus
                       />
@@ -566,7 +580,7 @@ export function BreakRequestModal({
             {/* TAB 3: BREAK OPTIONS */}
             {activeType === 'break' && (
               <div className="space-y-2">
-                <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
+                <label className={cn('block text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                   {tr('selectBreakWindow')}
                 </label>
                 <div className="space-y-1.5 max-h-[38vh] overflow-y-auto no-scrollbar pr-0.5">
@@ -581,10 +595,10 @@ export function BreakRequestModal({
                           isSelected
                             ? isLight
                               ? 'border-[#353229] bg-[#f6f3ec] shadow-2xs font-medium'
-                              : 'border-[#dfc187] bg-[#dfc187]/10 text-white font-medium'
+                              : 'border-[#dfc187] bg-[#dfc187]/10 text-[#f7f4ed] font-medium'
                             : isLight
-                              ? 'border-[#e7e2d7] bg-white text-[#686252] hover:bg-[#fbfaf7]'
-                              : 'border-white/10 bg-white/[0.03] text-mist-300 hover:bg-white/[0.05]',
+                              ? 'border-[#e7e2d7] bg-[#ffffff] text-[#686252] hover:bg-[#fbfaf7]'
+                              : 'border-[rgba(165,130,95,0.2)] bg-[#1f1f24] text-[#d9cebe] hover:bg-[#26262d]',
                         )}
                       >
                         <input
@@ -596,19 +610,21 @@ export function BreakRequestModal({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-1">
-                            <span className={cn('text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
+                            <span className={cn('text-xs font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                               {trPhrase(opt.label)}
                             </span>
                             <span
                               className={cn(
-                                'text-[10px] font-mono px-1.5 py-0.2 rounded border font-semibold',
-                                isLight ? 'border-[#e7e2d7] bg-white' : 'border-white/10 bg-black/30 text-[#dfc187]',
+                                'text-[10px] font-mono px-1.5 py-0.5 rounded border font-semibold',
+                                isLight
+                                  ? 'border-[#e7e2d7] bg-[#f6f3ec] text-[#353229]'
+                                  : 'border-[rgba(165,130,95,0.3)] bg-[#141417] text-[#dfc187]',
                               )}
                             >
                               {opt.durationMinutes}m
                             </span>
                           </div>
-                          <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-mist-400')}>
+                          <span className={cn('text-[11px] block mt-0.5', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
                             {trPhrase(opt.desc)}
                           </span>
                         </div>
@@ -619,7 +635,7 @@ export function BreakRequestModal({
                   {breakOptionId === 'other' && (
                     <div className="pt-1 space-y-1.5">
                       <div className="flex items-center gap-2">
-                        <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
+                        <span className={cn('text-[11px] font-semibold', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>
                           {tr('breakDurationLabel')}
                         </span>
                         <input
@@ -631,10 +647,14 @@ export function BreakRequestModal({
                           onChange={(e) => setCustomBreakMinutes(Math.max(5, Math.min(60, Number(e.target.value) || 20)))}
                           className={cn(
                             'w-20 rounded-lg border p-1 text-xs text-center focus:outline-none',
-                            isLight ? 'border-[#b7b09e] bg-white text-[#353229]' : 'border-white/20 bg-black/40 text-white',
+                            isLight
+                              ? 'border-[#b7b09e] bg-[#ffffff] text-[#353229]'
+                              : 'border-[rgba(165,130,95,0.3)] bg-[#232329] text-[#f7f4ed]',
                           )}
                         />
-                        <span className="text-[11px]">{tr('minutesWord')}</span>
+                        <span className={cn('text-[11px]', isLight ? 'text-[#686252]' : 'text-[#a69886]')}>
+                          {tr('minutesWord')}
+                        </span>
                       </div>
                       <textarea
                         value={customBreakReason}
@@ -644,8 +664,8 @@ export function BreakRequestModal({
                         className={cn(
                           'w-full rounded-xl border p-2 text-xs focus:outline-none resize-none',
                           isLight
-                            ? 'border-[#b7b09e] bg-white text-[#353229] placeholder-[#8c8472] focus:border-[#353229]'
-                            : 'border-white/20 bg-white/[0.04] text-white placeholder:text-mist-400 focus:border-[#dfc187]',
+                            ? 'border-[#b7b09e] bg-[#ffffff] text-[#353229] placeholder:text-[#8c8472] focus:border-[#353229]'
+                            : 'border-[rgba(165,130,95,0.3)] bg-[#232329] text-[#f7f4ed] placeholder:text-[#a69886] focus:border-[#dfc187]',
                         )}
                         autoFocus
                       />
@@ -659,7 +679,7 @@ export function BreakRequestModal({
             <div
               className={cn(
                 'flex items-center justify-end gap-2 border-t pt-3 mt-auto shrink-0',
-                isLight ? 'border-[#e7e2d7]' : 'border-white/10',
+                isLight ? 'border-[#e7e2d7]' : 'border-[rgba(165,130,95,0.2)]',
               )}
             >
               <button
@@ -668,8 +688,8 @@ export function BreakRequestModal({
                 className={cn(
                   'rounded-xl border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer',
                   isLight
-                    ? 'border-[#e7e2d7] bg-white text-[#686252] hover:bg-[#f6f3ec]'
-                    : 'border-white/10 text-mist-300 hover:text-white',
+                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#686252] hover:bg-[#f6f3ec]'
+                    : 'border-[rgba(165,130,95,0.24)] bg-[#232329] text-[#d9cebe] hover:text-[#f7f4ed]',
                 )}
               >
                 {tr('cancel')}
@@ -680,7 +700,7 @@ export function BreakRequestModal({
                 className={cn(
                   'flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold transition-all shadow-xs cursor-pointer',
                   isLight
-                    ? 'bg-[#353229] text-white hover:bg-[#484438]'
+                    ? 'bg-[#353229] text-[#ffffff] hover:bg-[#484438]'
                     : 'bg-[#dfc187] text-[#14120e] hover:bg-[#e8cf9a]',
                 )}
               >

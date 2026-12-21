@@ -320,7 +320,7 @@ export function GuestPortalPreview({
 
   const roomService = useRoomServiceRequests(
     undefined,
-    isAuthenticatedGuestRoute && valid && isServiceEnabled('ROOM_SERVICE'),
+    isAuthenticatedGuestRoute && valid && (isServiceEnabled('ROOM_SERVICE') || isServiceEnabled('SPA')),
     activeSession?.bookingRef ?? undefined,
   );
 

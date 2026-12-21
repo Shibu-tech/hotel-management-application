@@ -728,6 +728,83 @@ public class HotelSpaService {
         }
     }
 
+    public record SpaBookingQuote(
+            Long serviceId,
+            String serviceName,
+            String duration,
+            String sessionType,
+            int peopleCount,
+            BigDecimal totalAmountInr) {
+    }
+
+    @Transactional(readOnly = true)
+    public SpaBookingQuote resolveGuestSpaQuote(
+            Long hotelId,
+            String roomType,
+            String spaServiceIdOrKey,
+            String rawSessionType,
+            int rawPeopleCount) {
+        Hotel hotel = hotelRepository.findById(hotelId)
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with id: " + hotelId));
+        ensureCatalogInitialized(hotel);
+
+        String lookup = spaServiceIdOrKey != null ? spaServiceIdOrKey.trim() : "";
+        if (lookup.isEmpty()) {
+            throw new IllegalArgumentException("Spa service identifier is required.");
+        }
+
+        List<SpaService> all = spaServiceRepository.findByHotelIdOrderByCategoryAscIdAsc(hotelId);
+        SpaService matched = null;
+        for (SpaService svc : all) {
+            if (svc.getSourceKey() != null && svc.getSourceKey().equalsIgnoreCase(lookup)) {
+                matched = svc;
+                break;
+            }
+            if (svc.getId() != null && String.valueOf(svc.getId()).equals(lookup)) {
+                matched = svc;
+                break;
+            }
+        }
+        if (matched == null || !matched.isAvailable()) {
+            throw new ResourceNotFoundException("This spa treatment is currently unavailable.");
+        }
+
+        SpaServiceDto priced = toDto(matched, roomType);
+        BigDecimal singlePrice = priced.getEffectivePrice() != null ? priced.getEffectivePrice() : BigDecimal.ZERO;
+        BigDecimal couplePrice = priced.getEffectiveCouplePrice() != null ? priced.getEffectiveCouplePrice() : singlePrice;
+
+        String normSession = rawSessionType != null ? rawSessionType.trim().toLowerCase(Locale.ROOT) : "single";
+        String resolvedSession;
+        int resolvedPeople;
+        BigDecimal totalAmount;
+
+        if ("couple".equals(normSession) && matched.isSupportsCouple()) {
+            resolvedSession = "couple";
+            resolvedPeople = 2;
+            totalAmount = couplePrice;
+        } else if ("group".equals(normSession) || "multiple".equals(normSession) || rawPeopleCount > 2
+                || ("couple".equals(normSession) && !matched.isSupportsCouple())) {
+            resolvedSession = "group";
+            int minGroup = matched.isSupportsCouple() ? 3 : 2;
+            resolvedPeople = Math.max(minGroup, Math.min(20, rawPeopleCount));
+            totalAmount = singlePrice.multiply(BigDecimal.valueOf(resolvedPeople));
+        } else {
+            resolvedSession = "single";
+            resolvedPeople = 1;
+            totalAmount = singlePrice;
+        }
+
+        return new SpaBookingQuote(
+                matched.getId(),
+                matched.getName(),
+                matched.getDurationLabel() != null && !matched.getDurationLabel().isBlank()
+                        ? matched.getDurationLabel()
+                        : (matched.getDurationMins() != null ? matched.getDurationMins() + " min" : "60 min"),
+                resolvedSession,
+                resolvedPeople,
+                totalAmount.setScale(2, RoundingMode.HALF_UP));
+    }
+
     public static String normalizeRoomType(String raw) {
         if (raw == null)
             return "";
