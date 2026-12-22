@@ -101,13 +101,24 @@ public class PushNotificationService {
         }
     }
 
+    public boolean isFirebaseReady() {
+        return firebaseReady;
+    }
+
+    public int countTokensForUser(Long userId) {
+        if (userId == null) return 0;
+        return tokenRepository.findByUserId(userId).size();
+    }
+
     @Transactional
     public void notifyUser(Long userId, String title, String body, Map<String, String> data) {
         if (!firebaseReady || userId == null) {
+            log.info("FCM push skipped in notifyUser: firebaseReady={}, userId={}", firebaseReady, userId);
             return;
         }
         List<UserDeviceToken> tokens = tokenRepository.findByUserId(userId);
         if (tokens.isEmpty()) {
+            log.info("FCM push skipped in notifyUser: no registered device tokens for userId={}", userId);
             return;
         }
         sendToTokens(tokens, title, body, data);
@@ -175,7 +186,8 @@ public class PushNotificationService {
                     .putAllData(safeData)
                     .build();
             try {
-                FirebaseMessaging.getInstance().send(message);
+                String messageId = FirebaseMessaging.getInstance().send(message);
+                log.info("FCM push sent to userId={} (messageId={})", deviceToken.getUserId(), messageId);
             } catch (FirebaseMessagingException ex) {
                 MessagingErrorCode code = ex.getMessagingErrorCode();
                 if (code == MessagingErrorCode.UNREGISTERED || code == MessagingErrorCode.INVALID_ARGUMENT) {

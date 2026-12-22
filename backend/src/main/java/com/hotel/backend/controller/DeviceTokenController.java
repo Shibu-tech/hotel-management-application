@@ -20,6 +20,18 @@ public class DeviceTokenController {
         this.pushNotificationService = pushNotificationService;
     }
 
+    @GetMapping("/status")
+    public ResponseEntity<Map<String, Object>> getNotificationStatus(
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        if (principal == null) {
+            return ResponseEntity.status(401).build();
+        }
+        return ResponseEntity.ok(Map.of(
+                "firebaseReady", pushNotificationService.isFirebaseReady(),
+                "registeredTokenCount", pushNotificationService.countTokensForUser(principal.getUserId()),
+                "userId", principal.getUserId()));
+    }
+
     @PostMapping("/device-token")
     public ResponseEntity<Map<String, Object>> registerDeviceToken(
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal,
