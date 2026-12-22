@@ -387,11 +387,11 @@ export function MaterialTimePickerModal({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
     >
       <div
-        className={`relative w-full max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl p-5 sm:p-6 select-none transition-all border ${
+        className={`relative w-full max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl shadow-2xl p-3 sm:max-h-[90vh] sm:rounded-3xl sm:p-6 select-none transition-all border ${
           showReminderFields ? 'max-w-2xl' : 'max-w-[360px]'
         }`}
         style={{
@@ -440,9 +440,23 @@ export function MaterialTimePickerModal({
         </div>
 
         {/* Modal Body: Left (Time Picker) + Right (Reminder Details) */}
-        <div className={showReminderFields ? 'grid grid-cols-1 md:grid-cols-2 gap-6 items-start py-4' : 'py-3'}>
+        <div className={showReminderFields ? 'grid grid-cols-1 gap-2 py-2 md:grid-cols-2 md:gap-6 md:items-start md:py-4' : 'py-3'}>
+          {showReminderFields && (
+            <label className="flex items-center justify-between gap-3 text-xs font-semibold md:hidden">
+              Alarm time
+              <input
+                type="time"
+                value={currentTimeFormatted}
+                onChange={(event) => {
+                  const [h, m] = event.target.value.split(':').map(Number);
+                  if (Number.isFinite(h) && Number.isFinite(m)) applyTime(h, m);
+                }}
+                className="field min-w-0 px-2 py-1.5 text-sm"
+              />
+            </label>
+          )}
           {/* Left Column: Single Authoritative Time Picker */}
-          <div className={showReminderFields ? 'border-b md:border-b-0 md:border-r pb-4 md:pb-0 md:pr-6' : ''}
+          <div className={showReminderFields ? 'hidden md:block md:border-r md:pr-6' : ''}
             style={{ borderColor: isLight ? '#f1f5f9' : 'rgba(255, 255, 255, 0.08)' }}
           >
             <div className="flex flex-col items-center">
@@ -831,7 +845,7 @@ export function MaterialTimePickerModal({
 
           {/* Right Column: 5 Minimal Reminder Fields */}
           {showReminderFields && (
-            <div className="space-y-3.5">
+            <div className="space-y-2 md:space-y-3.5">
               <div
                 className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 pb-1 border-b"
                 style={{
@@ -1007,7 +1021,7 @@ export function MaterialTimePickerModal({
                   Reminder Instructions &amp; Action Notes
                 </label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   required
                   value={remInstructions}
                   onChange={(e) => setRemInstructions(e.target.value)}
@@ -1029,7 +1043,7 @@ export function MaterialTimePickerModal({
 
               {/* Scheduled Service Time Preview Pill */}
               <div
-                className="p-2.5 rounded-xl flex items-center justify-between text-xs"
+                className="hidden rounded-xl p-2.5 md:flex md:items-center md:justify-between text-xs"
                 style={{
                   background: isLight ? '#eff6ff' : 'rgba(59, 130, 246, 0.1)',
                   border: isLight ? '1px solid #bfdbfe' : '1px solid rgba(96, 165, 250, 0.2)',
@@ -1058,11 +1072,11 @@ export function MaterialTimePickerModal({
 
         {/* Bottom Actions Row */}
         <div
-          className="flex items-center justify-between pt-3 border-t"
+          className="flex items-center justify-end gap-2 border-t pt-2 sm:justify-between sm:pt-3"
           style={{ borderColor: isLight ? '#f1f5f9' : 'rgba(255, 255, 255, 0.08)' }}
         >
           <div
-            className="text-[11px] font-mono"
+            className="hidden text-[11px] font-mono sm:block"
             style={{ color: isLight ? '#64748b' : '#94a4bf' }}
           >
             {showReminderFields ? (
