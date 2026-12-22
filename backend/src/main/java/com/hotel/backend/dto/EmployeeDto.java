@@ -16,6 +16,8 @@ public class EmployeeDto {
     private Long departmentId;
     private String departmentName;
     private boolean active;
+    private boolean serviceDisabled;
+    private String disabledByService;
     private String gender;
     private String dutyStatus;
     private boolean mustChangePassword;
@@ -117,8 +119,20 @@ public class EmployeeDto {
     public String getDepartmentName() { return departmentName; }
     public void setDepartmentName(String departmentName) { this.departmentName = departmentName; }
 
+    public EmployeeDto withServiceStatus(boolean serviceDisabled, String disabledByService) {
+        this.serviceDisabled = serviceDisabled;
+        this.disabledByService = disabledByService;
+        return this;
+    }
+
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+
+    public boolean isServiceDisabled() { return serviceDisabled; }
+    public void setServiceDisabled(boolean serviceDisabled) { this.serviceDisabled = serviceDisabled; }
+
+    public String getDisabledByService() { return disabledByService; }
+    public void setDisabledByService(String disabledByService) { this.disabledByService = disabledByService; }
 
     public String getGender() { return gender; }
     public void setGender(String gender) { this.gender = gender; }

@@ -41,12 +41,15 @@ import {
   checkInHotelStay,
   checkOutHotelStay,
   deleteHotelCheckedOutStay,
+  fetchRoomAvailability,
   moveHotelStay,
   syncHotelStay,
   updateHotelFolioBalance,
   updateHotelStayContact,
   verifyHotelStayId,
+  type RoomAvailabilityResponse,
 } from '@/lib/hotelStaysApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import {
   READINESS_LABEL,
@@ -58,6 +61,8 @@ import {
   confirmFolioLinesPayment,
   deleteCheckedOutStay,
   effectiveTodayIso,
+  resolveStayBoundsIso,
+  stayDateRangesOverlap,
   inr,
   manualVerifyId,
   markRoomReady,
@@ -424,25 +429,27 @@ function StayRow({
           ? Math.max(1, nightsBetween(actualCheckIn, stay.departureDate))
           : stay.nights;
         if (!stay.guestEmail && !stay.guestPhone) {
-          await checkInHotelStay(currentHotelSlug, stay.room);
+          await checkInHotelStay(currentHotelSlug, stay.room, stay.bookingRef);
         } else {
           // Ensure room & contact exist on backend before checking in
-          await syncHotelStay(currentHotelSlug, {
-            roomNumber: stay.room,
-            floor: room?.floor,
-            typeFull: stay.roomType,
-            guestName: stay.guest,
-            guestEmail: stay.guestEmail,
-            guestPhone: stay.guestPhone,
-            category: 'in_house',
-            checkInDate: fmtLong(actualCheckIn),
-            checkOutDate: stay.departureDate ? fmtLong(stay.departureDate) : undefined,
-            nights: revisedNights,
-            duration: `${revisedNights} Night${revisedNights === 1 ? '' : 's'} · 1 Guest`,
-            bookingRef: stay.bookingRef,
-            vip: Boolean(stay.vip),
-            idDocType: stay.idDocType,
-            idDocNumber: stay.idDocNumber,
+          await checkInHotelStay(currentHotelSlug, stay.room, stay.bookingRef).catch(async () => {
+            await syncHotelStay(currentHotelSlug, {
+              roomNumber: stay.room,
+              floor: room?.floor,
+              typeFull: stay.roomType,
+              guestName: stay.guest,
+              guestEmail: stay.guestEmail,
+              guestPhone: stay.guestPhone,
+              category: 'in_house',
+              checkInDate: fmtLong(actualCheckIn),
+              checkOutDate: stay.departureDate ? fmtLong(stay.departureDate) : undefined,
+              nights: revisedNights,
+              duration: `${revisedNights} Night${revisedNights === 1 ? '' : 's'} · 1 Guest`,
+              bookingRef: stay.bookingRef,
+              vip: Boolean(stay.vip),
+              idDocType: stay.idDocType,
+              idDocNumber: stay.idDocNumber,
+            });
           });
         }
       }
@@ -1065,13 +1072,6 @@ function AddStayDialog({
   const rooms = state.frontDesk?.rooms ?? [];
   const stays = state.frontDesk?.stays ?? [];
   const typed = Boolean(currentHotelSlug);
-  const eligible = useMemo(
-    () =>
-      rooms
-        .filter((r) => !r.occupied && r.readiness !== 'out_of_order' && !stays.some((st) => st.room === r.no && st.status !== 'checked_out'))
-        .sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true })),
-    [rooms, stays],
-  );
 
   // Room type of every room, so only vacant rooms of the chosen type are offered
   const tagByRoom = useMemo(
@@ -1105,7 +1105,7 @@ function AddStayDialog({
   }, [currentHotelSlug]);
 
   // Hotel workspace: backend room types (priced). No hotel context: the static catalogue (no price).
-  const typeOptions: RoomTypeDto[] = typed ? hotelRoomTypes : ROOM_TYPES.map((t) => ({ tag: t.name, name: t.name, price: 0, roomCount: 0 }));
+  const allTypeOptions: RoomTypeDto[] = typed ? hotelRoomTypes : ROOM_TYPES.map((t) => ({ tag: t.name, name: t.name, price: 0, roomCount: 0 }));
 
   // Guest ID types shared with StaysPanel
   const [idDocType, setIdDocType] = useState('');
@@ -1129,33 +1129,106 @@ function AddStayDialog({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const isArriving = category === 'arriving';
+  const effectiveCheckInDate = category === 'in_house' ? realTodayIso() : checkInDate;
+  const dateRangeOk = Boolean(effectiveCheckInDate && checkOutDate && checkOutDate > effectiveCheckInDate);
+
+  // Push-driven backend date-range availability (zero polling; re-runs on date change or SSE STAY_UPDATED/ROOM_UPDATED)
+  const [availability, setAvailability] = useState<RoomAvailabilityResponse | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(false);
+  const [availabilityTick, setAvailabilityTick] = useState(0);
+
+  useEffect(() => {
+    if (!currentHotelSlug) return;
+    return attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug: currentHotelSlug,
+      eventPrefixes: ['STAY_', 'ROOM_UPDATED'],
+      onSync: () => setAvailabilityTick((n) => n + 1),
+    });
+  }, [currentHotelSlug]);
+
+  useEffect(() => {
+    if (!currentHotelSlug || !dateRangeOk) {
+      setAvailability(null);
+      return;
+    }
+    let cancelled = false;
+    setAvailabilityLoading(true);
+    fetchRoomAvailability(currentHotelSlug, effectiveCheckInDate, checkOutDate)
+      .then((res) => {
+        if (!cancelled) setAvailability(res);
+      })
+      .catch(() => {
+        if (!cancelled) setAvailability(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAvailabilityLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentHotelSlug, effectiveCheckInDate, checkOutDate, dateRangeOk, availabilityTick]);
+
+  // Date-range-based room eligibility: blocks ONLY overlapping bookings, never open gaps!
+  const eligible = useMemo(() => {
+    if (!dateRangeOk) return [];
+    const backendAllowed =
+      availability &&
+      availability.checkIn === effectiveCheckInDate &&
+      availability.checkOut === checkOutDate
+        ? new Set(availability.availableRoomNumbers)
+        : null;
+
+    return rooms
+      .filter((r) => {
+        if (r.readiness === 'out_of_order') return false;
+        if (!isArriving && r.occupied) return false;
+        if (backendAllowed && !backendAllowed.has(r.no)) return false;
+        const hasOverlap = stays.some((st) => {
+          if (st.room !== r.no || st.status === 'checked_out') return false;
+          const bounds = resolveStayBoundsIso(st);
+          return stayDateRangesOverlap(effectiveCheckInDate, checkOutDate, bounds.start, bounds.end);
+        });
+        return !hasOverlap;
+      })
+      .sort((a, b) => a.no.localeCompare(b.no, undefined, { numeric: true }));
+  }, [rooms, stays, dateRangeOk, availability, effectiveCheckInDate, checkOutDate, isArriving]);
+
+  // Only show Room Types that have >= 1 vacant, non-overlapping room for the selected dates
+  const typeOptions: RoomTypeDto[] = useMemo(() => {
+    if (!dateRangeOk) return [];
+    if (!typed) return allTypeOptions;
+    return allTypeOptions.filter((t) =>
+      eligible.some((r) => tagByRoom.get(r.no) === t.tag.toUpperCase()),
+    );
+  }, [dateRangeOk, typed, allTypeOptions, eligible, tagByRoom]);
+
   const selectedIdTypeObj = idTypes.find((t) => t.name === idDocType) ?? idTypes[0];
   const activeIdTypeName = selectedIdTypeObj?.name ?? '';
 
   const activeType = useMemo(() => {
     if (typeTag) {
-      return typeOptions.find((t) => t.tag === typeTag) ?? typeOptions[0];
+      const match = typeOptions.find((t) => t.tag === typeTag);
+      if (match) return match;
     }
     if (typed) {
-      const firstAvailable = typeOptions.find(
-        (t) => t.price > 0 && eligible.some((r) => tagByRoom.get(r.no) === t.tag.toUpperCase()),
-      );
-      if (firstAvailable) return firstAvailable;
+      const firstPriced = typeOptions.find((t) => t.price > 0);
+      if (firstPriced) return firstPriced;
     }
     return typeOptions[0];
-  }, [typeTag, typeOptions, typed, eligible, tagByRoom]);
+  }, [typeTag, typeOptions, typed]);
   const roomType = activeType?.name ?? '';
-  const roomsForType = typed ? eligible.filter((r) => tagByRoom.get(r.no) === (activeType?.tag ?? '').toUpperCase()) : eligible;
+  const roomsForType = typed
+    ? eligible.filter((r) => tagByRoom.get(r.no) === (activeType?.tag ?? '').toUpperCase())
+    : eligible;
   const activeRoom = roomsForType.some((r) => r.no === room) ? room : (roomsForType[0]?.no ?? '');
-  const effectiveCheckInDate = category === 'in_house' ? realTodayIso() : checkInDate;
-  const dateRangeOk = Boolean(effectiveCheckInDate && checkOutDate && checkOutDate > effectiveCheckInDate);
   const stayNights = dateRangeOk ? Math.max(1, nightsBetween(effectiveCheckInDate, checkOutDate)) : 1;
   const price = typed ? (activeType?.price ?? 0) : 0;
-  const priceMissing = typed && price <= 0;
+  const priceMissing = typed && Boolean(activeType) && price <= 0;
   const roomChargeForNights = price * stayNights;
   const totalRoomFolioCharge = roomChargeForNights;
 
-  const isArriving = category === 'arriving';
   const guestOk = guest.trim().length >= 2;
   const contactValidation = validateStayContact(guestEmail, guestPhone);
   const contactOk = !contactValidation.error;
@@ -1289,16 +1362,17 @@ function AddStayDialog({
           <Button variant="subtle" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button variant="accent" iconLeft={Plus} disabled={eligible.length === 0 || !activeRoom || !activeType || priceMissing || submitting} onClick={submit}>
+          <Button variant="accent" iconLeft={Plus} disabled={!dateRangeOk || eligible.length === 0 || !activeRoom || !activeType || priceMissing || submitting} onClick={submit}>
             {submitting ? 'Registering...' : 'Add stay'}
           </Button>
         </>
       }
     >
-      {eligible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-white/15 px-3 py-6 text-center text-sm text-mist-300">No vacant rooms are free to assign right now. Check out a guest or add rooms in the Rooms tab.</p>
+      {rooms.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-white/15 px-3 py-6 text-center text-sm text-mist-300">No rooms exist in inventory yet. Add rooms in the Rooms tab first.</p>
       ) : (
         <div className="space-y-4 text-sm">
+          {/* Step 1: Guest Information */}
           <div>
             <FieldLabel htmlFor="add-guest">Guest name</FieldLabel>
             <input id="add-guest" value={guest} onChange={(e) => setGuest(e.target.value)} placeholder="e.g. Anya Sharma" className="field w-full" aria-invalid={tried && !guestOk} />
@@ -1306,7 +1380,6 @@ function AddStayDialog({
           </div>
 
           <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3.5 space-y-3">
-
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
                 <FieldLabel htmlFor="add-phone">Phone number</FieldLabel>
@@ -1340,56 +1413,7 @@ function AddStayDialog({
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <FieldLabel htmlFor="add-type">Room type</FieldLabel>
-              <select
-                id="add-type"
-                value={activeType?.tag ?? ''}
-                onChange={(e) => {
-                  setTypeTag(e.target.value);
-                  setRoom('');
-                }}
-                className="field w-full"
-                disabled={typeOptions.length === 0}
-              >
-                {typeOptions.length === 0 && <option value="">{typesLoading ? 'Loading room types...' : 'No room types'}</option>}
-                {typeOptions.map((t) => (
-                  <option key={t.tag} value={t.tag}>
-                    {t.name}
-                    {typed ? (t.price > 0 ? ` · ${inr(t.price)} / night` : ' · price not set') : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <FieldLabel htmlFor="add-room">Room number (vacant)</FieldLabel>
-              <select id="add-room" value={activeRoom} onChange={(e) => setRoom(e.target.value)} className="field w-full" disabled={roomsForType.length === 0}>
-                {roomsForType.length === 0 && <option value="">No vacant room of this type</option>}
-                {roomsForType.map((r) => (
-                  <option key={r.no} value={r.no}>
-                    Room {r.no} · Floor {r.floor}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {typed && !typesLoading && typeOptions.length === 0 && (
-            <p role="alert" className="text-xs text-amber-300">
-              No room types are set up yet. Ask General Manager to add room types &amp; prices under Rooms → Manage Rooms.
-            </p>
-          )}
-          {typesError && (
-            <p role="alert" className="text-xs text-rose-400">
-              {typesError}
-            </p>
-          )}
-          {priceMissing && activeType && (
-            <p role="alert" className="text-xs text-amber-300">
-              Price is not set for {activeType.name}. Ask General Manager to set it in Manage Rooms → Room Types.
-            </p>
-          )}
-
+          {/* Step 2: Stay Category & Dates */}
           <div>
             <FieldLabel>Stay category</FieldLabel>
             <Seg
@@ -1404,6 +1428,7 @@ function AddStayDialog({
                     setCheckOutDate(addDays(today, 1));
                   }
                 }
+                setRoom('');
               }}
               options={[
                 { id: 'arriving', label: 'Arriving' },
@@ -1428,6 +1453,7 @@ function AddStayDialog({
                   id="add-checkin-date"
                   type="date"
                   value={effectiveCheckInDate}
+                  min={isArriving ? realTodayIso() : undefined}
                   disabled={!isArriving}
                   onChange={(e) => {
                     const nextIn = e.target.value;
@@ -1435,6 +1461,7 @@ function AddStayDialog({
                     if (nextIn && (!checkOutDate || checkOutDate <= nextIn)) {
                       setCheckOutDate(addDays(nextIn, 1));
                     }
+                    setRoom('');
                   }}
                   className={cn('field w-full', !isArriving && 'opacity-70 cursor-not-allowed')}
                   aria-invalid={tried && !dateRangeOk}
@@ -1447,7 +1474,10 @@ function AddStayDialog({
                   type="date"
                   value={checkOutDate}
                   min={effectiveCheckInDate ? addDays(effectiveCheckInDate, 1) : undefined}
-                  onChange={(e) => setCheckOutDate(e.target.value)}
+                  onChange={(e) => {
+                    setCheckOutDate(e.target.value);
+                    setRoom('');
+                  }}
                   className="field w-full"
                   aria-invalid={tried && !dateRangeOk}
                 />
@@ -1459,6 +1489,84 @@ function AddStayDialog({
               </p>
             )}
           </div>
+
+          {/* Step 3: Dynamic Room Type & Room Number Filtering (Dependent on Step 2 Dates) */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <FieldLabel htmlFor="add-type">Room type</FieldLabel>
+              <select
+                id="add-type"
+                value={activeType?.tag ?? ''}
+                onChange={(e) => {
+                  setTypeTag(e.target.value);
+                  setRoom('');
+                }}
+                className="field w-full"
+                disabled={!dateRangeOk || typesLoading || availabilityLoading || typeOptions.length === 0}
+              >
+                {typeOptions.length === 0 && (
+                  <option value="">
+                    {!dateRangeOk
+                      ? 'Select valid dates first'
+                      : typesLoading || availabilityLoading
+                        ? 'Checking availability...'
+                        : 'No available room types for these dates'}
+                  </option>
+                )}
+                {typeOptions.map((t) => (
+                  <option key={t.tag} value={t.tag}>
+                    {t.name}
+                    {typed ? (t.price > 0 ? ` · ${inr(t.price)} / night` : ' · price not set') : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <FieldLabel htmlFor="add-room">Room number (available)</FieldLabel>
+              <select
+                id="add-room"
+                value={activeRoom}
+                onChange={(e) => setRoom(e.target.value)}
+                className="field w-full"
+                disabled={!dateRangeOk || availabilityLoading || roomsForType.length === 0}
+              >
+                {roomsForType.length === 0 && (
+                  <option value="">
+                    {!dateRangeOk
+                      ? 'Select valid dates first'
+                      : availabilityLoading
+                        ? 'Checking rooms...'
+                        : 'No available room for these dates'}
+                  </option>
+                )}
+                {roomsForType.map((r) => (
+                  <option key={r.no} value={r.no}>
+                    Room {r.no} · Floor {r.floor}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {dateRangeOk && !typesLoading && !availabilityLoading && eligible.length === 0 && (
+            <p role="alert" className="text-xs text-amber-300">
+              All rooms are booked or out of order during {fmtLong(effectiveCheckInDate)} to {fmtLong(checkOutDate)}. Choose different dates.
+            </p>
+          )}
+          {typed && !typesLoading && allTypeOptions.length === 0 && (
+            <p role="alert" className="text-xs text-amber-300">
+              No room types are set up yet. Ask General Manager to add room types &amp; prices under Rooms → Manage Rooms.
+            </p>
+          )}
+          {typesError && (
+            <p role="alert" className="text-xs text-rose-400">
+              {typesError}
+            </p>
+          )}
+          {priceMissing && activeType && (
+            <p role="alert" className="text-xs text-amber-300">
+              Price is not set for {activeType.name}. Ask General Manager to set it in Manage Rooms → Room Types.
+            </p>
+          )}
 
           {/* Guest ID Document Box */}
           <div className="rounded-xl border border-white/10 bg-white/[0.02] p-4 space-y-3.5">

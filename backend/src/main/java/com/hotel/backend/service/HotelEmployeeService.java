@@ -37,16 +37,38 @@ public class HotelEmployeeService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ServiceVisibilityService serviceVisibilityService;
 
     public HotelEmployeeService(
             HotelRepository hotelRepository,
             UserRepository userRepository,
             DepartmentRepository departmentRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            ServiceVisibilityService serviceVisibilityService) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.passwordEncoder = passwordEncoder;
+        this.serviceVisibilityService = serviceVisibilityService;
+    }
+
+    private EmployeeDto toEnrichedDto(User u) {
+        EmployeeDto dto = EmployeeDto.fromEntity(u);
+        if (u.getHotel() != null) {
+            String deptName = u.getDepartment() != null ? u.getDepartment().getName() : null;
+            serviceVisibilityService.getDisabledServiceForRole(u.getHotel().getId(), u.getRole(), deptName)
+                    .ifPresent(svc -> dto.withServiceStatus(true, svc.getDisplayName()));
+        }
+        return dto;
+    }
+
+    private void assertRoleServiceEnabled(Hotel hotel, Role role, Department department) {
+        String deptName = department != null ? department.getName() : null;
+        serviceVisibilityService.getDisabledServiceForRole(hotel.getId(), role, deptName)
+                .ifPresent(svc -> {
+                    throw new AccessDeniedException(
+                            "This role is disabled because the '" + svc.getDisplayName() + "' service is turned off for this hotel.");
+                });
     }
 
     @Transactional(readOnly = true)
@@ -54,7 +76,7 @@ public class HotelEmployeeService {
         Hotel hotel = resolveHotel(slug);
         return userRepository.findByHotelIdWithDepartment(hotel.getId()).stream()
                 .filter(u -> u.getRole() != Role.ADMIN && u.getRole() != Role.GUEST)
-                .map(EmployeeDto::fromEntity)
+                .map(this::toEnrichedDto)
                 .collect(Collectors.toList());
     }
 
@@ -63,7 +85,7 @@ public class HotelEmployeeService {
         Hotel hotel = resolveHotel(slug);
         User user = userRepository.findByIdAndHotelIdWithDepartment(employeeId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found in this hotel."));
-        return EmployeeDto.fromEntity(user);
+        return toEnrichedDto(user);
     }
 
     @Transactional
@@ -77,6 +99,7 @@ public class HotelEmployeeService {
         }
 
         Department department = resolveAndValidateDepartment(hotel, request.getRole(), request.getDepartmentId());
+        assertRoleServiceEnabled(hotel, request.getRole(), department);
 
         String employeeCode = (request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank())
                 ? request.getEmployeeCode().trim().toUpperCase()
@@ -105,7 +128,7 @@ public class HotelEmployeeService {
                 .build();
 
         User saved = userRepository.save(employee);
-        return new EmployeeCredentialResponse(EmployeeDto.fromEntity(saved), rawTempPassword);
+        return new EmployeeCredentialResponse(toEnrichedDto(saved), rawTempPassword);
     }
 
     @Transactional
@@ -123,6 +146,7 @@ public class HotelEmployeeService {
 
         validateAssignableRole(request.getRole());
         Department department = resolveAndValidateDepartment(hotel, request.getRole(), request.getDepartmentId());
+        assertRoleServiceEnabled(hotel, request.getRole(), department);
 
         boolean roleOrDeptChanged = target.getRole() != request.getRole()
                 || !sameDepartment(target.getDepartment(), department);
@@ -138,7 +162,7 @@ public class HotelEmployeeService {
             target.incrementTokenVersion();
         }
 
-        return EmployeeDto.fromEntity(userRepository.save(target));
+        return toEnrichedDto(userRepository.save(target));
     }
 
     @Transactional
@@ -154,9 +178,13 @@ public class HotelEmployeeService {
             throw new AccessDeniedException("You cannot deactivate your own account.");
         }
 
+        if (!target.isActive()) {
+            assertRoleServiceEnabled(hotel, target.getRole(), target.getDepartment());
+        }
+
         target.setActive(!target.isActive());
         target.incrementTokenVersion(); // Immediately invalidate existing session if disabled
-        return EmployeeDto.fromEntity(userRepository.save(target));
+        return toEnrichedDto(userRepository.save(target));
     }
 
     @Transactional
@@ -165,7 +193,7 @@ public class HotelEmployeeService {
         User target = userRepository.findByIdAndHotelIdWithDepartment(employeeId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found in this hotel."));
         target.setDutyStatus(normalizeDutyStatus(rawDutyStatus));
-        return EmployeeDto.fromEntity(userRepository.save(target));
+        return toEnrichedDto(userRepository.save(target));
     }
 
     public static String normalizeGender(String raw) {
@@ -216,7 +244,7 @@ public class HotelEmployeeService {
         target.incrementTokenVersion();
 
         User saved = userRepository.save(target);
-        return new EmployeeCredentialResponse(EmployeeDto.fromEntity(saved), rawTempPassword);
+        return new EmployeeCredentialResponse(toEnrichedDto(saved), rawTempPassword);
     }
 
     private void validateAssignableRole(Role role) {

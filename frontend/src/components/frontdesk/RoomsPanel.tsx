@@ -47,6 +47,7 @@ import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
 import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
+import { RoomBookingCalendar } from '@/components/frontdesk/RoomBookingCalendar';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
@@ -146,7 +147,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   // Room Details Modal State
   const [drawerRoomNo, setDrawerRoomNo] = useGmPopup<string | null>('drawerRoomNo', null);
-  const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'timeline'>('overview');
+  const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'timeline' | 'calendar'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
   const [serviceCharges, setServiceCharges] = useState<RoomServiceCharge[]>([]);
@@ -1018,13 +1019,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 </button>
               )}
 
-              {/* 3 Sub-Tabs inside Centered Modal */}
-              <div className="mt-2 sm:mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
+              {/* 4 Sub-Tabs inside Centered Modal */}
+              <div className="mt-2 sm:mt-3 grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setDrawerTab('overview')}
                   className={cn(
-                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
+                    'py-1.5 px-1.5 rounded-xl text-center transition cursor-pointer truncate',
                     drawerTab === 'overview' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
                   )}
                 >
@@ -1034,7 +1035,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   type="button"
                   onClick={() => setDrawerTab('folio')}
                   className={cn(
-                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
+                    'py-1.5 px-1.5 rounded-xl text-center transition cursor-pointer truncate',
                     drawerTab === 'folio' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
                   )}
                 >
@@ -1044,11 +1045,21 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   type="button"
                   onClick={() => setDrawerTab('timeline')}
                   className={cn(
-                    'py-1.5 px-2 rounded-xl text-center transition cursor-pointer truncate',
+                    'py-1.5 px-1.5 rounded-xl text-center transition cursor-pointer truncate',
                     drawerTab === 'timeline' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
                   )}
                 >
                   Timeline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('calendar')}
+                  className={cn(
+                    'py-1.5 px-1.5 rounded-xl text-center transition cursor-pointer truncate',
+                    drawerTab === 'calendar' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
+                  )}
+                >
+                  Calendar
                 </button>
               </div>
             </div>
@@ -1825,6 +1836,11 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   </div>
                 );
               })()}
+
+              {/* TAB 4: CALENDAR */}
+              {drawerTab === 'calendar' && (
+                <RoomBookingCalendar roomNo={drawerRoom.no} />
+              )}
             </div>
 
             {/* Modal Footer Actions */}
