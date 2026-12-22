@@ -368,12 +368,20 @@ export function resolveStayFolioLines(
   return [];
 }
 
+export interface FolioPaymentDetails {
+  method: 'Cash' | 'UPI' | 'Cash + UPI';
+  cashAmount?: number;
+  upiAmount?: number;
+  upiTransactionId?: string;
+}
+
 export function confirmFolioLinesPayment(
   s: DemoState,
   roomNo: string,
   baseLines: FolioLine[],
   selectedIds: string[],
   paidAtLabel = nowLabel(),
+  paymentDetails?: FolioPaymentDetails,
 ): { result: FdResult; selectedAmount: number; nextBalanceLabel: string } {
   const paidSet = new Set(selectedIds);
   const selectedLines = baseLines.filter((l) => paidSet.has(l.id) && !l.paid);
@@ -386,7 +394,21 @@ export function confirmFolioLinesPayment(
   }
 
   const nextLines = baseLines.map((l) =>
-    paidSet.has(l.id) && !l.paid ? { ...l, paid: true, paidAt: paidAtLabel } : l,
+    paidSet.has(l.id) && !l.paid
+      ? {
+          ...l,
+          paid: true,
+          paidAt: paidAtLabel,
+          ...(paymentDetails
+            ? {
+                paymentMethod: paymentDetails.method,
+                cashAmount: paymentDetails.cashAmount,
+                upiAmount: paymentDetails.upiAmount,
+                upiTransactionId: paymentDetails.upiTransactionId,
+              }
+            : {}),
+        }
+      : l,
   );
   const totalCharges = round(nextLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0));
   const selectedAmount = round(selectedLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0));
@@ -402,6 +424,13 @@ export function confirmFolioLinesPayment(
   const formattedInr = (n: number) =>
     `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const nextBalanceLabel = nextOutstanding > 0 ? formattedInr(nextOutstanding) : '₹0.00 (Settled)';
+  const methodSummary = paymentDetails
+    ? paymentDetails.method === 'Cash + UPI'
+      ? ` · Cash ${formattedInr(paymentDetails.cashAmount ?? 0)} + UPI ${formattedInr(paymentDetails.upiAmount ?? 0)}${paymentDetails.upiTransactionId ? ` (TXN: ${paymentDetails.upiTransactionId})` : ''}`
+      : paymentDetails.method === 'UPI'
+        ? ` · UPI${paymentDetails.upiTransactionId ? ` (TXN: ${paymentDetails.upiTransactionId})` : ''}`
+        : ' · Cash'
+    : '';
 
   return {
     selectedAmount,
@@ -422,10 +451,10 @@ export function confirmFolioLinesPayment(
         feed: feedWith(
           s,
           'Front Desk',
-          `Folio payment confirmed · Room ${roomNo} · ${formattedInr(selectedAmount)} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
+          `Folio payment confirmed · Room ${roomNo} · ${formattedInr(selectedAmount)}${methodSummary} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
         ),
       },
-      message: `Confirmed ${formattedInr(selectedAmount)} payment for Room ${roomNo}.`,
+      message: `Confirmed ${formattedInr(selectedAmount)} payment${methodSummary} for Room ${roomNo}.`,
     },
   };
 }
@@ -813,6 +842,7 @@ export interface AddStayInput {
   arrivalDate?: string;
   departureDate?: string;
   nights?: number;
+  guestsCount?: number;
   idDocType?: string;
   idDocNumber?: string;
   earlyCheckIn: boolean;
@@ -968,6 +998,7 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
     arrival: `${fmtDay(arrivalIso)} · 14:00`,
     departure: `${fmtDay(departureIso)} · 11:00`,
     nights,
+    guests: input.guestsCount && input.guestsCount > 0 ? input.guestsCount : 1,
     status: arriving ? 'expected' : 'in_house',
     departsToday: departing || undefined,
     preCheckIn: verified ? 'verified' : 'none',

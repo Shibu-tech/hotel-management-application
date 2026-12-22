@@ -415,13 +415,12 @@ public class HotelRoomService {
         }
 
         String name = req.getName() != null && !req.getName().trim().isEmpty() ? req.getName().trim() : "FLOOR " + req.getFloor();
-        String wing = req.getWing() != null && !req.getWing().trim().isEmpty() ? req.getWing().trim() : "Floor " + req.getFloor() + " Wing";
 
         Floor floor = Floor.builder()
                 .hotel(hotel)
                 .floorNumber(req.getFloor())
                 .name(name)
-                .wing(wing)
+                .wing(null)
                 .build();
 
         Floor saved = floorRepository.save(floor);

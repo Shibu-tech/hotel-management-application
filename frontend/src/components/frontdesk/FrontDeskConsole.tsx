@@ -50,6 +50,7 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FeedList, type FeedEntryItem } from '@/components/shared/FeedList';
+import { parseStayDateIso } from '@/lib/frontDesk';
 import { FrontDeskLostFoundPanel } from '@/components/frontdesk/FrontDeskLostFoundPanel';
 import { NotificationsPanel } from '@/components/frontdesk/NotificationsPanel';
 import { StaffProfilePanel } from '@/components/frontdesk/StaffProfilePanel';
@@ -505,7 +506,17 @@ export function FrontDeskConsole({
   const departing = inHouse.filter((st) => st.departsToday);
   const actionable = queue.filter(needsAction);
   const { allRooms: computedRooms } = getComputedRoomsAndFloors(state, undefined, currentHotelSlug);
-  const readyRooms = computedRooms.filter((r) => !r.occupied && !r.stay && !r.dnd && r.readiness === 'ready');
+  const todayIsoLocal = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const readyRooms = computedRooms.filter((r) => {
+    if (r.occupied || r.dnd || r.readiness !== 'ready') return false;
+    if (!r.stay) return true;
+    if (r.stay.status !== 'expected') return false;
+    const arrIso = parseStayDateIso(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate);
+    return Boolean(arrIso && arrIso > todayIsoLocal);
+  });
   const pendingLfClaims = (state.lostFoundClaims ?? []).filter((c) => c.status === 'pending_verification').length;
   const openLfReports = (state.guestLostReports ?? []).filter(
     (r) => r.status !== 'Returned to Guest' && r.status !== 'Closed' && r.status !== 'Not Found',

@@ -152,6 +152,8 @@ export function StaffRosterTab() {
   const [submittingEdit, setSubmittingEdit] = useState(false);
   const [addModalOpen, setAddModalOpen] = useGmPopup('addModalOpen', false, submittingCreate);
   const [editingEmployee, setEditingEmployee] = useGmPopup<EmployeeRecord | null>('editingEmployee', null, submittingEdit);
+  const [pendingResetEmployee, setPendingResetEmployee] = useGmPopup<EmployeeRecord | null>('pendingResetEmployee', null);
+  const [resettingPassword, setResettingPassword] = useState(false);
   const [tempCredModal, setTempCredModal] = useGmPopup<TempCredentialModalState | null>('tempCredModal', null);
   const [copiedPass, setCopiedPass] = useState(false);
 
@@ -166,6 +168,8 @@ export function StaffRosterTab() {
 
   // Edit Employee Form
   const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editEmployeeCode, setEditEmployeeCode] = useState('');
   const [editRole, setEditRole] = useState<AssignableRole>('FRONT_DESK');
   const [editDeptKey, setEditDeptKey] = useState<FixedDeptKey | ''>('');
   const [editGender, setEditGender] = useState<EmployeeGender>('');
@@ -325,6 +329,8 @@ export function StaffRosterTab() {
     if (emp.role === 'GENERAL_MANAGER' || emp.role === 'ADMIN') return;
     setEditingEmployee(emp);
     setEditName(emp.fullName);
+    setEditEmail(emp.email);
+    setEditEmployeeCode(emp.employeeCode ?? '');
     setEditRole(emp.role as AssignableRole);
     setEditDeptKey(normalizeDeptKey(emp.departmentName) ?? '');
     const g = (emp.gender || '').toUpperCase();
@@ -337,6 +343,10 @@ export function StaffRosterTab() {
     if (!editingEmployee) return;
     setEditError(null);
 
+    if (!editName.trim() || !editEmail.trim()) {
+      setEditError('Full name and work email are required.');
+      return;
+    }
     if (roleNeedsDepartment(editRole) && !editDeptKey) {
       setEditError(`A department is required for ${ROLE_DISPLAY[editRole]}.`);
       return;
@@ -351,6 +361,8 @@ export function StaffRosterTab() {
 
       const updated = await updateHotelEmployee(hotelSlug, editingEmployee.id, {
         fullName: editName.trim(),
+        email: editEmail.trim().toLowerCase(),
+        employeeCode: editEmployeeCode.trim() || undefined,
         role: editRole,
         departmentId: resolvedDeptId,
         gender: editGender,
@@ -380,6 +392,7 @@ export function StaffRosterTab() {
   };
 
   const handleResetPassword = async (emp: EmployeeRecord) => {
+    setResettingPassword(true);
     try {
       const res = await resetHotelEmployeePassword(hotelSlug, emp.id);
       setEmployees((prev) => prev.map((item) => (item.id === res.employee.id ? res.employee : item)));
@@ -393,7 +406,7 @@ export function StaffRosterTab() {
         hotelSlug,
         departmentName: res.employee.departmentName,
       });
-
+      setPendingResetEmployee(null);
       setTempCredModal({
         title: 'Employee Password Reset',
         employee: res.employee,
@@ -402,6 +415,8 @@ export function StaffRosterTab() {
       showToast(`Reset temporary password for ${res.employee.fullName}.`);
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : 'Unable to reset employee password.');
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -691,7 +706,7 @@ export function StaffRosterTab() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => handleResetPassword(emp)}
+                              onClick={() => setPendingResetEmployee(emp)}
                               title="Reset Temporary Password"
                               className="p-2 rounded-lg border border-slate-200 dark:border-white/10 hover:border-amber-400 dark:hover:border-amber-400/50 text-amber-600 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 cursor-pointer"
                             >
@@ -923,12 +938,35 @@ export function StaffRosterTab() {
 
             <form onSubmit={handleUpdateEmployee} className="space-y-3.5">
               <div>
-                <label className={modalLabelCls}>Full Name</label>
+                <label className={modalLabelCls}>Full Name *</label>
                 <input
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
+                  className={modalFieldCls}
+                />
+              </div>
+
+              <div>
+                <label className={modalLabelCls}>Work Email *</label>
+                <input
+                  type="email"
+                  required
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="rohan.mehta@hotel.com"
+                  className={modalFieldCls}
+                />
+              </div>
+
+              <div>
+                <label className={modalLabelCls}>Employee ID</label>
+                <input
+                  type="text"
+                  value={editEmployeeCode}
+                  onChange={(e) => setEditEmployeeCode(e.target.value)}
+                  placeholder="e.g. FD-1024"
                   className={modalFieldCls}
                 />
               </div>
@@ -1006,6 +1044,56 @@ export function StaffRosterTab() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* Reset Password Confirmation Modal */}
+      {pendingResetEmployee && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={dismissOutside(() => !resettingPassword && setPendingResetEmployee(null))}
+          className={modalBackdropCls}
+        >
+          <div className={`w-full max-w-sm rounded-3xl border p-6 shadow-2xl space-y-4 ${
+            isLight
+              ? 'border-amber-300 bg-[#ffffff] text-slate-900'
+              : 'border-amber-500/35 bg-[#0b1326] text-slate-100'
+          }`}>
+            <div className="flex items-start gap-3">
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                isLight
+                  ? 'bg-amber-50 border-amber-200 text-amber-600'
+                  : 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+              }`}>
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className={`text-base font-serif font-bold ${modalTitleCls}`}>Confirm Password Reset</h3>
+                <p className={`text-xs mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                  Are you sure you want to reset the password for <strong className={modalTitleCls}>{pendingResetEmployee.fullName}</strong> ({pendingResetEmployee.email})? A new temporary password will be generated and their active sessions will be signed out.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={resettingPassword}
+                onClick={() => setPendingResetEmployee(null)}
+                className={modalCancelBtnCls}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resettingPassword}
+                onClick={() => void handleResetPassword(pendingResetEmployee)}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-50 cursor-pointer"
+              >
+                {resettingPassword ? 'Resetting...' : 'Confirm Reset'}
+              </button>
+            </div>
           </div>
         </div>,
         document.body,

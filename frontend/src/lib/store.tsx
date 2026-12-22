@@ -1211,7 +1211,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           const keepPartialPaid =
             existingLines.some((l) => l.paid) &&
             Number.isFinite(numericBalance) &&
-            Math.abs(existingUnpaidSum - numericBalance) <= 0.01;
+            (Math.abs(existingUnpaidSum - numericBalance) <= 0.01 || numericBalance === 0);
 
           if (keepPartialPaid) {
             nextFolios[br.no] = existingLines;

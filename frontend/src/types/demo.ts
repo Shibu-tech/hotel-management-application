@@ -408,6 +408,10 @@ export interface FolioLine {
   disputeReason?: string;
   paid?: boolean;
   paidAt?: string;
+  paymentMethod?: 'Cash' | 'UPI' | 'Cash + UPI';
+  cashAmount?: number;
+  upiAmount?: number;
+  upiTransactionId?: string;
 }
 
 /* ---- Financial Operator & Guest Billing Models (ER_DIAGRAMS Domain 3) ---- */

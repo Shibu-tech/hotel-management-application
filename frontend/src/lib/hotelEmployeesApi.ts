@@ -47,6 +47,8 @@ export interface CreateEmployeePayload {
 
 export interface UpdateEmployeePayload {
   fullName: string;
+  email?: string;
+  employeeCode?: string;
   role: 'FRONT_DESK' | 'SUPERVISOR' | 'FULFILLER';
   departmentId?: number | null;
   gender?: EmployeeGender;
@@ -128,6 +130,8 @@ export async function updateHotelEmployee(
     method: 'PUT',
     body: JSON.stringify({
       fullName: payload.fullName.trim(),
+      ...(payload.email && payload.email.trim() ? { email: payload.email.trim().toLowerCase() } : {}),
+      ...(payload.employeeCode && payload.employeeCode.trim() ? { employeeCode: payload.employeeCode.trim().toUpperCase() } : {}),
       role: payload.role,
       departmentId: payload.departmentId ?? null,
       gender: payload.gender && payload.gender.trim() ? payload.gender.trim().toUpperCase() : 'UNSPECIFIED',

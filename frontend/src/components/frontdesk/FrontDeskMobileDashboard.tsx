@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { CountUp, spotlight } from '@/lib/gestures';
 import { cn } from '@/lib/utils';
+import { parseStayDateIso } from '@/lib/frontDesk';
 import type { StayRecord, DemoState } from '@/types/demo';
 import type { RoomTileData } from '@/lib/inventoryRooms';
 import type { TabId } from './FrontDeskConsole';
@@ -83,8 +84,18 @@ export function FrontDeskMobileDashboard({
   const vipCount = stays.filter((s) => s.vip).length;
 
   const totalRooms = rooms.length;
-  const readyRooms = rooms.filter((r) => !r.occupied && !r.stay && !r.dnd && r.readiness === 'ready');
-  const occupiedRooms = rooms.filter((r) => r.occupied || Boolean(r.stay));
+  const todayIsoLocal = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const readyRooms = rooms.filter((r) => {
+    if (r.occupied || r.dnd || r.readiness !== 'ready') return false;
+    if (!r.stay) return true;
+    if (r.stay.status !== 'expected') return false;
+    const arrIso = parseStayDateIso(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate);
+    return Boolean(arrIso && arrIso > todayIsoLocal);
+  });
+  const occupiedRooms = rooms.filter((r) => r.occupied || r.stay?.status === 'in_house');
   const dirtyRooms = rooms.filter(
     (r) =>
       r.readiness === 'dirty' ||
