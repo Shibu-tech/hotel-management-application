@@ -57,6 +57,7 @@ export interface FrontDeskMobileDashboardProps {
     }
   ) => void;
   onOpenLiveActivity: () => void;
+  onAddStay: () => void;
 }
 
 export function FrontDeskMobileDashboard({
@@ -70,6 +71,7 @@ export function FrontDeskMobileDashboard({
   enabledModules = { requests: true, lostfound: true, reminders: true },
   onNavigate,
   onOpenLiveActivity,
+  onAddStay,
 }: FrontDeskMobileDashboardProps) {
   const [feedCollapsed, setFeedCollapsed] = useState(false);
 
@@ -90,7 +92,7 @@ export function FrontDeskMobileDashboard({
       r.readiness === 'inspection_pending' ||
       r.readiness === 'inspection_failed'
   );
-  const outOfOrderRooms = rooms.filter((r) => r.readiness === 'out_of_order');
+  const maintenanceRooms = rooms.filter((r) => r.readiness === 'out_of_order' || r.maintenanceReadiness === 'need_to_repair' || r.maintenanceReadiness === 'repairing');
   const occupancyPercent = totalRooms > 0 ? Math.round((occupiedRooms.length / totalRooms) * 100) : 0;
   const pct = (count: number) => (totalRooms > 0 ? `${(count / totalRooms) * 100}%` : '0%');
 
@@ -106,7 +108,7 @@ export function FrontDeskMobileDashboard({
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-mist-400">
             Hotel Key Statistics
           </h3>
-          <span className="text-[10px] text-cyan-300 font-medium">Tap any metric to open section</span>
+
         </div>
         <div className="grid grid-cols-2 gap-2">
           {kpis.map((k, i) => {
@@ -221,11 +223,11 @@ export function FrontDeskMobileDashboard({
         <div className="grid grid-cols-2 gap-2 pt-1 border-t border-white/5">
           <button
             type="button"
-            onClick={() => onNavigate('stays', { staysFilter: 'arrivals' })}
+            onClick={onAddStay}
             className="py-2 px-3 rounded-xl bg-cyan-500/10 border border-cyan-400/30 text-cyan-200 text-xs font-bold hover:bg-cyan-500/20 active:scale-95 transition flex items-center justify-center gap-1.5"
           >
-            <LogIn className="h-3.5 w-3.5 text-cyan-300" />
-            <span>Process Check-In</span>
+            <UserCheck className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+            <span>Add Stay</span>
           </button>
 
           <button
@@ -282,14 +284,14 @@ export function FrontDeskMobileDashboard({
               title="Dirty / Cleaning"
             />
             <div
-              style={{ width: pct(outOfOrderRooms.length) }}
+              style={{ width: pct(maintenanceRooms.length) }}
               className="bg-rose-500 h-full"
-              title="Out of Order"
+              title="Maintenance"
             />
           </div>
 
           {/* Room Status Chips Grid */}
-          <div className="grid grid-cols-4 gap-1.5 pt-1 text-center">
+          <div className="grid grid-cols-2 min-[390px]:grid-cols-4 gap-1.5 pt-1 text-center">
             <button
               type="button"
               onClick={() => onNavigate('rooms')}
@@ -333,9 +335,9 @@ export function FrontDeskMobileDashboard({
             >
               <div className="flex items-center justify-center gap-1">
                 <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
-                <span className="text-[9px] text-mist-300">OOO</span>
+                <span className="text-[9px] text-mist-300">Maintenance</span>
               </div>
-              <p className="text-xs font-bold text-rose-300 mt-0.5">{outOfOrderRooms.length}</p>
+              <p className="text-xs font-bold text-rose-300 mt-0.5">{maintenanceRooms.length}</p>
             </button>
           </div>
         </div>
@@ -348,7 +350,6 @@ export function FrontDeskMobileDashboard({
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-mist-400">
               Front Desk Modules
             </h3>
-            <span className="text-[10px] text-mist-400">Direct Navigation</span>
           </div>
           <div className="grid grid-cols-2 gap-2">
             {/* Requests */}

@@ -70,7 +70,50 @@ function formatFeedText(text: string) {
 
 export function FeedList({ limit = 25 }: { limit?: number }) {
   const { state } = useDemo();
-  const rows = state.feed.slice(0, limit);
+  const liveFeed = state.feed ?? [];
+
+  // Derive persistent activity entries from real DB-backed stays so guests added
+  // in earlier sessions (e.g. yesterday or before a page refresh) always appear
+  // in Recent Activity without extra database queries.
+  const stayFeed = (state.frontDesk?.stays ?? [])
+    .filter((stay) => Boolean(stay.guest && stay.room))
+    .filter((stay) => {
+      const guestLower = stay.guest.trim().toLowerCase();
+      const roomToken = `room ${stay.room}`.toLowerCase();
+      return !liveFeed.some((entry) => {
+        const textLower = entry.text.toLowerCase();
+        return textLower.includes(roomToken) && textLower.includes(guestLower);
+      });
+    })
+    .map((stay) => {
+      const action =
+        stay.status === 'checked_out'
+          ? 'Checked out'
+          : stay.status === 'expected'
+            ? 'Arriving'
+            : 'Checked in';
+      const at =
+        stay.status === 'checked_out'
+          ? stay.departure || stay.arrival || ''
+          : stay.arrival || stay.departure || '';
+      const vipSuffix = stay.vip ? ' · VIP' : '';
+      return {
+        id: `stay-activity-${stay.id}-${stay.status}`,
+        at,
+        role: 'Front Desk',
+        text: `${action} · ${stay.guest} · Room ${stay.room}${vipSuffix}`,
+      };
+    });
+
+  const rows = [...liveFeed, ...stayFeed].slice(0, limit);
+
+  if (rows.length === 0) {
+    return (
+      <div className="px-3 py-8 text-center text-xs text-mist-400">
+        No recent activity yet.
+      </div>
+    );
+  }
 
   return (
     <div className="relative pl-4 pr-0.5 py-1">

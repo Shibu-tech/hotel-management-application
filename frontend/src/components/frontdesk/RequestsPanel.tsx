@@ -249,11 +249,11 @@ export function RequestsPanel({
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* Single Minimal Toolbar: Left = Status Pills, Right = + New Case, Request Categories, Search */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="sticky top-[52px] z-30 flex flex-col gap-2 rounded-xl bg-ink-850/95 p-2 backdrop-blur-md lg:top-0 lg:flex-row lg:items-center lg:justify-between">
         <div
           role="group"
           aria-label="Filter by status"
-          className="flex rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar shrink-0"
+          className="order-2 flex w-fit max-w-full shrink-0 overflow-x-auto rounded-xl border border-white/10 bg-black/20 p-0.5 no-scrollbar lg:order-1"
         >
           {(
             [
@@ -277,13 +277,13 @@ export function RequestsPanel({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end">
+        <div className="order-1 flex w-full flex-wrap items-center gap-1.5 lg:order-2 lg:w-auto lg:justify-end">
           <Button
             size="sm"
             variant="accent"
             iconLeft={ClipboardPlus}
             onClick={() => setNewCaseOpen(true)}
-            className="shrink-0"
+            className="h-8 shrink-0 px-2 text-[11px] sm:h-auto sm:px-3 sm:text-xs"
           >
             + New Case
           </Button>
@@ -292,7 +292,7 @@ export function RequestsPanel({
             variant="subtle"
             iconLeft={Tag}
             onClick={() => setManageCategoriesOpen(true)}
-            className="shrink-0"
+            className="h-8 shrink-0 px-2 text-[11px] sm:h-auto sm:px-3 sm:text-xs"
           >
             Request Categories
           </Button>

@@ -197,74 +197,50 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
   return (
     <div className="space-y-4">
       {/* 3 Main Sub-Tabs: Claim Requests | All Items | Publish Item */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10 text-xs max-w-full">
+      <div className="sticky top-[52px] z-30 space-y-2 rounded-xl bg-ink-850/95 p-2 backdrop-blur-md lg:top-0">
+        <div className="flex items-center justify-between gap-2">
+        <div className="flex w-full items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] p-1 text-xs sm:w-auto sm:gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('claims')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
               activeTab === 'claims'
                 ? 'bg-amber-400 text-ink-950 shadow-sm'
                 : 'text-mist-300 hover:text-white'
             }`}
           >
-            <UserCheck className="h-3.5 w-3.5" />
+            <UserCheck className="hidden h-3.5 w-3.5 sm:block" />
             <span>Claim Requests ({pendingClaimsCount})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('reports')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
               activeTab === 'reports'
                 ? 'bg-amber-400 text-ink-950 shadow-sm'
                 : 'text-mist-300 hover:text-white'
             }`}
           >
-            <HelpCircle className="h-3.5 w-3.5" />
+            <HelpCircle className="hidden h-3.5 w-3.5 sm:block" />
             <span>Missing Reports ({openReportsCount})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('all_items')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
               activeTab === 'all_items'
                 ? 'bg-amber-400 text-ink-950 shadow-sm'
                 : 'text-mist-300 hover:text-white'
             }`}
           >
-            <PackageSearch className="h-3.5 w-3.5" />
+            <PackageSearch className="hidden h-3.5 w-3.5 sm:block" />
             <span>All Items ({rawItems.length})</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
-          {activeTab === 'all_items' && (
-            <div className="relative w-48 sm:w-56">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
-              <input
-                type="text"
-                placeholder="Search items, locations..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="field text-xs w-full py-1.5 pl-8"
-              />
-            </div>
-          )}
-
-          <Button
-            size="sm"
-            variant="accent"
-            iconLeft={Plus}
-            onClick={() => setIsPublishModalOpen(true)}
-          >
-            Publish Item
-          </Button>
-        </div>
       </div>
-
-      {/* Sub-tab 1: Claim Requests */}
-      {activeTab === 'claims' && (
-        <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        {activeTab === 'claims' && (
           <div
             role="group"
             aria-label="Filter claim requests by status"
@@ -290,6 +266,92 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
               </button>
             ))}
           </div>
+        )}
+        {activeTab === 'reports' && (
+          <div
+              role="group"
+              aria-label="Filter missing reports by status"
+              className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+            >
+              {(
+                [
+                  { id: 'active', label: 'Active', count: activeReports.length },
+                  { id: 'history', label: 'History', count: historyReports.length },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={reportView === tab.id}
+                  onClick={() => setReportView(tab.id)}
+                  className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                    reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+        )}
+        {activeTab === 'all_items' && (
+          <div
+            role="group"
+            aria-label="Filter items by status"
+            className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+          >
+            {(
+              [
+                { id: 'all', label: 'All', count: searchFilteredItems.length },
+                { id: 'active', label: 'Active', count: activeItemsCount },
+                { id: 'completed', label: 'Completed', count: completedItemsCount },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={itemView === tab.id}
+                onClick={() => setItemView(tab.id)}
+                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                  itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                }`}
+              >
+                {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+          {activeTab === 'all_items' && (
+            <div className="relative min-w-0 flex-1 sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
+              <input
+                type="text"
+                placeholder="Search items, locations..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="field text-xs w-full py-1.5 pl-8"
+              />
+            </div>
+          )}
+
+          <Button
+            size="sm"
+            variant="accent"
+            iconLeft={Plus}
+            className="shrink-0"
+            onClick={() => setIsPublishModalOpen(true)}
+          >
+            Publish Item
+          </Button>
+        </div>
+      </div>
+
+      </div>
+
+      {/* Sub-tab 1: Claim Requests */}
+      {activeTab === 'claims' && (
+        <div className="space-y-3">
+
 
           <Panel
             icon={UserCheck}
@@ -361,30 +423,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
           icon={HelpCircle}
         >
           <div className="mb-3">
-            <div
-              role="group"
-              aria-label="Filter missing reports by status"
-              className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-            >
-              {(
-                [
-                  { id: 'active', label: 'Active', count: activeReports.length },
-                  { id: 'history', label: 'History', count: historyReports.length },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={reportView === tab.id}
-                  onClick={() => setReportView(tab.id)}
-                  className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                    reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
-                </button>
-              ))}
-            </div>
+
           </div>
 
           {visibleReports.length === 0 ? (
@@ -548,31 +587,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       {/* Sub-tab 2: All Items (visible cards + All / Active / Completed filter, no Turned-In header or category/visibility filters) */}
       {activeTab === 'all_items' && (
         <div className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
-          <div
-            role="group"
-            aria-label="Filter items by status"
-            className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-          >
-            {(
-              [
-                { id: 'all', label: 'All', count: searchFilteredItems.length },
-                { id: 'active', label: 'Active', count: activeItemsCount },
-                { id: 'completed', label: 'Completed', count: completedItemsCount },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={itemView === tab.id}
-                onClick={() => setItemView(tab.id)}
-                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                  itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                }`}
-              >
-                {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
-              </button>
-            ))}
-          </div>
+
 
           {filteredItems.length === 0 ? (
             <p className="py-8 text-center text-xs text-mist-400">

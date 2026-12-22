@@ -99,6 +99,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                             role VARCHAR(32) NOT NULL,
                             employee_code VARCHAR(40),
                             active BOOLEAN NOT NULL DEFAULT TRUE,
+                            gender VARCHAR(20),
+                            duty_status VARCHAR(24) NOT NULL DEFAULT 'ON_DUTY',
                             must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
                             failed_login_attempts INTEGER NOT NULL DEFAULT 0,
                             locked_until TIMESTAMP WITHOUT TIME ZONE,
@@ -177,6 +179,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
 
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code VARCHAR(40)");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id BIGINT");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(20)");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS duty_status VARCHAR(24) NOT NULL DEFAULT 'ON_DUTY'");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITHOUT TIME ZONE");
