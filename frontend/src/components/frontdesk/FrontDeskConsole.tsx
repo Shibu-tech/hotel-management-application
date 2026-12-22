@@ -49,7 +49,7 @@ import {
 } from '@/lib/alarmTone';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
-import { FeedList } from '@/components/shared/FeedList';
+import { FeedList, type FeedEntryItem } from '@/components/shared/FeedList';
 import { FrontDeskLostFoundPanel } from '@/components/frontdesk/FrontDeskLostFoundPanel';
 import { NotificationsPanel } from '@/components/frontdesk/NotificationsPanel';
 import { StaffProfilePanel } from '@/components/frontdesk/StaffProfilePanel';
@@ -700,6 +700,53 @@ export function FrontDeskConsole({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleActivityClick = (entry: FeedEntryItem) => {
+    const text = `${entry.role} ${entry.text}`.toLowerCase();
+    setMobileActivityOpen(false);
+
+    if (/\bvip\b/.test(text) && !/\b(request|case|complaint|escalat|routed|message|reply)\b/.test(text)) {
+      handleNavigate('vip');
+      return;
+    }
+    if (remindersEnabled && /\b(reminder|alarm|wake[\s-]?up)\b/.test(text)) {
+      handleNavigate('reminders');
+      return;
+    }
+    if (lostFoundEnabled && /\b(lost\s*&?\s*found|lost and found|missing report|found item|claim)\b/.test(text)) {
+      handleNavigate('lostfound');
+      return;
+    }
+    if (/\b(do not disturb|dnd|out[\s-]?of[\s-]?order|dirty|clean|cleaning|housekeeping|inspection|repair|maintenance|marked ready)\b/.test(text)) {
+      handleNavigate('rooms');
+      return;
+    }
+    if (/\b(checked out|check[\s-]?out|departure)\b/.test(text)) {
+      handleNavigate('stays', { staysFilter: 'departures' });
+      return;
+    }
+    if (/\b(arriving|expected|upcoming|pre[\s-]?check[\s-]?in)\b/.test(text)) {
+      handleNavigate('stays', { staysFilter: 'arrivals' });
+      return;
+    }
+    if (/\b(checked in|check[\s-]?in)\b/.test(text)) {
+      handleNavigate('stays', { staysFilter: 'inhouse' });
+      return;
+    }
+    if (/\b(stay added|early check[\s-]?in|balance settled|folio|updated guest|guest information permanently deleted|moved|room change)\b/.test(text)) {
+      handleNavigate('stays', { staysFilter: 'all' });
+      return;
+    }
+    if (requestsEnabled && /\b(request|case|complaint|escalat|routed|message|reply|guest portal)\b/.test(text)) {
+      handleNavigate('requests');
+      return;
+    }
+    if (requestsEnabled && entry.role.toLowerCase().includes('guest')) {
+      handleNavigate('requests');
+      return;
+    }
+    handleNavigate('stays');
+  };
+
   const idx = visibleTabs.findIndex((t) => t.id === tab);
   const swap = idx >= prev.current ? 'fd-swap-right' : 'fd-swap-left';
   useEffect(() => {
@@ -969,7 +1016,7 @@ export function FrontDeskConsole({
                 </span>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-14">
-                <FeedList limit={25} />
+                <FeedList limit={25} onSelectEntry={handleActivityClick} />
               </div>
             </div>
           </aside>
@@ -1453,7 +1500,7 @@ export function FrontDeskConsole({
 
             {/* Activity Feed */}
             <div className="flex-1 overflow-y-auto py-3">
-              <FeedList limit={25} />
+              <FeedList limit={25} onSelectEntry={handleActivityClick} />
             </div>
           </div>
         </div>

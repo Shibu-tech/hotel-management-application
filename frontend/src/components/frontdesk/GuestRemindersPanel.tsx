@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef, type ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bell,
   BellRing,
@@ -99,6 +100,7 @@ function AlarmSoundPicker({
   const [customTones, setCustomTones] = useState<CustomAlarmTone[]>([]);
   const ref = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mobilePickerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) setCustomTones(loadCustomTones());
@@ -107,7 +109,7 @@ function AlarmSoundPicker({
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (!ref.current?.contains(e.target as Node) && !mobilePickerRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -147,24 +149,11 @@ function AlarmSoundPicker({
     if (value === id) onChange('chime');
   }
 
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Alarm sound"
-        aria-label="Alarm sound"
-        className="grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-base hover:bg-white/10 transition cursor-pointer"
-      >
-        {muted ? '🔇' : '🔊'}
-      </button>
-      {open && (
+  const pickerContent = (
         <div
           role="dialog"
           aria-label="Choose alarm sound"
-          className="absolute right-0 top-full z-30 mt-1.5 w-64 rounded-xl border border-white/15 bg-ink-900 p-2 shadow-2xl"
+          className="relative w-full max-w-xs rounded-xl border border-white/15 bg-ink-900 p-3 shadow-2xl md:absolute md:right-0 md:top-full md:z-30 md:mt-1.5 md:w-64 md:p-2"
         >
           <div className="flex items-center justify-between px-1.5 pb-1.5 pt-0.5">
             <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400">Alarm Sound</p>
@@ -229,6 +218,33 @@ function AlarmSoundPicker({
           {uploadError && <p className="mt-1 px-1.5 text-[10px] text-rose-300">{uploadError}</p>}
           <input ref={fileInputRef} type="file" accept="audio/*" className="hidden" onChange={handleFileChosen} />
         </div>
+  );
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="Alarm sound"
+        aria-label="Alarm sound"
+        className="grid h-8 w-8 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-base hover:bg-white/10 transition cursor-pointer"
+      >
+        {muted ? '🔇' : '🔊'}
+      </button>
+      {open && (
+        <>
+          <div className="hidden md:block">{pickerContent}</div>
+          {typeof document !== 'undefined' && createPortal(
+            <div className="fixed inset-0 z-[130] flex items-center justify-center bg-black/50 p-4 md:hidden" onClick={() => setOpen(false)}>
+              <div ref={mobilePickerRef} className="w-full max-w-xs" onClick={(e) => e.stopPropagation()}>
+                {pickerContent}
+              </div>
+            </div>,
+            document.body,
+          )}
+        </>
       )}
     </div>
   );

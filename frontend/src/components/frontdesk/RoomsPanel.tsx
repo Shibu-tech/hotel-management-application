@@ -895,19 +895,19 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       {/* ============================================================== */}
       {drawerRoom && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 animate-fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-6 animate-fade-in"
           style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
           onClick={closeRoomDrawer}
         >
           {/* Centered Rounded Modal Container */}
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[calc(100vh-3.5rem)] rounded-[28px] bg-ink-950 border border-white/15 shadow-2xl flex flex-col justify-between overflow-hidden"
+            className="w-full max-w-xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100vh-3.5rem)] rounded-[28px] bg-ink-950 border border-white/15 shadow-2xl flex flex-col justify-between overflow-hidden"
             role="dialog"
             aria-label={`Room ${drawerRoom.no} details`}
           >
             {/* Modal Header */}
-            <div className="p-4 sm:p-5 border-b border-white/10 bg-white/[0.02] shrink-0">
+            <div className="p-3 sm:p-5 border-b border-white/10 bg-white/[0.02] shrink-0">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
@@ -932,7 +932,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               </div>
 
               {/* Status Selector Dropdown */}
-              <div className="mt-3.5 flex items-center justify-between gap-2 p-2 rounded-2xl bg-black/40 border border-white/10 text-xs">
+              <div className="mt-2 sm:mt-3.5 flex items-center justify-between gap-2 p-2 rounded-2xl bg-black/40 border border-white/10 text-xs">
                 <span className="text-mist-400 text-[11px] font-semibold shrink-0 pl-1">
                   Status:
                 </span>
@@ -1019,7 +1019,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               )}
 
               {/* 3 Sub-Tabs inside Centered Modal */}
-              <div className="mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
+              <div className="mt-2 sm:mt-3 grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setDrawerTab('overview')}
@@ -1054,13 +1054,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             </div>
 
             {/* Drawer Body Scroll Area */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3 text-xs sm:p-4 sm:space-y-4">
               {/* TAB 1: OVERVIEW & STAY DETAILS */}
               {drawerTab === 'overview' && (
                 <>
                   {/* Guest & Stay Summary (Shown ONLY when room is occupied or has an active stay) */}
                   {drawerRoom.occupied || drawerRoom.stay ? (
-                    <div className="p-4 rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-cyan-950/40 via-ink-900 to-ink-950 space-y-3.5 shadow-lg">
+                    <div className="p-3 sm:p-4 rounded-2xl border border-cyan-500/30 bg-gradient-to-br from-cyan-950/40 via-ink-900 to-ink-950 space-y-2.5 sm:space-y-3.5 shadow-lg">
                       {/* Header: Member Name & VIP / Stay Status Badge */}
                       <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-white/10">
                         <div>
@@ -1108,9 +1108,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                         const displayPhone = drawerRoom.guestPhone || drawerRoom.stay?.guestPhone;
                         const displayEmail = drawerRoom.guestEmail || drawerRoom.stay?.guestEmail;
                         return (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div className="grid grid-cols-2 gap-1.5 text-xs sm:gap-2.5">
                             {/* Phone Number with Copy Button */}
-                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
+                            <div className="col-span-2 p-2 sm:col-span-1 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5 sm:space-y-1">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                                   <Phone className="h-3 w-3 text-cyan-400" />
@@ -1151,7 +1151,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             </div>
 
                             {/* Email Address with Copy Button */}
-                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
+                            <div className="col-span-2 p-2 sm:col-span-1 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5 sm:space-y-1">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                                   <Mail className="h-3 w-3 text-cyan-400" />
@@ -1192,7 +1192,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             </div>
 
                             {/* Booking Reference ID */}
-                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                            <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
                               <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                                 <Hash className="h-3 w-3 text-amber-400" />
                                 Booking Reference
@@ -1203,7 +1203,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             </div>
 
                             {/* Length of Stay & Party */}
-                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                            <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
                               <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                                 <Clock className="h-3 w-3 text-sky-400" />
                                 Duration &amp; Party
@@ -1214,7 +1214,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             </div>
 
                             {/* Check-In Date & Time */}
-                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                            <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
                               <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                                 <Calendar className="h-3 w-3 text-emerald-400" />
                                 Check-In
@@ -1225,7 +1225,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                             </div>
 
                             {/* Check-Out Date & Time */}
-                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                            <div className="p-2 sm:p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
                               <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
                                 <Calendar className="h-3 w-3 text-rose-400" />
                                 Check-Out
@@ -1828,7 +1828,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             </div>
 
             {/* Modal Footer Actions */}
-            <div className="p-3.5 sm:px-5 border-t border-white/10 bg-black/40 shrink-0">
+            <div className="p-2.5 sm:p-3.5 sm:px-5 border-t border-white/10 bg-black/40 shrink-0">
               <Button
                 size="sm"
                 variant="accent"

@@ -68,7 +68,20 @@ function formatFeedText(text: string) {
   });
 }
 
-export function FeedList({ limit = 25 }: { limit?: number }) {
+export interface FeedEntryItem {
+  id: string;
+  at: string;
+  role: string;
+  text: string;
+}
+
+export function FeedList({
+  limit = 25,
+  onSelectEntry,
+}: {
+  limit?: number;
+  onSelectEntry?: (entry: FeedEntryItem) => void;
+}) {
   const { state } = useDemo();
   const liveFeed = state.feed ?? [];
 
@@ -140,7 +153,25 @@ export function FeedList({ limit = 25 }: { limit?: number }) {
               />
 
               {/* Structured Activity Card */}
-              <div className="flex-1 min-w-0 p-2.5 sm:px-3 sm:py-2.5 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all duration-150 shadow-sm space-y-1.5">
+              <div
+                role={onSelectEntry ? 'button' : undefined}
+                tabIndex={onSelectEntry ? 0 : undefined}
+                onClick={onSelectEntry ? () => onSelectEntry(entry) : undefined}
+                onKeyDown={
+                  onSelectEntry
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectEntry(entry);
+                        }
+                      }
+                    : undefined
+                }
+                className={cn(
+                  'flex-1 min-w-0 p-2.5 sm:px-3 sm:py-2.5 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all duration-150 shadow-sm space-y-1.5',
+                  onSelectEntry && 'cursor-pointer hover:border-sky-400/40 active:scale-[0.99]',
+                )}
+              >
                 {/* Top Meta Row: Department Badge Pill on left + Timestamp on far right */}
                 <div className="flex items-center justify-between gap-2">
                   <span
