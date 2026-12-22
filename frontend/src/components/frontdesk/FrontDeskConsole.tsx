@@ -120,6 +120,7 @@ export function FrontDeskConsole({
   const { user, logout } = useAuth();
   const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
   const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
+  const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
 
   const {
     state,
@@ -166,6 +167,7 @@ export function FrontDeskConsole({
     return () => window.removeEventListener('keydown', onZoomShortcut);
   }, [isZoomed, handleToggleZoom]);
   const [tab, setTab] = useState<TabId>('stays');
+  const [addStayRequest, setAddStayRequest] = useState(0);
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');
   const [reqSourceTab, setReqSourceTab] = useState<RequestSourceTab>('guest_requests');
@@ -882,6 +884,10 @@ export function FrontDeskConsole({
                       }}
                       onNavigate={handleNavigate}
                       onOpenLiveActivity={() => setMobileActivityOpen(true)}
+                      onAddStay={() => {
+                        handleNavigate('stays');
+                        setAddStayRequest((n) => n + 1);
+                      }}
                     />
                   </div>
                 )}
@@ -891,6 +897,8 @@ export function FrontDeskConsole({
                   <div className={tab === 'dashboard' ? 'hidden lg:block' : 'block'}>
                     <StaysPanel
                       initialFilter={staysFilter}
+                      addStayRequest={addStayRequest}
+                      onAddStayOpened={() => setAddStayRequest(0)}
                       onOpenVipProfile={(stay) => {
                         setFocusedVip({ stayId: stay.id, room: stay.room, guest: stay.guest });
                         handleNavigate('vip');
@@ -1237,9 +1245,10 @@ export function FrontDeskConsole({
                 type="button"
                 onClick={() => {
                   setSidebarOpen(false);
+                  setSidebarPolicyViewerOpen(false);
                   setSidebarProfileModalOpen(true);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-mist-200 hover:text-white hover:bg-white/10 font-semibold transition cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-mist-200 hover:text-white hover:bg-white/10 font-semibold transition cursor-pointer"
               >
                 <User className="h-4 w-4 text-amber-300 shrink-0" />
                 <span>Profile</span>
@@ -1262,28 +1271,28 @@ export function FrontDeskConsole({
         </div>
       )}
 
-      {/* Centered Profile & Policies Modal (opened from mobile sidebar Profile button; no duplicate Sign Out) */}
-      {sidebarProfileModalOpen && (
+      {/* Centered Minimal Profile Modal (opened from mobile sidebar Profile button; no duplicate Sign Out) */}
+      {sidebarProfileModalOpen && !sidebarPolicyViewerOpen && (
         <div
-          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fade-in"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in"
           role="dialog"
           aria-modal="true"
-          aria-label="Staff Profile & Policies"
+          aria-label="Staff Profile"
           onClick={() => setSidebarProfileModalOpen(false)}
         >
           <div
             className={cn(
-              'w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl border p-5 shadow-2xl space-y-4 text-xs',
+              'w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-3xl border p-5 shadow-2xl space-y-4 text-xs',
               state.theme === 'light'
-                ? 'border-slate-200 bg-white text-slate-900'
-                : 'border-white/15 bg-ink-950 text-white',
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0b1322] text-[#ffffff]',
             )}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
             <div className={cn('relative flex justify-center gap-3 pb-3 border-b', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
               <div className="flex flex-col items-center gap-2 min-w-0 text-center">
-                <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-pink-400 to-rose-500 grid place-items-center font-bold text-white text-sm shrink-0 shadow-md">
+                <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-pink-400 to-rose-500 grid place-items-center font-bold text-[#ffffff] text-sm shrink-0 shadow-md">
                   {(user?.fullName || 'FD')
                     .split(/\s+/)
                     .filter(Boolean)
@@ -1292,8 +1301,8 @@ export function FrontDeskConsole({
                     .join('') || 'FD'}
                 </div>
                 <div className="min-w-0">
-                  <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user?.fullName || 'Front Desk'}</h2>
-                  <p className={cn('text-[11px] font-medium', state.theme === 'light' ? 'text-slate-500' : 'text-mist-400')}>Front Desk</p>
+                  <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user?.fullName || 'Front Desk'}</h2>
+                  <p className={cn('text-[11px] font-medium', state.theme === 'light' ? 'text-slate-500' : 'text-slate-400')}>Front Desk</p>
                 </div>
               </div>
               <button
@@ -1303,7 +1312,7 @@ export function FrontDeskConsole({
                   'absolute right-0 top-0 p-1.5 rounded-xl transition cursor-pointer shrink-0',
                   state.theme === 'light'
                     ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                    : 'text-mist-400 hover:text-white hover:bg-white/10',
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
                 )}
                 aria-label="Close profile modal"
               >
@@ -1314,48 +1323,103 @@ export function FrontDeskConsole({
             {/* Real Authenticated Account Details */}
             <div className="space-y-2">
               {user?.employeeCode && (
-                <div className={cn('flex items-center justify-between gap-2 px-3 py-2 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10')}>
-                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-mist-400'}>Employee ID</span>
-                  <span className={cn('font-mono font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user.employeeCode}</span>
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Employee ID</span>
+                  <span className={cn('font-mono font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.employeeCode}</span>
                 </div>
               )}
               {user?.departmentName && (
-                <div className={cn('flex items-center justify-between gap-2 px-3 py-2 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10')}>
-                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-mist-400'}>Department</span>
-                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user.departmentName}</span>
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Department</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.departmentName}</span>
                 </div>
               )}
               {user?.email && (
-                <div className={cn('flex items-center justify-between gap-2 px-3 py-2 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10')}>
-                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-mist-400'}>Work Email</span>
-                  <span className={cn('font-medium truncate', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user.email}</span>
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Work Email</span>
+                  <span className={cn('font-medium truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.email}</span>
                 </div>
               )}
             </div>
 
-            {/* Applicable Policies Underneath (no Sign Out button inside modal) */}
+            {/* Minimal Policy Button (opens centered Policy modal) */}
             {sidebarPolicies.length > 0 && (
-              <div className={cn('pt-3 border-t space-y-2.5', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
-                <div className="flex items-center gap-2">
-                  <BookOpen className={cn('h-4 w-4 shrink-0', state.theme === 'light' ? 'text-amber-600' : 'text-amber-300')} />
-                  <h3 className={cn('text-xs font-bold', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>Service Policies &amp; Authority</h3>
-                </div>
-                <div className="space-y-2.5">
-                  {sidebarPolicies.map((policy) => (
-                    <div
-                      key={policy.id}
-                      className={cn(
-                        'rounded-2xl border p-3 space-y-1.5',
-                        state.theme === 'light' ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]',
-                      )}
-                    >
-                      <p className={cn('text-xs font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-200')}>{policy.title}</p>
-                      <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} />
-                    </div>
-                  ))}
-                </div>
+              <div className={cn('pt-3 border-t', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+                <button
+                  type="button"
+                  onClick={() => setSidebarPolicyViewerOpen(true)}
+                  className={cn(
+                    'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                    state.theme === 'light'
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                  )}
+                >
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>Policy</span>
+                </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Centered Policy Viewer Modal (opened from the Profile modal "Policy" button) */}
+      {sidebarPolicyViewerOpen && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Policy"
+          onClick={() => setSidebarPolicyViewerOpen(false)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-lg max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
+              state.theme === 'light'
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0b1322] text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={cn('flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className={cn('h-4 w-4 shrink-0', state.theme === 'light' ? 'text-amber-600' : 'text-amber-300')} />
+                <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>Policy</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarPolicyViewerOpen(false)}
+                className={cn(
+                  'p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  state.theme === 'light'
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
+                )}
+                aria-label="Close policy modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+              {sidebarPolicies.map((policy) => (
+                <div
+                  key={policy.id}
+                  className={cn(
+                    'rounded-2xl border p-4 space-y-2',
+                    state.theme === 'light'
+                      ? 'border-slate-200 bg-slate-50/80'
+                      : 'border-white/10 bg-white/[0.04]',
+                  )}
+                >
+                  <p className={cn('text-sm font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
+                    {policy.title}
+                  </p>
+                  <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} />
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

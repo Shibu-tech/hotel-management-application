@@ -97,16 +97,6 @@ const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
     ? []
     : [
       {
-        id: 'dev-admin',
-        name: 'Admin',
-        role: 'ADMIN',
-        email: 'admin@thegrandadp.com',
-        pass: 'admin123',
-        hotelSlug: null,
-        icon: ShieldAlert,
-        accent: 'from-purple-500 to-indigo-600',
-      },
-      {
         id: 'dev-grand-adp-gm',
         name: 'General Manager',
         role: 'GENERAL_MANAGER',

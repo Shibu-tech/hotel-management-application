@@ -85,10 +85,10 @@ type Dialog =
   | null;
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
-  { id: 'all', label: 'All (Booked)' },
-  { id: 'arrivals', label: 'Arrivals (Check In)' },
+  { id: 'all', label: 'All' },
+  { id: 'arrivals', label: 'Check In' },
   { id: 'inhouse', label: 'In House' },
-  { id: 'departures', label: 'Departures (Check Out)' },
+  { id: 'departures', label: 'Check Out' },
 ];
 
 const MOVE_REASONS = ['AC or maintenance fault', 'Noise complaint', 'Guest-requested upgrade', 'Room not as booked', 'Safety concern'];
@@ -111,9 +111,13 @@ const DEFAULT_FALLBACK_ID_TYPES: GuestIdTypeDto[] = [
 
 export function StaysPanel({
   initialFilter = 'all',
+  addStayRequest = 0,
+  onAddStayOpened,
   onOpenVipProfile,
 }: {
   initialFilter?: Filter;
+  addStayRequest?: number;
+  onAddStayOpened?: () => void;
   onOpenVipProfile?: (stay: StayRecord) => void;
 }) {
   const { state, fdAction, currentHotelSlug, notify } = useDemo();
@@ -124,6 +128,13 @@ export function StaysPanel({
   const [busyStayAction, setBusyStayAction] = useState(false);
   const [idTypes, setIdTypes] = useState<GuestIdTypeDto[]>(() => (currentHotelSlug ? [] : DEFAULT_FALLBACK_ID_TYPES));
   const [idTypesError, setIdTypesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (addStayRequest > 0) {
+      setDialog({ kind: 'add' });
+      onAddStayOpened?.();
+    }
+  }, [addStayRequest, onAddStayOpened]);
 
   useEffect(() => {
     if (initialFilter) setFilter(initialFilter);
@@ -196,17 +207,18 @@ export function StaysPanel({
   return (
     <Panel
       sticky
+      stickyClassName="top-[52px] lg:top-0"
       headerLeft={
-        <div role="group" aria-label="Filter stays" className="flex flex-wrap gap-1.5">
+        <div role="group" aria-label="Filter stays" className="flex w-full items-center gap-1 sm:gap-1.5">
           {FILTERS.map((f) => (
             <button
               key={f.id}
               type="button"
               aria-pressed={filter === f.id}
               onClick={() => setFilter(f.id)}
-              className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition', filter === f.id ? 'chip-accent' : 'border-white/10 text-mist-300 hover:bg-white/5')}
+              className={cn('flex-1 whitespace-nowrap rounded-full border px-1.5 py-1.5 text-center text-[11px] font-semibold transition sm:px-3 sm:text-xs', filter === f.id ? 'chip-accent' : 'border-white/10 text-mist-300 hover:bg-white/5')}
             >
-              {f.label} <span className="ml-0.5 tabular-nums opacity-70">{counts[f.id]}</span>
+              {f.label}
             </button>
           ))}
         </div>

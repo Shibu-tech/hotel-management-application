@@ -278,7 +278,7 @@ export function VipGuestsBoard({
   };
 
   const vipStatusChips = (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-nowrap items-center gap-1 sm:gap-2">
       {[
         { id: 'active', label: 'Active VIP Stays', count: activeVipCount },
         { id: 'checked_out', label: 'Checked Out', count: checkedOutVipCount },
@@ -290,7 +290,7 @@ export function VipGuestsBoard({
           aria-pressed={statusFilter === f.id}
           onClick={() => setStatusFilter(f.id as typeof statusFilter)}
           className={cn(
-            'inline-flex h-9 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold whitespace-nowrap transition cursor-pointer',
+            'inline-flex h-8 items-center gap-1 rounded-lg border px-1.5 text-[10px] font-semibold sm:h-9 sm:gap-2 sm:rounded-xl sm:px-3.5 sm:text-xs whitespace-nowrap transition cursor-pointer',
             statusFilter === f.id
               ? 'chip-accent shadow-xs'
               : 'border-white/10 bg-white/[0.03] text-mist-300 hover:bg-white/5 hover:text-white',
@@ -299,7 +299,7 @@ export function VipGuestsBoard({
           <span>{f.label}</span>
           <span
             className={cn(
-              'rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums leading-none',
+              'rounded-full px-1 py-0.5 text-[10px] font-bold sm:px-1.5 sm:text-[11px] tabular-nums leading-none',
               statusFilter === f.id ? 'bg-amber-400/20' : 'bg-white/10 text-mist-200',
             )}
           >
@@ -317,7 +317,7 @@ export function VipGuestsBoard({
   return (
     <div className="space-y-5">
       {/* Header & Subtabs */}
-      <div className="sticky top-0 z-30 flex flex-col gap-3 rounded-2xl border border-white/10 bg-ink-900/95 px-4 py-3.5 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
+      <div className={cn("sticky top-0 z-30 flex flex-col gap-2 rounded-2xl border border-white/10 bg-ink-900/95 px-2 py-2 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3.5", roleMode === 'front_desk' && "max-lg:top-[52px]")}>
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           {roleMode === 'general_manager' && (
             <h2 className="text-lg font-bold text-white">VIP Guests</h2>
@@ -369,7 +369,7 @@ export function VipGuestsBoard({
           variant="accent"
           iconLeft={UserPlus}
           onClick={() => setShowRegisterModal(true)}
-          className="h-9 w-full shrink-0 justify-center rounded-xl px-4 text-xs font-semibold whitespace-nowrap sm:w-auto"
+          className="h-8 w-full shrink-0 justify-center rounded-xl px-3 text-xs font-semibold whitespace-nowrap sm:h-9 sm:w-auto sm:px-4"
         >
           Add VIP Member
         </Button>

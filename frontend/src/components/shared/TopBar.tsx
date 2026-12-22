@@ -187,7 +187,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
         <div className={cn("mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3", isFd || isDispatcherSupervisor ? "px-3 sm:px-5 py-1.5 h-[52px] min-h-[52px]" : "px-4 py-3 sm:px-6")}>
           {(isFd || isDispatcherSupervisor) && onToggleSidebar && (
             <button

@@ -110,7 +110,7 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   // Front Desk Coordinator enterprise console (Fixed full-viewport application shell)
   if (roleId === 'front_desk_coordinator') {
     return (
-      <div style={accentVars(role)} className="min-h-screen lg:h-screen w-full overflow-x-hidden lg:overflow-hidden flex flex-col bg-ink-950">
+      <div style={accentVars(role)} className="min-h-screen lg:h-screen w-full overflow-x-clip lg:overflow-hidden flex flex-col bg-ink-950">
         {!frontDeskZoomed && (
           <TopBar
             active={roleId}
@@ -119,7 +119,7 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
         )}
         <main
           className={cn(
-            'flex-1 min-h-0 w-full mx-auto overflow-x-hidden lg:overflow-hidden flex flex-col',
+            'flex-1 min-h-0 w-full mx-auto overflow-x-clip lg:overflow-hidden flex flex-col',
             frontDeskZoomed
               ? 'max-w-none px-2 sm:px-4 lg:px-4 pt-2 pb-2'
               : 'max-w-[1720px] px-2 sm:px-4 lg:px-5 pt-2 pb-6 lg:pb-2'
