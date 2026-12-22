@@ -41,6 +41,7 @@ public class MaintenanceIssueService {
     private final FrontDeskNotificationService notificationService;
     private GridFsImageService gridFsImageService;
     private FrontDeskRealtimeService realtimeService;
+    private PushNotificationService pushNotificationService;
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -67,6 +68,11 @@ public class MaintenanceIssueService {
     @Autowired(required = false)
     public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
         this.realtimeService = realtimeService;
+    }
+
+    @Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
     }
 
     @Transactional
@@ -219,6 +225,17 @@ public class MaintenanceIssueService {
         boolean roomChanged = roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
                 .map(room -> syncRoomMaintenanceReadiness(hotel, room, null, "Assigned")).orElse(false);
         publishMaintenanceUpdate(hotel.getId(), roomChanged);
+        if (pushNotificationService != null) {
+            pushNotificationService.notifyUser(
+                    assignee.getId(),
+                    "New Maintenance Task · Room " + saved.getRoomNumber(),
+                    saved.getCategory() + ": " + saved.getTitle(),
+                    Map.of(
+                            "type", "maintenance_task",
+                            "department", "maintenance",
+                            "roomNumber", saved.getRoomNumber(),
+                            "taskId", "db-maint-" + saved.getId()));
+        }
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
