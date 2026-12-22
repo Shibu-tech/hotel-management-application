@@ -1,5 +1,6 @@
 package com.hotel.backend.controller;
 
+import com.hotel.backend.dto.FolioPaymentDto;
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.RoomDto;
 import com.hotel.backend.dto.RoomReservationDto;
@@ -73,6 +74,22 @@ public class HotelStayController {
             @PathVariable String slug,
             @Valid @RequestBody MoveStayRequest request) {
         return ResponseEntity.ok(hotelStayService.moveStay(slug, request));
+    }
+
+    @GetMapping("/{roomNumber}/payments")
+    public ResponseEntity<List<FolioPaymentDto>> listFolioPayments(
+            @PathVariable String slug,
+            @PathVariable String roomNumber,
+            @RequestParam(value = "stayRef", required = false) String stayRef) {
+        return ResponseEntity.ok(hotelStayService.listFolioPayments(slug, roomNumber, stayRef));
+    }
+
+    @PostMapping("/{roomNumber}/payments")
+    public ResponseEntity<List<FolioPaymentDto>> recordFolioPayment(
+            @PathVariable String slug,
+            @PathVariable String roomNumber,
+            @RequestBody FolioPaymentDto.RecordFolioPaymentRequest request) {
+        return ResponseEntity.ok(hotelStayService.recordFolioPayment(slug, roomNumber, request));
     }
 
     @PatchMapping("/{roomNumber}/folio-balance")

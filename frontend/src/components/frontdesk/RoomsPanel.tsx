@@ -44,7 +44,7 @@ import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors, isScheduledForToday } from '@/lib/inventoryRooms';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
-import { confirmFolioLinesPayment, resolveStayFolioLines } from '@/lib/frontDesk';
+import { confirmFolioLinesPayment, parseStayDateIso, resolveStayFolioLines } from '@/lib/frontDesk';
 import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
 import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
 import { RoomBookingCalendar } from '@/components/frontdesk/RoomBookingCalendar';
@@ -245,15 +245,35 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   const floorsList = activeFloors;
 
+  const todayIso = useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const allStays = state.frontDesk?.stays ?? [];
+
+  const isFutureOnlyExpected = (r: RoomTileData) => {
+    if (r.occupied || !r.stay || r.stay.status !== 'expected') return false;
+    const arrIso = parseStayDateIso(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate);
+    return Boolean(arrIso && arrIso > todayIso);
+  };
+
+  // Ready: physically vacant, ready, not DND, and either has no active stay
+  // OR only has a future-dated reservation (e.g. booked Dec 25-30 while today is Dec 22).
   const isReadyRoom = (r: RoomTileData) =>
-    !r.occupied && !r.stay && !r.dnd && r.readiness === 'ready';
+    !r.occupied &&
+    !r.dnd &&
+    r.readiness === 'ready' &&
+    (!r.stay || isFutureOnlyExpected(r));
+
+  // Booked: ONLY rooms whose guest has actually checked in (occupied / in_house).
   const isBookedRoom = (r: RoomTileData) =>
-    Boolean(r.occupied || r.stay?.status === 'in_house' || r.stay?.status === 'expected');
+    Boolean(r.occupied || r.stay?.status === 'in_house');
   const isGuestCleaningRoom = (r: RoomTileData) =>
     Boolean(r.occupied && r.cleaningCategory === 'guest_request');
   const isCheckoutCleaningRoom = (r: RoomTileData) =>
     !r.occupied &&
-    !r.stay &&
+    (!r.stay || isFutureOnlyExpected(r)) &&
     r.cleaningCategory === 'checkout' &&
     (r.readiness === 'dirty' || r.readiness === 'cleaning');
   const isDirtyCleaningRoom = (r: RoomTileData) =>
@@ -266,11 +286,21 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const isMaintenanceRoom = (r: RoomTileData) => isNeedToRepairRoom(r) || isRepairingRoom(r);
   const isRequiredInspectionRoom = (r: RoomTileData) =>
     Boolean(r.readiness === 'inspection_pending' || r.readiness === 'inspection_failed');
-  const isCheckInTodayRoom = (r: RoomTileData) =>
-    Boolean(
+  // Check-In: rooms with an EXPECTED stay whose check-in date is today (also catches room_reservations).
+  const isCheckInTodayRoom = (r: RoomTileData) => {
+    if (
       r.stay?.status === 'expected' &&
-      isScheduledForToday(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate),
+      isScheduledForToday(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate)
+    ) {
+      return true;
+    }
+    return allStays.some(
+      (st) =>
+        st.room === r.no &&
+        st.status === 'expected' &&
+        isScheduledForToday(st.arrivalDate ?? st.arrival),
     );
+  };
   const isCheckOutTodayRoom = (r: RoomTileData) =>
     Boolean(
       r.stay?.status === 'in_house' &&
@@ -811,9 +841,16 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
                 const displayBadge = !dndEnabled && room.badgeStatus === 'DND'
                   ? (isOccupied ? 'OCCUPIED' : 'READY')
-                  : room.badgeStatus;
+                  : isReadyRoom(room)
+                    ? 'READY'
+                    : !isOccupied && isCheckInTodayRoom(room)
+                      ? 'CHECK-IN'
+                      : room.badgeStatus;
                 const badgeClass =
-                  badgeColors[displayBadge ?? 'READY'] || 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
+                  badgeColors[displayBadge ?? 'READY'] ||
+                  (displayBadge === 'CHECK-IN'
+                    ? 'bg-[#e0f2fe] text-[#0369a1] border border-[#bae6fd] dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30'
+                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300');
 
                 return (
                   <button

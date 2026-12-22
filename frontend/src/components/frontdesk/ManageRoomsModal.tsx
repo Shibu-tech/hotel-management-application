@@ -50,7 +50,6 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
   // Add Floor form state
   const [newFloorNumber, setNewFloorNumber] = useState('');
   const [newFloorName, setNewFloorName] = useState('');
-  const [newFloorWing, setNewFloorWing] = useState('');
   const [floorError, setFloorError] = useState<string | null>(null);
 
   // Add Room form state
@@ -148,12 +147,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
     }
 
     const name = newFloorName.trim() || `FLOOR ${fNum}`;
-    const wing = newFloorWing.trim() || `Floor ${fNum} Wing`;
-    addFloor(fNum, name, wing);
+    addFloor(fNum, name);
     showToast(`Floor ${fNum} added successfully.`);
     setNewFloorNumber('');
     setNewFloorName('');
-    setNewFloorWing('');
   };
 
   // Handle Delete Floor
@@ -421,7 +418,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                     />
                   </div>
 
-                  <div className="sm:col-span-4">
+                  <div className="sm:col-span-7">
                     <label className={labelCls}>
                       Floor Display Name
                     </label>
@@ -430,19 +427,6 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                       placeholder="e.g. FLOOR 6 or Penthouse"
                       value={newFloorName}
                       onChange={(e) => setNewFloorName(e.target.value)}
-                      className={fieldCls}
-                    />
-                  </div>
-
-                  <div className="sm:col-span-3">
-                    <label className={labelCls}>
-                      Wing / Section
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Sky Terrace Wing"
-                      value={newFloorWing}
-                      onChange={(e) => setNewFloorWing(e.target.value)}
                       className={fieldCls}
                     />
                   </div>
@@ -467,7 +451,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {floors.map((fNum) => {
-                    const info = floorInfo[fNum] || { name: `FLOOR ${fNum}`, wing: 'Standard Wing' };
+                    const info = floorInfo[fNum] || { name: `FLOOR ${fNum}` };
                     const roomCount = allRooms.filter((r) => r.floor === fNum).length;
                     const isConfirming = confirmDeleteFloor === fNum;
 
@@ -487,7 +471,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                               {info.name}
                             </span>
                             <span className="text-[11px] text-slate-400 block truncate">
-                              {info.wing} &middot; <strong className="text-amber-500">{roomCount}</strong> rooms
+                              <strong className="text-amber-500">{roomCount}</strong> rooms
                             </span>
                           </div>
                         </div>

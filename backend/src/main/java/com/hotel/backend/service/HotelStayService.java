@@ -1,5 +1,6 @@
 package com.hotel.backend.service;
 
+import com.hotel.backend.dto.FolioPaymentDto;
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.RoomDto;
 import com.hotel.backend.dto.RoomReservationDto;
@@ -8,6 +9,7 @@ import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Floor;
+import com.hotel.backend.model.FolioPayment;
 import com.hotel.backend.model.GuestOrder;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.MaintenanceIssue;
@@ -22,6 +24,7 @@ import com.hotel.backend.model.User;
 import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.FolioPaymentRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.GuestPortalSessionRepository;
 import com.hotel.backend.repository.HotelRepository;
@@ -64,6 +67,7 @@ public class HotelStayService {
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
     private final RoomReservationRepository roomReservationRepository;
+    private final FolioPaymentRepository folioPaymentRepository;
     private final FloorRepository floorRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
@@ -82,6 +86,7 @@ public class HotelStayService {
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
             RoomReservationRepository roomReservationRepository,
+            FolioPaymentRepository folioPaymentRepository,
             FloorRepository floorRepository,
             RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
@@ -95,6 +100,7 @@ public class HotelStayService {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
         this.roomReservationRepository = roomReservationRepository;
+        this.folioPaymentRepository = folioPaymentRepository;
         this.floorRepository = floorRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
@@ -273,6 +279,9 @@ public class HotelStayService {
         room.setCheckInDate(effectiveCheckInStr);
         room.setCheckOutDate(cleanOptional(req.getCheckOutDate()));
         // Folio: fixed room-type nightly price * nights from actual check-in date.
+        if (req.getGuestsCount() != null && req.getGuestsCount() > 0) {
+            room.setGuestsCount(req.getGuestsCount());
+        }
         int nights = StayDurationHelper.resolveNights(
                 req.getNights(), req.getDuration(), effectiveCheckInStr, req.getCheckOutDate());
         String duration = cleanOptional(req.getDuration());
@@ -520,6 +529,7 @@ public class HotelStayService {
         }
 
         Long hotelId = hotel.getId();
+        folioPaymentRepository.deleteByHotelIdAndStayRef(hotelId, cleanRef);
         guestPortalSessionRepository.deleteAll(
                 guestPortalSessionRepository.findAllByHotelIdAndRoomNumberAndStayRef(hotelId, cleanRoomNo, cleanRef));
         guestOrderRepository.deleteAll(
@@ -1022,6 +1032,84 @@ public class HotelStayService {
         syncActiveVipRecords(hotel, saved, null, cleanRoomNo, saved.getBookingRef());
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         return RoomDto.fromEntity(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FolioPaymentDto> listFolioPayments(String slug, String roomNumber, String stayRef) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        String cleanRef = stayRef != null ? stayRef.trim() : "";
+        List<FolioPayment> rows = !cleanRef.isEmpty()
+                ? folioPaymentRepository.findByHotelIdAndRoomNumberAndStayRefOrderByCreatedAtAsc(hotel.getId(), cleanRoomNo, cleanRef)
+                : folioPaymentRepository.findByHotelIdAndRoomNumberOrderByCreatedAtAsc(hotel.getId(), cleanRoomNo);
+        return rows.stream().map(FolioPaymentDto::fromEntity).toList();
+    }
+
+    @Transactional
+    public List<FolioPaymentDto> recordFolioPayment(
+            String slug, String roomNumber, FolioPaymentDto.RecordFolioPaymentRequest req) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        if (req == null || req.items() == null || req.items().isEmpty()) {
+            throw new IllegalArgumentException("At least one bill item is required to record payment.");
+        }
+        String method = req.paymentMethod() != null ? req.paymentMethod().trim() : "";
+        if (!"Cash".equals(method) && !"UPI".equals(method) && !"Cash + UPI".equals(method)) {
+            throw new IllegalArgumentException("Payment method must be Cash, UPI, or Cash + UPI.");
+        }
+        String txnId = cleanOptional(req.upiTransactionId());
+        if (("UPI".equals(method) || "Cash + UPI".equals(method)) && txnId == null) {
+            throw new IllegalArgumentException("UPI Transaction ID is required for " + method + " payments.");
+        }
+
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo).orElse(null);
+        String effectiveStayRef = cleanOptional(req.stayRef());
+        if (effectiveStayRef == null && room != null) {
+            effectiveStayRef = cleanOptional(room.getBookingRef());
+        }
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        for (FolioPaymentDto.PaymentItem item : req.items()) {
+            if (item.amount() != null && item.amount().signum() > 0) {
+                totalAmount = totalAmount.add(item.amount());
+            }
+        }
+        if ("Cash + UPI".equals(method)) {
+            if (req.cashAmount() == null || req.upiAmount() == null
+                    || req.cashAmount().signum() <= 0 || req.upiAmount().signum() <= 0) {
+                throw new IllegalArgumentException("Both Cash and UPI amounts must be greater than zero for split payments.");
+            }
+            if (req.cashAmount().add(req.upiAmount()).subtract(totalAmount).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                throw new IllegalArgumentException("Cash + UPI amounts must equal the selected payment total.");
+            }
+        }
+
+        List<FolioPayment> saved = new java.util.ArrayList<>();
+        for (FolioPaymentDto.PaymentItem item : req.items()) {
+            if (item.label() == null || item.label().isBlank() || item.amount() == null || item.amount().signum() <= 0) {
+                continue;
+            }
+            FolioPayment p = new FolioPayment();
+            p.setHotel(hotel);
+            p.setRoomNumber(cleanRoomNo);
+            p.setStayRef(effectiveStayRef);
+            p.setItemLabel(item.label().trim());
+            p.setAmount(item.amount().setScale(2, RoundingMode.HALF_UP));
+            p.setPaymentMethod(method);
+            p.setCashAmount(req.cashAmount() != null ? req.cashAmount().setScale(2, RoundingMode.HALF_UP) : null);
+            p.setUpiAmount(req.upiAmount() != null ? req.upiAmount().setScale(2, RoundingMode.HALF_UP) : null);
+            p.setUpiTransactionId(txnId);
+            p.setPaidAtLabel(cleanOptional(req.paidAtLabel()));
+            saved.add(folioPaymentRepository.save(p));
+        }
+
+        if (room != null && req.nextFolioBalance() != null && !req.nextFolioBalance().isBlank()) {
+            room.setFolioBalance(req.nextFolioBalance().trim());
+            roomRepository.save(room);
+            syncActiveVipRecords(hotel, room, null, cleanRoomNo, room.getBookingRef());
+        }
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
+        return saved.stream().map(FolioPaymentDto::fromEntity).toList();
     }
 
     private List<VipGuest> findMatchingVipGuests(Hotel hotel, String stayRef, String roomNumber) {

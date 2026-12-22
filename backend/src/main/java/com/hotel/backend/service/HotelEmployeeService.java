@@ -150,6 +150,28 @@ public class HotelEmployeeService {
 
         boolean roleOrDeptChanged = target.getRole() != request.getRole()
                 || !sameDepartment(target.getDepartment(), department);
+        boolean emailChanged = false;
+
+        if (request.getEmail() != null && !request.getEmail().isBlank()) {
+            String cleanEmail = request.getEmail().trim().toLowerCase(java.util.Locale.ROOT);
+            if (!cleanEmail.equalsIgnoreCase(target.getEmail())) {
+                if (userRepository.existsByEmailIgnoreCase(cleanEmail)) {
+                    throw new IllegalArgumentException("An account with email '" + cleanEmail + "' already exists.");
+                }
+                target.setEmail(cleanEmail);
+                emailChanged = true;
+            }
+        }
+
+        if (request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank()) {
+            String cleanCode = request.getEmployeeCode().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!cleanCode.equalsIgnoreCase(target.getEmployeeCode())) {
+                if (userRepository.existsByHotelIdAndEmployeeCode(hotel.getId(), cleanCode)) {
+                    throw new IllegalArgumentException("Employee code '" + cleanCode + "' already exists in this hotel.");
+                }
+                target.setEmployeeCode(cleanCode);
+            }
+        }
 
         target.setFullName(request.getFullName().trim());
         target.setRole(request.getRole());
@@ -158,7 +180,7 @@ public class HotelEmployeeService {
             target.setGender(normalizeGender(request.getGender()));
         }
 
-        if (roleOrDeptChanged) {
+        if (roleOrDeptChanged || emailChanged) {
             target.incrementTokenVersion();
         }
 

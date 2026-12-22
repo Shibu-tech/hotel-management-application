@@ -1,8 +1,10 @@
 package com.hotel.backend.dto;
 
 import com.hotel.backend.model.Room;
+import com.hotel.backend.service.StayDurationHelper;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 public class RoomDto {
     private String no;
@@ -111,9 +113,18 @@ public class RoomDto {
             dto.setStatusLabel(room.getGuestName() != null ? room.getGuestName().split(" ")[0] : "Occupied");
             dto.setBadgeStatus("OCCUPIED");
         } else if ("EXPECTED".equalsIgnoreCase(room.getBadgeStatus()) && room.getGuestName() != null) {
-            dto.setStatusKind("checkin");
-            dto.setStatusLabel("Check-In · " + room.getGuestName().split(" ")[0]);
-            dto.setBadgeStatus("BOOKED");
+            LocalDate arrival = StayDurationHelper.parseFlexibleDate(room.getCheckInDate());
+            if (arrival != null && arrival.isAfter(LocalDate.now())) {
+                // Keep badgeStatus as EXPECTED so frontend stay hydration keeps the future booking,
+                // while reporting statusKind/statusLabel as Ready until arrival day.
+                dto.setStatusKind("ready");
+                dto.setStatusLabel("Ready");
+                dto.setBadgeStatus("EXPECTED");
+            } else {
+                dto.setStatusKind("checkin");
+                dto.setStatusLabel("Check-In · " + room.getGuestName().split(" ")[0]);
+                dto.setBadgeStatus("BOOKED");
+            }
         } else {
             dto.setStatusKind("ready");
             dto.setStatusLabel("Ready");

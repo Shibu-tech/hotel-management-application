@@ -315,6 +315,25 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_reservations_hotel_room ON room_reservations (hotel_id, room_number, status)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_reservations_hotel_status ON room_reservations (hotel_id, status)");
 
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS folio_payments (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80),
+                            item_label VARCHAR(255) NOT NULL,
+                            amount NUMERIC(12, 2) NOT NULL,
+                            payment_method VARCHAR(32) NOT NULL,
+                            cash_amount NUMERIC(12, 2),
+                            upi_amount NUMERIC(12, 2),
+                            upi_transaction_id VARCHAR(120),
+                            paid_at_label VARCHAR(60),
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_folio_payments_hotel_room ON folio_payments (hotel_id, room_number)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_folio_payments_stay_ref ON folio_payments (hotel_id, stay_ref)");
+
                 // V10 hierarchical multi-tenant service visibility tables
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS platform_services (
