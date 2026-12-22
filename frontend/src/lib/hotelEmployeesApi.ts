@@ -22,6 +22,8 @@ export interface EmployeeRecord {
   departmentId: number | null;
   departmentName: string | null;
   active: boolean;
+  serviceDisabled?: boolean;
+  disabledByService?: string | null;
   gender?: string | null;
   dutyStatus?: EmployeeDutyStatus | string | null;
   mustChangePassword: boolean;

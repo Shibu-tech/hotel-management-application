@@ -2,6 +2,7 @@ package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.RoomDto;
+import com.hotel.backend.dto.RoomReservationDto;
 import com.hotel.backend.dto.UpdateStayContactRequest;
 import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
@@ -10,6 +11,8 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/hotels/{slug}/stays")
@@ -29,11 +32,33 @@ public class HotelStayController {
         return ResponseEntity.ok(hotelStayService.upsertStay(slug, request));
     }
 
+    @GetMapping("/reservations")
+    public ResponseEntity<List<RoomReservationDto>> listReservations(@PathVariable String slug) {
+        return ResponseEntity.ok(hotelStayService.listReservations(slug));
+    }
+
+    @GetMapping("/availability")
+    public ResponseEntity<RoomReservationDto.RoomAvailabilityResponse> getAvailability(
+            @PathVariable String slug,
+            @RequestParam("checkIn") String checkIn,
+            @RequestParam("checkOut") String checkOut) {
+        return ResponseEntity.ok(hotelStayService.getAvailability(slug, checkIn, checkOut));
+    }
+
+    @DeleteMapping("/reservations/{bookingRef}")
+    public ResponseEntity<Void> deleteReservation(
+            @PathVariable String slug,
+            @PathVariable String bookingRef) {
+        hotelStayService.deleteReservation(slug, bookingRef);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{roomNumber}/check-in")
     public ResponseEntity<RoomDto> checkInStay(
             @PathVariable String slug,
-            @PathVariable String roomNumber) {
-        return ResponseEntity.ok(hotelStayService.checkInStay(slug, roomNumber));
+            @PathVariable String roomNumber,
+            @RequestParam(value = "stayRef", required = false) String stayRef) {
+        return ResponseEntity.ok(hotelStayService.checkInStay(slug, roomNumber, stayRef));
     }
 
     @PostMapping("/{roomNumber}/check-out")

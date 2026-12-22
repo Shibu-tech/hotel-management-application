@@ -9,10 +9,12 @@ import com.hotel.backend.model.PlatformService;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.RoleServiceMapping;
 import com.hotel.backend.model.ServiceKey;
+import com.hotel.backend.model.User;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.HotelServicePermissionRepository;
 import com.hotel.backend.repository.PlatformServiceRepository;
 import com.hotel.backend.repository.RoleServiceMappingRepository;
+import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -25,25 +27,39 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
 public class ServiceVisibilityService {
 
+    private static final long CACHE_TTL_MS = 15_000L;
+    private static final Set<ServiceKey> ROLE_GATING_SERVICES = EnumSet.of(
+            ServiceKey.ROOM_SERVICE,
+            ServiceKey.DINING,
+            ServiceKey.MAINTENANCE,
+            ServiceKey.SPA
+    );
+
+    private record CachedHotelServices(long expiresAtMs, Map<ServiceKey, Boolean> effectiveMap) {}
+
     private final PlatformServiceRepository platformServiceRepository;
     private final HotelServicePermissionRepository permissionRepository;
     private final RoleServiceMappingRepository mappingRepository;
     private final HotelRepository hotelRepository;
+    private final UserRepository userRepository;
     private final GuestAuthService guestAuthService;
     private final FrontDeskRealtimeService realtimeService;
     private final TransactionTemplate requiresNewTx;
     private final Object catalogSeedLock = new Object();
+    private final ConcurrentHashMap<Long, CachedHotelServices> hotelServiceCache = new ConcurrentHashMap<>();
 
     public ServiceVisibilityService(
             PlatformServiceRepository platformServiceRepository,
             HotelServicePermissionRepository permissionRepository,
             RoleServiceMappingRepository mappingRepository,
             HotelRepository hotelRepository,
+            UserRepository userRepository,
             GuestAuthService guestAuthService,
             FrontDeskRealtimeService realtimeService,
             PlatformTransactionManager transactionManager) {
@@ -51,6 +67,7 @@ public class ServiceVisibilityService {
         this.permissionRepository = permissionRepository;
         this.mappingRepository = mappingRepository;
         this.hotelRepository = hotelRepository;
+        this.userRepository = userRepository;
         this.guestAuthService = guestAuthService;
         this.realtimeService = realtimeService;
         TransactionTemplate template = new TransactionTemplate(transactionManager);
@@ -252,6 +269,11 @@ public class ServiceVisibilityService {
         ps.setGloballyEnabled(enabled);
         ps.setUpdatedBy(actor);
         PlatformService saved = platformServiceRepository.saveAndFlush(ps);
+        hotelServiceCache.clear();
+
+        if (!enabled && ROLE_GATING_SERVICES.contains(key)) {
+            revokeSessionsForDisabledService(null, key);
+        }
 
         // Broadcast real-time cascade across every active hotel portal (GM, Staff & Guest)
         for (Hotel h : hotelRepository.findAll()) {
@@ -288,6 +310,11 @@ public class ServiceVisibilityService {
         perm.setSuperAdminAllowed(allowed);
         perm.setUpdatedBy(actor);
         permissionRepository.saveAndFlush(perm);
+        hotelServiceCache.remove(hotel.getId());
+
+        if (!allowed && ROLE_GATING_SERVICES.contains(key)) {
+            revokeSessionsForDisabledService(hotel.getId(), key);
+        }
 
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "SERVICES_UPDATED", null);
         return buildHotelMatrix(hotel).stream()
@@ -310,11 +337,18 @@ public class ServiceVisibilityService {
             }
         }
         for (HotelServicePermission perm : perms.values()) {
-            perm.setSuperAdminAllowed(allowedSet.contains(perm.getServiceKey()));
+            boolean nextAllowed = allowedSet.contains(perm.getServiceKey());
+            perm.setSuperAdminAllowed(nextAllowed);
             perm.setUpdatedBy(actor);
             permissionRepository.save(perm);
+            if (!nextAllowed) {
+                ServiceKey.fromKey(perm.getServiceKey())
+                        .filter(ROLE_GATING_SERVICES::contains)
+                        .ifPresent(k -> revokeSessionsForDisabledService(hotel.getId(), k));
+            }
         }
         permissionRepository.flush();
+        hotelServiceCache.remove(hotel.getId());
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "SERVICES_UPDATED", null);
         return buildHotelMatrix(hotel);
     }
@@ -359,6 +393,11 @@ public class ServiceVisibilityService {
         perm.setGmEnabled(enabled);
         perm.setUpdatedBy(principal != null ? principal.getEmail() : "General Manager");
         permissionRepository.saveAndFlush(perm);
+        hotelServiceCache.remove(hotel.getId());
+
+        if (!enabled && ROLE_GATING_SERVICES.contains(key)) {
+            revokeSessionsForDisabledService(hotel.getId(), key);
+        }
 
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "SERVICES_UPDATED", null);
         return buildHotelMatrix(hotel).stream()
@@ -424,6 +463,111 @@ public class ServiceVisibilityService {
         Hotel hotel = hotelRepository.findBySlug(slug.trim().toLowerCase(Locale.ROOT)).orElse(null);
         if (hotel != null) {
             assertServiceEnabled(hotel.getId(), key);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. STRICT SERVICE-TO-ROLE DEPENDENCY GATING
+    // -------------------------------------------------------------------------
+
+    /**
+     * Maps department-scoped staff roles to the master department service that governs them.
+     * Front Desk, General Manager, Admin, and Guest roles are NEVER disabled by sub-module toggles.
+     */
+    public static Optional<ServiceKey> resolveRequiredServiceForRole(Role role, String departmentName) {
+        if (role != Role.SUPERVISOR && role != Role.FULFILLER) {
+            return Optional.empty();
+        }
+        if (departmentName == null || departmentName.isBlank()) {
+            return Optional.empty();
+        }
+        String norm = departmentName.trim().toLowerCase(Locale.ROOT);
+        if (norm.contains("house") || norm.contains("room service") || norm.contains("room_service")) {
+            return Optional.of(ServiceKey.ROOM_SERVICE);
+        }
+        if (norm.contains("dining") || norm.contains("food") || norm.contains("bev") || norm.contains("f&b")) {
+            return role == Role.SUPERVISOR ? Optional.of(ServiceKey.DINING) : Optional.empty();
+        }
+        if (norm.contains("maint") || norm.contains("eng")) {
+            return Optional.of(ServiceKey.MAINTENANCE);
+        }
+        if (norm.contains("spa") || norm.contains("well")) {
+            return role == Role.FULFILLER ? Optional.of(ServiceKey.SPA) : Optional.empty();
+        }
+        return Optional.empty();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<ServiceKey, Boolean> getEffectiveServiceMapCached(Long hotelId) {
+        if (hotelId == null) {
+            return Map.of();
+        }
+        long now = System.currentTimeMillis();
+        CachedHotelServices cached = hotelServiceCache.get(hotelId);
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.effectiveMap();
+        }
+        Map<String, Boolean> globalByKey = new HashMap<>();
+        for (PlatformService ps : platformServiceRepository.findAll()) {
+            globalByKey.put(ps.getServiceKey(), ps.isGloballyEnabled());
+        }
+        Map<String, HotelServicePermission> permsByKey = new HashMap<>();
+        for (HotelServicePermission p : permissionRepository.findByHotelIdOrderByIdAsc(hotelId)) {
+            permsByKey.put(p.getServiceKey(), p);
+        }
+        Map<ServiceKey, Boolean> effective = new EnumMap<>(ServiceKey.class);
+        for (ServiceKey key : ServiceKey.values()) {
+            boolean globalOn = globalByKey.getOrDefault(key.name(), true);
+            HotelServicePermission perm = permsByKey.get(key.name());
+            boolean saAllowed = perm == null || perm.isSuperAdminAllowed();
+            boolean gmOn = perm == null || perm.isGmEnabled();
+            effective.put(key, globalOn && saAllowed && gmOn);
+        }
+        hotelServiceCache.put(hotelId, new CachedHotelServices(now + CACHE_TTL_MS, effective));
+        return effective;
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<ServiceKey> getDisabledServiceForRole(Long hotelId, Role role, String departmentName) {
+        if (hotelId == null) {
+            return Optional.empty();
+        }
+        Optional<ServiceKey> required = resolveRequiredServiceForRole(role, departmentName);
+        if (required.isEmpty()) {
+            return Optional.empty();
+        }
+        Map<ServiceKey, Boolean> map = getEffectiveServiceMapCached(hotelId);
+        boolean enabled = map.getOrDefault(required.get(), true);
+        return enabled ? Optional.empty() : required;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isStaffRolePermitted(Long hotelId, Role role, String departmentName) {
+        return getDisabledServiceForRole(hotelId, role, departmentName).isEmpty();
+    }
+
+    private void revokeSessionsForDisabledService(Long hotelId, ServiceKey key) {
+        List<User> candidates;
+        if (hotelId != null) {
+            candidates = userRepository.findByHotelIdWithDepartment(hotelId);
+        } else {
+            candidates = new ArrayList<>();
+            for (Hotel h : hotelRepository.findAll()) {
+                candidates.addAll(userRepository.findByHotelIdWithDepartment(h.getId()));
+            }
+        }
+        List<User> toUpdate = new ArrayList<>();
+        for (User u : candidates) {
+            if (!u.isActive()) continue;
+            String deptName = u.getDepartment() != null ? u.getDepartment().getName() : null;
+            Optional<ServiceKey> required = resolveRequiredServiceForRole(u.getRole(), deptName);
+            if (required.isPresent() && required.get() == key) {
+                u.incrementTokenVersion();
+                toUpdate.add(u);
+            }
+        }
+        if (!toUpdate.isEmpty()) {
+            userRepository.saveAll(toUpdate);
         }
     }
 

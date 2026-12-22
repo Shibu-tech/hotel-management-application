@@ -36,22 +36,25 @@ import {
   type EmployeeRecord,
 } from '@/lib/hotelEmployeesApi';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
+import { type ServiceKey } from '@/lib/serviceVisibilityApi';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { useDemo } from '@/lib/store';
 
 type AssignableRole = 'FRONT_DESK' | 'SUPERVISOR' | 'FULFILLER';
 type FixedDeptKey = 'housekeeping' | 'dining' | 'maintenance' | 'spa';
 
-const FIXED_DEPARTMENTS: Array<{ key: FixedDeptKey; label: string }> = [
-  { key: 'housekeeping', label: 'Housekeeping' },
-  { key: 'dining', label: 'Dining' },
-  { key: 'maintenance', label: 'Maintenance' },
-  { key: 'spa', label: 'Spa' },
+const FIXED_DEPARTMENTS: Array<{ key: FixedDeptKey; label: string; serviceKey: ServiceKey }> = [
+  { key: 'housekeeping', label: 'Housekeeping', serviceKey: 'ROOM_SERVICE' },
+  { key: 'dining', label: 'Dining', serviceKey: 'DINING' },
+  { key: 'maintenance', label: 'Maintenance', serviceKey: 'MAINTENANCE' },
+  { key: 'spa', label: 'Spa', serviceKey: 'SPA' },
 ];
 
 function normalizeDeptKey(name?: string | null): FixedDeptKey | null {
   if (!name) return null;
   const n = name.trim().toLowerCase();
-  if (n.includes('house')) return 'housekeeping';
+  if (n.includes('house') || n.includes('room service') || n.includes('room_service')) return 'housekeeping';
   if (n.includes('dining') || n.includes('food') || n.includes('bev') || n.includes('f&b')) return 'dining';
   if (n.includes('maint') || n.includes('eng')) return 'maintenance';
   if (n.includes('spa') || n.includes('well')) return 'spa';
@@ -63,16 +66,6 @@ const ASSIGNABLE_ROLES: Array<{ value: AssignableRole; label: string; needsDept:
   { value: 'SUPERVISOR', label: 'Supervisor', needsDept: true },
   { value: 'FULFILLER', label: 'Task Fulfiller', needsDept: true },
 ];
-const rolesForDepartment = (dept: FixedDeptKey | ''): typeof ASSIGNABLE_ROLES => {
-  if (dept === 'dining') return ASSIGNABLE_ROLES.filter((r) => r.value !== 'FULFILLER');
-  if (dept === 'spa') return ASSIGNABLE_ROLES.filter((r) => r.value !== 'SUPERVISOR');
-  return ASSIGNABLE_ROLES;
-};
-const departmentsForRole = (role: AssignableRole) => {
-  if (role === 'FULFILLER') return FIXED_DEPARTMENTS.filter((d) => d.key !== 'dining');
-  if (role === 'SUPERVISOR') return FIXED_DEPARTMENTS.filter((d) => d.key !== 'spa');
-  return FIXED_DEPARTMENTS;
-};
 
 const ROLE_DISPLAY: Record<BackendRole, string> = {
   ADMIN: 'Platform Admin',
@@ -97,6 +90,49 @@ export function StaffRosterTab() {
   // Authoritative hotel slug from authenticated backend session (fallback to current route slug for ADMIN)
   const hotelSlug = (user?.role === 'ADMIN' ? currentHotelSlug : user?.hotelSlug) || currentHotelSlug;
   const hotelLabel = user?.hotelName || currentHotelName || hotelSlug;
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: hotelSlug || 'grand-adp',
+  });
+
+  const enabledDepartments = useMemo(
+    () => FIXED_DEPARTMENTS.filter((d) => isServiceEnabled(d.serviceKey)),
+    [isServiceEnabled],
+  );
+
+  const departmentsForRole = useCallback(
+    (role: AssignableRole) => {
+      if (role === 'FULFILLER') return enabledDepartments.filter((d) => d.key !== 'dining');
+      if (role === 'SUPERVISOR') return enabledDepartments.filter((d) => d.key !== 'spa');
+      return enabledDepartments;
+    },
+    [enabledDepartments],
+  );
+
+  const rolesForDepartment = useCallback(
+    (dept: FixedDeptKey | ''): typeof ASSIGNABLE_ROLES => {
+      const canHaveSupervisor = departmentsForRole('SUPERVISOR').length > 0;
+      const canHaveFulfiller = departmentsForRole('FULFILLER').length > 0;
+      let list = ASSIGNABLE_ROLES.filter((r) => {
+        if (r.value === 'SUPERVISOR') return canHaveSupervisor;
+        if (r.value === 'FULFILLER') return canHaveFulfiller;
+        // Front Desk is never disabled by sub-module toggles
+        return true;
+      });
+      if (dept) {
+        const deptObj = FIXED_DEPARTMENTS.find((d) => d.key === dept);
+        if (deptObj && !isServiceEnabled(deptObj.serviceKey)) {
+          list = list.filter((r) => r.value === 'FRONT_DESK');
+        } else if (dept === 'dining') {
+          list = list.filter((r) => r.value !== 'FULFILLER');
+        } else if (dept === 'spa') {
+          list = list.filter((r) => r.value !== 'SUPERVISOR');
+        }
+      }
+      return list;
+    },
+    [departmentsForRole, isServiceEnabled],
+  );
 
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
@@ -161,7 +197,16 @@ export function StaffRosterTab() {
 
   useEffect(() => {
     loadData();
-  }, [loadData]);
+    if (!hotelSlug) return;
+    return attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug,
+      eventPrefixes: ['SERVICES_'],
+      onSync: () => {
+        void loadData();
+      },
+    });
+  }, [loadData, hotelSlug]);
 
   const activeDepartments = useMemo(() => departments.filter((d) => d.active), [departments]);
 
@@ -595,15 +640,26 @@ export function StaffRosterTab() {
                         )}
                       </td>
                       <td className="p-4 text-center">
-                        <span
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${emp.active
-                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
-                            : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
-                            }`}
-                        >
-                          {emp.active ? 'Active' : 'Disabled'}
-                        </span>
-                        {emp.active && emp.role === 'FULFILLER' && (
+                        {emp.serviceDisabled ? (
+                          <div className="inline-flex flex-col items-center gap-0.5">
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/30">
+                              Disabled
+                            </span>
+                            <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300/90">
+                              {emp.disabledByService ? `${emp.disabledByService} Off` : 'Service Off'}
+                            </span>
+                          </div>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${emp.active
+                              ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                              : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                              }`}
+                          >
+                            {emp.active ? 'Active' : 'Disabled'}
+                          </span>
+                        )}
+                        {emp.active && !emp.serviceDisabled && emp.role === 'FULFILLER' && (
                           <span className={`block text-[10px] font-semibold mt-1 ${
                             emp.dutyStatus === 'OFF_DUTY'
                               ? 'text-slate-500 dark:text-mist-400'
@@ -643,15 +699,25 @@ export function StaffRosterTab() {
                             </button>
                             <button
                               type="button"
+                              disabled={Boolean(emp.serviceDisabled && !emp.active)}
                               onClick={() => handleToggleEmployeeStatus(emp)}
-                              title={emp.active ? 'Disable Account' : 'Enable Account'}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${emp.active
-                                ? 'border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15'
-                                : 'border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15'
-                                }`}
+                              title={
+                                emp.serviceDisabled
+                                  ? `Disabled while ${emp.disabledByService || 'linked service'} is turned off`
+                                  : emp.active
+                                    ? 'Disable Account'
+                                    : 'Enable Account'
+                              }
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
+                                emp.serviceDisabled
+                                  ? 'border-slate-200 dark:border-white/10 text-slate-400 dark:text-mist-500 cursor-not-allowed opacity-60'
+                                  : emp.active
+                                    ? 'border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer'
+                                    : 'border-emerald-200 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-500/15 cursor-pointer'
+                              }`}
                             >
                               <Power className="w-3 h-3" />
-                              <span>{emp.active ? 'Disable' : 'Enable'}</span>
+                              <span>{emp.active && !emp.serviceDisabled ? 'Disable' : 'Enable'}</span>
                             </button>
                           </div>
                         )}

@@ -22,6 +22,7 @@ import {
   addHotelFloor,
   deleteHotelFloor,
 } from '@/lib/hotelRoomsApi';
+import { fetchHotelReservations, type RoomReservationDto } from '@/lib/hotelStaysApi';
 import {
   fetchHotelDishes,
   createHotelDish,
@@ -961,7 +962,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let active = true;
     const syncInventory = () => {
-      fetchHotelInventory(currentHotelSlug).then((inv) => {
+      Promise.all([
+        fetchHotelInventory(currentHotelSlug),
+        fetchHotelReservations(currentHotelSlug).catch((): RoomReservationDto[] => []),
+      ]).then(([inv, backendReservations]) => {
         if (!active || !inv) return;
         setState((prev) => {
         const backendRooms: CustomRoomSpec[] = (inv.allRooms || []).map((r) => {
@@ -1044,13 +1048,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             : (existingFd?.stays ?? []).filter((s) => !seedStayIds.has(s.id));
 
           const staysCopy = [...baseStays];
+          const reservationRefs = new Set((backendReservations || []).map((r) => r.bookingRef));
+          const inlineBookingRefsByRoom = new Map<string, string>();
+          for (const br of backendRooms) {
+            if (br.bookingRef) inlineBookingRefsByRoom.set(br.no, br.bookingRef);
+          }
+
           for (const br of backendRooms) {
             const badge = String(br.badgeStatus || '');
             const hasActiveBackendStay =
               Boolean(br.occupied) ||
               ((badge === 'EXPECTED' || badge === 'BOOKED') && Boolean(br.guestName));
             const activeIdx = staysCopy.findIndex(
-              (s) => s.room === br.no && s.status !== 'checked_out',
+              (s) =>
+                s.room === br.no &&
+                s.status !== 'checked_out' &&
+                (!s.bookingRef || !reservationRefs.has(s.bookingRef)),
             );
 
             if (hasActiveBackendStay) {
@@ -1125,6 +1138,45 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   ? { folioHistory: existingFolio.map((l) => ({ ...l, paid: true })) }
                   : {}),
               };
+            }
+          }
+
+          // Merge non-overlapping future EXPECTED reservations from room_reservations
+          for (const res of backendReservations || []) {
+            if (res.status !== 'EXPECTED') continue;
+            if (inlineBookingRefsByRoom.get(res.roomNumber) === res.bookingRef) continue;
+            const resIdx = staysCopy.findIndex(
+              (s) => s.bookingRef && s.bookingRef === res.bookingRef,
+            );
+            const mappedStay: StayRecord = {
+              id: `be-res-${res.bookingRef}`,
+              room: res.roomNumber,
+              guest: res.guestName,
+              guestPhone: res.guestPhone || undefined,
+              guestEmail: res.guestEmail || undefined,
+              bookingRef: res.bookingRef,
+              roomType: res.typeFull || res.typeTag || 'Deluxe King',
+              arrival: res.checkInDate,
+              departure: res.checkOutDate,
+              arrivalDate: undefined,
+              departureDate: undefined,
+              departsToday: isScheduledForToday(res.checkOutDate),
+              nights: res.nights || inferStayNights(res.duration ?? undefined, res.checkInDate, res.checkOutDate, 1),
+              status: 'expected',
+              vip: Boolean(res.vip),
+              vipTier: res.vipTier || undefined,
+              guests: 1,
+              preCheckIn: res.idVerified ? 'verified' : 'none',
+              idChecked: Boolean(res.idVerified),
+              idDocType: res.idDocType || undefined,
+              idDocNumber: res.idDocNumber || undefined,
+              paid: 0,
+              cardMask: '****',
+            };
+            if (resIdx >= 0) {
+              staysCopy[resIdx] = { ...staysCopy[resIdx], ...mappedStay, id: staysCopy[resIdx].id };
+            } else {
+              staysCopy.unshift(mappedStay);
             }
           }
 

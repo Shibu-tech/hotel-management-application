@@ -152,6 +152,11 @@ export function RequestsPanel({
   );
 
   useEffect(() => {
+    if (loading) return;
+    onRequestsCountChange?.(requests.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
+  }, [requests, loading, onRequestsCountChange]);
+
+  useEffect(() => {
     void syncRequests(true, true);
     const onNotifSync = (ev?: Event | { type?: string }) => {
       if (document.visibilityState !== 'visible') return;
@@ -207,11 +212,9 @@ export function RequestsPanel({
   ): Promise<FrontDeskRequestDto | null> {
     try {
       const updated = await actOnFrontDeskRequest(slug, item.id, payload);
-      setRequests((prev) => {
-        const next = sortFrontDeskRequests(prev.map((r) => (r.id === updated.id ? updated : r)));
-        onRequestsCountChange?.(next.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
-        return next;
-      });
+      setRequests((prev) =>
+        sortFrontDeskRequests(prev.map((r) => (r.id === updated.id ? updated : r))),
+      );
       if (closeDrawer) {
         setSelectedCase(null);
       } else {
@@ -435,11 +438,9 @@ export function RequestsPanel({
           slug={slug}
           categories={categories}
           onCreated={(created) => {
-            setRequests((prev) => {
-              const next = sortFrontDeskRequests([created, ...prev.filter((r) => r.id !== created.id)]);
-              onRequestsCountChange?.(next.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
-              return next;
-            });
+            setRequests((prev) =>
+              sortFrontDeskRequests([created, ...prev.filter((r) => r.id !== created.id)]),
+            );
             notify(`Case created.`);
           }}
           onClose={() => setNewCaseOpen(false)}
