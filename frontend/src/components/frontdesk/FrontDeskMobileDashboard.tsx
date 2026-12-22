@@ -23,21 +23,31 @@ import {
   User,
   type LucideIcon,
 } from 'lucide-react';
-import { FeedList } from '@/components/shared/FeedList';
 import { CountUp, spotlight } from '@/lib/gestures';
 import { cn } from '@/lib/utils';
-import type { StayRecord, RoomRecord, DemoState } from '@/types/demo';
+import type { StayRecord, DemoState } from '@/types/demo';
+import type { RoomTileData } from '@/lib/inventoryRooms';
 import type { TabId } from './FrontDeskConsole';
 import type { RequestSourceTab } from './RequestsPanel';
 
 export interface FrontDeskMobileDashboardProps {
   stays: StayRecord[];
-  rooms: RoomRecord[];
+  rooms: RoomTileData[];
   queue: DemoState['items']['front_desk_coordinator'];
   disputeCount?: number;
   complaints: DemoState['frontDesk']['complaints'];
   guestReminders: DemoState['guestReminders'];
-  kpis: Array<{ label: string; value: number; note: string; icon: LucideIcon }>;
+  kpis: Array<{
+    label: string;
+    value: number;
+    note: string;
+    icon: LucideIcon;
+    tab?: TabId;
+    options?: {
+      staysFilter?: 'all' | 'arrivals' | 'inhouse' | 'departures';
+      reqSourceTab?: RequestSourceTab;
+    };
+  }>;
   enabledModules?: { requests: boolean; lostfound: boolean; reminders: boolean };
   onNavigate: (
     newTab: TabId,
@@ -71,12 +81,18 @@ export function FrontDeskMobileDashboard({
   const vipCount = stays.filter((s) => s.vip).length;
 
   const totalRooms = rooms.length;
-  const readyRooms = rooms.filter((r) => !r.occupied && r.readiness === 'ready');
-  const occupiedRooms = rooms.filter((r) => r.occupied);
-  const dirtyRooms = rooms.filter((r) => r.readiness === 'dirty');
-  const cleaningRooms = rooms.filter((r) => r.readiness === 'cleaning');
+  const readyRooms = rooms.filter((r) => !r.occupied && !r.stay && !r.dnd && r.readiness === 'ready');
+  const occupiedRooms = rooms.filter((r) => r.occupied || Boolean(r.stay));
+  const dirtyRooms = rooms.filter(
+    (r) =>
+      r.readiness === 'dirty' ||
+      r.readiness === 'cleaning' ||
+      r.readiness === 'inspection_pending' ||
+      r.readiness === 'inspection_failed'
+  );
   const outOfOrderRooms = rooms.filter((r) => r.readiness === 'out_of_order');
   const occupancyPercent = totalRooms > 0 ? Math.round((occupiedRooms.length / totalRooms) * 100) : 0;
+  const pct = (count: number) => (totalRooms > 0 ? `${(count / totalRooms) * 100}%` : '0%');
 
   const actionableRequests = queue.filter((item) => item.status !== 'completed' && item.status !== 'dismissed');
   const pendingReminders = guestReminders.filter((r) => r.status === 'pending');
@@ -84,38 +100,7 @@ export function FrontDeskMobileDashboard({
 
   return (
     <div className="space-y-4 pb-6 animate-fade-in">
-      {/* 1. Station & Live Status Bar */}
-      <div className="p-3 rounded-2xl border border-white/10 bg-gradient-to-r from-ink-900/90 via-ink-900/80 to-cyan-950/30 backdrop-blur-md shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
-              <Sparkles className="h-4 w-4 text-cyan-300" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-xs font-bold text-white tracking-tight leading-snug truncate">
-                Hotel Overview &amp; Live Operations
-              </h2>
-              <div className="flex items-center gap-1.5 text-[11px] text-mist-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-emerald-400 font-semibold">Live PMS Connected</span>
-                <span>·</span>
-                <span className="text-mist-400">Shift FD-02</span>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenLiveActivity}
-            className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-bold text-cyan-200 hover:text-white hover:bg-white/10 flex items-center gap-1 shrink-0 active:scale-95 transition"
-            aria-label="View live activity feed"
-          >
-            <Activity className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Feed</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 2. Hotel Key Statistics (5 Overview KPIs Grid) */}
+      {/* 1. Hotel Key Statistics (Dynamic 2-Column KPIs Grid) */}
       <div>
         <div className="flex items-center justify-between mb-2 px-1">
           <h3 className="text-[11px] font-bold uppercase tracking-wider text-mist-400">
@@ -126,25 +111,25 @@ export function FrontDeskMobileDashboard({
         <div className="grid grid-cols-2 gap-2">
           {kpis.map((k, i) => {
             const Icon = k.icon;
-            // Map KPI index to relevant section
-            const getKpiTarget = () => {
-              if (i === 0) return () => onNavigate('stays', { staysFilter: 'arrivals' });
-              if (i === 1) return () => onNavigate('stays', { staysFilter: 'inhouse' });
-              if (i === 2) return () => onNavigate('stays', { staysFilter: 'departures' });
-              if (i === 3) return () => onNavigate('rooms');
-              return () => onNavigate('requests');
+            const handleKpiClick = () => {
+              if (k.tab) {
+                onNavigate(k.tab, k.options);
+                return;
+              }
+              if (i === 0) onNavigate('stays', { staysFilter: 'arrivals' });
+              else if (i === 1) onNavigate('stays', { staysFilter: 'inhouse' });
+              else if (i === 2) onNavigate('stays', { staysFilter: 'departures' });
+              else if (i === 3) onNavigate('rooms');
+              else onNavigate('requests');
             };
 
             return (
               <button
                 key={k.label}
                 type="button"
-                onClick={getKpiTarget()}
+                onClick={handleKpiClick}
                 style={{ '--i': i } as CSSProperties}
-                className={cn(
-                  'panel fd-spot p-3 text-left transition active:scale-[0.98] hover:border-cyan-400/40 relative group',
-                  i === 4 ? 'col-span-2' : ''
-                )}
+                className="panel fd-spot p-3 text-left transition active:scale-[0.98] hover:border-cyan-400/40 relative group last:odd:col-span-2"
                 {...spotlight}
               >
                 <div className="flex items-center justify-between">
@@ -282,22 +267,22 @@ export function FrontDeskMobileDashboard({
         <div className="space-y-1.5">
           <div className="h-2.5 w-full bg-white/5 rounded-full overflow-hidden flex">
             <div
-              style={{ width: `${(occupiedRooms.length / totalRooms) * 100}%` }}
+              style={{ width: pct(occupiedRooms.length) }}
               className="bg-cyan-400 h-full"
               title="Occupied"
             />
             <div
-              style={{ width: `${(readyRooms.length / totalRooms) * 100}%` }}
+              style={{ width: pct(readyRooms.length) }}
               className="bg-emerald-400 h-full"
               title="Ready"
             />
             <div
-              style={{ width: `${((dirtyRooms.length + cleaningRooms.length) / totalRooms) * 100}%` }}
+              style={{ width: pct(dirtyRooms.length) }}
               className="bg-amber-400 h-full"
-              title="Cleaning / Dirty"
+              title="Dirty / Cleaning"
             />
             <div
-              style={{ width: `${(outOfOrderRooms.length / totalRooms) * 100}%` }}
+              style={{ width: pct(outOfOrderRooms.length) }}
               className="bg-rose-500 h-full"
               title="Out of Order"
             />
@@ -338,9 +323,7 @@ export function FrontDeskMobileDashboard({
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
                 <span className="text-[9px] text-mist-300">Dirty</span>
               </div>
-              <p className="text-xs font-bold text-amber-300 mt-0.5">
-                {dirtyRooms.length + cleaningRooms.length}
-              </p>
+              <p className="text-xs font-bold text-amber-300 mt-0.5">{dirtyRooms.length}</p>
             </button>
 
             <button
@@ -360,136 +343,88 @@ export function FrontDeskMobileDashboard({
 
       {/* 5. Front Desk Services & Operational Actions */}
       {(enabledModules.requests || enabledModules.lostfound || enabledModules.reminders) && (
-      <div>
-        <div className="flex items-center justify-between mb-2 px-1">
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-mist-400">
-            Front Desk Modules
-          </h3>
-          <span className="text-[10px] text-mist-400">Direct Navigation</span>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
-          {/* Requests & Cases */}
-          {enabledModules.requests && (
-          <>
-          <button
-            type="button"
-            onClick={() => onNavigate('requests', { reqSourceTab: 'guest_requests' })}
-            className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-cyan-400/40 text-left transition active:scale-[0.98] group"
-          >
-            <div className="flex items-center justify-between">
-              <span className="h-7 w-7 rounded-lg bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-cyan-300 group-hover:scale-105 transition">
-                <Inbox className="h-3.5 w-3.5" />
-              </span>
-              {actionableRequests.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-400 text-ink-950">
-                  {actionableRequests.length}
-                </span>
-              )}
-            </div>
-            <h4 className="text-xs font-bold text-white mt-2 group-hover:text-cyan-200 transition">
-              Requests &amp; Cases
-            </h4>
-            <p className="text-[10px] text-mist-400 mt-0.5">Guest service tickets</p>
-          </button>
-
-          {/* Guest Complaints */}
-          <button
-            type="button"
-            onClick={() => onNavigate('requests', { reqSourceTab: 'complaints' })}
-            className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-rose-400/40 text-left transition active:scale-[0.98] group"
-          >
-            <div className="flex items-center justify-between">
-              <span className="h-7 w-7 rounded-lg bg-rose-500/15 border border-rose-400/25 flex items-center justify-center text-rose-300 group-hover:scale-105 transition">
-                <CircleAlert className="h-3.5 w-3.5" />
-              </span>
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                {complaints.length || 2}
-              </span>
-            </div>
-            <h4 className="text-xs font-bold text-white mt-2 group-hover:text-rose-200 transition">
-              Guest Complaints
-            </h4>
-            <p className="text-[10px] text-mist-400 mt-0.5">Escalations &amp; comp</p>
-          </button>
-          </>
-          )}
-
-          {/* Lost & Found */}
-          {enabledModules.lostfound && (
-          <button
-            type="button"
-            onClick={() => onNavigate('lostfound')}
-            className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-cyan-400/40 text-left transition active:scale-[0.98] group"
-          >
-            <div className="flex items-center justify-between">
-              <span className="h-7 w-7 rounded-lg bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300 group-hover:scale-105 transition">
-                <PackageSearch className="h-3.5 w-3.5" />
-              </span>
-              {lostFoundClaims.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300">
-                  {lostFoundClaims.length}
-                </span>
-              )}
-            </div>
-            <h4 className="text-xs font-bold text-white mt-2 group-hover:text-amber-200 transition">
-              Lost &amp; Found
-            </h4>
-            <p className="text-[10px] text-mist-400 mt-0.5">Claims &amp; logs</p>
-          </button>
-          )}
-
-          {/* Guest Reminders */}
-          {enabledModules.reminders && (
-          <button
-            type="button"
-            onClick={() => onNavigate('reminders')}
-            className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-cyan-400/40 text-left transition active:scale-[0.98] group"
-          >
-            <div className="flex items-center justify-between">
-              <span className="h-7 w-7 rounded-lg bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-sky-300 group-hover:scale-105 transition">
-                <Bell className="h-3.5 w-3.5" />
-              </span>
-              {pendingReminders.length > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                  {pendingReminders.length}
-                </span>
-              )}
-            </div>
-            <h4 className="text-xs font-bold text-white mt-2 group-hover:text-sky-200 transition">
-              Reminders
-            </h4>
-            <p className="text-[10px] text-mist-400 mt-0.5">Wake-up &amp; followups</p>
-          </button>
-          )}
-        </div>
-      </div>
-      )}
-
-      {/* 6. Recent Property Activity Feed Widget */}
-      <div className="p-3.5 rounded-2xl border border-white/10 bg-ink-900/80 shadow-md space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-emerald-400" />
-            <h3 className="text-xs font-bold text-white">Recent Property Activity</h3>
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Live</span>
-            </span>
+        <div>
+          <div className="flex items-center justify-between mb-2 px-1">
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-mist-400">
+              Front Desk Modules
+            </h3>
+            <span className="text-[10px] text-mist-400">Direct Navigation</span>
           </div>
-          <button
-            type="button"
-            onClick={onOpenLiveActivity}
-            className="text-[11px] font-bold text-cyan-300 hover:text-cyan-200 flex items-center gap-0.5"
-          >
-            <span>Full Log</span>
-            <ChevronRight className="h-3 w-3" />
-          </button>
-        </div>
+          <div className="grid grid-cols-2 gap-2">
+            {/* Requests */}
+            {enabledModules.requests && (
+              <button
+                type="button"
+                onClick={() => onNavigate('requests', { reqSourceTab: 'guest_requests' })}
+                className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-cyan-400/40 text-left transition active:scale-[0.98] group last:odd:col-span-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="h-7 w-7 rounded-lg bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-cyan-300 group-hover:scale-105 transition">
+                    <Inbox className="h-3.5 w-3.5" />
+                  </span>
+                  {actionableRequests.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-400 text-ink-950">
+                      {actionableRequests.length}
+                    </span>
+                  )}
+                </div>
+                <h4 className="text-xs font-bold text-white mt-2 group-hover:text-cyan-200 transition">
+                  Requests
+                </h4>
+                <p className="text-[10px] text-mist-400 mt-0.5">Guest service tickets</p>
+              </button>
+            )}
 
-        <div className="p-2.5 rounded-xl border border-white/5 bg-ink-950/60 max-h-56 overflow-y-auto">
-          <FeedList limit={6} />
+            {/* Lost & Found */}
+            {enabledModules.lostfound && (
+              <button
+                type="button"
+                onClick={() => onNavigate('lostfound')}
+                className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-cyan-400/40 text-left transition active:scale-[0.98] group last:odd:col-span-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="h-7 w-7 rounded-lg bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-300 group-hover:scale-105 transition">
+                    <PackageSearch className="h-3.5 w-3.5" />
+                  </span>
+                  {lostFoundClaims.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300">
+                      {lostFoundClaims.length}
+                    </span>
+                  )}
+                </div>
+                <h4 className="text-xs font-bold text-white mt-2 group-hover:text-amber-200 transition">
+                  Lost &amp; Found
+                </h4>
+                <p className="text-[10px] text-mist-400 mt-0.5">Claims &amp; logs</p>
+              </button>
+            )}
+
+            {/* Guest Reminders */}
+            {enabledModules.reminders && (
+              <button
+                type="button"
+                onClick={() => onNavigate('reminders')}
+                className="p-3 rounded-2xl border border-white/10 bg-ink-900/80 hover:border-cyan-400/40 text-left transition active:scale-[0.98] group last:odd:col-span-2"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="h-7 w-7 rounded-lg bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-sky-300 group-hover:scale-105 transition">
+                    <Bell className="h-3.5 w-3.5" />
+                  </span>
+                  {pendingReminders.length > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
+                      {pendingReminders.length}
+                    </span>
+                  )}
+                </div>
+                <h4 className="text-xs font-bold text-white mt-2 group-hover:text-sky-200 transition">
+                  Reminders
+                </h4>
+                <p className="text-[10px] text-mist-400 mt-0.5">Wake-up &amp; followups</p>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

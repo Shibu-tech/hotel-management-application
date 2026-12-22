@@ -69,6 +69,8 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   const cfg = dashboards[roleId];
   const { state, setPersona, setCurrentHotelSlug } = useDemo();
   const [frontDeskZoomed, setFrontDeskZoomed] = useState(false);
+  const [frontDeskSidebarOpen, setFrontDeskSidebarOpen] = useState(false);
+  const [supervisorSidebarOpen, setSupervisorSidebarOpen] = useState(false);
 
   useEffect(() => {
     if (hotelSlug) {
@@ -90,9 +92,16 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   ) {
     return (
       <div style={accentVars(role)} className="min-h-screen">
-        <TopBar active={roleId} hideGestureButton />
+        <TopBar
+          active={roleId}
+          hideGestureButton
+          onToggleSidebar={() => setSupervisorSidebarOpen((open) => !open)}
+        />
         <main className="w-full max-w-[1720px] mx-auto px-2 sm:px-4 lg:px-6 pt-4 pb-20">
-          <DispatcherSupervisorConsole />
+          <DispatcherSupervisorConsole
+            mobileSidebarOpen={supervisorSidebarOpen}
+            onCloseMobileSidebar={() => setSupervisorSidebarOpen(false)}
+          />
         </main>
       </div>
     );
@@ -102,7 +111,12 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   if (roleId === 'front_desk_coordinator') {
     return (
       <div style={accentVars(role)} className="min-h-screen lg:h-screen w-full overflow-x-hidden lg:overflow-hidden flex flex-col bg-ink-950">
-        {!frontDeskZoomed && <TopBar active={roleId} />}
+        {!frontDeskZoomed && (
+          <TopBar
+            active={roleId}
+            onToggleSidebar={() => setFrontDeskSidebarOpen((open) => !open)}
+          />
+        )}
         <main
           className={cn(
             'flex-1 min-h-0 w-full mx-auto overflow-x-hidden lg:overflow-hidden flex flex-col',
@@ -114,6 +128,8 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
           <FrontDeskConsole
             isZoomed={frontDeskZoomed}
             onToggleZoom={() => setFrontDeskZoomed((z) => !z)}
+            mobileSidebarOpen={frontDeskSidebarOpen}
+            onCloseMobileSidebar={() => setFrontDeskSidebarOpen(false)}
           />
         </main>
       </div>

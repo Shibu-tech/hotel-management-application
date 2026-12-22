@@ -471,15 +471,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     return Array.from(byEmail.values()).sort((a, b) => order[a.role] - order[b.role]);
   }, [devQuickAccessEnabled, devQuickAccessEntries, selectedHotelSlug, serverStaffPresets]);
 
-  const handleReset = () => {
-    setEmail('');
-    setPassword('');
-    setSelectedQuickId(null);
-    setAuthError(null);
-    setForgotNotice(null);
-    setToastMessage('Form cleared');
-  };
-
   const handleToggleTheme = () => {
     setTheme(isLight ? 'dark' : 'light');
   };
@@ -637,9 +628,9 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
       {/* Top Navigation Header */}
       <header
-        className={`relative z-20 px-5 sm:px-10 py-3.5 sm:py-4 flex items-center justify-between portal-login-header ${isLight
-            ? 'border-b border-slate-200/70 bg-[#ffffff]/80 backdrop-blur-md'
-            : 'border-b border-white/10 bg-[#070c17]/80 backdrop-blur-md'
+        className={`relative z-20 px-3 sm:px-10 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 portal-login-header ${isLight
+          ? 'border-b border-slate-200/70 bg-[#ffffff]/80 backdrop-blur-md'
+          : 'border-b border-white/10 bg-[#070c17]/80 backdrop-blur-md'
           }`}
       >
         <Link href="/" className="flex items-center gap-3.5 group">
@@ -650,9 +641,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             <span className={`font-bold text-[15px] tracking-wide block ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
               The Grand ADP
             </span>
-            <span className={`text-[11px] block -mt-0.5 ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>
-              Multi-Tenant Hospitality Portal
-            </span>
           </div>
         </Link>
 
@@ -660,8 +648,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
           <Link
             href="/"
             className={`hidden sm:inline-flex items-center gap-2 text-xs sm:text-[13px] px-3.5 py-2 rounded-xl transition-all portal-header-btn ${isLight
-                ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
-                : 'text-slate-400 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
+              ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
+              : 'text-slate-400 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
               }`}
           >
             <Globe className="w-4 h-4" />
@@ -672,26 +660,12 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
           <button
             type="button"
-            id="resetDemoBtn"
-            onClick={handleReset}
-            title="Clear form"
-            className={`inline-flex items-center gap-2 text-xs sm:text-[13px] px-3.5 py-2 rounded-xl transition-all cursor-pointer portal-header-btn ${isLight
-                ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
-                : 'text-slate-400 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
-              }`}
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>{t('common.clear')}</span>
-          </button>
-
-          <button
-            type="button"
             id="themeToggleBtn"
             onClick={handleToggleTheme}
             aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
             className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all cursor-pointer portal-header-btn ${isLight
-                ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
-                : 'text-slate-300 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
+              ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
+              : 'text-slate-300 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
               }`}
           >
             {isLight ? <Sun className="w-4.5 h-4.5 text-amber-500" /> : <Moon className="w-4.5 h-4.5 text-slate-300" />}
@@ -700,7 +674,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 flex flex-col justify-center">
+      <main className="relative z-10 flex-1 min-w-0 max-w-[1140px] w-full mx-auto px-3 sm:px-8 py-5 sm:py-12 flex flex-col justify-center">
         {/* Title & Minimal Top Hotel Selector Toggle */}
         <div
           className={
@@ -741,10 +715,10 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                       }}
                       aria-pressed={isSelected}
                       className={`px-3 py-1.5 text-xs font-semibold rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${isSelected
-                          ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-xs'
-                          : isLight
-                            ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                            : 'text-slate-400 hover:text-white hover:bg-white/5'
+                        ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold shadow-xs'
+                        : isLight
+                          ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                          : 'text-slate-400 hover:text-white hover:bg-white/5'
                         }`}
                     >
                       <span>{hotel.name}</span>
@@ -768,9 +742,9 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
           {/* LEFT: Clean Login Form Card */}
           <section className={devQuickAccessEnabled ? 'lg:col-span-5 w-full' : 'w-full'}>
             <div
-              className={`rounded-2xl p-6 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
-                  ? 'bg-[#ffffff]/95 border border-slate-200/80 shadow-xl shadow-slate-900/10'
-                  : 'bg-[#0c1424]/90 border border-white/10 shadow-2xl shadow-black/50'
+              className={`rounded-2xl p-4 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
+                ? 'bg-[#ffffff]/95 border border-slate-200/80 shadow-xl shadow-slate-900/10'
+                : 'bg-[#0c1424]/90 border border-white/10 shadow-2xl shadow-black/50'
                 }`}
             >
               <div
@@ -785,8 +759,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                 </h2>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium ${isLight
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
                     }`}
                 >
                   <Lock className="w-3 h-3" />
@@ -797,8 +771,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
               {lockedHotel && (
                 <div
                   className={`mb-4 p-3 rounded-xl border flex items-center justify-between gap-2 text-xs ${isLight
-                      ? 'bg-amber-50 border-amber-200 text-amber-950'
-                      : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
+                    ? 'bg-amber-50 border-amber-200 text-amber-950'
+                    : 'bg-amber-950/30 border-amber-500/30 text-amber-200'
                     }`}
                 >
                   <span className="font-semibold">{lockedHotel.name}</span>
@@ -848,8 +822,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@hotel-domain.com"
                       className={`w-full pl-10 pr-4 py-2.5 text-sm rounded-xl focus:outline-none focus:ring-1 focus:ring-amber-400/70 focus:border-amber-400 transition-all portal-input ${isLight
-                          ? 'bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200'
-                          : 'bg-[#070d18] text-white placeholder-slate-500 border border-white/10'
+                        ? 'bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200'
+                        : 'bg-[#070d18] text-white placeholder-slate-500 border border-white/10'
                         }`}
                     />
                   </div>
@@ -886,8 +860,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                       className={`w-full pl-10 pr-10 py-2.5 text-sm rounded-xl focus:outline-none focus:ring-1 focus:ring-amber-400/70 focus:border-amber-400 transition-all portal-input ${isLight
-                          ? 'bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200'
-                          : 'bg-[#070d18] text-white placeholder-slate-500 border border-white/10'
+                        ? 'bg-slate-50 text-slate-900 placeholder-slate-400 border border-slate-200'
+                        : 'bg-[#070d18] text-white placeholder-slate-500 border border-white/10'
                         }`}
                     />
                     <button
@@ -919,8 +893,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             <section className="lg:col-span-7 w-full" data-testid="dev-quick-access-panel">
               <div
                 className={`rounded-2xl p-6 backdrop-blur-xl border transition-all portal-card-right ${isLight
-                    ? 'bg-[#ffffff]/90 border-slate-200/80 shadow-sm'
-                    : 'bg-[#0c1424]/75 border-white/10 shadow-sm'
+                  ? 'bg-[#ffffff]/90 border-slate-200/80 shadow-sm'
+                  : 'bg-[#0c1424]/75 border-white/10 shadow-sm'
                   }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-4">
@@ -979,12 +953,12 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                           type="button"
                           onClick={() => handleQuickFill(item)}
                           className={`w-full text-left flex items-center gap-3 p-3 rounded-xl border transition-all cursor-pointer ${isSelected
-                              ? isLight
-                                ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400/50'
-                                : 'bg-amber-500/10 border-amber-400/60 ring-1 ring-amber-400/30'
-                              : isLight
-                                ? 'bg-slate-50/90 hover:bg-white border-slate-200 hover:border-amber-300'
-                                : 'bg-[#070d18]/80 hover:bg-white/[0.04] border-white/10 hover:border-amber-500/40'
+                            ? isLight
+                              ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-400/50'
+                              : 'bg-amber-500/10 border-amber-400/60 ring-1 ring-amber-400/30'
+                            : isLight
+                              ? 'bg-slate-50/90 hover:bg-white border-slate-200 hover:border-amber-300'
+                              : 'bg-[#070d18]/80 hover:bg-white/[0.04] border-white/10 hover:border-amber-500/40'
                             }`}
                         >
                           <div
@@ -1010,11 +984,10 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                             <div className="flex flex-wrap items-center gap-1.5 mt-1">
                               {(item.role === 'SUPERVISOR' || item.role === 'FULFILLER') && item.departmentName && (
                                 <span
-                                  className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold border ${
-                                    isLight
-                                      ? 'bg-sky-50 border-sky-200 text-sky-700'
-                                      : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
-                                  }`}
+                                  className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold border ${isLight
+                                    ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                    : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                                    }`}
                                 >
                                   {item.departmentName}
                                 </span>

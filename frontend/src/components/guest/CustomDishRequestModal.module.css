@@ -1,0 +1,15 @@
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
+  .sheet {
+    animation: sheet-up 240ms ease-out;
+  }
+}

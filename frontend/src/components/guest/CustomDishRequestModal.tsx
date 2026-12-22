@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
-  UtensilsCrossed,
   ChefHat,
   Clock,
   Sparkles,
@@ -19,7 +19,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { GuestSheet } from '@/components/guest/guestUi';
+import styles from './CustomDishRequestModal.module.css';
 
 interface CustomDishRequestModalProps {
   isOpen: boolean;
@@ -106,8 +106,6 @@ export function CustomDishRequestModal({
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   function toggleAllergen(item: string) {
     if (selectedAllergens.includes(item)) {
       setSelectedAllergens(selectedAllergens.filter((a) => a !== item));
@@ -172,7 +170,7 @@ export function CustomDishRequestModal({
     }
   }
 
-  function handleResetAndClose() {
+  const handleResetAndClose = useCallback(() => {
     setStep('form');
     setDishName('');
     setDescription('');
@@ -190,13 +188,32 @@ export function CustomDishRequestModal({
     setSubmittedRef(null);
     setErrorMsg(null);
     onClose();
-  }
+  }, [onClose]);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-ink-950/80 backdrop-blur-md overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-2xl bg-gradient-to-b from-ink-900 via-ink-950 to-ink-950 border border-white/15 text-white shadow-2xl overflow-hidden my-auto">
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') handleResetAndClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleResetAndClose]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/25 md:items-center md:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Custom dish request"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) handleResetAndClose();
+      }}
+    >
+      <div className={`${styles.sheet} relative flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-white/15 bg-gradient-to-b from-ink-900 via-ink-950 to-ink-950 text-white shadow-2xl md:rounded-2xl`}>
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-white/[0.02]">
+        <div className="flex shrink-0 items-center justify-between p-4 sm:p-5 border-b border-white/10 bg-white/[0.02]">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-amber-400/20 text-amber-300 border border-amber-400/30">
               <ChefHat className="h-5 w-5" />
@@ -223,6 +240,7 @@ export function CustomDishRequestModal({
           <button
             type="button"
             onClick={handleResetAndClose}
+            aria-label="Close custom dish request"
             className="p-1.5 rounded-lg text-mist-400 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="h-5 w-5" />
@@ -230,7 +248,7 @@ export function CustomDishRequestModal({
         </div>
 
         {/* Modal Content */}
-        <div className="p-4 sm:p-6 max-h-[75vh] overflow-y-auto space-y-5">
+        <div className="min-h-0 space-y-5 overflow-y-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-6">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -646,7 +664,8 @@ export function CustomDishRequestModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.getElementById('guest-overlay-root') ?? document.body,
   );
 }
 
