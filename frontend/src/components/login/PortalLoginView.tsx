@@ -307,22 +307,32 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   }, [isLight, state.theme]);
 
   const fetchPublicHotels = useCallback(async () => {
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/hotels/public-list`, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const data: HotelOption[] = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setAvailableHotels(data);
-          if (!lockedHotel && !data.some((h) => h.slug === selectedHotelSlug)) {
-            setSelectedHotelSlug(data[0].slug);
+    const retryDelaysMs = [3000, 5000, 8000, 10000];
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/hotels/public-list`, {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data: HotelOption[] = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            setAvailableHotels(data);
+            if (!lockedHotel && !data.some((h) => h.slug === selectedHotelSlug)) {
+              setSelectedHotelSlug(data[0].slug);
+            }
+            return;
           }
         }
+        if (res.status === 429) {
+          return;
+        }
+      } catch {
+        // Keep retrying if backend is waking up from cold start
       }
-    } catch {
-      // Keep default list when backend is temporarily unreachable
+      if (attempt < retryDelaysMs.length) {
+        await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+      }
     }
   }, [lockedHotel, selectedHotelSlug]);
 
@@ -383,8 +393,11 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
     const byEmail = new Map<string, QuickFillItem>();
 
-    // 1. Add baseline dev accounts matching global ADMIN or selected hotel
+    const hasServerStaff = serverStaffPresets.length > 0;
+
+    // 1. Add baseline dev accounts (only global ADMIN when server staff loaded, or all matching baseline when offline)
     for (const item of DEV_BASELINE_ACCOUNTS) {
+      if (hasServerStaff && item.hotelSlug !== null) continue;
       if (item.hotelSlug === null || item.hotelSlug.toLowerCase() === selectedHotelSlug.toLowerCase()) {
         byEmail.set(item.email.toLowerCase(), item);
       }
@@ -421,7 +434,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       });
     }
 
-    // 3. Overlay any localStorage/session-created accounts (ensuring latest passwords take precedence)
+    // 3. Overlay any localStorage/session-created accounts (only matching DB staff when server staff loaded)
     for (const entry of devQuickAccessEntries as DevQuickAccessEntry[]) {
       if (entry.role === 'GUEST') continue;
       const matchesHotel =
@@ -433,6 +446,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       const serverMatch = serverStaffPresets.find(
         (s) => s.email.toLowerCase() === entry.email.toLowerCase(),
       );
+      if (hasServerStaff && entry.role !== 'ADMIN' && !serverMatch) continue;
       const baselineMatch = DEV_BASELINE_ACCOUNTS.find(
         (b) => b.email.toLowerCase() === entry.email.toLowerCase(),
       );
@@ -915,9 +929,12 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => void fetchPublicStaffPresets()}
+                      onClick={() => {
+                        void fetchPublicHotels();
+                        void fetchPublicStaffPresets();
+                      }}
                       disabled={loadingStaffPresets}
-                      title="Refresh registered employees from database"
+                      title="Refresh registered hotels and employees from database"
                       className="p-1 rounded-lg text-slate-400 hover:text-amber-400 hover:bg-white/5 cursor-pointer disabled:opacity-50"
                     >
                       <RotateCcw className={`w-3.5 h-3.5 ${loadingStaffPresets ? 'animate-spin' : ''}`} />
