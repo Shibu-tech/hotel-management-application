@@ -479,15 +479,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     return Array.from(byEmail.values()).sort((a, b) => order[a.role] - order[b.role]);
   }, [devQuickAccessEnabled, devQuickAccessEntries, selectedHotelSlug, serverStaffPresets]);
 
-  const handleReset = () => {
-    setEmail('');
-    setPassword('');
-    setSelectedQuickId(null);
-    setAuthError(null);
-    setForgotNotice(null);
-    setToastMessage('Form cleared');
-  };
-
   const handleToggleTheme = () => {
     setTheme(isLight ? 'dark' : 'light');
   };
@@ -645,7 +636,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
       {/* Top Navigation Header */}
       <header
-        className={`relative z-20 px-5 sm:px-10 py-3.5 sm:py-4 flex items-center justify-between portal-login-header ${isLight
+        className={`relative z-20 px-3 sm:px-10 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 portal-login-header ${isLight
           ? 'border-b border-slate-200/70 bg-[#ffffff]/80 backdrop-blur-md'
           : 'border-b border-white/10 bg-[#070c17]/80 backdrop-blur-md'
           }`}
@@ -657,9 +648,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
           <div>
             <span className={`font-bold text-[15px] tracking-wide block ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
               The Grand ADP
-            </span>
-            <span className={`text-[11px] block -mt-0.5 ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>
-              Multi-Tenant Hospitality Portal
             </span>
           </div>
         </Link>
@@ -680,20 +668,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
           <button
             type="button"
-            id="resetDemoBtn"
-            onClick={handleReset}
-            title="Clear form"
-            className={`inline-flex items-center gap-2 text-xs sm:text-[13px] px-3.5 py-2 rounded-xl transition-all cursor-pointer portal-header-btn ${isLight
-              ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
-              : 'text-slate-400 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
-              }`}
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>{t('common.clear')}</span>
-          </button>
-
-          <button
-            type="button"
             id="themeToggleBtn"
             onClick={handleToggleTheme}
             aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
@@ -708,7 +682,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 flex flex-col justify-center">
+      <main className="relative z-10 flex-1 min-w-0 max-w-[1140px] w-full mx-auto px-3 sm:px-8 py-5 sm:py-12 flex flex-col justify-center">
         {/* Title & Minimal Top Hotel Selector Toggle */}
         <div
           className={
@@ -776,7 +750,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
           {/* LEFT: Clean Login Form Card */}
           <section className={devQuickAccessEnabled ? 'lg:col-span-5 w-full' : 'w-full'}>
             <div
-              className={`rounded-2xl p-6 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
+              className={`rounded-2xl p-4 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
                 ? 'bg-[#ffffff]/95 border border-slate-200/80 shadow-xl shadow-slate-900/10'
                 : 'bg-[#0c1424]/90 border border-white/10 shadow-2xl shadow-black/50'
                 }`}
@@ -1023,8 +997,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                               {(item.role === 'SUPERVISOR' || item.role === 'FULFILLER') && item.departmentName && (
                                 <span
                                   className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold border ${isLight
-                                      ? 'bg-sky-50 border-sky-200 text-sky-700'
-                                      : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                                    ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                    : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
                                     }`}
                                 >
                                   {item.departmentName}

@@ -16,17 +16,8 @@ export function PolicyHtmlRenderer({
   return (
     <div
       className={cn(
-        'text-sm leading-relaxed',
-        isLight ? 'text-slate-700' : 'text-slate-200',
-        '[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1.5',
-        isLight ? '[&_h1]:text-slate-900 [&_h2]:text-slate-900 [&_h3]:text-slate-800' : '[&_h1]:text-[#ffffff] [&_h2]:text-[#ffffff] [&_h3]:text-amber-200',
-        '[&_h2]:text-base [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1',
-        '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1',
-        '[&_p]:my-1',
-        '[&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1.5 [&_ul_ul]:list-[circle] [&_ul_ul]:pl-5 [&_ul_ul_ul]:list-[square]',
-        '[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1.5 [&_ol_ol]:list-[lower-alpha] [&_ol_ol]:pl-5',
-        '[&_li]:my-0.5',
-        '[&_strong]:font-bold [&_b]:font-bold',
+        'policy-rich-content',
+        isLight ? 'is-light' : 'is-dark',
       )}
       dangerouslySetInnerHTML={{ __html: safeHtml }}
     />
@@ -108,7 +99,12 @@ export function RolePoliciesViewerModal({
                 isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/10 bg-white/[0.03]',
               )}
             >
-              <div className="flex items-start justify-between gap-2 pb-2 border-b border-white/10">
+              <div
+                className={cn(
+                  'flex items-start justify-between gap-2 pb-2 border-b',
+                  isLight ? 'border-slate-200' : 'border-white/10',
+                )}
+              >
                 <div className="min-w-0">
                   <h3 className={cn('text-sm font-bold', isLight ? 'text-slate-900' : 'text-white')}>
                     {policy.title}

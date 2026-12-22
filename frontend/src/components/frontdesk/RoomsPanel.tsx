@@ -22,7 +22,6 @@ import {
   Send,
   Smartphone,
   AlertTriangle,
-  RotateCcw,
   User,
   Layers,
   Phone,
@@ -269,12 +268,12 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const isCheckInTodayRoom = (r: RoomTileData) =>
     Boolean(
       r.stay?.status === 'expected' &&
-        isScheduledForToday(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate),
+      isScheduledForToday(r.stay.arrivalDate ?? r.stay.arrival ?? r.checkInDate),
     );
   const isCheckOutTodayRoom = (r: RoomTileData) =>
     Boolean(
       r.stay?.status === 'in_house' &&
-        isScheduledForToday(r.stay.departureDate ?? r.stay.departure ?? r.checkOutDate),
+      isScheduledForToday(r.stay.departureDate ?? r.stay.departure ?? r.checkOutDate),
     );
 
   // Compute live counts for left sidebar
@@ -567,7 +566,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               Floor {fl}
             </button>
           ))}
-          <button
+          {canManageInventory && <button
             type="button"
             onClick={() => setIsManageModalOpen(true)}
             className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shrink-0 cursor-pointer whitespace-nowrap"
@@ -575,7 +574,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
           >
             <SlidersHorizontal className="h-3 w-3" />
             <span>Manage</span>
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -695,22 +694,6 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               </button>
             ))}
 
-            {/* Reset Filters Shortcut if active */}
-            {(activeStatusFilter !== 'all' || selectedFloorFilter !== 'all' || searchQuery) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveStatusFilter('all');
-                  setSelectedFloorFilter('all');
-                  setCleaningSubfilter('all');
-                  setMaintenanceSubfilter('all');
-                  setSearchQuery('');
-                }}
-                className="text-xs text-amber-500 hover:text-amber-400 flex items-center gap-1 font-semibold shrink-0 cursor-pointer pl-1 whitespace-nowrap"
-              >
-                <RotateCcw className="h-3 w-3" /> Reset
-              </button>
-            )}
           </div>
 
           {/* Manage Rooms button — strictly for General Manager */}
@@ -803,7 +786,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 const isOccupied = room.badgeStatus === 'OCCUPIED' || room.occupied;
                 const hasAssignedGuest = Boolean(
                   (isOccupied || room.stay?.status === 'in_house' || room.stay?.status === 'expected') &&
-                    room.guestName,
+                  room.guestName,
                 );
 
                 const badgeColors: Record<string, string> = {
@@ -973,46 +956,46 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   {(() => {
                     const statusOptions: Array<{ value: string; label: string }> = drawerRoom.occupied
                       ? [
-                          ...(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
-                            ? [{ value: 'Required Inspection', label: 'Required Inspection' }]
-                            : []),
-                          {
-                            value: 'Occupied',
-                            label:
-                              drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
-                                ? 'Inspection Passed (Booked / In-House)'
-                                : 'Occupied (Guest In-House)',
-                          },
-                          { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                          ...(dndEnabled ? [{ value: 'DND', label: 'DND (Do Not Disturb)' }] : []),
-                        ]
+                        ...(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
+                          ? [{ value: 'Required Inspection', label: 'Required Inspection' }]
+                          : []),
+                        {
+                          value: 'Occupied',
+                          label:
+                            drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
+                              ? 'Inspection Passed (Booked / In-House)'
+                              : 'Occupied (Guest In-House)',
+                        },
+                        { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
+                        ...(dndEnabled ? [{ value: 'DND', label: 'DND (Do Not Disturb)' }] : []),
+                      ]
                       : drawerRoom.readiness === 'out_of_order'
                         ? [
-                            { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
-                            { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                            { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                            { value: 'Required Inspection', label: 'Required Inspection' },
-                          ]
+                          { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
+                          { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
+                          { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
+                          { value: 'Required Inspection', label: 'Required Inspection' },
+                        ]
                         : drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
                           ? [
-                              { value: 'Required Inspection', label: 'Required Inspection' },
-                              { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                              { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                              { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
-                            ]
+                            { value: 'Required Inspection', label: 'Required Inspection' },
+                            { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
+                            { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
+                            { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
+                          ]
                           : drawerRoom.readiness === 'dirty' || drawerRoom.readiness === 'cleaning'
                             ? [
-                                { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                                { value: 'Required Inspection', label: 'Required Inspection' },
-                                { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                                { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
-                              ]
+                              { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
+                              { value: 'Required Inspection', label: 'Required Inspection' },
+                              { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
+                              { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
+                            ]
                             : [
-                                { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                                { value: 'Required Inspection', label: 'Required Inspection' },
-                                { value: 'Maintenance', label: 'Maintenance · Need to Repair' },
-                                { value: 'Cleaning', label: 'Cleaning · Dirty Cleaning' },
-                              ];
+                              { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
+                              { value: 'Required Inspection', label: 'Required Inspection' },
+                              { value: 'Maintenance', label: 'Maintenance · Need to Repair' },
+                              { value: 'Cleaning', label: 'Cleaning · Dirty Cleaning' },
+                            ];
                     return statusOptions.map((opt) => (
                       <option key={opt.value} value={opt.value}>
                         {opt.label}
@@ -1125,133 +1108,133 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                         const displayPhone = drawerRoom.guestPhone || drawerRoom.stay?.guestPhone;
                         const displayEmail = drawerRoom.guestEmail || drawerRoom.stay?.guestEmail;
                         return (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                        {/* Phone Number with Copy Button */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                              <Phone className="h-3 w-3 text-cyan-400" />
-                              Contact Phone
-                            </span>
-                            {displayPhone && (
-                              <button
-                                type="button"
-                                onClick={() => handleCopyContact('phone', displayPhone)}
-                                title="Copy phone number"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
-                              >
-                                {copiedField === 'phone' ? (
-                                  <>
-                                    <Check className="h-2.5 w-2.5 text-emerald-400" />
-                                    <span className="text-emerald-400">Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-2.5 w-2.5" />
-                                    <span>Copy</span>
-                                  </>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                            {/* Phone Number with Copy Button */}
+                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                                  <Phone className="h-3 w-3 text-cyan-400" />
+                                  Contact Phone
+                                </span>
+                                {displayPhone && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyContact('phone', displayPhone)}
+                                    title="Copy phone number"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
+                                  >
+                                    {copiedField === 'phone' ? (
+                                      <>
+                                        <Check className="h-2.5 w-2.5 text-emerald-400" />
+                                        <span className="text-emerald-400">Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-2.5 w-2.5" />
+                                        <span>Copy</span>
+                                      </>
+                                    )}
+                                  </button>
                                 )}
-                              </button>
-                            )}
-                          </div>
-                          {displayPhone ? (
-                            <a
-                              href={`tel:${displayPhone}`}
-                              className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
-                              title={displayPhone}
-                            >
-                              {displayPhone}
-                            </a>
-                          ) : (
-                            <span className="text-[11px] italic text-mist-500 block">Not provided</span>
-                          )}
-                        </div>
+                              </div>
+                              {displayPhone ? (
+                                <a
+                                  href={`tel:${displayPhone}`}
+                                  className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
+                                  title={displayPhone}
+                                >
+                                  {displayPhone}
+                                </a>
+                              ) : (
+                                <span className="text-[11px] italic text-mist-500 block">Not provided</span>
+                              )}
+                            </div>
 
-                        {/* Email Address with Copy Button */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
-                          <div className="flex items-center justify-between gap-1">
-                            <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                              <Mail className="h-3 w-3 text-cyan-400" />
-                              Email Address
-                            </span>
-                            {displayEmail && (
-                              <button
-                                type="button"
-                                onClick={() => handleCopyContact('email', displayEmail)}
-                                title="Copy email address"
-                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
-                              >
-                                {copiedField === 'email' ? (
-                                  <>
-                                    <Check className="h-2.5 w-2.5 text-emerald-400" />
-                                    <span className="text-emerald-400">Copied</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-2.5 w-2.5" />
-                                    <span>Copy</span>
-                                  </>
+                            {/* Email Address with Copy Button */}
+                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                                  <Mail className="h-3 w-3 text-cyan-400" />
+                                  Email Address
+                                </span>
+                                {displayEmail && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyContact('email', displayEmail)}
+                                    title="Copy email address"
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 hover:bg-white/15 border border-white/10 text-[10px] font-semibold text-mist-200 hover:text-white transition cursor-pointer"
+                                  >
+                                    {copiedField === 'email' ? (
+                                      <>
+                                        <Check className="h-2.5 w-2.5 text-emerald-400" />
+                                        <span className="text-emerald-400">Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-2.5 w-2.5" />
+                                        <span>Copy</span>
+                                      </>
+                                    )}
+                                  </button>
                                 )}
-                              </button>
-                            )}
+                              </div>
+                              {displayEmail ? (
+                                <a
+                                  href={`mailto:${displayEmail}`}
+                                  className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
+                                  title={displayEmail}
+                                >
+                                  {displayEmail}
+                                </a>
+                              ) : (
+                                <span className="text-[11px] italic text-mist-500 block">Not provided</span>
+                              )}
+                            </div>
+
+                            {/* Booking Reference ID */}
+                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                              <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                                <Hash className="h-3 w-3 text-amber-400" />
+                                Booking Reference
+                              </span>
+                              <span className="font-mono font-bold text-amber-300 text-[11px] block truncate">
+                                {drawerRoom.bookingRef ?? drawerRoom.stay?.bookingRef ?? drawerRoom.stay?.id ?? `STAY-${drawerRoom.no}`}
+                              </span>
+                            </div>
+
+                            {/* Length of Stay & Party */}
+                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                              <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                                <Clock className="h-3 w-3 text-sky-400" />
+                                Duration &amp; Party
+                              </span>
+                              <span className="font-semibold text-white text-[11px] block">
+                                {drawerRoom.duration ?? (drawerRoom.stay?.nights ? `${drawerRoom.stay.nights} Nights · ${drawerRoom.stay.guests ?? 1} Guest` : 'Registered Stay')}
+                              </span>
+                            </div>
+
+                            {/* Check-In Date & Time */}
+                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                              <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                                <Calendar className="h-3 w-3 text-emerald-400" />
+                                Check-In
+                              </span>
+                              <span className="font-semibold text-emerald-300 text-[11px] block">
+                                {drawerRoom.checkInDate ?? drawerRoom.stay?.arrival ?? 'Registered'}
+                              </span>
+                            </div>
+
+                            {/* Check-Out Date & Time */}
+                            <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
+                              <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
+                                <Calendar className="h-3 w-3 text-rose-400" />
+                                Check-Out
+                              </span>
+                              <span className="font-semibold text-rose-300 text-[11px] block">
+                                {drawerRoom.checkOutDate ?? drawerRoom.stay?.departure ?? 'Scheduled'}
+                              </span>
+                            </div>
                           </div>
-                          {displayEmail ? (
-                            <a
-                              href={`mailto:${displayEmail}`}
-                              className="font-semibold text-white hover:text-cyan-300 transition text-[11px] truncate block select-all"
-                              title={displayEmail}
-                            >
-                              {displayEmail}
-                            </a>
-                          ) : (
-                            <span className="text-[11px] italic text-mist-500 block">Not provided</span>
-                          )}
-                        </div>
-
-                        {/* Booking Reference ID */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
-                          <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                            <Hash className="h-3 w-3 text-amber-400" />
-                            Booking Reference
-                          </span>
-                          <span className="font-mono font-bold text-amber-300 text-[11px] block truncate">
-                            {drawerRoom.bookingRef ?? drawerRoom.stay?.bookingRef ?? drawerRoom.stay?.id ?? `STAY-${drawerRoom.no}`}
-                          </span>
-                        </div>
-
-                        {/* Length of Stay & Party */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
-                          <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                            <Clock className="h-3 w-3 text-sky-400" />
-                            Duration &amp; Party
-                          </span>
-                          <span className="font-semibold text-white text-[11px] block">
-                            {drawerRoom.duration ?? (drawerRoom.stay?.nights ? `${drawerRoom.stay.nights} Nights · ${drawerRoom.stay.guests ?? 1} Guest` : 'Registered Stay')}
-                          </span>
-                        </div>
-
-                        {/* Check-In Date & Time */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
-                          <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                            <Calendar className="h-3 w-3 text-emerald-400" />
-                            Check-In
-                          </span>
-                          <span className="font-semibold text-emerald-300 text-[11px] block">
-                            {drawerRoom.checkInDate ?? drawerRoom.stay?.arrival ?? 'Registered'}
-                          </span>
-                        </div>
-
-                        {/* Check-Out Date & Time */}
-                        <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 space-y-0.5">
-                          <span className="text-[10px] font-semibold text-mist-400 flex items-center gap-1.5">
-                            <Calendar className="h-3 w-3 text-rose-400" />
-                            Check-Out
-                          </span>
-                          <span className="font-semibold text-rose-300 text-[11px] block">
-                            {drawerRoom.checkOutDate ?? drawerRoom.stay?.departure ?? 'Scheduled'}
-                          </span>
-                        </div>
-                      </div>
                         );
                       })()}
 

@@ -13,6 +13,8 @@ import {
   Outdent,
   Pilcrow,
   Underline,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDemo } from '@/lib/store';
@@ -125,6 +127,7 @@ export function RichTextPolicyEditor({
   const exec = (command: string, val?: string) => {
     editorRef.current?.focus();
     try {
+      document.execCommand('styleWithCSS', false, 'false');
       document.execCommand(command, false, val);
     } catch {
       // Ignore unsupported command errors in rare browsers
@@ -153,16 +156,23 @@ export function RichTextPolicyEditor({
           isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]',
         )}
       >
-        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'H1'); }} className={toolbarBtnCls} title="Heading 1">
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('undo')} className={toolbarBtnCls} title="Undo" aria-label="Undo">
+          <Undo2 className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => exec('redo')} className={toolbarBtnCls} title="Redo" aria-label="Redo">
+          <Redo2 className="h-3.5 w-3.5" />
+        </button>
+        <span className={cn('mx-1 h-4 w-px', isLight ? 'bg-slate-300' : 'bg-white/15')} />
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', '<h1>'); }} className={toolbarBtnCls} title="Heading 1">
           <Heading1 className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'H2'); }} className={toolbarBtnCls} title="Heading 2">
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', '<h2>'); }} className={toolbarBtnCls} title="Heading 2">
           <Heading2 className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'H3'); }} className={toolbarBtnCls} title="Sub-heading (H3)">
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', '<h3>'); }} className={toolbarBtnCls} title="Sub-heading (H3)">
           <Heading3 className="h-3.5 w-3.5" />
         </button>
-        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', 'P'); }} className={toolbarBtnCls} title="Normal paragraph">
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('formatBlock', '<p>'); }} className={toolbarBtnCls} title="Normal paragraph">
           <Pilcrow className="h-3.5 w-3.5" />
         </button>
 
@@ -219,15 +229,8 @@ export function RichTextPolicyEditor({
             }
           }}
           className={cn(
-            'policy-rich-content min-h-[200px] max-h-[420px] overflow-y-auto px-4 py-3 text-sm leading-relaxed outline-none',
-            isLight ? 'text-slate-800' : 'text-slate-100',
-            '[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-3 [&_h1]:mb-1.5',
-            '[&_h2]:text-lg [&_h2]:font-bold [&_h2]:mt-2.5 [&_h2]:mb-1',
-            '[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-2 [&_h3]:mb-1',
-            '[&_p]:my-1',
-            '[&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-1 [&_ul_ul]:list-[circle] [&_ul_ul]:pl-5',
-            '[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-1 [&_ol_ol]:list-[lower-alpha] [&_ol_ol]:pl-5',
-            '[&_li]:my-0.5',
+            'policy-rich-content min-h-[200px] max-h-[420px] overflow-y-auto px-4 py-3 outline-none',
+            isLight ? 'is-light bg-white' : 'is-dark bg-transparent',
           )}
         />
       </div>

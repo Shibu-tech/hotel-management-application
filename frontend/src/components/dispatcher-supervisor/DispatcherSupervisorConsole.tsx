@@ -25,6 +25,7 @@ import {
   MessageSquareWarning,
   HeartPulse,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
@@ -95,7 +96,13 @@ interface NavItem {
   badgeTone?: 'neutral' | 'danger' | 'warning' | 'success';
 }
 
-export function DispatcherSupervisorConsole() {
+export function DispatcherSupervisorConsole({
+  mobileSidebarOpen = false,
+  onCloseMobileSidebar,
+}: {
+  mobileSidebarOpen?: boolean;
+  onCloseMobileSidebar?: () => void;
+} = {}) {
   const {
     state,
     currentHotelSlug,
@@ -355,10 +362,10 @@ export function DispatcherSupervisorConsole() {
             req.status === 'ESCALATED' || req.status === 'CANCELLED'
               ? 'danger'
               : req.status === 'COMPLETED'
-              ? 'success'
-              : req.status === 'QUEUED'
-              ? 'warning'
-              : 'info',
+                ? 'success'
+                : req.status === 'QUEUED'
+                  ? 'warning'
+                  : 'info',
           room: req.roomNumber,
           guest: true,
           category: 'housekeeping',
@@ -397,8 +404,8 @@ export function DispatcherSupervisorConsole() {
         ord.status === 'Rejected' || ord.status === 'Cancelled'
           ? 'danger'
           : ord.status === 'Delivered'
-          ? 'success'
-          : 'info',
+            ? 'success'
+            : 'info',
       room: ord.roomNumber,
       guest: true,
       category: 'room_service',
@@ -519,8 +526,8 @@ export function DispatcherSupervisorConsole() {
           currentDept === 'Housekeeping'
             ? 'Floors 1–5 · Rooms'
             : currentDept === 'Maintenance & Engineering'
-            ? 'All Floors & Plant Rooms'
-            : 'Dining & Kitchen',
+              ? 'All Floors & Plant Rooms'
+              : 'Dining & Kitchen',
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
         financialLimit: 0,
@@ -575,11 +582,11 @@ export function DispatcherSupervisorConsole() {
       const roomMaintIssues =
         currentDept === 'Maintenance & Engineering'
           ? dbMaintenanceIssues.filter(
-              (issue) =>
-                String(issue.roomNumber || '').trim() === normalizedRoomNo &&
-                issue.status !== 'Completed' &&
-                issue.status !== 'Cancelled',
-            )
+            (issue) =>
+              String(issue.roomNumber || '').trim() === normalizedRoomNo &&
+              issue.status !== 'Completed' &&
+              issue.status !== 'Cancelled',
+          )
           : [];
 
       let effectiveReadiness = room.readiness ?? ('ready' as const);
@@ -659,11 +666,11 @@ export function DispatcherSupervisorConsole() {
         prev.map((r) =>
           String(r.no || '').trim() === normalizedRoom
             ? {
-                ...r,
-                maintenanceReadiness: 'ready',
-                readiness: 'ready',
-                badgeStatus: r.occupied ? 'OCCUPIED' : r.badgeStatus === 'BOOKED' ? 'BOOKED' : 'READY',
-              }
+              ...r,
+              maintenanceReadiness: 'ready',
+              readiness: 'ready',
+              badgeStatus: r.occupied ? 'OCCUPIED' : r.badgeStatus === 'BOOKED' ? 'BOOKED' : 'READY',
+            }
             : r,
         ),
       );
@@ -772,15 +779,15 @@ export function DispatcherSupervisorConsole() {
     },
     ...(deptPrimaryServiceOn
       ? [
-          {
-            id: 'queue' as DispatcherSupervisorTab,
-            label: 'Task',
-            shortLabel: 'Task',
-            icon: Layers,
-            badge: unassignedCount > 0 ? unassignedCount : undefined,
-            badgeTone: 'warning' as const,
-          },
-        ]
+        {
+          id: 'queue' as DispatcherSupervisorTab,
+          label: 'Task',
+          shortLabel: 'Task',
+          icon: Layers,
+          badge: unassignedCount > 0 ? unassignedCount : undefined,
+          badgeTone: 'warning' as const,
+        },
+      ]
       : []),
     {
       id: 'workload',
@@ -800,37 +807,37 @@ export function DispatcherSupervisorConsole() {
     },
     ...(currentDept !== 'Wellness' && currentDept !== 'Food & Beverages'
       ? [
-          {
-            id: 'rooms' as DispatcherSupervisorTab,
-            label: 'Room Turnover & Readiness',
-            shortLabel: 'Rooms',
-            icon: BedDouble,
-          },
-        ]
+        {
+          id: 'rooms' as DispatcherSupervisorTab,
+          label: 'Room Turnover & Readiness',
+          shortLabel: 'Rooms',
+          icon: BedDouble,
+        },
+      ]
       : []),
     ...(currentDept === 'Wellness' && spaServiceOn
       ? [
-          {
-            id: 'medical_therapy' as DispatcherSupervisorTab,
-            label: 'Medical & Therapy',
-            shortLabel: 'Medical & Therapy',
-            icon: HeartPulse,
-            badge: medicalTherapyCount > 0 ? `${medicalTherapyCount} Action` : undefined,
-            badgeTone: 'danger' as const,
-          },
-        ]
+        {
+          id: 'medical_therapy' as DispatcherSupervisorTab,
+          label: 'Medical & Therapy',
+          shortLabel: 'Medical & Therapy',
+          icon: HeartPulse,
+          badge: medicalTherapyCount > 0 ? `${medicalTherapyCount} Action` : undefined,
+          badgeTone: 'danger' as const,
+        },
+      ]
       : []),
     ...(currentDept === 'Food & Beverages' && diningServiceOn
       ? [
-          {
-            id: 'menu_orders' as DispatcherSupervisorTab,
-            label: 'Menu & Orders',
-            shortLabel: 'Menu & Orders',
-            icon: UtensilsCrossed,
-            badge: fnbActiveOrdersCount > 0 ? fnbActiveOrdersCount : undefined,
-            badgeTone: 'warning' as const,
-          },
-        ]
+        {
+          id: 'menu_orders' as DispatcherSupervisorTab,
+          label: 'Menu & Orders',
+          shortLabel: 'Menu & Orders',
+          icon: UtensilsCrossed,
+          badge: fnbActiveOrdersCount > 0 ? fnbActiveOrdersCount : undefined,
+          badgeTone: 'warning' as const,
+        },
+      ]
       : []),
     {
       id: 'sla',
@@ -870,11 +877,21 @@ export function DispatcherSupervisorConsole() {
     <div className="w-full pb-16">
       {/* Main Layout: Sticky Sidebar + Dynamic View */}
       <div className="flex flex-col lg:flex-row items-start gap-6">
-        {/* Sidebar */}
+        {/* Mobile Sidebar Backdrop (< lg) */}
+        {mobileSidebarOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
+            onClick={() => onCloseMobileSidebar?.()}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Sidebar (Slide-over drawer on mobile, sticky rail on desktop) */}
         <aside
-          className={`shrink-0 transition-all duration-300 ease-in-out lg:sticky lg:top-20 z-20 self-start ${
-            sidebarCollapsed ? 'w-full lg:w-20' : 'w-full lg:w-72'
-          }`}
+          className={`shrink-0 transition-all duration-300 ease-in-out z-50 lg:z-20 lg:sticky lg:top-20 self-start ${mobileSidebarOpen
+            ? 'fixed inset-y-0 left-0 w-72 p-3 bg-ink-950/95 border-r border-white/10 shadow-2xl overflow-y-auto lg:static lg:p-0 lg:bg-transparent lg:border-0 lg:shadow-none'
+            : 'hidden lg:block'
+            } ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
         >
           <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-3 backdrop-blur-xl shadow-2xl space-y-2 max-h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
             <div className="flex items-center justify-between px-3 py-2 border-b border-white/[0.06]">
@@ -882,6 +899,16 @@ export function DispatcherSupervisorConsole() {
                 <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400">
                   Navigation
                 </span>
+              )}
+              {mobileSidebarOpen && (
+                <button
+                  type="button"
+                  onClick={() => onCloseMobileSidebar?.()}
+                  className="lg:hidden flex items-center justify-center p-1 rounded-xl text-mist-400 hover:text-white hover:bg-white/[0.06] transition"
+                  aria-label="Close navigation sidebar"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               )}
               <button
                 type="button"
@@ -917,7 +944,10 @@ export function DispatcherSupervisorConsole() {
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => setActiveTab(item.id)}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      onCloseMobileSidebar?.();
+                    }}
                     className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-semibold transition ${isActive
                       ? 'bg-amber-400 text-ink-950 shadow-lg shadow-amber-400/20 font-bold'
                       : 'text-mist-300 hover:text-white hover:bg-white/[0.04]'

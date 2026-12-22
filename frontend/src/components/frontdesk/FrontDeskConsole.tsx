@@ -2,6 +2,7 @@
 
 import './frontdesk.css';
 import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import {
   Activity,
@@ -70,6 +71,9 @@ import {
   subscribeHotelFrontDeskStream,
 } from '@/lib/frontDeskRequestsApi';
 import { useDemo } from '@/lib/store';
+import { useAuth } from '@/lib/authContext';
+import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
+import { PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { cn } from '@/lib/utils';
 
 export type TabId =
@@ -104,10 +108,19 @@ const TABS: Array<{ id: TabId; label: string; icon: LucideIcon; group: 'operatio
 export function FrontDeskConsole({
   isZoomed: controlledZoomed,
   onToggleZoom,
+  mobileSidebarOpen,
+  onCloseMobileSidebar,
 }: {
   isZoomed?: boolean;
   onToggleZoom?: () => void;
+  mobileSidebarOpen?: boolean;
+  onCloseMobileSidebar?: () => void;
 } = {}) {
+  const router = useRouter();
+  const { user, logout } = useAuth();
+  const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
+  const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
+
   const {
     state,
     currentHotelSlug,
@@ -162,10 +175,31 @@ export function FrontDeskConsole({
   const [notificationsDrawerOpen, setNotificationsDrawerOpen] = useState(false);
   const [focusedVip, setFocusedVip] = useState<FocusedVipTarget | null>(null);
   const [pill, setPill] = useState({ left: 0, width: 0 });
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [localSidebarOpen, setLocalSidebarOpen] = useState(false);
+  const sidebarOpen = mobileSidebarOpen ?? localSidebarOpen;
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const setSidebarOpen = (open: boolean) => {
+    setLocalSidebarOpen(open);
+    if (!open) onCloseMobileSidebar?.();
+  };
   const [mobileActivityOpen, setMobileActivityOpen] = useState(false);
   const [mobileActivityCollapsed, setMobileActivityCollapsed] = useState(true);
   const [dbRequestsCount, setDbRequestsCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!sidebarProfileModalOpen || !user) return;
+    let active = true;
+    fetchMyPolicies()
+      .then((rows) => {
+        if (active) setSidebarPolicies(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setSidebarPolicies([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sidebarProfileModalOpen, user]);
   const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState<number>(0);
   const refs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const prev = useRef(0);
@@ -512,33 +546,33 @@ export function FrontDeskConsole({
     tab: TabId;
     options?: { reqSourceTab?: RequestSourceTab; staysFilter?: StaysFilterType; reminderTab?: ReminderTab };
   }> = [
-    {
-      label: 'Check-Ins Pending',
-      value: arrivals.length,
-      note:
-        departing.length > 0
-          ? `${departing.length} departing · ${inHouse.length} in-house`
-          : `${inHouse.length} in-house stays`,
-      icon: LogIn,
-      tab: 'stays',
-      options: { staysFilter: arrivals.length > 0 ? 'arrivals' : 'all' },
-    },
-    {
-      label: 'VIP Guests',
-      value: vipCount,
-      note: `${vipInHouseCount} in-house · Priority care`,
-      icon: Crown,
-      tab: 'vip',
-    },
-    {
-      label: 'Rooms Needing Action',
-      value: roomsNeedingAction,
-      note: dndEnabled ? `${readyRooms.length} ready · ${dndRoomsCount} DND` : `${readyRooms.length} ready`,
-      icon: BedDouble,
-      tab: 'rooms',
-    },
-    ...(requestsEnabled
-      ? [
+      {
+        label: 'Check-Ins Pending',
+        value: arrivals.length,
+        note:
+          departing.length > 0
+            ? `${departing.length} departing · ${inHouse.length} in-house`
+            : `${inHouse.length} in-house stays`,
+        icon: LogIn,
+        tab: 'stays',
+        options: { staysFilter: arrivals.length > 0 ? 'arrivals' : 'all' },
+      },
+      {
+        label: 'VIP Guests',
+        value: vipCount,
+        note: `${vipInHouseCount} in-house · Priority care`,
+        icon: Crown,
+        tab: 'vip',
+      },
+      {
+        label: 'Rooms Needing Action',
+        value: roomsNeedingAction,
+        note: dndEnabled ? `${readyRooms.length} ready · ${dndRoomsCount} DND` : `${readyRooms.length} ready`,
+        icon: BedDouble,
+        tab: 'rooms',
+      },
+      ...(requestsEnabled
+        ? [
           {
             label: 'Guest Requests',
             value: dbRequestsCount,
@@ -548,9 +582,9 @@ export function FrontDeskConsole({
             options: { reqSourceTab: 'guest_requests' as RequestSourceTab },
           },
         ]
-      : []),
-    ...(lostFoundEnabled
-      ? [
+        : []),
+      ...(lostFoundEnabled
+        ? [
           {
             label: 'Lost & Found',
             value: lostFoundBadgeCount,
@@ -559,9 +593,9 @@ export function FrontDeskConsole({
             tab: 'lostfound' as TabId,
           },
         ]
-      : []),
-    ...(remindersEnabled
-      ? [
+        : []),
+      ...(remindersEnabled
+        ? [
           {
             label: 'Active Reminders',
             value: pendingReminders.length,
@@ -571,8 +605,8 @@ export function FrontDeskConsole({
             options: { reminderTab: 'upcoming' as ReminderTab },
           },
         ]
-      : []),
-  ];
+        : []),
+    ];
 
   const visibleTabs = TABS.filter((t) => {
     if (t.id === 'requests' && !requestsEnabled) return false;
@@ -696,117 +730,26 @@ export function FrontDeskConsole({
     refs.current[target.id]?.focus();
   }
 
-  const activeTabObj = tab === 'dashboard' ? DASHBOARD_TAB : (visibleTabs.find((t) => t.id === tab) ?? visibleTabs[0] ?? TABS[0]);
-  const ActiveIcon = activeTabObj.icon;
-  const activeCount = counts[tab];
-
   return (
-    <div className="fd-console flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full">
-      {/* 1. Mobile Front Desk App Header with Hamburger Menu (< lg) */}
-      <header className="lg:hidden shrink-0 mb-2.5 flex items-center justify-between gap-2.5 px-3 py-2 rounded-2xl border border-white/10 bg-ink-900/90 shadow-md backdrop-blur-md">
-        <div className="flex items-center gap-2.5 min-w-0">
-          {/* Hamburger Menu Toggle Button */}
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            className="h-9 w-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-cyan-300 hover:text-white hover:bg-white/10 active:scale-95 transition shrink-0"
-            aria-label="Open Front Desk navigation drawer"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="accent-soft grid h-7 w-7 place-items-center rounded-lg shrink-0">
-              <ActiveIcon className="h-3.5 w-3.5 text-cyan-300" />
-            </span>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <h1 className="text-xs font-bold text-white truncate">
-                  {tab === 'dashboard'
-                    ? 'Dashboard'
-                    : tab === 'stays' && staysFilter === 'arrivals'
-                      ? 'Arrivals (Check-In)'
-                      : tab === 'stays' && staysFilter === 'departures'
-                        ? 'Departures (Check-Out)'
-                        : tab === 'requests' && reqSourceTab === 'complaints'
-                          ? 'Guest Complaints'
-                          : activeTabObj.label}
-                </h1>
-                {activeCount && activeCount.n > 0 && tab !== 'dashboard' && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-400 text-ink-950">
-                    {activeCount.n}
-                  </span>
-                )}
-                {activeCount?.alert && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
-                )}
-              </div>
-              <p className="text-[10px] text-mist-400 font-medium truncate">Station FD-02 · Sunita P.</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Quick Header Actions */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {tab !== 'dashboard' && (
-            <button
-              type="button"
-              onClick={() => handleNavigate('dashboard')}
-              className="px-2.5 py-1.5 rounded-xl bg-white/5 border border-white/10 text-[11px] font-bold text-cyan-200 hover:text-white hover:bg-white/10 flex items-center gap-1 active:scale-95 transition shadow-xs"
-              title="Return to Dashboard Overview"
-            >
-              <ArrowLeft className="h-3.5 w-3.5 text-cyan-300" />
-              <span>Dashboard</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setNotificationsDrawerOpen(true)}
-            className={cn(
-              'h-8 w-8 rounded-lg border flex items-center justify-center transition relative shrink-0',
-              notificationsDrawerOpen
-                ? 'bg-amber-400/20 border-amber-400/50 text-white'
-                : 'bg-white/5 border border-white/10 text-mist-300 hover:text-white'
-            )}
-            title="Open Department Operations Notifications"
-            aria-label="Open notifications"
-          >
-            <BellRing className="h-4 w-4 text-amber-300" />
-            {counts.notifications && counts.notifications.n > 0 && (
-              <span className="absolute -top-1 -right-1 h-3.5 min-w-[14px] px-1 rounded-full bg-amber-400 text-ink-950 text-[9px] font-bold flex items-center justify-center">
-                {counts.notifications.n}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setProfileDrawerOpen(true)}
-            className={cn(
-              'h-8 w-8 rounded-lg border flex items-center justify-center transition shrink-0',
-              profileDrawerOpen
-                ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
-                : 'bg-white/5 border border-white/10 text-mist-300 hover:text-white'
-            )}
-            title="Open Staff Profile & Policies"
-            aria-label="Open staff profile"
-          >
-            <span className="text-[10px] font-extrabold text-amber-300">SP</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileActivityOpen(true)}
-            className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-emerald-400 hover:text-white transition relative shrink-0"
-            title="Property Live Feed"
-            aria-label="Open property live activity"
-          >
-            <Activity className="h-4 w-4" />
-            <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-          </button>
-        </div>
-      </header>
+    <div
+      className="fd-console flex-1 min-h-0 flex flex-col overflow-visible lg:overflow-hidden w-full"
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        swipeStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+      }}
+      onTouchEnd={(event) => {
+        const start = swipeStart.current;
+        swipeStart.current = null;
+        const touch = event.changedTouches[0];
+        if (!start || !touch || window.innerWidth >= 1024) return;
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        if (sidebarOpen && dx < 0) setSidebarOpen(false);
+        else if (!sidebarOpen && start.x < 40 && dx > 0) setSidebarOpen(true);
+      }}
+      onTouchCancel={() => { swipeStart.current = null; }}
+    >
 
       {/* Desktop Workspace: Left Main Column + Right Recent Activity Sidebar */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 overflow-visible lg:overflow-hidden">
@@ -926,7 +869,7 @@ export function FrontDeskConsole({
                   <div className="lg:hidden">
                     <FrontDeskMobileDashboard
                       stays={stays}
-                      rooms={rooms}
+                      rooms={computedRooms}
                       queue={queue}
                       disputeCount={0}
                       complaints={complaints}
@@ -1103,14 +1046,6 @@ export function FrontDeskConsole({
                 </button>
               </div>
 
-              {/* Staff Status Chip */}
-              <div className="mt-3.5 p-2 rounded-xl bg-white/[0.03] border border-white/5 flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-white font-semibold">Sunita Patel</span>
-                </div>
-                <span className="text-mist-400 font-mono">Station FD-02</span>
-              </div>
             </div>
 
             {/* Drawer Scrollable Navigation Items */}
@@ -1144,108 +1079,25 @@ export function FrontDeskConsole({
                   Core Operations
                 </p>
                 <div className="space-y-0.5">
-                  {/* Stays */}
+                  {/* Stay (direct single menu item — nested sub-items removed) */}
                   <button
                     type="button"
                     onClick={() => handleNavigate('stays', { staysFilter: 'all' })}
                     className={cn(
                       'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'stays' && staysFilter === 'all'
+                      tab === 'stays'
                         ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
                         : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <UserCheck className={cn('h-4 w-4 shrink-0', tab === 'stays' && staysFilter === 'all' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Stays</span>
+                      <UserCheck className={cn('h-4 w-4 shrink-0', tab === 'stays' ? 'text-cyan-300' : 'text-mist-400')} />
+                      <span className="truncate">Stay</span>
                     </div>
-                    {tab === 'stays' && staysFilter === 'all' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
+                    {tab === 'stays' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
                   </button>
 
-                  {/* Sub-item: Check-In / Arrivals */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('stays', { staysFilter: 'arrivals' })}
-                    className={cn(
-                      'w-full flex items-center justify-between pl-8 pr-3 py-1.5 rounded-lg text-left transition text-[11px]',
-                      tab === 'stays' && staysFilter === 'arrivals'
-                        ? 'bg-cyan-500/20 text-cyan-200 font-semibold'
-                        : 'text-mist-400 hover:text-white hover:bg-white/[0.03]'
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <LogIn className="h-3 w-3 text-cyan-400" />
-                      <span>Check-In / Arrivals</span>
-                    </div>
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                      {arrivals.length}
-                    </span>
-                  </button>
-
-                  {/* Sub-item: Check-Out / Departures */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('stays', { staysFilter: 'departures' })}
-                    className={cn(
-                      'w-full flex items-center justify-between pl-8 pr-3 py-1.5 rounded-lg text-left transition text-[11px]',
-                      tab === 'stays' && staysFilter === 'departures'
-                        ? 'bg-cyan-500/20 text-cyan-200 font-semibold'
-                        : 'text-mist-400 hover:text-white hover:bg-white/[0.03]'
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <LogOut className="h-3 w-3 text-amber-400" />
-                      <span>Check-Out / Departures</span>
-                    </div>
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                      {departing.length}
-                    </span>
-                  </button>
-
-                  {/* Sub-item: In-House Guests */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('stays', { staysFilter: 'inhouse' })}
-                    className={cn(
-                      'w-full flex items-center justify-between pl-8 pr-3 py-1.5 rounded-lg text-left transition text-[11px]',
-                      tab === 'stays' && staysFilter === 'inhouse'
-                        ? 'bg-cyan-500/20 text-cyan-200 font-semibold'
-                        : 'text-mist-400 hover:text-white hover:bg-white/[0.03]'
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <KeyRound className="h-3 w-3 text-emerald-400" />
-                      <span>In-House Guests</span>
-                    </div>
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                      {inHouse.length}
-                    </span>
-                  </button>
-
-                  {/* VIP Guests */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('vip')}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition mt-1',
-                      tab === 'vip'
-                        ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
-                        : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Crown className={cn('h-4 w-4 shrink-0', tab === 'vip' ? 'text-amber-300' : 'text-amber-400/70')} />
-                      <span className="truncate">VIP Guests</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                        {vipCount}
-                      </span>
-                      {tab === 'vip' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
-                    </div>
-                  </button>
-
-                  {/* Rooms Board */}
+                  {/* Rooms */}
                   <button
                     type="button"
                     onClick={() => handleNavigate('rooms')}
@@ -1258,206 +1110,253 @@ export function FrontDeskConsole({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <BedDouble className={cn('h-4 w-4 shrink-0', tab === 'rooms' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Rooms Management</span>
+                      <span className="truncate">Rooms</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                        {counts.rooms.n} dirty
+                        {counts.rooms.n}
                       </span>
                       {tab === 'rooms' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
                     </div>
                   </button>
 
-                  {/* Requests & Cases */}
-                  {requestsEnabled && (
-                    <>
+                  {/* VIP */}
                   <button
                     type="button"
-                    onClick={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}
+                    onClick={() => handleNavigate('vip')}
                     className={cn(
                       'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'requests' && reqSourceTab === 'guest_requests'
+                      tab === 'vip'
                         ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
                         : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
                     )}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Inbox className={cn('h-4 w-4 shrink-0', tab === 'requests' && reqSourceTab === 'guest_requests' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Requests &amp; Cases</span>
+                      <Crown className={cn('h-4 w-4 shrink-0', tab === 'vip' ? 'text-amber-300' : 'text-amber-400/70')} />
+                      <span className="truncate">Vip</span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-400 text-ink-950">
-                        {actionable.length}
-                      </span>
-                      {tab === 'requests' && reqSourceTab === 'guest_requests' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
-                    </div>
-                  </button>
-
-                  {/* Sub-item: Complaints */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('requests', { reqSourceTab: 'complaints' })}
-                    className={cn(
-                      'w-full flex items-center justify-between pl-8 pr-3 py-1.5 rounded-lg text-left transition text-[11px]',
-                      tab === 'requests' && reqSourceTab === 'complaints'
-                        ? 'bg-rose-500/20 text-rose-200 font-semibold'
-                        : 'text-mist-400 hover:text-white hover:bg-white/[0.03]'
-                    )}
-                  >
-                    <div className="flex items-center gap-2">
-                      <CircleAlert className="h-3 w-3 text-rose-400" />
-                      <span>Guest Complaints</span>
-                    </div>
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                      {complaints.length || 2}
-                    </span>
-                  </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {/* GROUP 2: Front Desk Services */}
-              {(lostFoundEnabled || remindersEnabled) && (
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1 px-2.5">
-                  Guest Services &amp; Recovery
-                </p>
-                <div className="space-y-0.5">
-                  {/* Lost & Found */}
-                  {lostFoundEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('lostfound')}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'lostfound'
-                        ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
-                        : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <PackageSearch className={cn('h-4 w-4 shrink-0', tab === 'lostfound' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Lost &amp; Found</span>
-                    </div>
-                    {counts.lostfound.n > 0 && (
                       <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
-                        {counts.lostfound.n}
+                        {vipCount}
                       </span>
-                    )}
-                  </button>
-                  )}
-
-                  {/* Reminders */}
-                  {remindersEnabled && (
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('reminders')}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'reminders'
-                        ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
-                        : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Bell className={cn('h-4 w-4 shrink-0', tab === 'reminders' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Guest Reminders</span>
+                      {tab === 'vip' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
                     </div>
-                    {pendingReminders.length > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
-                        {pendingReminders.length}
-                      </span>
-                    )}
                   </button>
-                  )}
                 </div>
               </div>
+
+              {/* GROUP 2: Guest Service & Recovery */}
+              {(requestsEnabled || lostFoundEnabled || remindersEnabled) && (
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1 px-2.5">
+                    Guest Services &amp; Recovery
+                  </p>
+                  <div className="space-y-0.5">
+                    {/* Request */}
+                    {requestsEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate('requests', { reqSourceTab: 'guest_requests' })}
+                        className={cn(
+                          'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
+                          tab === 'requests'
+                            ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
+                            : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Inbox className={cn('h-4 w-4 shrink-0', tab === 'requests' ? 'text-cyan-300' : 'text-mist-400')} />
+                          <span className="truncate">Request</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {dbRequestsCount > 0 && (
+                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-cyan-400 text-ink-950">
+                              {dbRequestsCount}
+                            </span>
+                          )}
+                          {tab === 'requests' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
+                        </div>
+                      </button>
+                    )}
+
+                    {/* Lost & Found */}
+                    {lostFoundEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate('lostfound')}
+                        className={cn(
+                          'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
+                          tab === 'lostfound'
+                            ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
+                            : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <PackageSearch className={cn('h-4 w-4 shrink-0', tab === 'lostfound' ? 'text-cyan-300' : 'text-mist-400')} />
+                          <span className="truncate">Lost &amp; Found</span>
+                        </div>
+                        {counts.lostfound.n > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">
+                            {counts.lostfound.n}
+                          </span>
+                        )}
+                      </button>
+                    )}
+
+                    {/* Guest Reminder */}
+                    {remindersEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate('reminders')}
+                        className={cn(
+                          'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
+                          tab === 'reminders'
+                            ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
+                            : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
+                        )}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Bell className={cn('h-4 w-4 shrink-0', tab === 'reminders' ? 'text-cyan-300' : 'text-mist-400')} />
+                          <span className="truncate">Guest Reminder</span>
+                        </div>
+                        {pendingReminders.length > 0 && (
+                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-white/10 text-mist-300">
+                            {pendingReminders.length}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
               )}
-
-              {/* GROUP 3: Administration & Knowledge */}
-              <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1 px-2.5">
-                  Administration &amp; Protocols
-                </p>
-                <div className="space-y-0.5">
-                  {/* Notifications */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('notifications')}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'notifications'
-                        ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
-                        : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <BellRing className={cn('h-4 w-4 shrink-0', tab === 'notifications' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Notification Alerts</span>
-                    </div>
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                      3
-                    </span>
-                  </button>
-
-                  {/* Profile */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('profile')}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'profile'
-                        ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
-                        : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <User className={cn('h-4 w-4 shrink-0', tab === 'profile' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Staff Station Profile</span>
-                    </div>
-                    {tab === 'profile' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
-                  </button>
-
-                  {/* Policies */}
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('policies')}
-                    className={cn(
-                      'w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition',
-                      tab === 'policies'
-                        ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
-                        : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white'
-                    )}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <BookOpen className={cn('h-4 w-4 shrink-0', tab === 'policies' ? 'text-cyan-300' : 'text-mist-400')} />
-                      <span className="truncate">Operating Policies SOP</span>
-                    </div>
-                    {tab === 'policies' && <Check className="h-3.5 w-3.5 text-cyan-300" />}
-                  </button>
-                </div>
-              </div>
             </div>
 
-            {/* Drawer Footer */}
-            <div className="p-3 border-t border-white/10 bg-white/[0.02] shrink-0 text-xs">
-              <div className="flex items-center justify-between text-mist-400 text-[11px] mb-2">
-                <span>Grand Azure PMS v2.4</span>
-                <span className="text-emerald-400 font-semibold flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  <span>Connected</span>
-                </span>
-              </div>
+            {/* Drawer Footer: Profile directly above Sign Out */}
+            <div className="p-3 border-t border-white/10 bg-white/[0.02] shrink-0 space-y-2 text-xs">
               <button
                 type="button"
-                onClick={() => handleNavigate('dashboard')}
-                className="w-full py-2 px-3 rounded-xl bg-white/5 border border-white/10 text-cyan-200 hover:text-white text-xs font-bold text-center transition"
+                onClick={() => {
+                  setSidebarOpen(false);
+                  setSidebarProfileModalOpen(true);
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-mist-200 hover:text-white hover:bg-white/10 font-semibold transition cursor-pointer"
               >
-                Return to Dashboard
+                <User className="h-4 w-4 text-amber-300 shrink-0" />
+                <span>Profile</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  setSidebarOpen(false);
+                  await logout();
+                  router.replace('/login');
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 hover:text-rose-200 font-bold transition cursor-pointer"
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span>Sign Out</span>
               </button>
             </div>
           </aside>
+        </div>
+      )}
+
+      {/* Centered Profile & Policies Modal (opened from mobile sidebar Profile button; no duplicate Sign Out) */}
+      {sidebarProfileModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Staff Profile & Policies"
+          onClick={() => setSidebarProfileModalOpen(false)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-md max-h-[85vh] overflow-y-auto rounded-3xl border p-5 shadow-2xl space-y-4 text-xs',
+              state.theme === 'light'
+                ? 'border-slate-200 bg-white text-slate-900'
+                : 'border-white/15 bg-ink-950 text-white',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className={cn('relative flex justify-center gap-3 pb-3 border-b', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              <div className="flex flex-col items-center gap-2 min-w-0 text-center">
+                <div className="h-11 w-11 rounded-2xl bg-gradient-to-br from-pink-400 to-rose-500 grid place-items-center font-bold text-white text-sm shrink-0 shadow-md">
+                  {(user?.fullName || 'FD')
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || '')
+                    .join('') || 'FD'}
+                </div>
+                <div className="min-w-0">
+                  <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user?.fullName || 'Front Desk'}</h2>
+                  <p className={cn('text-[11px] font-medium', state.theme === 'light' ? 'text-slate-500' : 'text-mist-400')}>Front Desk</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarProfileModalOpen(false)}
+                className={cn(
+                  'absolute right-0 top-0 p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  state.theme === 'light'
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-mist-400 hover:text-white hover:bg-white/10',
+                )}
+                aria-label="Close profile modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Real Authenticated Account Details */}
+            <div className="space-y-2">
+              {user?.employeeCode && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-mist-400'}>Employee ID</span>
+                  <span className={cn('font-mono font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user.employeeCode}</span>
+                </div>
+              )}
+              {user?.departmentName && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-mist-400'}>Department</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user.departmentName}</span>
+                </div>
+              )}
+              {user?.email && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.03] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-mist-400'}>Work Email</span>
+                  <span className={cn('font-medium truncate', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>{user.email}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Applicable Policies Underneath (no Sign Out button inside modal) */}
+            {sidebarPolicies.length > 0 && (
+              <div className={cn('pt-3 border-t space-y-2.5', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+                <div className="flex items-center gap-2">
+                  <BookOpen className={cn('h-4 w-4 shrink-0', state.theme === 'light' ? 'text-amber-600' : 'text-amber-300')} />
+                  <h3 className={cn('text-xs font-bold', state.theme === 'light' ? 'text-slate-900' : 'text-white')}>Service Policies &amp; Authority</h3>
+                </div>
+                <div className="space-y-2.5">
+                  {sidebarPolicies.map((policy) => (
+                    <div
+                      key={policy.id}
+                      className={cn(
+                        'rounded-2xl border p-3 space-y-1.5',
+                        state.theme === 'light' ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]',
+                      )}
+                    >
+                      <p className={cn('text-xs font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-200')}>{policy.title}</p>
+                      <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -1581,183 +1480,183 @@ export function FrontDeskConsole({
       {ringingReminders.length > 0 &&
         (typeof document !== 'undefined'
           ? createPortal(
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Front Desk Reminder Alarm Popup"
+              className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in"
+            >
               <div
-                role="dialog"
-                aria-modal="true"
-                aria-label="Front Desk Reminder Alarm Popup"
-                className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in"
+                className="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl border-2 p-4 sm:p-5 shadow-[0_24px_80px_rgba(245,158,11,0.38)]"
+                style={{
+                  backgroundColor: '#0f172a',
+                  borderColor: '#fbbf24',
+                  color: '#ffffff',
+                }}
               >
-                <div
-                  className="w-full max-w-md max-h-[80vh] flex flex-col rounded-2xl border-2 p-4 sm:p-5 shadow-[0_24px_80px_rgba(245,158,11,0.38)]"
-                  style={{
-                    backgroundColor: '#0f172a',
-                    borderColor: '#fbbf24',
-                    color: '#ffffff',
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2.5 shrink-0">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div
-                        className="h-9 w-9 rounded-xl flex items-center justify-center shadow-md shrink-0"
-                        style={{ backgroundColor: '#fbbf24', color: '#0f172a' }}
-                      >
-                        <BellRing className="h-5 w-5 animate-bounce" />
-                      </div>
-                      <h3
-                        className="text-base font-extrabold tracking-tight truncate"
-                        style={{ color: '#ffffff' }}
-                      >
-                        {ringingReminders.length > 1
-                          ? `${ringingReminders.length} Rooms Reminder Alert`
-                          : `Room ${ringingReminders[0].room} Reminder Alert`}
-                      </h3>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleToggleMute}
-                      className="p-1.5 rounded-xl border transition shrink-0 cursor-pointer"
-                      style={{
-                        backgroundColor: '#1e293b',
-                        borderColor: 'rgba(255, 255, 255, 0.25)',
-                        color: alarmMuted ? '#fda4af' : '#fcd34d',
-                      }}
-                      title={alarmMuted ? 'Unmute alarm sound' : 'Mute alarm sound'}
-                      aria-label={alarmMuted ? 'Unmute alarm sound' : 'Mute alarm sound'}
+                <div className="flex items-center justify-between gap-2.5 shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div
+                      className="h-9 w-9 rounded-xl flex items-center justify-center shadow-md shrink-0"
+                      style={{ backgroundColor: '#fbbf24', color: '#0f172a' }}
                     >
-                      {alarmMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                    </button>
+                      <BellRing className="h-5 w-5 animate-bounce" />
+                    </div>
+                    <h3
+                      className="text-base font-extrabold tracking-tight truncate"
+                      style={{ color: '#ffffff' }}
+                    >
+                      {ringingReminders.length > 1
+                        ? `${ringingReminders.length} Rooms Reminder Alert`
+                        : `Room ${ringingReminders[0].room} Reminder Alert`}
+                    </h3>
                   </div>
 
-                  <div className="mt-3 flex-1 min-h-0 max-h-[42vh] overflow-y-auto space-y-2 pr-0.5">
-                    {ringingReminders.map((rem) => {
-                      const timeLabel = formatTimeFromMs(rem.alertAtMs) || rem.dueTime || rem.dueDateTime || 'Now';
-                      const rawTitle = (rem.title || '').trim();
-                      const rawText = (rem.text || '').trim();
-                      const rawNote = (rem.specialInstructions || '').trim();
-                      const isAutoScheduledText =
-                        rawTitle && rawText.toLowerCase().startsWith(`${rawTitle.toLowerCase()} scheduled for`);
-                      const reasonDetails = [
-                        !isAutoScheduledText && rawText && rawText.toLowerCase() !== rawTitle.toLowerCase()
-                          ? rawText
-                          : '',
-                        rawNote && rawNote.toLowerCase() !== rawText.toLowerCase() ? rawNote : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' — ');
-                      const primaryReason = rawTitle || reasonDetails || 'Wake-Up / Guest Reminder';
-                      const isCompactMulti = ringingReminders.length > 1;
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    className="p-1.5 rounded-xl border transition shrink-0 cursor-pointer"
+                    style={{
+                      backgroundColor: '#1e293b',
+                      borderColor: 'rgba(255, 255, 255, 0.25)',
+                      color: alarmMuted ? '#fda4af' : '#fcd34d',
+                    }}
+                    title={alarmMuted ? 'Unmute alarm sound' : 'Mute alarm sound'}
+                    aria-label={alarmMuted ? 'Unmute alarm sound' : 'Mute alarm sound'}
+                  >
+                    {alarmMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
+                </div>
 
-                      return (
-                        <div
-                          key={rem.id}
-                          className={`rounded-xl border ${isCompactMulti ? 'p-3 space-y-1.5' : 'p-3.5 space-y-1.5'}`}
-                          style={{
-                            backgroundColor: '#111c33',
-                            borderColor: 'rgba(255, 255, 255, 0.22)',
-                          }}
+                <div className="mt-3 flex-1 min-h-0 max-h-[42vh] overflow-y-auto space-y-2 pr-0.5">
+                  {ringingReminders.map((rem) => {
+                    const timeLabel = formatTimeFromMs(rem.alertAtMs) || rem.dueTime || rem.dueDateTime || 'Now';
+                    const rawTitle = (rem.title || '').trim();
+                    const rawText = (rem.text || '').trim();
+                    const rawNote = (rem.specialInstructions || '').trim();
+                    const isAutoScheduledText =
+                      rawTitle && rawText.toLowerCase().startsWith(`${rawTitle.toLowerCase()} scheduled for`);
+                    const reasonDetails = [
+                      !isAutoScheduledText && rawText && rawText.toLowerCase() !== rawTitle.toLowerCase()
+                        ? rawText
+                        : '',
+                      rawNote && rawNote.toLowerCase() !== rawText.toLowerCase() ? rawNote : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' — ');
+                    const primaryReason = rawTitle || reasonDetails || 'Wake-Up / Guest Reminder';
+                    const isCompactMulti = ringingReminders.length > 1;
+
+                    return (
+                      <div
+                        key={rem.id}
+                        className={`rounded-xl border ${isCompactMulti ? 'p-3 space-y-1.5' : 'p-3.5 space-y-1.5'}`}
+                        style={{
+                          backgroundColor: '#111c33',
+                          borderColor: 'rgba(255, 255, 255, 0.22)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-extrabold" style={{ color: '#fbbf24' }}>
+                            Room {rem.room}
+                          </span>
+                          <span
+                            className="text-xs font-bold border px-2.5 py-0.5 rounded-full shrink-0"
+                            style={{
+                              color: '#ffffff',
+                              backgroundColor: 'rgba(245, 158, 11, 0.25)',
+                              borderColor: 'rgba(251, 191, 36, 0.65)',
+                            }}
+                          >
+                            {timeLabel}
+                          </span>
+                        </div>
+
+                        <p
+                          className="text-sm font-bold leading-snug"
+                          style={{ color: '#ffffff' }}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-extrabold" style={{ color: '#fbbf24' }}>
-                              Room {rem.room}
-                            </span>
-                            <span
-                              className="text-xs font-bold border px-2.5 py-0.5 rounded-full shrink-0"
+                          {primaryReason}
+                        </p>
+                        {rawTitle && reasonDetails && (
+                          <p
+                            className="text-xs font-medium leading-relaxed"
+                            style={{ color: '#e2e8f0' }}
+                          >
+                            {reasonDetails}
+                          </p>
+                        )}
+
+                        {isCompactMulti && (
+                          <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => handleSnoozeAlarm(rem.id, 5, rem.alarm?.snoozeCount)}
+                              className="px-2 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer"
                               style={{
                                 color: '#ffffff',
-                                backgroundColor: 'rgba(245, 158, 11, 0.25)',
-                                borderColor: 'rgba(251, 191, 36, 0.65)',
+                                backgroundColor: '#1e293b',
+                                borderColor: 'rgba(255, 255, 255, 0.25)',
                               }}
                             >
-                              {timeLabel}
-                            </span>
-                          </div>
-
-                          <p
-                            className="text-sm font-bold leading-snug"
-                            style={{ color: '#ffffff' }}
-                          >
-                            {primaryReason}
-                          </p>
-                          {rawTitle && reasonDetails && (
-                            <p
-                              className="text-xs font-medium leading-relaxed"
-                              style={{ color: '#e2e8f0' }}
+                              Snooze +5m
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCompleteAlarm(rem.id)}
+                              className="px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                              style={{
+                                color: '#0f172a',
+                                backgroundColor: '#fbbf24',
+                              }}
                             >
-                              {reasonDetails}
-                            </p>
-                          )}
-
-                          {isCompactMulti && (
-                            <div className="flex items-center justify-end gap-1.5 pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => handleSnoozeAlarm(rem.id, 5, rem.alarm?.snoozeCount)}
-                                className="px-2 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer"
-                                style={{
-                                  color: '#ffffff',
-                                  backgroundColor: '#1e293b',
-                                  borderColor: 'rgba(255, 255, 255, 0.25)',
-                                }}
-                              >
-                                Snooze +5m
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleCompleteAlarm(rem.id)}
-                                className="px-2 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer"
-                                style={{
-                                  color: '#0f172a',
-                                  backgroundColor: '#fbbf24',
-                                }}
-                              >
-                                Mark Completed
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div
-                      className="inline-flex rounded-xl border p-0.5"
-                      style={{
-                        backgroundColor: '#090f1d',
-                        borderColor: 'rgba(255, 255, 255, 0.25)',
-                      }}
-                    >
-                      {[5, 10, 15].map((mins) => (
-                        <button
-                          key={mins}
-                          type="button"
-                          onClick={() => handleSnoozeAllAlarms(mins)}
-                          className="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer hover:bg-white/10"
-                          style={{ color: '#f8fafc' }}
-                        >
-                          {mins === 5 ? 'Snooze +5m' : `+${mins}m`}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleCompleteAllAlarms}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-md transition cursor-pointer hover:opacity-95 ml-auto"
-                      style={{
-                        backgroundColor: '#fbbf24',
-                        color: '#0f172a',
-                      }}
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" style={{ color: '#0f172a' }} />
-                      <span>{ringingReminders.length > 1 ? 'Mark All Completed' : 'Mark Completed'}</span>
-                    </button>
-                  </div>
+                              Mark Completed
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              </div>,
-              document.body,
-            )
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div
+                    className="inline-flex rounded-xl border p-0.5"
+                    style={{
+                      backgroundColor: '#090f1d',
+                      borderColor: 'rgba(255, 255, 255, 0.25)',
+                    }}
+                  >
+                    {[5, 10, 15].map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => handleSnoozeAllAlarms(mins)}
+                        className="px-2.5 py-1.5 text-xs font-semibold rounded-lg transition cursor-pointer hover:bg-white/10"
+                        style={{ color: '#f8fafc' }}
+                      >
+                        {mins === 5 ? 'Snooze +5m' : `+${mins}m`}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCompleteAllAlarms}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold shadow-md transition cursor-pointer hover:opacity-95 ml-auto"
+                    style={{
+                      backgroundColor: '#fbbf24',
+                      color: '#0f172a',
+                    }}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" style={{ color: '#0f172a' }} />
+                    <span>{ringingReminders.length > 1 ? 'Mark All Completed' : 'Mark Completed'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
           : null)}
     </div>
   );
