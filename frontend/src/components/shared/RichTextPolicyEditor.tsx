@@ -17,6 +17,7 @@ import {
   Redo2,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useDemo } from '@/lib/store';
 
 const ALLOWED_TAGS = new Set([
   'H1',
@@ -93,8 +94,10 @@ export function RichTextPolicyEditor({
   value,
   onChange,
   placeholder = 'Write headings, bullet points, nested sub-points, or plain notes...',
-  isLight = false,
+  isLight: isLightProp,
 }: RichTextPolicyEditorProps) {
+  const { state } = useDemo();
+  const isLight = isLightProp !== undefined ? isLightProp : state.theme === 'light';
   const editorRef = useRef<HTMLDivElement>(null);
   const lastHtmlRef = useRef<string>(value);
 
@@ -135,15 +138,15 @@ export function RichTextPolicyEditor({
   const toolbarBtnCls = cn(
     'inline-flex items-center justify-center h-7 w-7 rounded-lg border text-xs transition cursor-pointer shrink-0',
     isLight
-      ? 'border-slate-200 bg-white text-slate-700 hover:bg-amber-50 hover:border-amber-300 hover:text-slate-900'
-      : 'border-white/10 bg-white/[0.04] text-mist-200 hover:bg-amber-400/15 hover:border-amber-400/40 hover:text-white',
+      ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-amber-50 hover:border-amber-300 hover:text-slate-900'
+      : 'border-white/10 bg-white/[0.04] text-mist-200 hover:bg-amber-400/15 hover:border-amber-400/40 hover:text-[#ffffff]',
   );
 
   return (
     <div
       className={cn(
         'rounded-2xl border overflow-hidden transition',
-        isLight ? 'border-slate-300 bg-white' : 'border-white/15 bg-black/30',
+        isLight ? 'border-slate-300 bg-[#ffffff]' : 'border-white/15 bg-black/30',
       )}
     >
       {/* Minimal Notion-style Formatting Toolbar */}

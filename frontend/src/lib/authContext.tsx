@@ -10,6 +10,7 @@ import {
   isDevQuickAccessEnabled,
   loginWithBackend,
   logoutFromBackend,
+  updateMyDutyStatusOnBackend,
 } from '@/lib/authApi';
 
 /**
@@ -37,6 +38,7 @@ interface AuthContextValue {
   changePassword: (currentPassword: string, newPassword: string) => Promise<AuthSessionUser>;
   refreshSession: () => Promise<AuthSessionUser | null>;
   revalidateSession: () => Promise<AuthSessionUser | null>;
+  updateMyDutyStatus: (dutyStatus: 'ON_DUTY' | 'ON_BREAK' | 'OFF_DUTY') => Promise<AuthSessionUser | null>;
   devQuickAccessEnabled: boolean;
   devQuickAccessEntries: DevQuickAccessEntry[];
   registerDevQuickAccessEntry: (entry: Omit<DevQuickAccessEntry, 'id' | 'createdAtLabel'>) => void;
@@ -269,6 +271,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [devEnabled, registerDevQuickAccessEntry],
   );
 
+  const updateMyDutyStatus = useCallback(
+    async (dutyStatus: 'ON_DUTY' | 'ON_BREAK' | 'OFF_DUTY'): Promise<AuthSessionUser | null> => {
+      if (!user) return null;
+      const updated = await updateMyDutyStatusOnBackend(dutyStatus);
+      setUser(updated);
+      return updated;
+    },
+    [user],
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -278,6 +290,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       changePassword,
       refreshSession,
       revalidateSession,
+      updateMyDutyStatus,
       devQuickAccessEnabled: devEnabled,
       devQuickAccessEntries: devEnabled ? devEntries : [],
       registerDevQuickAccessEntry,
@@ -292,6 +305,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       changePassword,
       refreshSession,
       revalidateSession,
+      updateMyDutyStatus,
       devEnabled,
       devEntries,
       registerDevQuickAccessEntry,

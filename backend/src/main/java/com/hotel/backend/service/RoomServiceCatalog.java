@@ -144,7 +144,7 @@ public class RoomServiceCatalog {
         if (stay == null) return List.of();
         return db.sql("""
                 SELECT id, title, charge_minor, created_at FROM room_service_requests
-                WHERE hotel_id=:hotel AND billing_stay_id=:stay AND charge_minor>0 AND status<>'CANCELLED'
+                WHERE hotel_id=:hotel AND billing_stay_id=:stay AND charge_minor>0 AND folio_posted=TRUE AND status<>'CANCELLED'
                 ORDER BY created_at DESC
                 """).param("hotel", hotel).param("stay", stay)
                 .query((row, index) -> new FolioLine(row.getObject("id", UUID.class), row.getString("title"),

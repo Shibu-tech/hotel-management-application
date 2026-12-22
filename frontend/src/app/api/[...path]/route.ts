@@ -31,6 +31,7 @@ async function proxyRequest(
     'cookie',
     'x-xsrf-token',
     'x-requested-with',
+    'x-forwarded-for',
   ];
   for (const name of passthroughHeaders) {
     const value = req.headers.get(name);

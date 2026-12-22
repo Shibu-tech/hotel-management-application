@@ -15,6 +15,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/hotels/{slug}/employees")
@@ -65,6 +66,15 @@ public class HotelEmployeeController {
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         Long actorId = principal != null ? principal.getUserId() : null;
         return ResponseEntity.ok(employeeService.toggleEmployeeStatus(slug, employeeId, actorId));
+    }
+
+    @PatchMapping("/{employeeId}/duty-status")
+    public ResponseEntity<EmployeeDto> updateEmployeeDutyStatus(
+            @PathVariable String slug,
+            @PathVariable Long employeeId,
+            @RequestBody Map<String, String> body) {
+        String dutyStatus = body != null ? body.get("dutyStatus") : null;
+        return ResponseEntity.ok(employeeService.updateDutyStatus(slug, employeeId, dutyStatus));
     }
 
     @PostMapping("/{employeeId}/reset-password")

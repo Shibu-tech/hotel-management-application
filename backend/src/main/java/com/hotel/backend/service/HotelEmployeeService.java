@@ -99,6 +99,8 @@ public class HotelEmployeeService {
                 .hotel(hotel)
                 .department(department)
                 .active(true)
+                .gender(normalizeGender(request.getGender()))
+                .dutyStatus("ON_DUTY")
                 .mustChangePassword(true)
                 .build();
 
@@ -128,6 +130,9 @@ public class HotelEmployeeService {
         target.setFullName(request.getFullName().trim());
         target.setRole(request.getRole());
         target.setDepartment(department);
+        if (request.getGender() != null) {
+            target.setGender(normalizeGender(request.getGender()));
+        }
 
         if (roleOrDeptChanged) {
             target.incrementTokenVersion();
@@ -152,6 +157,38 @@ public class HotelEmployeeService {
         target.setActive(!target.isActive());
         target.incrementTokenVersion(); // Immediately invalidate existing session if disabled
         return EmployeeDto.fromEntity(userRepository.save(target));
+    }
+
+    @Transactional
+    public EmployeeDto updateDutyStatus(String slug, Long employeeId, String rawDutyStatus) {
+        Hotel hotel = resolveHotel(slug);
+        User target = userRepository.findByIdAndHotelIdWithDepartment(employeeId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found in this hotel."));
+        target.setDutyStatus(normalizeDutyStatus(rawDutyStatus));
+        return EmployeeDto.fromEntity(userRepository.save(target));
+    }
+
+    public static String normalizeGender(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String norm = raw.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("MALE".equals(norm) || "M".equals(norm)) return "MALE";
+        if ("FEMALE".equals(norm) || "F".equals(norm)) return "FEMALE";
+        if ("OTHER".equals(norm)) return "OTHER";
+        if ("UNSPECIFIED".equals(norm) || "NONE".equals(norm)) return null;
+        throw new IllegalArgumentException("Unsupported gender value. Use MALE, FEMALE, or OTHER.");
+    }
+
+    public static String normalizeDutyStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "ON_DUTY";
+        }
+        String norm = raw.trim().toUpperCase(java.util.Locale.ROOT).replace('-', '_').replace(' ', '_');
+        if ("ON_DUTY".equals(norm) || "ACTIVE".equals(norm)) return "ON_DUTY";
+        if ("ON_BREAK".equals(norm) || "BREAK".equals(norm)) return "ON_BREAK";
+        if ("OFF_DUTY".equals(norm) || "OFF".equals(norm)) return "OFF_DUTY";
+        throw new IllegalArgumentException("Unsupported duty status. Use ON_DUTY, ON_BREAK, or OFF_DUTY.");
     }
 
     @Transactional

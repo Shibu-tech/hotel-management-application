@@ -40,8 +40,9 @@ function suggestCode(name: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }
 
-export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalProps) {
+export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: ManageRoomsModalProps) {
   const { state, currentHotelSlug, addFloor, removeFloor, addRoom, removeRoom } = useDemo();
+  const isLight = isLightProp !== undefined ? isLightProp : state.theme === 'light';
 
   const [activeTab, setActiveTab] = useState<'rooms' | 'floors' | 'types'>('rooms');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -118,7 +119,18 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
   if (!isOpen) return null;
 
   const fieldCls = `w-full px-3 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-    isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
+    isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900 placeholder:text-slate-400' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
+  }`;
+  const selectCls = `px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+    isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
+  }`;
+  const labelCls = `block text-[11px] font-semibold uppercase mb-1 ${isLight ? 'text-slate-600' : 'text-slate-400'}`;
+  const mutedTextCls = isLight ? 'text-slate-500' : 'text-slate-400';
+  const errorBannerCls = `mb-3 p-2.5 rounded-lg border text-xs flex items-center gap-2 ${
+    isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+  }`;
+  const cancelBtnCls = `px-2 py-1 rounded-lg text-xs cursor-pointer ${
+    isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-[#ffffff]'
   }`;
 
   // Handle Add Floor
@@ -310,7 +322,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       onClick={() => setActiveTab(id)}
       className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
         activeTab === id
-          ? 'bg-amber-500 text-white shadow-xs'
+          ? 'bg-amber-500 text-[#ffffff] shadow-xs'
           : isLight
           ? 'text-slate-600 hover:bg-slate-100'
           : 'text-slate-400 hover:bg-white/5'
@@ -325,7 +337,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
       <div
         className={`w-full max-w-3xl rounded-2xl border shadow-2xl transition-all relative flex flex-col max-h-[90vh] overflow-hidden ${
           isLight
-            ? 'bg-white border-slate-200 text-slate-900'
+            ? 'bg-[#ffffff] border-slate-200 text-slate-900'
             : 'bg-[#0b1426] border-white/10 text-slate-100'
         }`}
       >
@@ -337,28 +349,30 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
             </div>
             <div>
               <h2 className="text-base font-bold tracking-tight">Room &amp; Floor Inventory Manager</h2>
-              <p className="text-xs text-slate-400">Add, configure, or remove hotel floors, room types and guest rooms.</p>
+              <p className={`text-xs ${mutedTextCls}`}>Add, configure, or remove hotel floors, room types and guest rooms.</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-colors cursor-pointer"
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              isLight ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-100' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+            }`}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tab Selector */}
-        <div className="px-5 pt-3 pb-2 border-b border-white/5 flex items-center justify-between shrink-0">
+        <div className={`px-5 pt-3 pb-2 border-b flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200 bg-[#ffffff]' : 'border-white/5'}`}>
           <div className="flex items-center gap-2">
             {tabBtn('rooms', `Rooms (${allRooms.length})`)}
             {tabBtn('floors', `Floors (${floors.length})`)}
             {tabBtn('types', `Room Types (${roomTypes.length})`)}
           </div>
 
-          <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">
+          <span className={`text-[11px] font-mono hidden sm:inline ${mutedTextCls}`}>
             Active Tenant &middot; Synchronized State
           </span>
         </div>
@@ -384,7 +398,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                 </div>
 
                 {floorError && (
-                  <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
+                  <div className={errorBannerCls}>
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{floorError}</span>
                   </div>
@@ -392,7 +406,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
                 <form onSubmit={handleAddFloor} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-3">
-                    <label className={`mb-1 block text-[11px] font-semibold uppercase ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                    <label className={labelCls}>
                       Floor Number *
                     </label>
                     <input
@@ -408,7 +422,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   <div className="sm:col-span-4">
-                    <label className={`mb-1 block text-[11px] font-semibold uppercase ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                    <label className={labelCls}>
                       Floor Display Name
                     </label>
                     <input
@@ -421,7 +435,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className={`mb-1 block text-[11px] font-semibold uppercase ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                    <label className={labelCls}>
                       Wing / Section
                     </label>
                     <input
@@ -447,7 +461,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
               {/* Active Floors Directory */}
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+                <h3 className={`text-xs font-bold uppercase tracking-wider mb-3 ${mutedTextCls}`}>
                   Current Hotel Floors ({floors.length})
                 </h3>
 
@@ -461,7 +475,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                       <div
                         key={fNum}
                         className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 transition-all ${
-                          isLight ? 'bg-white border-slate-200' : 'bg-white/[0.02] border-white/10'
+                          isLight ? 'bg-[#ffffff] border-slate-200' : 'bg-white/[0.02] border-white/10'
                         }`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
@@ -483,14 +497,14 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                             <button
                               type="button"
                               onClick={() => handleDeleteFloor(fNum)}
-                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-[#ffffff] hover:bg-rose-700 cursor-pointer"
                             >
                               Confirm
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteFloor(null)}
-                              className="px-2 py-1 rounded-lg text-xs text-slate-400 hover:text-white cursor-pointer"
+                              className={cancelBtnCls}
                             >
                               Cancel
                             </button>
@@ -531,7 +545,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                 </div>
 
                 {typeError && (
-                  <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
+                  <div className={errorBannerCls}>
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{typeError}</span>
                   </div>
@@ -539,7 +553,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
                 <form onSubmit={handleAddType} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   <div className="sm:col-span-4">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={labelCls}>
                       Type Name *
                     </label>
                     <input
@@ -553,7 +567,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   <div className="sm:col-span-2">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={labelCls}>
                       Code
                     </label>
                     <input
@@ -567,7 +581,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={labelCls}>
                       Price / Night (₹) *
                     </label>
                     <input
@@ -593,22 +607,22 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                     </button>
                   </div>
                 </form>
-                <p className="mt-2 text-[11px] text-slate-400">
+                <p className={`mt-2 text-[11px] ${mutedTextCls}`}>
                   Each room type has one fixed price. When a guest is added to a room, that room&apos;s folio starts with its type price.
                 </p>
               </div>
 
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
+                <h3 className={`text-xs font-bold uppercase tracking-wider mb-3 ${mutedTextCls}`}>
                   Current Room Types ({roomTypes.length})
                 </h3>
 
                 {!currentHotelSlug ? (
-                  <p className="text-xs text-slate-400 py-6 text-center">Open a hotel workspace to manage its room types.</p>
+                  <p className={`text-xs py-6 text-center ${mutedTextCls}`}>Open a hotel workspace to manage its room types.</p>
                 ) : typesLoading && roomTypes.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-6 text-center">Loading room types...</p>
+                  <p className={`text-xs py-6 text-center ${mutedTextCls}`}>Loading room types...</p>
                 ) : roomTypes.length === 0 ? (
-                  <p className="text-xs text-slate-400 py-6 text-center">No room types yet. Add your first one above.</p>
+                  <p className={`text-xs py-6 text-center ${mutedTextCls}`}>No room types yet. Add your first one above.</p>
                 ) : (
                   <div className="space-y-2.5">
                     {roomTypes.map((t) => {
@@ -621,29 +635,37 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                         <div
                           key={t.tag}
                           className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                            isLight ? 'bg-white border-slate-200' : 'bg-white/[0.02] border-white/10'
+                            isLight ? 'bg-[#ffffff] border-slate-200' : 'bg-white/[0.02] border-white/10'
                           }`}
                         >
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               <span className="font-semibold text-xs sm:text-sm truncate">{t.name}</span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/5 text-slate-400 border border-white/5">
+                              <span
+                                className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                                  isLight ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-white/5 text-slate-400 border-white/5'
+                                }`}
+                              >
                                 {t.tag}
                               </span>
                               {priceNotSet && (
-                                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/20">
+                                <span
+                                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                    isLight ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-amber-500/15 text-amber-400 border-amber-500/20'
+                                  }`}
+                                >
                                   Price not set
                                 </span>
                               )}
                             </div>
-                            <span className="text-[11px] text-slate-400">
+                            <span className={`text-[11px] ${mutedTextCls}`}>
                               <strong className="text-amber-500">{t.roomCount}</strong> room{t.roomCount === 1 ? '' : 's'} use this type
                             </span>
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="text-xs text-slate-400">₹</span>
+                              <span className={`text-xs ${mutedTextCls}`}>₹</span>
                               <input
                                 type="number"
                                 min={1}
@@ -653,10 +675,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                 placeholder="Set price"
                                 onChange={(e) => setPriceEdits((prev) => ({ ...prev, [t.tag]: e.target.value }))}
                                 className={`w-28 px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                                  isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
+                                  isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900 placeholder:text-slate-400' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
                                 }`}
                               />
-                              <span className="text-[11px] text-slate-400">/ night</span>
+                              <span className={`text-[11px] ${mutedTextCls}`}>/ night</span>
                               {dirty && (
                                 <button
                                   type="button"
@@ -675,14 +697,14 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                   type="button"
                                   disabled={typeBusy}
                                   onClick={() => handleDeleteType(t)}
-                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer disabled:opacity-60"
+                                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 text-[#ffffff] hover:bg-rose-700 cursor-pointer disabled:opacity-60"
                                 >
                                   Confirm
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setConfirmDeleteType(null)}
-                                  className="px-2 py-1 rounded-lg text-xs text-slate-400 hover:text-white cursor-pointer"
+                                  className={cancelBtnCls}
                                 >
                                   Cancel
                                 </button>
@@ -726,14 +748,18 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                 </div>
 
                 {roomError && (
-                  <div className="mb-3 p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
+                  <div className={errorBannerCls}>
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>{roomError}</span>
                   </div>
                 )}
 
                 {roomTypes.length === 0 && !typesLoading && (
-                  <div className="mb-3 p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-center gap-2">
+                  <div
+                    className={`mb-3 p-2.5 rounded-lg border text-xs flex items-center gap-2 ${
+                      isLight ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-amber-500/10 border-amber-500/20 text-amber-300'
+                    }`}
+                  >
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     <span>
                       No room types yet.{' '}
@@ -748,15 +774,13 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                 <form onSubmit={handleAddRoom} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
                   {/* Floor Selector */}
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={labelCls}>
                       Floor *
                     </label>
                     <select
                       value={newRoomFloor || (floors[0]?.toString() ?? '1')}
                       onChange={(e) => setNewRoomFloor(e.target.value)}
-                      className={`w-full px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
+                      className={`w-full ${selectCls}`}
                     >
                       {floors.map((fl) => (
                         <option key={fl} value={fl}>
@@ -768,7 +792,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
                   {/* Room Number */}
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={labelCls}>
                       Room # *
                     </label>
                     <input
@@ -783,16 +807,14 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
 
                   {/* Room Type */}
                   <div className="sm:col-span-5">
-                    <label className="block text-[11px] font-semibold uppercase text-slate-400 mb-1">
+                    <label className={labelCls}>
                       Room Type *
                     </label>
                     <select
                       value={selectedType?.tag ?? ''}
                       onChange={(e) => setNewRoomTypeTag(e.target.value)}
                       disabled={roomTypes.length === 0}
-                      className={`w-full px-2.5 py-2 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 disabled:opacity-60 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
-                      }`}
+                      className={`w-full ${selectCls} disabled:opacity-60`}
                     >
                       {roomTypes.length === 0 && <option value="">No room types</option>}
                       {roomTypes.map((opt) => (
@@ -817,7 +839,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                 </form>
 
                 {selectedType && (
-                  <p className={`mt-2 text-[11px] ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                  <p className={`mt-2 text-[11px] ${mutedTextCls}`}>
                     {selectedType.name} price: <strong className="text-amber-500">{selectedType.price > 0 ? `${inr(selectedType.price)} / night` : 'not set yet'}</strong> (fixed for every room of this type)
                   </p>
                 )}
@@ -827,14 +849,14 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
               <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <div className="relative w-full sm:w-56">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <Search className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${mutedTextCls}`} />
                     <input
                       type="text"
                       placeholder="Search room no. or type..."
                       value={searchFilter}
                       onChange={(e) => setSearchFilter(e.target.value)}
                       className={`w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                        isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
+                        isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900 placeholder:text-slate-400' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
                       }`}
                     />
                   </div>
@@ -843,7 +865,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                     value={floorFilter}
                     onChange={(e) => setFloorFilter(e.target.value)}
                     className={`px-3 py-1.5 text-xs rounded-xl border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
-                      isLight ? 'bg-white border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-white'
+                      isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
                     }`}
                   >
                     <option value="all">All Floors</option>
@@ -855,7 +877,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                   </select>
                 </div>
 
-                <div className="text-xs text-slate-400 self-end sm:self-center">
+                <div className={`text-xs self-end sm:self-center ${mutedTextCls}`}>
                   Showing <strong>{filteredRooms.length}</strong> of {allRooms.length} rooms
                 </div>
               </div>
@@ -863,7 +885,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
               {/* Rooms Table */}
               <div
                 className={`rounded-xl border overflow-hidden ${
-                  isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-[#080e1b]'
+                  isLight ? 'border-slate-200 bg-[#ffffff]' : 'border-white/10 bg-[#080e1b]'
                 }`}
               >
                 <div className="overflow-x-auto max-h-80">
@@ -882,10 +904,10 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                         <th className="py-2.5 px-4 text-right">Action</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-white/5">
+                    <tbody className={`divide-y ${isLight ? 'divide-slate-200' : 'divide-white/5'}`}>
                       {filteredRooms.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="py-8 text-center text-slate-400">
+                          <td colSpan={6} className={`py-8 text-center ${mutedTextCls}`}>
                             No rooms found.
                           </td>
                         </tr>
@@ -905,34 +927,48 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                 {room.no}
                               </td>
 
-                              <td className="py-2.5 px-4 text-slate-400">
+                              <td className={`py-2.5 px-4 ${mutedTextCls}`}>
                                 Floor {room.floor}
                               </td>
 
                               <td className="py-2.5 px-4 font-medium">
                                 <span>{room.typeFull}</span>
-                                <span className="ml-1.5 text-[10px] font-mono px-1 py-0.2 rounded bg-white/5 text-slate-400 border border-white/5">
+                                <span
+                                  className={`ml-1.5 text-[10px] font-mono px-1 py-0.2 rounded border ${
+                                    isLight ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-white/5 text-slate-400 border-white/5'
+                                  }`}
+                                >
                                   {room.typeTag}
                                 </span>
                               </td>
 
-                              <td className="py-2.5 px-4 text-slate-300 tabular-nums">
-                                {typePrice !== undefined && typePrice > 0 ? inr(typePrice) : <span className="text-slate-500">—</span>}
+                              <td className={`py-2.5 px-4 tabular-nums ${isLight ? 'text-slate-800' : 'text-slate-300'}`}>
+                                {typePrice !== undefined && typePrice > 0 ? inr(typePrice) : <span className={mutedTextCls}>—</span>}
                               </td>
 
                               <td className="py-2.5 px-4">
                                 <div className="flex flex-wrap items-center gap-1">
                                   <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium ${
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium border ${
                                       room.readiness === 'ready'
-                                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20'
+                                        ? isLight
+                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                          : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
                                         : room.readiness === 'cleaning'
-                                        ? 'bg-sky-500/15 text-sky-400 border border-sky-500/20'
+                                        ? isLight
+                                          ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                          : 'bg-sky-500/15 text-sky-400 border-sky-500/20'
                                         : room.readiness === 'inspection_pending'
-                                        ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20'
+                                        ? isLight
+                                          ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                          : 'bg-purple-500/15 text-purple-400 border-purple-500/20'
                                         : room.readiness === 'dirty'
-                                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/20'
-                                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
+                                        ? isLight
+                                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                          : 'bg-amber-500/15 text-amber-400 border-amber-500/20'
+                                        : isLight
+                                        ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                        : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
                                     }`}
                                   >
                                     {room.readiness === 'cleaning'
@@ -942,7 +978,13 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                       : room.readiness.replace(/_/g, ' ').toUpperCase()}
                                   </span>
                                   {(room as { dnd?: boolean }).dnd && (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-500/15 text-indigo-400 border border-indigo-500/20">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
+                                        isLight
+                                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                          : 'bg-indigo-500/15 text-indigo-400 border-indigo-500/20'
+                                      }`}
+                                    >
                                       DND
                                     </span>
                                   )}
@@ -955,14 +997,16 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteRoom(room.no)}
-                                      className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-600 text-white hover:bg-rose-700 cursor-pointer"
+                                      className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-600 text-[#ffffff] hover:bg-rose-700 cursor-pointer"
                                     >
                                       Confirm
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => setConfirmDeleteRoom(null)}
-                                      className="px-1.5 py-0.5 rounded text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                                      className={`px-1.5 py-0.5 rounded text-[11px] cursor-pointer ${
+                                        isLight ? 'text-slate-600 hover:text-slate-900' : 'text-slate-400 hover:text-[#ffffff]'
+                                      }`}
                                     >
                                       Cancel
                                     </button>
@@ -996,7 +1040,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
             isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.02]'
           }`}
         >
-          <div className="flex items-center gap-2 text-slate-400">
+          <div className={`flex items-center gap-2 ${mutedTextCls}`}>
             <span>
               Total: <strong>{floors.length}</strong> Floors &middot; <strong>{allRooms.length}</strong> Rooms &middot; <strong>{roomTypes.length}</strong> Room Types
             </span>
@@ -1014,7 +1058,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight }: ManageRoomsModalP
         {/* Toast */}
         {toastMessage && (
           <div className="absolute bottom-16 right-5 z-50 animate-in fade-in slide-in-from-bottom-2 duration-150 pointer-events-none">
-            <div className="bg-slate-900 text-white text-xs px-3.5 py-2 rounded-xl shadow-lg border border-white/10 flex items-center gap-2">
+            <div className="bg-slate-900 text-[#ffffff] text-xs px-3.5 py-2 rounded-xl shadow-lg border border-white/10 flex items-center gap-2">
               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
               <span>{toastMessage}</span>
             </div>

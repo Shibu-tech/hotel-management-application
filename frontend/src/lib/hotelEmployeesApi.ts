@@ -8,6 +8,9 @@ export interface DepartmentRecord {
   createdAt?: string;
 }
 
+export type EmployeeGender = 'MALE' | 'FEMALE' | 'OTHER' | '';
+export type EmployeeDutyStatus = 'ON_DUTY' | 'ON_BREAK' | 'OFF_DUTY';
+
 export interface EmployeeRecord {
   id: number;
   employeeCode: string | null;
@@ -19,6 +22,8 @@ export interface EmployeeRecord {
   departmentId: number | null;
   departmentName: string | null;
   active: boolean;
+  gender?: string | null;
+  dutyStatus?: EmployeeDutyStatus | string | null;
   mustChangePassword: boolean;
   createdAt?: string;
 }
@@ -34,6 +39,7 @@ export interface CreateEmployeePayload {
   role: 'FRONT_DESK' | 'SUPERVISOR' | 'FULFILLER';
   departmentId?: number | null;
   employeeCode?: string;
+  gender?: EmployeeGender;
   initialPassword?: string;
 }
 
@@ -41,6 +47,7 @@ export interface UpdateEmployeePayload {
   fullName: string;
   role: 'FRONT_DESK' | 'SUPERVISOR' | 'FULFILLER';
   departmentId?: number | null;
+  gender?: EmployeeGender;
 }
 
 export async function fetchHotelDepartments(slug: string): Promise<DepartmentRecord[]> {
@@ -96,6 +103,9 @@ export async function createHotelEmployee(
   if (payload.employeeCode && payload.employeeCode.trim()) {
     body.employeeCode = payload.employeeCode.trim();
   }
+  if (payload.gender && payload.gender.trim()) {
+    body.gender = payload.gender.trim().toUpperCase();
+  }
   if (payload.initialPassword && payload.initialPassword.trim()) {
     body.initialPassword = payload.initialPassword.trim();
   }
@@ -118,7 +128,20 @@ export async function updateHotelEmployee(
       fullName: payload.fullName.trim(),
       role: payload.role,
       departmentId: payload.departmentId ?? null,
+      gender: payload.gender && payload.gender.trim() ? payload.gender.trim().toUpperCase() : 'UNSPECIFIED',
     }),
+  });
+  return parseApiJson<EmployeeRecord>(res);
+}
+
+export async function updateHotelEmployeeDutyStatus(
+  slug: string,
+  employeeId: number,
+  dutyStatus: EmployeeDutyStatus,
+): Promise<EmployeeRecord> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/employees/${employeeId}/duty-status`, {
+    method: 'PATCH',
+    body: JSON.stringify({ dutyStatus }),
   });
   return parseApiJson<EmployeeRecord>(res);
 }

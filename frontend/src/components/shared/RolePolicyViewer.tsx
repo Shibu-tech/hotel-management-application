@@ -45,8 +45,8 @@ export function RolePoliciesViewerModal({
         className={cn(
           'relative w-full max-w-2xl max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
           isLight
-            ? 'border-slate-200 bg-white text-slate-900'
-            : 'border-white/15 bg-ink-900 text-white',
+            ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+            : 'border-white/15 bg-ink-900 text-[#ffffff]',
         )}
       >
         <div
@@ -82,7 +82,7 @@ export function RolePoliciesViewerModal({
               'grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer shrink-0',
               isLight
                 ? 'border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-                : 'border-white/10 text-mist-400 hover:bg-white/10 hover:text-white',
+                : 'border-white/10 text-mist-400 hover:bg-white/10 hover:text-[#ffffff]',
             )}
             aria-label="Close policies"
           >

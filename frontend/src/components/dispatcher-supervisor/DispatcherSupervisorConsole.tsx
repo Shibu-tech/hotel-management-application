@@ -1099,6 +1099,17 @@ export function DispatcherSupervisorConsole({
         onClose={() => setIsCreateTaskModalOpen(false)}
         lockedDepartment={currentDept}
         staffList={staffList}
+        onTaskCreated={() => {
+          if (!currentHotelSlug) return;
+          if (currentDept === 'Maintenance & Engineering') {
+            fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
+              setDbMaintenanceIssues(issues);
+            });
+            fetchHotelInventory(currentHotelSlug).then((inv) => {
+              if (inv?.allRooms) setDbRooms(inv.allRooms);
+            });
+          }
+        }}
       />
     </div>
   );

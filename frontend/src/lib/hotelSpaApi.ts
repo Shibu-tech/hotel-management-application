@@ -1,5 +1,6 @@
 import { apiFetch, getApiBaseUrl, parseApiJson } from './authApi';
 import { sharePendingDataRequest } from './sharedDataRequest';
+import type { RoomServiceRequest } from './roomServiceApi';
 
 export type SpaPricingMode = 'UNIFORM' | 'ROOM_TYPE_SPECIFIC';
 
@@ -312,4 +313,25 @@ export async function fetchPublicHotelSpaCatalog(
   } catch {
     return null;
   }
+}
+
+export interface GuestSpaBookingPayload {
+  requestId: string;
+  spaServiceId: string;
+  sessionType: 'single' | 'couple' | 'group';
+  peopleCount: number;
+  requestedFor: string;
+  therapistPreference?: 'none' | 'female' | 'male';
+  chargeToFolio: boolean;
+  note?: string;
+}
+
+export async function bookGuestSpaService(
+  payload: GuestSpaBookingPayload,
+): Promise<RoomServiceRequest> {
+  const res = await apiFetch('/guest-auth/spa-bookings', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<RoomServiceRequest>(res);
 }

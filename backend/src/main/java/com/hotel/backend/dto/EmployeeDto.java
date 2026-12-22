@@ -16,6 +16,8 @@ public class EmployeeDto {
     private Long departmentId;
     private String departmentName;
     private boolean active;
+    private String gender;
+    private String dutyStatus;
     private boolean mustChangePassword;
     private LocalDateTime createdAt;
 
@@ -34,6 +36,25 @@ public class EmployeeDto {
             boolean active,
             boolean mustChangePassword,
             LocalDateTime createdAt) {
+        this(id, employeeCode, fullName, email, role, hotelId, hotelSlug, departmentId, departmentName,
+                active, null, "ON_DUTY", mustChangePassword, createdAt);
+    }
+
+    public EmployeeDto(
+            Long id,
+            String employeeCode,
+            String fullName,
+            String email,
+            Role role,
+            Long hotelId,
+            String hotelSlug,
+            Long departmentId,
+            String departmentName,
+            boolean active,
+            String gender,
+            String dutyStatus,
+            boolean mustChangePassword,
+            LocalDateTime createdAt) {
         this.id = id;
         this.employeeCode = employeeCode;
         this.fullName = fullName;
@@ -44,6 +65,8 @@ public class EmployeeDto {
         this.departmentId = departmentId;
         this.departmentName = departmentName;
         this.active = active;
+        this.gender = gender;
+        this.dutyStatus = (dutyStatus != null && !dutyStatus.isBlank()) ? dutyStatus : "ON_DUTY";
         this.mustChangePassword = mustChangePassword;
         this.createdAt = createdAt;
     }
@@ -60,6 +83,8 @@ public class EmployeeDto {
                 u.getDepartment() != null ? u.getDepartment().getId() : null,
                 u.getDepartment() != null ? u.getDepartment().getName() : null,
                 u.isActive(),
+                u.getGender(),
+                u.getDutyStatus(),
                 u.isMustChangePassword(),
                 u.getCreatedAt()
         );
@@ -94,6 +119,12 @@ public class EmployeeDto {
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }
+
+    public String getGender() { return gender; }
+    public void setGender(String gender) { this.gender = gender; }
+
+    public String getDutyStatus() { return dutyStatus; }
+    public void setDutyStatus(String dutyStatus) { this.dutyStatus = dutyStatus; }
 
     public boolean isMustChangePassword() { return mustChangePassword; }
     public void setMustChangePassword(boolean mustChangePassword) { this.mustChangePassword = mustChangePassword; }

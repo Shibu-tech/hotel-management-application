@@ -549,7 +549,11 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                 </div>
 
                 {/* Language Selector */}
-                <LanguageSelector isLight={isLight} variant={isFd ? 'compact' : 'pill'} />
+                <LanguageSelector
+                  isLight={isLight}
+                  variant={isFd ? 'compact' : 'pill'}
+                  allowedCodes={gm ? ['en', 'hi', 'or'] : undefined}
+                />
 
                 {/* Theme Toggle Button */}
                 <button

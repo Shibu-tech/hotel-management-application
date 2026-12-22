@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
+  ArrowRight,
   Check,
   Clock,
   Crown,
@@ -407,26 +408,47 @@ export function RegisterVipMemberModal({
     <Modal
       title={confirmStep ? 'Confirm VIP Registration' : 'Register New VIP Member'}
       onClose={onClose}
+      backdropClassName="bg-black/65 backdrop-blur-xs"
       footer={
         confirmStep ? (
-          <div className="flex items-center justify-between w-full gap-2">
-            <Button variant="subtle" onClick={() => setConfirmStep(false)} disabled={submitting}>
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between w-full gap-2.5">
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => setConfirmStep(false)}
+              disabled={submitting}
+              className="h-10 w-full justify-center rounded-xl px-4 text-xs sm:w-auto sm:text-sm whitespace-nowrap"
+            >
               Back to Edit
             </Button>
-            <Button variant="accent" iconLeft={Check} onClick={handleConfirmRegister} disabled={submitting}>
+            <Button
+              variant="accent"
+              type="button"
+              iconLeft={Check}
+              onClick={handleConfirmRegister}
+              disabled={submitting}
+              className="h-10 w-full justify-center rounded-xl px-5 text-xs sm:w-auto sm:text-sm whitespace-nowrap"
+            >
               {submitting ? 'Registering...' : 'Confirm & Register VIP'}
             </Button>
           </div>
         ) : (
-          <div className="flex items-center justify-end w-full gap-2">
-            <Button variant="subtle" type="button" onClick={onClose}>
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between w-full gap-2.5">
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={onClose}
+              className="h-10 w-full justify-center rounded-xl px-4 text-xs sm:w-auto sm:text-sm whitespace-nowrap"
+            >
               Cancel
             </Button>
             <Button
               variant="accent"
               type="button"
+              iconRight={ArrowRight}
               onClick={handleContinue}
               disabled={eligible.length === 0 || priceMissing}
+              className="h-10 w-full justify-center rounded-xl px-5 text-xs sm:w-auto sm:text-sm whitespace-nowrap"
             >
               Continue to Confirmation
             </Button>

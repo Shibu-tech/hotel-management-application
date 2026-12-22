@@ -342,12 +342,14 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
   // Fetch active staff presets (GM, Front Desk, Supervisor, Fulfiller) for the currently selected hotel
   const [loadingStaffPresets, setLoadingStaffPresets] = useState(false);
+  const [staffPresetsError, setStaffPresetsError] = useState(false);
 
   const fetchPublicStaffPresets = useCallback(async () => {
     if (!devQuickAccessEnabled || !selectedHotelSlug) return;
     setLoadingStaffPresets(true);
-    const maxAttempts = 3;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    setStaffPresetsError(false);
+    const retryDelaysMs = [3000, 5000, 8000, 10000];
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
       try {
         const res = await fetch(
           `${getApiBaseUrl()}/hotels/${encodeURIComponent(selectedHotelSlug)}/public-staff`,
@@ -364,13 +366,19 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             return;
           }
         }
+        if (res.status === 429) {
+          setStaffPresetsError(true);
+          setLoadingStaffPresets(false);
+          return;
+        }
       } catch {
         // Retry if backend is waking up from cold start
       }
-      if (attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 4000));
+      if (attempt < retryDelaysMs.length) {
+        await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
       }
     }
+    setStaffPresetsError(true);
     setLoadingStaffPresets(false);
   }, [devQuickAccessEnabled, selectedHotelSlug]);
 
@@ -909,7 +917,11 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-mono text-slate-400">
-                      Fills inputs only &bull; Click Sign In
+                      {loadingStaffPresets
+                        ? 'Syncing staff...'
+                        : staffPresetsError
+                          ? 'Server unreachable · Tap refresh'
+                          : 'Fills inputs only • Click Sign In'}
                     </span>
                     <button
                       type="button"

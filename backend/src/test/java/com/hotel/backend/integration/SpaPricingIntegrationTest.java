@@ -3,8 +3,10 @@ package com.hotel.backend.integration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.backend.dto.GuestLoginRequest;
 import com.hotel.backend.dto.LoginRequest;
+import com.hotel.backend.dto.RoomServiceDtos;
 import com.hotel.backend.dto.SpaRoomTypePriceDto;
 import com.hotel.backend.dto.UpsertSpaServiceRequest;
+import com.hotel.backend.model.Department;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
@@ -15,6 +17,7 @@ import com.hotel.backend.repository.FloorRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.HotelSpaConfigRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.SpaServiceRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.LoginRateLimiter;
@@ -32,6 +35,11 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -50,6 +58,7 @@ class SpaPricingIntegrationTest {
     @Autowired private FloorRepository floorRepository;
     @Autowired private SpaServiceRepository spaServiceRepository;
     @Autowired private HotelSpaConfigRepository hotelSpaConfigRepository;
+    @Autowired private RoomServiceRequestRepository roomServiceRequestRepository;
     @Autowired private PasswordEncoder passwordEncoder;
     @Autowired private LoginRateLimiter loginRateLimiter;
 
@@ -61,6 +70,7 @@ class SpaPricingIntegrationTest {
     @BeforeEach
     void setUp() {
         loginRateLimiter.clearAll();
+        roomServiceRequestRepository.deleteAll();
         spaServiceRepository.deleteAll();
         hotelSpaConfigRepository.deleteAll();
         roomRepository.deleteAll();
@@ -91,6 +101,11 @@ class SpaPricingIntegrationTest {
                 .active(true)
                 .build());
 
+        Department spaDept = departmentRepository.save(Department.builder()
+                .hotel(hotelA)
+                .name("Spa")
+                .build());
+
         userRepository.save(User.builder()
                 .fullName("Elena Brandt")
                 .email("spa.fulfiller@grandadp.test")
@@ -98,7 +113,10 @@ class SpaPricingIntegrationTest {
                 .role(Role.FULFILLER)
                 .employeeCode("EMP-SP1")
                 .hotel(hotelA)
+                .department(spaDept)
                 .active(true)
+                .gender("FEMALE")
+                .dutyStatus("ON_DUTY")
                 .build());
 
         userRepository.save(User.builder()
@@ -148,7 +166,7 @@ class SpaPricingIntegrationTest {
         return new AuthPair(res.getResponse().getCookie("hotel_auth_token"), res.getResponse().getCookie("XSRF-TOKEN"));
     }
 
-    private Cookie signInGuest(Long hotelId, String email) throws Exception {
+    private AuthPair signInGuestAuth(Long hotelId, String email) throws Exception {
         GuestLoginRequest req = new GuestLoginRequest();
         req.setHotelId(hotelId);
         req.setIdentifier(email);
@@ -157,7 +175,11 @@ class SpaPricingIntegrationTest {
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
                 .andReturn();
-        return res.getResponse().getCookie("hotel_guest_token");
+        return new AuthPair(res.getResponse().getCookie("hotel_guest_token"), res.getResponse().getCookie("XSRF-TOKEN"));
+    }
+
+    private Cookie signInGuest(Long hotelId, String email) throws Exception {
+        return signInGuestAuth(hotelId, email).authCookie();
     }
 
     @Test
@@ -375,5 +397,228 @@ class SpaPricingIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories", not(hasItem("Wellness"))))
                 .andExpect(jsonPath("$.services[?(@.category == 'Wellness')]", hasSize(0)));
+    }
+
+    @Test
+    @DisplayName("Group Spa booking multiplies price by guest count and posts to room folio only after fulfiller completes")
+    void groupSpaBookingPostsToFolioOnlyUponFulfillerCompletion() throws Exception {
+        AuthPair gm = signInStaff("gm@grandadp.test");
+        AuthPair fulfiller = signInStaff("spa.fulfiller@grandadp.test");
+        AuthPair suiteGuest = signInGuestAuth(hotelA.getId(), "elena.rostova@example.com");
+        Cookie suiteGuestCookie = suiteGuest.authCookie();
+
+        // Fetch seeded services so we have a real numeric service ID and its uniform price
+        MvcResult catalogRes = mockMvc.perform(get("/api/guest-auth/spa-services").cookie(suiteGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", not(empty())))
+                .andReturn();
+        var firstService = objectMapper.readTree(catalogRes.getResponse().getContentAsString()).get("services").get(0);
+        String serviceId = firstService.get("id").asText();
+        int unitPrice = firstService.get("effectivePrice").asInt();
+        int expectedChargeMinor = unitPrice * 3 * 100;
+        String expectedRoomFolio = String.format(Locale.ROOT, "₹%.2f", unitPrice * 3.0);
+
+        // 1. Guest books Spa for 3 people in the same room ("group" session type)
+        RoomServiceDtos.CreateSpaBookingRequest bookingReq = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(),
+                serviceId,
+                "group",
+                3,
+                "Today · 16:30",
+                "none",
+                true,
+                "Room 402 · 3 guests together"
+        );
+
+        MvcResult bookingRes = mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(suiteGuest.authCookie(), suiteGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", suiteGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(bookingReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.chargeMinor").value(expectedChargeMinor))
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andReturn();
+
+        var bookingNode = objectMapper.readTree(bookingRes.getResponse().getContentAsString());
+        String requestId = bookingNode.get("id").asText();
+        long v2 = bookingNode.get("version").asLong();
+
+        // 2. Before completion: room folio has 0 posted lines and Room 402 balance is not charged yet
+        mockMvc.perform(get("/api/guest-auth/room-service/folio").cookie(suiteGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        assertNotEquals(expectedRoomFolio,
+                roomRepository.findByHotelAndRoomNumber(hotelA, "402").orElseThrow().getFolioBalance());
+
+        // 3. Assigned Spa Task Fulfiller starts the booking -> still not billed while IN_PROGRESS
+        MvcResult startRes = mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + requestId + "/actions")
+                        .cookie(fulfiller.authCookie(), fulfiller.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fulfiller.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.START, v2, "Starting treatment", null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andReturn();
+        long v3 = objectMapper.readTree(startRes.getResponse().getContentAsString()).get("version").asLong();
+
+        mockMvc.perform(get("/api/guest-auth/room-service/folio").cookie(suiteGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        assertNotEquals(expectedRoomFolio,
+                roomRepository.findByHotelAndRoomNumber(hotelA, "402").orElseThrow().getFolioBalance());
+
+        // 4. Spa Task Fulfiller completes the booking -> charge posts once to Room 402 folio
+        mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + requestId + "/actions")
+                        .cookie(fulfiller.authCookie(), fulfiller.xsrfCookie())
+                        .header("X-XSRF-TOKEN", fulfiller.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.COMPLETE, v3, "All 3 guests serviced", null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mockMvc.perform(get("/api/guest-auth/room-service/folio").cookie(suiteGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].amountMinor").value(expectedChargeMinor));
+        assertEquals(expectedRoomFolio,
+                roomRepository.findByHotelAndRoomNumber(hotelA, "402").orElseThrow().getFolioBalance());
+
+        // 5. GM room folio endpoint and Guest session both reflect the completed Spa charge
+        mockMvc.perform(get("/api/guest-auth/session").cookie(suiteGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.folioBalance").value(expectedRoomFolio));
+        mockMvc.perform(get("/api/hotels/grand-adp/rooms/402/room-service-folio")
+                        .cookie(gm.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].amountMinor").value(expectedChargeMinor));
+    }
+
+    @Test
+    @DisplayName("Routes Spa bookings strictly to active On-Duty Spa Task Fulfillers matching therapist gender preference")
+    void routesSpaBookingByGenderAndActiveOnDutyStatus() throws Exception {
+        var spaDept = departmentRepository.findByHotelIdAndNameIgnoreCase(hotelA.getId(), "Spa").orElseThrow();
+        User maleFulfiller = userRepository.save(User.builder()
+                .fullName("Rohan Mehta")
+                .email("male.spa@grandadp.test")
+                .password(passwordEncoder.encode("GmPass#2026"))
+                .role(Role.FULFILLER)
+                .employeeCode("EMP-SP2")
+                .hotel(hotelA)
+                .department(spaDept)
+                .active(true)
+                .gender("MALE")
+                .dutyStatus("ON_DUTY")
+                .build());
+
+        User secondFemaleFulfiller = userRepository.save(User.builder()
+                .fullName("Priya Verma")
+                .email("female2.spa@grandadp.test")
+                .password(passwordEncoder.encode("GmPass#2026"))
+                .role(Role.FULFILLER)
+                .employeeCode("EMP-SP3")
+                .hotel(hotelA)
+                .department(spaDept)
+                .active(true)
+                .gender("FEMALE")
+                .dutyStatus("ON_DUTY")
+                .build());
+
+        AuthPair gm = signInStaff("gm@grandadp.test");
+        AuthPair elena = signInStaff("spa.fulfiller@grandadp.test");
+        AuthPair rohan = signInStaff("male.spa@grandadp.test");
+        AuthPair suiteGuest = signInGuestAuth(hotelA.getId(), "elena.rostova@example.com");
+
+        MvcResult catalogRes = mockMvc.perform(get("/api/guest-auth/spa-services").cookie(suiteGuest.authCookie()))
+                .andExpect(status().isOk())
+                .andReturn();
+        String serviceId = objectMapper.readTree(catalogRes.getResponse().getContentAsString())
+                .get("services").get(0).get("id").asText();
+
+        // 1. Male therapist preference directs specifically to active On-Duty Male Spa Fulfiller (Rohan Mehta)
+        RoomServiceDtos.CreateSpaBookingRequest maleReq = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(), serviceId, "single", 1, "Today · 17:00", "male", true, "Prefer male therapist");
+        MvcResult maleRes = mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(suiteGuest.authCookie(), suiteGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", suiteGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(maleReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andReturn();
+        String maleReqId = objectMapper.readTree(maleRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(get("/api/hotels/grand-adp/room-service").cookie(rohan.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + maleReqId + "')].assigneeId").value(hasItem(maleFulfiller.getId().intValue())))
+                .andExpect(jsonPath("$[?(@.id == '" + maleReqId + "')].assignee").value(hasItem("Rohan Mehta")));
+
+        // 2. Female therapist preference directs specifically to active On-Duty Female Spa Fulfiller (Elena or Priya)
+        RoomServiceDtos.CreateSpaBookingRequest femaleReq = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(), serviceId, "single", 1, "Today · 18:00", "female", true, "Prefer female therapist");
+        MvcResult femaleRes = mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(suiteGuest.authCookie(), suiteGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", suiteGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(femaleReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andReturn();
+        String femaleReqId = objectMapper.readTree(femaleRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Confirm it was NOT assigned to Rohan
+        mockMvc.perform(get("/api/hotels/grand-adp/room-service").cookie(rohan.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + femaleReqId + "')].assignee").value(not(hasItem("Rohan Mehta"))));
+
+        // 3. Elena goes OFF_DUTY; Female therapist request must skip Elena and route directly to Priya Verma
+        mockMvc.perform(patch("/api/auth/duty-status")
+                        .cookie(elena.authCookie(), elena.xsrfCookie())
+                        .header("X-XSRF-TOKEN", elena.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dutyStatus\":\"OFF_DUTY\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dutyStatus").value("OFF_DUTY"));
+
+        RoomServiceDtos.CreateSpaBookingRequest femaleWhenElenaOffReq = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(), serviceId, "single", 1, "Today · 18:30", "female", true, "Female therapist needed");
+        MvcResult femaleWhenElenaOffRes = mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(suiteGuest.authCookie(), suiteGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", suiteGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(femaleWhenElenaOffReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andReturn();
+        String femaleWhenElenaOffId = objectMapper.readTree(femaleWhenElenaOffRes.getResponse().getContentAsString()).get("id").asText();
+
+        mockMvc.perform(get("/api/hotels/grand-adp/room-service").cookie(gm.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + femaleWhenElenaOffId + "')].assigneeId")
+                        .value(hasItem(secondFemaleFulfiller.getId().intValue())))
+                .andExpect(jsonPath("$[?(@.id == '" + femaleWhenElenaOffId + "')].assignee")
+                        .value(hasItem("Priya Verma")));
+
+        // 4. Rohan goes ON_BREAK; Male therapist request finds no active On-Duty male fulfiller so stays QUEUED
+        mockMvc.perform(patch("/api/auth/duty-status")
+                        .cookie(rohan.authCookie(), rohan.xsrfCookie())
+                        .header("X-XSRF-TOKEN", rohan.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dutyStatus\":\"ON_BREAK\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dutyStatus").value("ON_BREAK"));
+
+        RoomServiceDtos.CreateSpaBookingRequest maleWhileBreakReq = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(), serviceId, "single", 1, "Today · 19:00", "male", true, "Male while on break");
+        mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(suiteGuest.authCookie(), suiteGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", suiteGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(maleWhileBreakReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("QUEUED"));
     }
 }

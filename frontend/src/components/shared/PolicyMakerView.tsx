@@ -2,6 +2,7 @@
 
 import { dismissOutside, useGmPopup } from '../executive/GmNavigation';
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   ArrowDown,
@@ -33,6 +34,7 @@ import {
   type StaffPolicyTargetRole,
 } from '@/lib/rolePoliciesApi';
 import { cn } from '@/lib/utils';
+import { useDemo } from '@/lib/store';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
 
 const STAFF_ROLES: { id: StaffPolicyTargetRole; label: string; hasDept: boolean }[] = [
@@ -54,8 +56,10 @@ export function PolicyMakerView({
   mode,
   hotelSlug,
   hotels = [],
-  isLight = false,
+  isLight: isLightProp,
 }: PolicyMakerViewProps) {
+  const { state } = useDemo();
+  const isLight = isLightProp !== undefined ? isLightProp : state.theme === 'light';
   const [policies, setPolicies] = useState<RolePolicyDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -320,8 +324,8 @@ export function PolicyMakerView({
       {/* Header */}
       <div
         className={cn(
-          'rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3',
-          isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-ink-900/70',
+          'rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs',
+          isLight ? 'border-slate-200 bg-[#ffffff]' : 'border-white/10 bg-ink-900/70',
         )}
       >
         <div className="flex items-center gap-3 min-w-0">
@@ -336,7 +340,7 @@ export function PolicyMakerView({
             <ShieldCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <h2 className={cn('text-sm sm:text-base font-bold', isLight ? 'text-slate-900' : 'text-white')}>
+            <h2 className={cn('text-sm sm:text-base font-bold', isLight ? 'text-slate-900' : 'text-[#ffffff]')}>
               {mode === 'admin' ? 'General Manager Policies' : 'Department & Role Policies'}
             </h2>
             <p className={cn('text-xs', isLight ? 'text-slate-500' : 'text-mist-400')}>
@@ -367,8 +371,8 @@ export function PolicyMakerView({
             className={cn(
               'rounded-xl border px-3 py-2 text-xs font-semibold outline-none',
               isLight
-                ? 'border-slate-300 bg-white text-slate-800'
-                : 'border-white/10 bg-ink-900 text-white',
+                ? 'border-slate-300 bg-[#ffffff] text-slate-800'
+                : 'border-white/10 bg-ink-900 text-[#ffffff]',
             )}
           >
             <option value="all">All Scopes (Global + Hotels)</option>
@@ -394,11 +398,11 @@ export function PolicyMakerView({
                     'rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer',
                     gmRoleFilter === r.id
                       ? isLight
-                        ? 'border-amber-400 bg-amber-100 text-amber-900'
+                        ? 'border-amber-400 bg-amber-100 text-amber-900 font-bold shadow-xs'
                         : 'border-amber-400/60 bg-amber-400/15 text-amber-300'
                       : isLight
-                        ? 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        : 'border-white/10 bg-white/[0.03] text-mist-300 hover:text-white',
+                        ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-slate-50 hover:text-slate-900'
+                        : 'border-white/10 bg-white/[0.03] text-mist-300 hover:text-[#ffffff]',
                   )}
                 >
                   {r.label}
@@ -412,8 +416,8 @@ export function PolicyMakerView({
                 className={cn(
                   'rounded-xl border px-3 py-2 text-xs font-semibold outline-none',
                   isLight
-                    ? 'border-slate-300 bg-white text-slate-800'
-                    : 'border-white/10 bg-ink-900 text-white',
+                    ? 'border-slate-300 bg-[#ffffff] text-slate-800'
+                    : 'border-white/10 bg-ink-900 text-[#ffffff]',
                 )}
               >
                 <option value="all">All Departments</option>
@@ -568,8 +572,8 @@ export function PolicyMakerView({
           </p>
         </div>
       ) : policies.length === 0 ? (
-        <div className={cn('rounded-2xl border border-dashed p-10 text-center space-y-2', isLight ? 'border-slate-300 bg-slate-50' : 'border-white/15 bg-white/[0.02]')}>
-          <p className={cn('text-sm font-semibold', isLight ? 'text-slate-700' : 'text-white')}>
+        <div className={cn('rounded-2xl border border-dashed p-10 text-center space-y-2', isLight ? 'border-slate-300 bg-[#ffffff]' : 'border-white/15 bg-white/[0.02]')}>
+          <p className={cn('text-sm font-semibold', isLight ? 'text-slate-800' : 'text-[#ffffff]')}>
             No policies created yet
           </p>
           <p className={cn('text-xs', isLight ? 'text-slate-500' : 'text-mist-400')}>
@@ -675,7 +679,7 @@ export function PolicyMakerView({
                   <button
                     type="button"
                     onClick={() => setPendingDelete(p)}
-                    className={cn('p-1 rounded-lg border transition cursor-pointer', isLight ? 'border-rose-200 text-rose-600 hover:bg-rose-50' : 'border-rose-500/30 text-rose-400 hover:bg-rose-500/15')}
+                    className={cn('p-1 rounded-lg border transition cursor-pointer', isLight ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100' : 'border-rose-500/30 text-rose-400 hover:bg-rose-500/15')}
                     title="Delete policy"
                   >
                     <Trash2 className="h-3 w-3" />
@@ -688,12 +692,12 @@ export function PolicyMakerView({
       )}
 
       {/* Editor Modal */}
-      {editorOpen && (
-        <div onClick={dismissOutside(() => !saving && setEditorOpen(false))} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+      {editorOpen && typeof document !== 'undefined' && createPortal(
+        <div onClick={dismissOutside(() => !saving && setEditorOpen(false))} className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
           <div
             className={cn(
               'w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
-              isLight ? 'border-slate-200 bg-white text-slate-900' : 'border-white/15 bg-ink-900 text-white',
+              isLight ? 'border-slate-200 bg-[#ffffff] text-slate-900' : 'border-white/15 bg-ink-900 text-[#ffffff]',
             )}
           >
             <div className={cn('flex items-center justify-between px-5 py-4 border-b', isLight ? 'border-slate-200' : 'border-white/10')}>
@@ -712,7 +716,7 @@ export function PolicyMakerView({
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
               {mode === 'admin' ? (
                 <div>
-                  <label className="block text-[11px] font-bold uppercase text-mist-400 mb-1">
+                  <label className={cn('block text-[11px] font-bold uppercase mb-1', isLight ? 'text-slate-500' : 'text-mist-400')}>
                     Target Scope
                   </label>
                   <select
@@ -720,7 +724,7 @@ export function PolicyMakerView({
                     onChange={(e) => setTargetHotelId(e.target.value)}
                     className={cn(
                       'w-full rounded-xl border px-3 py-2 text-xs outline-none',
-                      isLight ? 'border-slate-300 bg-white text-slate-900' : 'border-white/10 bg-ink-950 text-white',
+                      isLight ? 'border-slate-300 bg-[#ffffff] text-slate-900' : 'border-white/10 bg-ink-950 text-[#ffffff]',
                     )}
                   >
                     <option value="global">Global (All General Managers)</option>
@@ -734,7 +738,7 @@ export function PolicyMakerView({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] font-bold uppercase text-mist-400 mb-1">
+                    <label className={cn('block text-[11px] font-bold uppercase mb-1', isLight ? 'text-slate-500' : 'text-mist-400')}>
                       Target Role
                     </label>
                     <select
@@ -746,7 +750,7 @@ export function PolicyMakerView({
                       }}
                       className={cn(
                         'w-full rounded-xl border px-3 py-2 text-xs outline-none',
-                        isLight ? 'border-slate-300 bg-white text-slate-900' : 'border-white/10 bg-ink-950 text-white',
+                        isLight ? 'border-slate-300 bg-[#ffffff] text-slate-900' : 'border-white/10 bg-ink-950 text-[#ffffff]',
                       )}
                     >
                       {policyRoles.map((r) => (
@@ -758,7 +762,7 @@ export function PolicyMakerView({
                   </div>
                   {targetRole !== 'FRONT_DESK' && (
                     <div>
-                      <label className="block text-[11px] font-bold uppercase text-mist-400 mb-1">
+                      <label className={cn('block text-[11px] font-bold uppercase mb-1', isLight ? 'text-slate-500' : 'text-mist-400')}>
                         Department
                       </label>
                       <select
@@ -766,7 +770,7 @@ export function PolicyMakerView({
                         onChange={(e) => setTargetDept(e.target.value)}
                         className={cn(
                           'w-full rounded-xl border px-3 py-2 text-xs outline-none',
-                          isLight ? 'border-slate-300 bg-white text-slate-900' : 'border-white/10 bg-ink-950 text-white',
+                          isLight ? 'border-slate-300 bg-[#ffffff] text-slate-900' : 'border-white/10 bg-ink-950 text-[#ffffff]',
                         )}
                       >
                         <option value="all">All Departments</option>
@@ -782,7 +786,7 @@ export function PolicyMakerView({
               )}
 
               <div>
-                <label className="block text-[11px] font-bold uppercase text-mist-400 mb-1">
+                <label className={cn('block text-[11px] font-bold uppercase mb-1', isLight ? 'text-slate-500' : 'text-mist-400')}>
                   Policy Title *
                 </label>
                 <input
@@ -792,7 +796,7 @@ export function PolicyMakerView({
                   placeholder="e.g. Refund & Escalation Authority"
                   className={cn(
                     'w-full rounded-xl border px-3 py-2 text-sm outline-none focus:ring-1 focus:ring-amber-400',
-                    isLight ? 'border-slate-300 bg-white text-slate-900' : 'border-white/10 bg-ink-950 text-white',
+                    isLight ? 'border-slate-300 bg-[#ffffff] text-slate-900' : 'border-white/10 bg-ink-950 text-[#ffffff]',
                   )}
                 />
               </div>
@@ -805,7 +809,10 @@ export function PolicyMakerView({
                   <button
                     type="button"
                     onClick={() => setPreviewMode((p) => !p)}
-                    className="text-[11px] font-semibold text-amber-400 hover:text-amber-300 cursor-pointer"
+                    className={cn(
+                      'text-[11px] font-semibold cursor-pointer',
+                      isLight ? 'text-amber-700 hover:text-amber-600' : 'text-amber-400 hover:text-amber-300',
+                    )}
                   >
                     {previewMode ? 'Back to Editor' : 'Preview'}
                   </button>
@@ -854,7 +861,7 @@ export function PolicyMakerView({
               <button
                 type="button"
                 onClick={() => setEditorOpen(false)}
-                className={cn('rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer', isLight ? 'border-slate-300 text-slate-700' : 'border-white/10 text-mist-300')}
+                className={cn('rounded-xl border px-4 py-2 text-xs font-semibold cursor-pointer', isLight ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : 'border-white/10 text-mist-300')}
               >
                 Cancel
               </button>
@@ -862,19 +869,20 @@ export function PolicyMakerView({
                 type="button"
                 onClick={() => void handleSave()}
                 disabled={saving}
-                className="rounded-xl bg-amber-400 hover:bg-amber-300 text-ink-950 font-bold text-xs px-4 py-2 cursor-pointer disabled:opacity-60"
+                className="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-4 py-2 cursor-pointer disabled:opacity-60"
               >
                 {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Apply / Publish'}
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Delete Confirmation Modal */}
-      {pendingDelete && (
-        <div onClick={dismissOutside(() => !saving && setPendingDelete(null))} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-          <div className={cn('w-full max-w-sm rounded-2xl border p-5 space-y-3', isLight ? 'border-slate-200 bg-white text-slate-900' : 'border-white/15 bg-ink-900 text-white')}>
+      {pendingDelete && typeof document !== 'undefined' && createPortal(
+        <div onClick={dismissOutside(() => !saving && setPendingDelete(null))} className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs">
+          <div className={cn('w-full max-w-sm rounded-2xl border p-5 space-y-3', isLight ? 'border-slate-200 bg-[#ffffff] text-slate-900' : 'border-white/15 bg-ink-900 text-[#ffffff]')}>
             <h4 className="text-sm font-bold">Delete &ldquo;{pendingDelete.title}&rdquo;?</h4>
             <p className={cn('text-xs', isLight ? 'text-slate-500' : 'text-mist-400')}>
               This immediately removes the policy from the target role&apos;s Profile Dropdown Popover.
@@ -883,20 +891,21 @@ export function PolicyMakerView({
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className={cn('rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer', isLight ? 'border-slate-300' : 'border-white/10')}
+                className={cn('rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer', isLight ? 'border-slate-300 text-slate-700 hover:bg-slate-50' : 'border-white/10')}
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => void handleConfirmDelete()}
-                className="rounded-xl bg-rose-600 hover:bg-rose-500 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                className="rounded-xl bg-rose-600 hover:bg-rose-500 text-[#ffffff] px-3 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 Delete
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

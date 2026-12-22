@@ -2,10 +2,11 @@
 
 import { useGmPopup, dismissOutside } from '@/components/executive/GmNavigation';
 
-import { useEffect, useRef, useState } from 'react';
-import { attachRealtimeListeners } from '@/lib/realtimeSync';
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { BellRing, Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { manageRoomServices, changeRoomService, type RoomServiceItem, type RoomServiceSettings } from '@/lib/roomServiceApi';
 import { money } from '@/lib/utils';
 
@@ -46,7 +47,6 @@ export function RoomServiceCatalogTab() {
   const { user } = useAuth();
   const slug = user?.hotelSlug;
   const [items, setItems] = useState<RoomServiceItem[] | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useGmPopup<RoomServiceItem | null>('editing', null, busy || uploading);
@@ -74,8 +74,17 @@ export function RoomServiceCatalogTab() {
   }, [slug]);
 
   useEffect(() => {
-    if (editing || removing) dialog.current?.showModal();
-  }, [editing?.id, removing]);
+    if (!editing && !removing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy && !uploading) {
+        setEditing(null);
+        setRemoving(null);
+        setError('');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing, removing, busy, uploading, setEditing, setRemoving]);
 
   function close() {
     if (busy || uploading) return;
@@ -171,67 +180,76 @@ export function RoomServiceCatalogTab() {
         </article>;
       })}
     </div>
-    {(editing || removing) && <dialog ref={dialog} aria-label={title}
-      onClick={dismissOutside(close)}
-      onCancel={(event) => { event.preventDefault(); close(); }} className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl backdrop:bg-slate-950/70 dark:bg-ink-950 dark:text-white">
-      <div className="flex items-center justify-between border-b border-slate-400/20 px-5 py-4">
-        <h3 className="text-lg font-bold">{title}</h3>
-        <button type="button" aria-label="Close" disabled={busy || uploading} onClick={close}><X size={20} /></button>
-      </div>
-      <form className="text-sm font-medium" onSubmit={(event) => {
-        event.preventDefault();
-        if (busy || uploading) return;
-        if (removing) void save(removing, true);
-        if (editing && settings) {
-          const price = new FormData(event.currentTarget).get('price');
-          void save({ ...editing, settings: { ...settings, priceMinor: Math.round(Number(price) * 100) } });
-        }
-      }}>
-        {removing && <p className="break-words p-5">Remove {removing.settings.name} from the catalogue?</p>}
-        {settings && <fieldset disabled={busy} className="grid min-w-0 gap-4 p-5">
-            <label className="block">Category<select className={input} value={settings.category} onChange={(event) => update({ category: event.target.value as RoomServiceSettings['category'] })}>
-              <option value="SERVICE">Room Service</option><option value="CLEANING">Room Cleaning Service</option>
-            </select></label>
-            <label className="block">Service name<input autoFocus required maxLength={120} className={input} value={settings.name} onChange={(event) => update({ name: event.target.value })} /></label>
-            <label className="block">Description<textarea required maxLength={2000} className={input} value={settings.description} onChange={(event) => update({ description: event.target.value })} /></label>
-            <label className="block">Service specs<textarea maxLength={1000} className={input} value={settings.specs} onChange={(event) => update({ specs: event.target.value })} /></label>
-            <div className="flex flex-wrap items-center gap-3">
-              {settings.photos.map((photo, index) => <div key={index} className="relative">
-                <img src={photo} alt={`Service photo ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" />
-                <button className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white" type="button"
-                  disabled={uploading} aria-label={`Remove photo ${index + 1}`}
-                  onClick={() => update({ photos: settings.photos.filter((_, i) => i !== index) })}><X size={14} /></button>
-              </div>)}
-              {settings.photos.length < 4 && <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-400 p-3 focus-within:ring-2 focus-within:ring-amber-500">
-                <Camera size={18} />{uploading ? 'Preparing photos…' : 'Add photos'}
-                <input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={uploading} className="sr-only"
-                  onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
-              </label>}
-              <span className="text-xs opacity-70">{settings.photos.length}/4 · JPEG, PNG or WebP · 10 MB each</span>
+    {(editing || removing) && typeof document !== 'undefined' && createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={dismissOutside(close)}
+        className="fixed inset-0 z-[1100] flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+      >
+        <div className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-2xl dark:bg-ink-950 dark:text-white">
+          <div className="flex items-center justify-between border-b border-slate-400/20 px-5 py-4">
+            <h3 className="text-lg font-bold">{title}</h3>
+            <button type="button" aria-label="Close" disabled={busy || uploading} onClick={close}><X size={20} /></button>
+          </div>
+          <form className="text-sm font-medium" onSubmit={(event) => {
+            event.preventDefault();
+            if (busy || uploading) return;
+            if (removing) void save(removing, true);
+            if (editing && settings) {
+              const price = new FormData(event.currentTarget).get('price');
+              void save({ ...editing, settings: { ...settings, priceMinor: Math.round(Number(price) * 100) } });
+            }
+          }}>
+            {removing && <p className="break-words p-5">Remove {removing.settings.name} from the catalogue?</p>}
+            {settings && <fieldset disabled={busy} className="grid min-w-0 gap-4 p-5">
+                <label className="block">Category<select className={input} value={settings.category} onChange={(event) => update({ category: event.target.value as RoomServiceSettings['category'] })}>
+                  <option value="SERVICE">Room Service</option><option value="CLEANING">Room Cleaning Service</option>
+                </select></label>
+                <label className="block">Service name<input autoFocus required maxLength={120} className={input} value={settings.name} onChange={(event) => update({ name: event.target.value })} /></label>
+                <label className="block">Description<textarea required maxLength={2000} className={input} value={settings.description} onChange={(event) => update({ description: event.target.value })} /></label>
+                <label className="block">Service specs<textarea maxLength={1000} className={input} value={settings.specs} onChange={(event) => update({ specs: event.target.value })} /></label>
+                <div className="flex flex-wrap items-center gap-3">
+                  {settings.photos.map((photo, index) => <div key={index} className="relative">
+                    <img src={photo} alt={`Service photo ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" />
+                    <button className="absolute right-1 top-1 rounded-full bg-black/75 p-1 text-white" type="button"
+                      disabled={uploading} aria-label={`Remove photo ${index + 1}`}
+                      onClick={() => update({ photos: settings.photos.filter((_, i) => i !== index) })}><X size={14} /></button>
+                  </div>)}
+                  {settings.photos.length < 4 && <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-slate-400 p-3 focus-within:ring-2 focus-within:ring-amber-500">
+                    <Camera size={18} />{uploading ? 'Preparing photos…' : 'Add photos'}
+                    <input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={uploading} className="sr-only"
+                      onChange={(event) => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+                  </label>}
+                  <span className="text-xs opacity-70">{settings.photos.length}/4 · JPEG, PNG or WebP · 10 MB each</span>
+                </div>
+                <label className="block">Pricing mode<select className={input} value={settings.mode} onChange={(event) => update({ mode: event.target.value as RoomServiceSettings['mode'], freeUses: settings.freeUses || 1 })}>
+                  <option value="FREE">Completely free</option><option value="QUOTA">Free allowance, then paid</option><option value="PAID">Paid from first request</option>
+                </select></label>
+                {settings.mode !== 'FREE' && <label className="block">Price per request (₹)
+                  <input type="number" min="0.01" max="1000000" step="0.01" required name="price" className={input} defaultValue={settings.priceMinor ? settings.priceMinor / 100 : ''} />
+                </label>}
+                {settings.mode === 'QUOTA' && <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block">Free uses<input type="number" min="1" max="1000" required className={input} value={settings.freeUses || ''}
+                    onChange={(event) => update({ freeUses: Number(event.target.value) })} /></label>
+                  <label className="block">Reset cycle<select className={input} value={settings.cycle} onChange={(event) => update({ cycle: event.target.value as RoomServiceSettings['cycle'] })}>
+                    <option value="STAY">Per stay</option><option value="DAY">Per day</option>
+                  </select></label>
+                </div>}
+                <label className="flex items-center gap-2"><input type="checkbox" checked={settings.active} onChange={(event) => update({ active: event.target.checked })} />Show to guests</label>
+            </fieldset>}
+            {error && <p role="alert" className="px-5 pb-3 text-rose-600 dark:text-rose-300">{error}</p>}
+            <div className="sticky bottom-0 flex justify-end gap-3 border-t border-slate-400/20 bg-white px-5 py-3 dark:bg-ink-950">
+              <button type="button" className={button} disabled={busy || uploading} onClick={close}>Cancel</button>
+              <button type="submit" className={removing ? button + ' text-rose-500' : primary} disabled={busy || uploading}>
+                {busy ? 'Saving…' : removing ? 'Confirm removal' : 'Save service'}
+              </button>
             </div>
-            <label className="block">Pricing mode<select className={input} value={settings.mode} onChange={(event) => update({ mode: event.target.value as RoomServiceSettings['mode'], freeUses: settings.freeUses || 1 })}>
-              <option value="FREE">Completely free</option><option value="QUOTA">Free allowance, then paid</option><option value="PAID">Paid from first request</option>
-            </select></label>
-            {settings.mode !== 'FREE' && <label className="block">Price per request (₹)
-              <input type="number" min="0.01" max="1000000" step="0.01" required name="price" className={input} defaultValue={settings.priceMinor ? settings.priceMinor / 100 : ''} />
-            </label>}
-            {settings.mode === 'QUOTA' && <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block">Free uses<input type="number" min="1" max="1000" required className={input} value={settings.freeUses || ''}
-                onChange={(event) => update({ freeUses: Number(event.target.value) })} /></label>
-              <label className="block">Reset cycle<select className={input} value={settings.cycle} onChange={(event) => update({ cycle: event.target.value as RoomServiceSettings['cycle'] })}>
-                <option value="STAY">Per stay</option><option value="DAY">Per day</option>
-              </select></label>
-            </div>}
-            <label className="flex items-center gap-2"><input type="checkbox" checked={settings.active} onChange={(event) => update({ active: event.target.checked })} />Show to guests</label>
-        </fieldset>}
-        {error && <p role="alert" className="px-5 pb-3 text-rose-600 dark:text-rose-300">{error}</p>}
-        <div className="sticky bottom-0 flex justify-end gap-3 border-t border-slate-400/20 bg-white px-5 py-3 dark:bg-ink-950">
-          <button type="button" className={button} disabled={busy || uploading} onClick={close}>Cancel</button>
-          <button type="submit" className={removing ? button + ' text-rose-500' : primary} disabled={busy || uploading}>
-            {busy ? 'Saving…' : removing ? 'Confirm removal' : 'Save service'}
-          </button>
+          </form>
         </div>
-      </form>
-    </dialog>}
+      </div>,
+      document.body,
+    )}
   </section>;
 }

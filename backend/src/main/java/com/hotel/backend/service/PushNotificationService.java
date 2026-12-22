@@ -51,14 +51,21 @@ public class PushNotificationService {
 
     @PostConstruct
     public void initFirebase() {
-        if (serviceAccountJson == null || serviceAccountJson.isBlank()) {
+        String rawJson = serviceAccountJson;
+        if (rawJson == null || rawJson.isBlank()) {
+            rawJson = System.getenv("FIREBASE_SERVICE_ACCOUNT_JSON");
+        }
+        if (rawJson == null || rawJson.isBlank()) {
+            rawJson = System.getProperty("FIREBASE_SERVICE_ACCOUNT_JSON");
+        }
+        if (rawJson == null || rawJson.isBlank()) {
             log.info("FIREBASE_SERVICE_ACCOUNT_JSON is not set; Android push notifications are disabled until configured.");
             return;
         }
         try {
             if (FirebaseApp.getApps().isEmpty()) {
                 try (ByteArrayInputStream stream = new ByteArrayInputStream(
-                        serviceAccountJson.trim().getBytes(StandardCharsets.UTF_8))) {
+                        rawJson.trim().getBytes(StandardCharsets.UTF_8))) {
                     FirebaseOptions options = FirebaseOptions.builder()
                             .setCredentials(GoogleCredentials.fromStream(stream))
                             .build();
@@ -66,7 +73,7 @@ public class PushNotificationService {
                 }
             }
             firebaseReady = true;
-            log.info("Firebase Admin SDK initialized for Android FCM push notifications.");
+            log.info("Firebase Admin SDK initialized for Android FCM push notifications (credential length={}).", rawJson.trim().length());
         } catch (Exception ex) {
             log.warn("Failed to initialize Firebase Admin SDK: {}", ex.getMessage());
         }
@@ -94,6 +101,7 @@ public class PushNotificationService {
         }
     }
 
+    @Transactional
     public void notifyUser(Long userId, String title, String body, Map<String, String> data) {
         if (!firebaseReady || userId == null) {
             return;
@@ -105,6 +113,7 @@ public class PushNotificationService {
         sendToTokens(tokens, title, body, data);
     }
 
+    @Transactional
     public void notifyDepartmentFulfillers(
             Long hotelId,
             String departmentKeyword,
@@ -115,9 +124,8 @@ public class PushNotificationService {
             return;
         }
         String keyword = departmentKeyword != null ? departmentKeyword.toLowerCase(Locale.ROOT) : "";
-        List<Long> targetUserIds = userRepository.findAll().stream()
+        List<Long> targetUserIds = userRepository.findByHotelIdWithDepartment(hotelId).stream()
                 .filter(User::isActive)
-                .filter(u -> u.getHotel() != null && hotelId.equals(u.getHotel().getId()))
                 .filter(u -> u.getRole() == Role.FULFILLER)
                 .filter(u -> keyword.isEmpty()
                         || (u.getDepartment() != null && u.getDepartment().getName() != null
