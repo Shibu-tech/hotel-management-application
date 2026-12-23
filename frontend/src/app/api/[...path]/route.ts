@@ -32,6 +32,7 @@ async function proxyRequest(
     'x-xsrf-token',
     'x-requested-with',
     'x-forwarded-for',
+    'x-real-ip',
   ];
   for (const name of passthroughHeaders) {
     const value = req.headers.get(name);
@@ -51,6 +52,7 @@ async function proxyRequest(
       headers: forwardHeaders,
       body: body && body.byteLength > 0 ? body : undefined,
       redirect: 'manual',
+      signal: AbortSignal.timeout(30_000),
     });
   } catch (err) {
     return NextResponse.json(
@@ -110,6 +112,17 @@ async function proxyRequest(
   }
 
   const responseBody = await backendRes.arrayBuffer();
+  const isWakeStatus = backendRes.status === 429 || backendRes.status === 502 || backendRes.status === 503 || backendRes.status === 504;
+  if (isWakeStatus && !contentType.includes('application/json')) {
+    return NextResponse.json(
+      {
+        error: backendRes.status === 429 ? 'Too Many Requests' : 'Service Unavailable',
+        message: 'Server is waking up. Please wait a moment and try again.',
+        waking: true,
+      },
+      { status: backendRes.status },
+    );
+  }
   return new NextResponse(responseBody, {
     status: backendRes.status,
     headers: resHeaders,
