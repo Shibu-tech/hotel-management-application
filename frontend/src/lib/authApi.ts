@@ -110,8 +110,12 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     headers.set('Content-Type', 'application/json');
   }
 
-  // Attach CSRF header for cookie-authenticated mutating requests
-  if (MUTATING_METHODS.has(method)) {
+  // Attach CSRF header for cookie-authenticated mutating requests (skip CSRF-exempt auth endpoints)
+  const isCsrfExemptAuth =
+    path === '/auth/login' ||
+    path === '/auth/forgot-password' ||
+    path === '/guest-auth/login';
+  if (MUTATING_METHODS.has(method) && !isCsrfExemptAuth) {
     let xsrf = readCookie('XSRF-TOKEN');
     if (!xsrf && typeof window !== 'undefined') {
       try {
@@ -180,7 +184,9 @@ export async function parseApiJson<T>(res: Response): Promise<T> {
     const errObj = (parsed && typeof parsed === 'object') ? (parsed as Record<string, unknown>) : null;
     const message =
       (errObj && typeof errObj.message === 'string' && errObj.message) ||
-      `Request failed (HTTP ${res.status})`;
+      (res.status === 429
+        ? 'Too many requests in a short time. Please wait 30 seconds and try again.'
+        : `Request failed (HTTP ${res.status})`);
     const fieldErrors =
       errObj && errObj.fieldErrors && typeof errObj.fieldErrors === 'object'
         ? (errObj.fieldErrors as Record<string, string>)

@@ -40,6 +40,12 @@ async function proxyRequest(
       forwardHeaders.set(name, value);
     }
   }
+  if (!forwardHeaders.has('x-forwarded-for')) {
+    const realIp = req.headers.get('x-real-ip');
+    if (realIp) {
+      forwardHeaders.set('x-forwarded-for', realIp);
+    }
+  }
 
   const method = req.method.toUpperCase();
   const hasBody = method !== 'GET' && method !== 'HEAD';
