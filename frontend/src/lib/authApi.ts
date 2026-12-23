@@ -191,6 +191,86 @@ export async function parseApiJson<T>(res: Response): Promise<T> {
   return parsed as T;
 }
 
+export function isBackendWakingError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    if (err.status === 502 || err.status === 503 || err.status === 504) return true;
+    if (err.status === 429) {
+      // Distinguish explicit LoginRateLimiter lockout from Render cold-start/edge 429
+      return !/too many login attempts/i.test(err.message);
+    }
+    return false;
+  }
+  return err instanceof TypeError;
+}
+
+let inFlightWakePromise: Promise<boolean> | null = null;
+const wakeProgressListeners = new Set<(elapsedSec: number) => void>();
+
+/**
+ * Gently wakes a sleeping Render Free Tier backend by pinging GET /health one request
+ * at a time (never bursting parallel requests) for up to ~2.5 minutes.
+ */
+export async function waitForBackendReady(opts?: {
+  maxWaitMs?: number;
+  onProgress?: (elapsedSec: number) => void;
+}): Promise<boolean> {
+  if (typeof window === 'undefined') return true;
+  if (opts?.onProgress) wakeProgressListeners.add(opts.onProgress);
+
+  const cleanup = () => {
+    if (opts?.onProgress) wakeProgressListeners.delete(opts.onProgress);
+  };
+
+  if (inFlightWakePromise) {
+    try {
+      return await inFlightWakePromise;
+    } finally {
+      cleanup();
+    }
+  }
+
+  const maxWaitMs = opts?.maxWaitMs ?? 150_000;
+  const startedAt = Date.now();
+  const delaysMs = [2500, 4000, 5000, 6000, 8000, 8000, 10000];
+
+  inFlightWakePromise = (async () => {
+    let attempt = 0;
+    while (Date.now() - startedAt < maxWaitMs) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/health`, {
+          method: 'GET',
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          return true;
+        }
+      } catch {
+        // Backend is still sleeping / cold-starting; retry gently
+      }
+      const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      wakeProgressListeners.forEach((cb) => {
+        try {
+          cb(elapsedSec);
+        } catch {
+          // Ignore listener error
+        }
+      });
+      const wait = delaysMs[Math.min(attempt, delaysMs.length - 1)];
+      attempt += 1;
+      await new Promise((r) => setTimeout(r, wait));
+    }
+    return false;
+  })();
+
+  try {
+    return await inFlightWakePromise;
+  } finally {
+    inFlightWakePromise = null;
+    cleanup();
+  }
+}
+
 export async function loginWithBackend(email: string, password: string): Promise<AuthSessionUser> {
   const res = await apiFetch('/auth/login', {
     method: 'POST',

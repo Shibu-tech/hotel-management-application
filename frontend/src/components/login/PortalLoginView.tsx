@@ -7,6 +7,7 @@ import './portal-login.css';
 import {
   Building2,
   RotateCcw,
+  RefreshCw,
   Sun,
   Moon,
   Mail,
@@ -34,7 +35,9 @@ import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import {
   ApiError,
   getApiBaseUrl,
+  isBackendWakingError,
   requestForgotPassword,
+  waitForBackendReady,
   type BackendRole,
 } from '@/lib/authApi';
 import { useAuth, type DevQuickAccessEntry } from '@/lib/authContext';
@@ -279,6 +282,9 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [forgotNotice, setForgotNotice] = useState<string | null>(null);
+  const [backendWaking, setBackendWaking] = useState(false);
+  const [wakeSeconds, setWakeSeconds] = useState(0);
+  const [backendReady, setBackendReady] = useState(false);
 
   const isLight = state.theme === 'light';
 
@@ -323,6 +329,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             }
             return;
           }
+          return true;
         }
         if (res.status === 429) {
           return;
@@ -334,18 +341,43 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
         await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
       }
     }
+    return false;
   }, [lockedHotel, selectedHotelSlug]);
 
+  // Wake sleeping Render Free Tier backend sequentially (1 gentle /health ping at a time)
+  // BEFORE firing hotel/staff fetches so Render never hits a cold-start 429 burst.
   useEffect(() => {
-    fetchPublicHotels();
-  }, [fetchPublicHotels]);
+    let active = true;
+    const boot = async () => {
+      const ready = await waitForBackendReady({
+        maxWaitMs: 150_000,
+        onProgress: (sec) => {
+          if (!active) return;
+          setBackendWaking(true);
+          setWakeSeconds(sec);
+        },
+      });
+      if (!active) return;
+      setBackendWaking(false);
+      if (ready) {
+        setBackendReady(true);
+        await fetchPublicHotels();
+      }
+    };
+    void boot();
+    return () => {
+      active = false;
+    };
+    // Run once on page open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Fetch active staff presets (GM, Front Desk, Supervisor, Fulfiller) for the currently selected hotel
   const [loadingStaffPresets, setLoadingStaffPresets] = useState(false);
   const [staffPresetsError, setStaffPresetsError] = useState(false);
 
   const fetchPublicStaffPresets = useCallback(async () => {
-    if (!devQuickAccessEnabled || !selectedHotelSlug) return;
+    if (!devQuickAccessEnabled || !selectedHotelSlug || !backendReady) return;
     setLoadingStaffPresets(true);
     setStaffPresetsError(false);
     const retryDelaysMs = [3000, 5000, 8000, 10000];
@@ -366,7 +398,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             return;
           }
         }
-        if (res.status === 429) {
+        if (res.status !== 429 && res.status !== 502 && res.status !== 503 && res.status !== 504) {
           setStaffPresetsError(true);
           setLoadingStaffPresets(false);
           return;
@@ -380,7 +412,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     }
     setStaffPresetsError(true);
     setLoadingStaffPresets(false);
-  }, [devQuickAccessEnabled, selectedHotelSlug]);
+  }, [devQuickAccessEnabled, selectedHotelSlug, backendReady]);
 
   useEffect(() => {
     setServerStaffPresets([]);
@@ -546,7 +578,25 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
     setIsSubmitting(true);
     try {
-      const authUser = await login(cleanEmail, password);
+      let authUser;
+      try {
+        authUser = await login(cleanEmail, password);
+      } catch (firstErr) {
+        if (!isBackendWakingError(firstErr)) throw firstErr;
+        // Backend is sleeping (Render cold start) — wake gently and retry login automatically
+        setBackendWaking(true);
+        setWakeSeconds(1);
+        const ready = await waitForBackendReady({
+          maxWaitMs: 150_000,
+          onProgress: (sec) => setWakeSeconds(sec),
+        });
+        setBackendWaking(false);
+        if (!ready) {
+          throw new ApiError(503, 'Server is still starting up. Please wait a moment and click Sign In again.');
+        }
+        setBackendReady(true);
+        authUser = await login(cleanEmail, password);
+      }
 
       if (authUser.hotelSlug) {
         setCurrentHotelSlug(authUser.hotelSlug, authUser.hotelName || undefined);
@@ -789,6 +839,21 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                 >
                   <span className="font-semibold">{lockedHotel.name}</span>
                   <span className="font-mono text-[11px]">ID #{lockedHotel.id}</span>
+                </div>
+              )}
+
+              {backendWaking && (
+                <div
+                  role="status"
+                  className={`mb-4 p-3 rounded-xl border text-xs flex items-start gap-2 ${isLight
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+                    }`}
+                >
+                  <RefreshCw className="w-4 h-4 shrink-0 mt-0.5 animate-spin text-amber-500" />
+                  <span>
+                    Waking up server ({wakeSeconds}s)… Render free tier takes 1–2 min to start after idle. You will be signed in automatically once ready.
+                  </span>
                 </div>
               )}
 
