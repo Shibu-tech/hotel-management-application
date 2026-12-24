@@ -69,8 +69,10 @@ import {
   fetchHotelFrontDeskRequests,
   fetchHotelNotifications,
   isFrontDeskRequestDone,
+  markHotelSectionNotificationsRead,
   subscribeHotelFrontDeskStream,
 } from '@/lib/frontDeskRequestsApi';
+import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
@@ -464,7 +466,11 @@ export function FrontDeskConsole({
 
       let notifCount = 0;
       if (notifsResult.status === 'fulfilled' && notifsResult.value) {
-        notifCount = notifsResult.value.length;
+        const nowMs = Date.now();
+        notifCount = notifsResult.value.filter((n) => {
+          const ts = new Date(n.createdAt).getTime();
+          return Number.isNaN(ts) || isWithin48Hours(ts, nowMs);
+        }).length;
       } else if (reqs && requestsEnabled) {
         notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
       } else {
@@ -701,6 +707,20 @@ export function FrontDeskConsole({
     setReminderTab(nextReminderTab);
     setReminderTabTrigger((n) => n + 1);
     setSidebarOpen(false);
+
+    if (
+      currentHotelSlug &&
+      (newTab === 'requests' ||
+        newTab === 'lostfound' ||
+        newTab === 'reminders' ||
+        newTab === 'rooms')
+    ) {
+      void markHotelSectionNotificationsRead(currentHotelSlug, newTab)
+        .then(() => {
+          window.dispatchEvent(new CustomEvent('fd-notifications-updated'));
+        })
+        .catch(() => {});
+    }
 
     if (typeof window !== 'undefined') {
       window.history.pushState(

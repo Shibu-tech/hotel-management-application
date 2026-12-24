@@ -301,6 +301,7 @@ export interface InAppNotification {
   message?: string;
   summary?: string;
   timestamp: string;
+  createdAtMs?: number;
   roleId?: RoleId;
   read: boolean;
   type?: 'task' | 'alert' | 'system' | 'reassign';
@@ -1631,6 +1632,7 @@ export interface GuestNotification {
   message: string;
   date: string;
   time: string;
+  createdAtMs?: number;
   read: boolean;
   targetTab?: 'services' | 'alerts' | 'complaints' | 'lost_found' | 'notifications' | 'profile';
   targetSubtab?: string;

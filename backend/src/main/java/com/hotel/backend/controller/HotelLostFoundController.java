@@ -59,6 +59,15 @@ public class HotelLostFoundController {
         return ResponseEntity.ok(lostFoundService.releaseClaimForHotel(slug, claimId));
     }
 
+    @PostMapping("/reports")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<GuestLostReportDto> createLostReport(
+            @PathVariable String slug,
+            @Valid @RequestBody CreateHotelLostReportRequest body) {
+        GuestLostReportDto created = lostFoundService.createReportForHotel(slug, body);
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
     @PatchMapping("/reports/{reportId}")
     @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
     public ResponseEntity<GuestLostReportDto> updateLostReport(

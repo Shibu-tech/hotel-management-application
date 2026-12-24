@@ -300,6 +300,14 @@ export async function markAllHotelNotificationsRead(slug: string): Promise<void>
   await parseApiJson<unknown>(res);
 }
 
+export async function markHotelSectionNotificationsRead(slug: string, tab: string): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/notifications/read-section?tab=${encodeURIComponent(tab)}`,
+    { method: 'POST' },
+  );
+  await parseApiJson<unknown>(res);
+}
+
 export interface RealtimeEvent {
   type?: string;
   hotelId?: number;

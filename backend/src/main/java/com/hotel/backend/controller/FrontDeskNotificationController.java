@@ -39,4 +39,13 @@ public class FrontDeskNotificationController {
         notificationService.markAllRead(slug);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/hotels/{slug}/notifications/read-section")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<Void> markSectionNotificationsRead(
+            @PathVariable String slug,
+            @RequestParam("tab") String tab) {
+        notificationService.markSectionRead(slug, tab);
+        return ResponseEntity.noContent().build();
+    }
 }
