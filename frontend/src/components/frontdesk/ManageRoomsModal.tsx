@@ -18,7 +18,7 @@ import {
   addHotelRoomType,
   deleteHotelRoomType,
   fetchHotelRoomTypes,
-  updateHotelRoomTypePrice,
+  updateHotelRoomType,
   type RoomTypeDto,
 } from '@/lib/hotelRoomTypesApi';
 import type { CustomRoomSpec } from '@/types/demo';
@@ -65,10 +65,13 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
   const [newTypeName, setNewTypeName] = useState('');
   const [newTypeCode, setNewTypeCode] = useState('');
   const [newTypePrice, setNewTypePrice] = useState('');
+  const [newTypeLimitMode, setNewTypeLimitMode] = useState<'unlimited' | 'fixed'>('unlimited');
+  const [newTypeMaxGuests, setNewTypeMaxGuests] = useState('');
   const [typeError, setTypeError] = useState<string | null>(null);
   const [typeBusy, setTypeBusy] = useState(false);
   const [confirmDeleteType, setConfirmDeleteType] = useState<string | null>(null);
   const [priceEdits, setPriceEdits] = useState<Record<string, string>>({});
+  const [maxGuestsEdits, setMaxGuestsEdits] = useState<Record<string, string>>({});
 
   // Room search / filter in modal
   const [searchFilter, setSearchFilter] = useState('');
@@ -247,13 +250,29 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
       return;
     }
 
+    let maxGuests: number | null = null;
+    if (newTypeLimitMode === 'fixed') {
+      const parsedMax = Number(newTypeMaxGuests);
+      if (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 100) {
+        setTypeError('Max number of persons must be a whole number between 1 and 100.');
+        return;
+      }
+      maxGuests = parsedMax;
+    }
+
     setTypeBusy(true);
     try {
-      await addHotelRoomType(currentHotelSlug, { name, tag: code, price });
-      showToast(`Room type "${name}" added at ${inr(price)} / night.`);
+      await addHotelRoomType(currentHotelSlug, { name, tag: code, price, maxGuests });
+      showToast(
+        maxGuests
+          ? `Room type "${name}" added at ${inr(price)} / night (max ${maxGuests} persons).`
+          : `Room type "${name}" added at ${inr(price)} / night (unlimited capacity).`,
+      );
       setNewTypeName('');
       setNewTypeCode('');
       setNewTypePrice('');
+      setNewTypeLimitMode('unlimited');
+      setNewTypeMaxGuests('');
       await loadRoomTypes();
     } catch (err) {
       setTypeError(errMsg(err));
@@ -280,24 +299,47 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
     }
   };
 
-  // Handle Save Price of a Room Type
+  // Handle Save Price / Occupancy Limit of a Room Type
   const handleSavePrice = async (t: RoomTypeDto) => {
     if (!currentHotelSlug) return;
     setTypeError(null);
-    const price = Number(priceEdits[t.tag]);
+    const editedPriceStr = priceEdits[t.tag];
+    const price = editedPriceStr !== undefined ? Number(editedPriceStr) : t.price;
     if (!Number.isFinite(price) || price <= 0) {
       setTypeError('Enter a price greater than 0.');
       return;
     }
+
+    const editedMaxStr = maxGuestsEdits[t.tag];
+    let payload: { price: number; maxGuests?: number | null; clearMaxGuests?: boolean } = { price };
+    if (editedMaxStr !== undefined) {
+      const trimmed = editedMaxStr.trim();
+      if (!trimmed) {
+        payload = { price, clearMaxGuests: true };
+      } else {
+        const parsedMax = Number(trimmed);
+        if (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > 100) {
+          setTypeError('Max number of persons must be a whole number between 1 and 100 (or blank for unlimited).');
+          return;
+        }
+        payload = { price, maxGuests: parsedMax };
+      }
+    }
+
     setTypeBusy(true);
     try {
-      await updateHotelRoomTypePrice(currentHotelSlug, t.tag, price);
+      await updateHotelRoomType(currentHotelSlug, t.tag, payload);
       setPriceEdits((prev) => {
         const next = { ...prev };
         delete next[t.tag];
         return next;
       });
-      showToast(`"${t.name}" price set to ${inr(price)} / night.`);
+      setMaxGuestsEdits((prev) => {
+        const next = { ...prev };
+        delete next[t.tag];
+        return next;
+      });
+      showToast(`"${t.name}" updated.`);
       await loadRoomTypes();
     } catch (err) {
       setTypeError(errMsg(err));
@@ -535,56 +577,116 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                   </div>
                 )}
 
-                <form onSubmit={handleAddType} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                  <div className="sm:col-span-4">
-                    <label className={labelCls}>
-                      Type Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Deluxe King"
-                      value={newTypeName}
-                      onChange={(e) => setNewTypeName(e.target.value)}
-                      className={fieldCls}
-                    />
+                <form onSubmit={handleAddType} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                    <div className="sm:col-span-5">
+                      <label className={labelCls}>
+                        Type Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Deluxe King"
+                        value={newTypeName}
+                        onChange={(e) => setNewTypeName(e.target.value)}
+                        className={fieldCls}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label className={labelCls}>
+                        Code
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={10}
+                        placeholder={suggestCode(newTypeName) || 'e.g. DLK'}
+                        value={newTypeCode}
+                        onChange={(e) => setNewTypeCode(e.target.value.toUpperCase())}
+                        className={`${fieldCls} font-mono`}
+                      />
+                    </div>
+
+                    <div className="sm:col-span-4">
+                      <label className={labelCls}>
+                        Price / Night (₹) *
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        step="1"
+                        required
+                        placeholder="e.g. 7500"
+                        value={newTypePrice}
+                        onChange={(e) => setNewTypePrice(e.target.value)}
+                        className={fieldCls}
+                      />
+                    </div>
                   </div>
 
-                  <div className="sm:col-span-2">
-                    <label className={labelCls}>
-                      Code
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={10}
-                      placeholder={suggestCode(newTypeName) || 'e.g. DLK'}
-                      value={newTypeCode}
-                      onChange={(e) => setNewTypeCode(e.target.value.toUpperCase())}
-                      className={`${fieldCls} font-mono`}
-                    />
-                  </div>
+                  {/* Optional Occupancy Limit Row */}
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pt-1">
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-2.5">
+                      <div>
+                        <label className={labelCls}>
+                          Occupancy Limit (Optional)
+                        </label>
+                        <div className="inline-flex rounded-xl border p-0.5 text-[11px] font-semibold border-slate-200 dark:border-white/10 bg-white dark:bg-[#080e1b]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewTypeLimitMode('unlimited');
+                              setNewTypeMaxGuests('');
+                            }}
+                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                              newTypeLimitMode === 'unlimited'
+                                ? 'bg-amber-500 text-slate-950 font-bold'
+                                : mutedTextCls
+                            }`}
+                          >
+                            Unlimited
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNewTypeLimitMode('fixed');
+                              if (!newTypeMaxGuests) setNewTypeMaxGuests('2');
+                            }}
+                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                              newTypeLimitMode === 'fixed'
+                                ? 'bg-amber-500 text-slate-950 font-bold'
+                                : mutedTextCls
+                            }`}
+                          >
+                            Fixed Max
+                          </button>
+                        </div>
+                      </div>
 
-                  <div className="sm:col-span-3">
-                    <label className={labelCls}>
-                      Price / Night (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      step="1"
-                      required
-                      placeholder="e.g. 7500"
-                      value={newTypePrice}
-                      onChange={(e) => setNewTypePrice(e.target.value)}
-                      className={fieldCls}
-                    />
-                  </div>
+                      {newTypeLimitMode === 'fixed' && (
+                        <div className="w-full sm:w-36">
+                          <label className={labelCls}>
+                            Max Persons *
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={100}
+                            step="1"
+                            required
+                            placeholder="e.g. 5"
+                            value={newTypeMaxGuests}
+                            onChange={(e) => setNewTypeMaxGuests(e.target.value)}
+                            className={fieldCls}
+                          />
+                        </div>
+                      )}
+                    </div>
 
-                  <div className="sm:col-span-3">
                     <button
                       type="submit"
                       disabled={typeBusy}
-                      className="w-full py-2 px-3 rounded-xl text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="sm:w-40 py-2 px-4 rounded-xl text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 shadow-sm transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add Type</span>
@@ -612,7 +714,11 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                     {roomTypes.map((t) => {
                       const isConfirming = confirmDeleteType === t.tag;
                       const edited = priceEdits[t.tag];
-                      const dirty = edited !== undefined && Number(edited) !== t.price;
+                      const editedMax = maxGuestsEdits[t.tag];
+                      const priceDirty = edited !== undefined && Number(edited) !== t.price;
+                      const currentMaxStr = t.maxGuests != null ? String(t.maxGuests) : '';
+                      const maxDirty = editedMax !== undefined && editedMax.trim() !== currentMaxStr;
+                      const dirty = priceDirty || maxDirty;
                       const priceNotSet = t.price <= 0;
 
                       return (
@@ -623,7 +729,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center flex-wrap gap-2">
                               <span className="font-semibold text-xs sm:text-sm truncate">{t.name}</span>
                               <span
                                 className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
@@ -631,6 +737,19 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                                 }`}
                               >
                                 {t.tag}
+                              </span>
+                              <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                                  t.maxGuests != null
+                                    ? isLight
+                                      ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                      : 'bg-sky-500/15 text-sky-300 border-sky-500/25'
+                                    : isLight
+                                      ? 'bg-slate-50 text-slate-600 border-slate-200'
+                                      : 'bg-white/5 text-slate-400 border-white/10'
+                                }`}
+                              >
+                                {t.maxGuests != null ? `Max ${t.maxGuests} person${t.maxGuests === 1 ? '' : 's'}` : 'Unlimited capacity'}
                               </span>
                               {priceNotSet && (
                                 <span
@@ -647,7 +766,24 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-[11px] ${mutedTextCls}`}>Max</span>
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                step="1"
+                                aria-label={`Max persons for ${t.name}`}
+                                value={editedMax ?? currentMaxStr}
+                                placeholder="∞"
+                                title="Leave blank for unlimited occupancy"
+                                onChange={(e) => setMaxGuestsEdits((prev) => ({ ...prev, [t.tag]: e.target.value }))}
+                                className={`w-16 px-2 py-1.5 text-xs text-center rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+                                  isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900 placeholder:text-slate-400' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
+                                }`}
+                              />
+                            </div>
                             <div className="flex items-center gap-1.5">
                               <span className={`text-xs ${mutedTextCls}`}>₹</span>
                               <input
@@ -658,7 +794,7 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                                 value={edited ?? (priceNotSet ? '' : String(t.price))}
                                 placeholder="Set price"
                                 onChange={(e) => setPriceEdits((prev) => ({ ...prev, [t.tag]: e.target.value }))}
-                                className={`w-28 px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
+                                className={`w-24 px-2.5 py-1.5 text-xs rounded-lg border focus:outline-none focus:ring-1 focus:ring-amber-400 ${
                                   isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900 placeholder:text-slate-400' : 'bg-[#080e1b] border-white/10 text-[#ffffff]'
                                 }`}
                               />

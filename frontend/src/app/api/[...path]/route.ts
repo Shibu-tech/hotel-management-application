@@ -114,13 +114,23 @@ async function proxyRequest(
   const responseBody = await backendRes.arrayBuffer();
   const isWakeStatus = backendRes.status === 429 || backendRes.status === 502 || backendRes.status === 503 || backendRes.status === 504;
   if (isWakeStatus && !contentType.includes('application/json')) {
+    const retryAfter = backendRes.headers.get('retry-after');
+    const renderRouting = backendRes.headers.get('x-render-routing');
+    const rawText = new TextDecoder().decode(responseBody).trim().slice(0, 240);
+    const outHeaders = new Headers();
+    if (retryAfter) outHeaders.set('retry-after', retryAfter);
+    if (renderRouting) outHeaders.set('x-render-routing', renderRouting);
     return NextResponse.json(
       {
         error: backendRes.status === 429 ? 'Too Many Requests' : 'Service Unavailable',
         message: 'Server is waking up. Please wait a moment and try again.',
         waking: true,
+        upstreamStatus: backendRes.status,
+        retryAfter: retryAfter || undefined,
+        renderRouting: renderRouting || undefined,
+        upstreamDetail: rawText || undefined,
       },
-      { status: backendRes.status },
+      { status: backendRes.status, headers: outHeaders },
     );
   }
   return new NextResponse(responseBody, {
