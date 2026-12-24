@@ -10,6 +10,7 @@ import {
   BedDouble,
   Sparkles,
 } from 'lucide-react';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import type { InAppNotification } from '@/types/demo';
 
 interface SupervisorNotificationsTabProps {
@@ -25,13 +26,15 @@ export function SupervisorNotificationsTab({
   onClearAll,
   onNavigateTab,
 }: SupervisorNotificationsTabProps) {
+  const nowMs = Date.now();
   const supervisorNotifs = (notifications ?? []).filter(
     (n) =>
-      !n.targetRole ||
-      n.targetRole === 'department_supervisor' ||
-      n.targetRole === 'room_attendant_fulfiller' ||
-      n.category === 'Operations' ||
-      n.category === 'Incident',
+      isStoreNotificationFresh(n, nowMs) &&
+      (!n.targetRole ||
+        n.targetRole === 'department_supervisor' ||
+        n.targetRole === 'room_attendant_fulfiller' ||
+        n.category === 'Operations' ||
+        n.category === 'Incident'),
   );
 
   const unreadCount = supervisorNotifs.filter((n) => !n.read).length;

@@ -34,6 +34,7 @@ public class VipGuestDto {
     private boolean earlyCheckIn;
     private BigDecimal earlyCheckInFee;
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 
     public static VipGuestDto fromEntity(VipGuest entity, Room activeRoom) {
         VipGuestDto dto = new VipGuestDto();
@@ -78,6 +79,7 @@ public class VipGuestDto {
             dto.earlyCheckInFee = BigDecimal.ZERO;
         }
         dto.createdAt = entity.getCreatedAt();
+        dto.updatedAt = entity.getUpdatedAt();
         return dto;
     }
 
@@ -104,6 +106,7 @@ public class VipGuestDto {
         dto.earlyCheckIn = room.isEarlyCheckIn();
         dto.earlyCheckInFee = room.getEarlyCheckInFee();
         dto.createdAt = room.getCreatedAt();
+        dto.updatedAt = room.getUpdatedAt();
         return dto;
     }
 
@@ -133,4 +136,5 @@ public class VipGuestDto {
     public boolean isEarlyCheckIn() { return earlyCheckIn; }
     public BigDecimal getEarlyCheckInFee() { return earlyCheckInFee; }
     public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

@@ -31,6 +31,7 @@ import {
   buildVipProfileFromStay,
 } from '@/components/vip/VipGuestModals';
 import { ApiError } from '@/lib/authApi';
+import { pruneExpiredCheckedOutStays } from '@/lib/activityRetention';
 import {
   addHotelIdType,
   deleteHotelIdType,
@@ -185,7 +186,7 @@ export function StaysPanel({
     }
   };
 
-  const stays = state.frontDesk?.stays ?? [];
+  const stays = pruneExpiredCheckedOutStays(state.frontDesk?.stays ?? []);
   const term = query.trim().toLowerCase();
 
   const matches = (st: StayRecord, f: Filter) => {
@@ -1073,7 +1074,7 @@ function AddStayDialog({
 }) {
   const { state, fdAction, currentHotelSlug } = useDemo();
   const rooms = state.frontDesk?.rooms ?? [];
-  const stays = state.frontDesk?.stays ?? [];
+  const stays = pruneExpiredCheckedOutStays(state.frontDesk?.stays ?? []);
   const typed = Boolean(currentHotelSlug);
 
   // Room type of every room, so only vacant rooms of the chosen type are offered

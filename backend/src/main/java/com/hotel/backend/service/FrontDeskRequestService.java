@@ -476,6 +476,7 @@ public class FrontDeskRequestService {
                 entity.setStatus("Acknowledged");
                 entity.setFdUnread(false);
                 entity.setSeen(true);
+                entity.setGuestUnread(true);
                 history.add(new HistoryEntryDto(nowLabel(), "Acknowledged", actor,
                         note != null ? note : "Acknowledged by " + actor));
             }
@@ -521,6 +522,7 @@ public class FrontDeskRequestService {
                 entity.setStatus("Forwarded");
                 entity.setFdUnread(false);
                 entity.setSeen(true);
+                entity.setGuestUnread(true);
                 entity.setRoutedTo(routedTo);
                 entity.setAssigneeName(assignee);
                 entity.setSlaWindow(sla);
@@ -538,6 +540,7 @@ public class FrontDeskRequestService {
                 entity.setStatus("Escalated");
                 entity.setFdUnread(false);
                 entity.setSeen(true);
+                entity.setGuestUnread(true);
                 entity.setEscalationReason(reason);
                 history.add(new HistoryEntryDto(nowLabel(), "Escalated", actor, "Escalated to General Manager: " + reason));
             }
