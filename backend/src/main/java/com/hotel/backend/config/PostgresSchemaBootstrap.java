@@ -205,6 +205,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                             tag VARCHAR(20) NOT NULL,
                             name VARCHAR(100) NOT NULL,
                             price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            max_guests INTEGER,
                             created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                             updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                             CONSTRAINT fk_room_types_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
@@ -212,6 +213,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         )
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_type_hotel ON room_types (hotel_id)");
+                st.execute("ALTER TABLE room_types ADD COLUMN IF NOT EXISTS max_guests INTEGER");
 
                 st.execute("""
                         INSERT INTO room_types (hotel_id, tag, name, price)

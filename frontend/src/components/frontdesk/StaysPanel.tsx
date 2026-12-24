@@ -1142,6 +1142,20 @@ function AddStayDialog({
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityTick, setAvailabilityTick] = useState(0);
 
+  // Refresh room types whenever backend pushes ROOM_UPDATED so GM maxGuests changes apply live
+  useEffect(() => {
+    if (!currentHotelSlug || availabilityTick === 0) return;
+    let cancelled = false;
+    fetchHotelRoomTypes(currentHotelSlug)
+      .then((t) => {
+        if (!cancelled) setHotelRoomTypes(t);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [currentHotelSlug, availabilityTick]);
+
   useEffect(() => {
     if (!currentHotelSlug) return;
     return attachRealtimeListeners({
@@ -1230,8 +1244,18 @@ function AddStayDialog({
   const stayNights = dateRangeOk ? Math.max(1, nightsBetween(effectiveCheckInDate, checkOutDate)) : 1;
   const price = typed ? (activeType?.price ?? 0) : 0;
   const priceMissing = typed && Boolean(activeType) && price <= 0;
+  const maxGuestsLimit =
+    activeType?.maxGuests != null && activeType.maxGuests >= 1 ? activeType.maxGuests : null;
+  const atMaxGuests = maxGuestsLimit != null && guestsCount >= maxGuestsLimit;
   const roomChargeForNights = price * stayNights;
   const totalRoomFolioCharge = roomChargeForNights;
+
+  // Automatically clamp Number of Persons down when switching to a room type with a lower limit
+  useEffect(() => {
+    if (maxGuestsLimit != null && guestsCount > maxGuestsLimit) {
+      setGuestsCount(maxGuestsLimit);
+    }
+  }, [maxGuestsLimit, guestsCount]);
 
   const guestOk = guest.trim().length >= 2;
   const contactValidation = validateStayContact(guestEmail, guestPhone);
@@ -1646,7 +1670,9 @@ function AddStayDialog({
             </div>
 
             <div className="flex flex-col sm:items-center">
-              <FieldLabel>Number of Persons</FieldLabel>
+              <FieldLabel>
+                {maxGuestsLimit != null ? `Number of Persons (max ${maxGuestsLimit})` : 'Number of Persons'}
+              </FieldLabel>
               <div className="field flex h-10 items-center justify-between gap-2 px-1.5 min-w-[120px]">
                 <button
                   type="button"
@@ -1663,8 +1689,12 @@ function AddStayDialog({
                 <button
                   type="button"
                   aria-label="Increase number of persons"
-                  onClick={() => setGuestsCount((n) => n + 1)}
-                  className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-sm font-bold text-white transition hover:bg-white/10 cursor-pointer"
+                  disabled={atMaxGuests}
+                  title={atMaxGuests && maxGuestsLimit != null ? `Maximum capacity for ${roomType} is ${maxGuestsLimit}` : undefined}
+                  onClick={() =>
+                    setGuestsCount((n) => (maxGuestsLimit != null ? Math.min(maxGuestsLimit, n + 1) : n + 1))
+                  }
+                  className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-sm font-bold text-white transition hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   +
                 </button>

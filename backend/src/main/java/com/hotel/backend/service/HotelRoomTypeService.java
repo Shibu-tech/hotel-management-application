@@ -28,18 +28,22 @@ public class HotelRoomTypeService {
 
     private static final Pattern TAG_PATTERN = Pattern.compile("^[A-Z0-9]{2,10}$");
     private static final BigDecimal MAX_PRICE = new BigDecimal("10000000");
+    private static final int MAX_OCCUPANCY_LIMIT = 100;
 
     private final HotelRepository hotelRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final RoomRepository roomRepository;
+    private final FrontDeskRealtimeService realtimeService;
 
     public HotelRoomTypeService(
             HotelRepository hotelRepository,
             RoomTypeRepository roomTypeRepository,
-            RoomRepository roomRepository) {
+            RoomRepository roomRepository,
+            FrontDeskRealtimeService realtimeService) {
         this.hotelRepository = hotelRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.roomRepository = roomRepository;
+        this.realtimeService = realtimeService;
     }
 
     @Transactional(readOnly = true)
@@ -64,6 +68,7 @@ public class HotelRoomTypeService {
         }
 
         BigDecimal price = normalizePrice(req.getPrice());
+        Integer maxGuests = normalizeMaxGuests(req.getMaxGuests());
 
         if (roomTypeRepository.existsByHotelAndTagIgnoreCase(hotel, tag)) {
             throw new IllegalStateException("Room type code '" + tag + "' already exists.");
@@ -72,7 +77,8 @@ public class HotelRoomTypeService {
             throw new IllegalStateException("Room type '" + name + "' already exists.");
         }
 
-        RoomType saved = roomTypeRepository.save(new RoomType(hotel, tag, name, price));
+        RoomType saved = roomTypeRepository.save(new RoomType(hotel, tag, name, price, maxGuests));
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         return RoomTypeDto.fromEntity(saved, 0);
     }
 
@@ -81,8 +87,16 @@ public class HotelRoomTypeService {
         Hotel hotel = findHotelOrThrow(slug);
         RoomType type = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, cleanTag(tag))
                 .orElseThrow(() -> new ResourceNotFoundException("Room type '" + tag + "' not found."));
-        type.setPrice(normalizePrice(req.getPrice()));
+        if (req.getPrice() != null) {
+            type.setPrice(normalizePrice(req.getPrice()));
+        }
+        if (Boolean.TRUE.equals(req.getClearMaxGuests())) {
+            type.setMaxGuests(null);
+        } else if (req.getMaxGuests() != null) {
+            type.setMaxGuests(normalizeMaxGuests(req.getMaxGuests()));
+        }
         RoomType saved = roomTypeRepository.save(type);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         int count = (int) roomRepository.countByHotelAndTypeTagIgnoreCase(hotel, saved.getTag());
         return RoomTypeDto.fromEntity(saved, count);
     }
@@ -110,6 +124,17 @@ public class HotelRoomTypeService {
             throw new IllegalArgumentException("Price is too large.");
         }
         return price.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static Integer normalizeMaxGuests(Integer maxGuests) {
+        if (maxGuests == null) {
+            return null;
+        }
+        if (maxGuests < 1 || maxGuests > MAX_OCCUPANCY_LIMIT) {
+            throw new IllegalArgumentException(
+                    "Max number of persons must be between 1 and " + MAX_OCCUPANCY_LIMIT + " (or leave blank for unlimited).");
+        }
+        return maxGuests;
     }
 
     private static String cleanTag(String tag) {
