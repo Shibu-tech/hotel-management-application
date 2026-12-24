@@ -41,7 +41,7 @@ import { Modal } from '@/components/frontdesk/Modal';
 import { useDemo } from '@/lib/store';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { cn, money } from '@/lib/utils';
-import { getComputedRoomsAndFloors, isScheduledForToday } from '@/lib/inventoryRooms';
+import { getComputedRoomsAndFloors, getRoomActiveBadges, isScheduledForToday } from '@/lib/inventoryRooms';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, parseStayDateIso, resolveStayFolioLines } from '@/lib/frontDesk';
@@ -226,9 +226,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const [taskAssignee, setTaskAssignee] = useState('Vikram Singh (Housekeeping)');
   const [taskPriority, setTaskPriority] = useState('Urgent');
 
-  // Local state for dynamic room overrides (status switching from drawer)
+  // Local state for dynamic room overrides (status / independent flag toggling from drawer)
   const [roomOverrides, setRoomOverrides] = useState<
-    Record<string, { readiness?: Readiness; occupied?: boolean; dnd?: boolean }>
+    Record<string, Partial<RoomTileData>>
   >({});
 
   useEffect(() => {
@@ -258,19 +258,19 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     return Boolean(arrIso && arrIso > todayIso);
   };
 
-  // Ready: physically vacant, ready, not DND, and either has no active stay
+  // Ready: physically vacant, ready, no active operational flags, and either has no active stay
   // OR only has a future-dated reservation (e.g. booked Dec 25-30 while today is Dec 22).
-  const isReadyRoom = (r: RoomTileData) =>
-    !r.occupied &&
-    !r.dnd &&
-    r.readiness === 'ready' &&
-    (!r.stay || isFutureOnlyExpected(r));
+  const isNeedToRepairRoom = (r: RoomTileData) =>
+    r.maintenanceReadiness === 'need_to_repair' ||
+    (r.readiness === 'out_of_order' && r.maintenanceReadiness !== 'repairing');
+  const isRepairingRoom = (r: RoomTileData) => r.maintenanceReadiness === 'repairing';
+  const isMaintenanceRoom = (r: RoomTileData) => isNeedToRepairRoom(r) || isRepairingRoom(r);
 
-  // Booked: ONLY rooms whose guest has actually checked in (occupied / in_house).
+  // Booked: remains true throughout the stay even when Cleaning, Maintenance, Inspection, DND, or Check-Out are active.
   const isBookedRoom = (r: RoomTileData) =>
     Boolean(r.occupied || r.stay?.status === 'in_house');
   const isGuestCleaningRoom = (r: RoomTileData) =>
-    Boolean(r.occupied && r.cleaningCategory === 'guest_request');
+    Boolean(isBookedRoom(r) && r.cleaningCategory === 'guest_request');
   const isCheckoutCleaningRoom = (r: RoomTileData) =>
     !r.occupied &&
     (!r.stay || isFutureOnlyExpected(r)) &&
@@ -281,11 +281,16 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     isCheckoutCleaningRoom(r) ||
     r.readiness === 'dirty' ||
     r.readiness === 'cleaning';
-  const isNeedToRepairRoom = (r: RoomTileData) => r.maintenanceReadiness === 'need_to_repair';
-  const isRepairingRoom = (r: RoomTileData) => r.maintenanceReadiness === 'repairing';
-  const isMaintenanceRoom = (r: RoomTileData) => isNeedToRepairRoom(r) || isRepairingRoom(r);
   const isRequiredInspectionRoom = (r: RoomTileData) =>
     Boolean(r.readiness === 'inspection_pending' || r.readiness === 'inspection_failed');
+
+  const isReadyRoom = (r: RoomTileData) =>
+    !isBookedRoom(r) &&
+    !r.dnd &&
+    r.readiness === 'ready' &&
+    !isMaintenanceRoom(r) &&
+    !isDirtyCleaningRoom(r) &&
+    (!r.stay || isFutureOnlyExpected(r));
   // Check-In: rooms with an EXPECTED stay whose check-in date is today (also catches room_reservations).
   const isCheckInTodayRoom = (r: RoomTileData) => {
     if (
@@ -411,6 +416,102 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     }
   };
 
+  const toggleRoomFlag = async (
+    flag: 'cleaning' | 'maintenance' | 'inspection' | 'dnd',
+  ) => {
+    if (!drawerRoomNo) return;
+    const roomNo = drawerRoomNo;
+    const room = allRooms.find((r) => r.no === roomNo);
+    if (!room) return;
+    const previous = roomOverrides[roomNo];
+    const occupied = isBookedRoom(room);
+
+    let patch: Partial<RoomTileData> = {};
+    let payload: Parameters<typeof updateHotelRoomStatus>[2] = {
+      floor: room.floor,
+      typeTag: room.typeTag,
+      typeFull: room.typeFull,
+    };
+    let label = '';
+
+    if (flag === 'dnd') {
+      if (!occupied) {
+        notify('DND can only be activated when a guest occupies the room.');
+        return;
+      }
+      const next = !room.dnd;
+      patch = { dnd: next };
+      payload = { ...payload, dnd: next, ...(next ? { dndDuration: 'Set by Front Desk' } : {}) };
+      label = next ? 'DND enabled' : 'DND cleared';
+    } else if (flag === 'cleaning') {
+      const active = isDirtyCleaningRoom(room);
+      if (active) {
+        const nextReadiness: Readiness =
+          room.readiness === 'cleaning' || room.readiness === 'dirty' ? 'ready' : room.readiness;
+        patch = { cleaningCategory: undefined, readiness: nextReadiness };
+        payload = { ...payload, cleaningCategory: '', readiness: nextReadiness };
+        label = 'Cleaning cleared';
+      } else {
+        const nextReadiness: Readiness =
+          room.readiness === 'inspection_pending' || room.readiness === 'inspection_failed' || room.readiness === 'out_of_order'
+            ? room.readiness
+            : 'cleaning';
+        patch = occupied
+          ? { cleaningCategory: 'guest_request', readiness: nextReadiness }
+          : { cleaningCategory: 'checkout', readiness: 'cleaning' };
+        payload = {
+          ...payload,
+          cleaningCategory: occupied ? 'guest_request' : 'checkout',
+          readiness: nextReadiness,
+        };
+        label = 'Dirty / Cleaning flagged';
+      }
+    } else if (flag === 'maintenance') {
+      const active = isMaintenanceRoom(room);
+      if (active) {
+        const nextReadiness: Readiness = room.readiness === 'out_of_order' ? 'ready' : room.readiness;
+        patch = { maintenanceReadiness: 'ready', readiness: nextReadiness };
+        payload = { ...payload, maintenanceReadiness: 'ready', readiness: nextReadiness };
+        label = 'Maintenance cleared';
+      } else {
+        patch = { maintenanceReadiness: 'need_to_repair' };
+        payload = { ...payload, maintenanceReadiness: 'need_to_repair' };
+        label = 'Maintenance (Need to Repair) flagged';
+      }
+    } else if (flag === 'inspection') {
+      const active = isRequiredInspectionRoom(room);
+      if (active) {
+        const nextReadiness: Readiness =
+          occupied && room.cleaningCategory === 'guest_request' ? 'cleaning' : 'ready';
+        patch = { readiness: nextReadiness };
+        payload = { ...payload, readiness: nextReadiness };
+        label = 'Inspection passed';
+      } else {
+        patch = { readiness: 'inspection_pending' };
+        payload = { ...payload, readiness: 'inspection_pending' };
+        label = 'Required Inspection flagged';
+      }
+    }
+
+    setRoomOverrides((prev) => ({ ...prev, [roomNo]: { ...(prev[roomNo] ?? {}), ...patch } }));
+    if (!currentHotelSlug) return;
+    try {
+      await updateHotelRoomStatus(currentHotelSlug, roomNo, payload);
+      notify(`Room ${roomNo}: ${label}`);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
+      }
+    } catch (err: unknown) {
+      setRoomOverrides((prev) => {
+        const next = { ...prev };
+        if (previous) next[roomNo] = previous;
+        else delete next[roomNo];
+        return next;
+      });
+      notify(err instanceof Error ? err.message : 'Could not update room flag.');
+    }
+  };
+
   const handleDrawerStatusChange = async (newStatus: string, cleanerAssigned?: string) => {
     if (!drawerRoomNo) return;
     const roomNo = drawerRoomNo;
@@ -422,11 +523,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
         notify('DND can only be activated when a guest occupies the room.');
         return;
       }
-      setRoomOverrides((prev) => ({ ...prev, [roomNo]: { dnd: true } }));
+      setRoomOverrides((prev) => ({ ...prev, [roomNo]: { ...(prev[roomNo] ?? {}), dnd: true } }));
       if (!currentHotelSlug) return;
       try {
         await updateHotelRoomStatus(currentHotelSlug, roomNo, {
-          readiness: room?.readiness || 'ready',
           dnd: true,
           dndDuration: 'Set by Front Desk',
           floor: room?.floor,
@@ -457,13 +557,36 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       return;
     }
 
-    setRoomOverrides((prev) => ({ ...prev, [roomNo]: { readiness, dnd: false } }));
+    // Preserve unrelated active flags (DND, Maintenance, guest Cleaning when adding Inspection/Maintenance)
+    const isCleaningSelection = newStatus === 'Dirty / Cleaning' || newStatus === 'Cleaning';
+    const nextCleaningCategory = isCleaningSelection
+      ? (room?.occupied ? 'guest_request' : 'checkout')
+      : readiness === 'ready'
+        ? ''
+        : undefined;
+    const nextMaint =
+      newStatus === 'Maintenance' || newStatus === 'Out of Order'
+        ? 'need_to_repair'
+        : undefined;
+
+    setRoomOverrides((prev) => ({
+      ...prev,
+      [roomNo]: {
+        ...(prev[roomNo] ?? {}),
+        readiness,
+        ...(nextCleaningCategory !== undefined
+          ? { cleaningCategory: nextCleaningCategory === '' ? undefined : nextCleaningCategory }
+          : {}),
+        ...(nextMaint !== undefined ? { maintenanceReadiness: nextMaint } : {}),
+      },
+    }));
 
     if (!currentHotelSlug) return;
     try {
       await updateHotelRoomStatus(currentHotelSlug, roomNo, {
         readiness,
-        dnd: false,
+        ...(nextCleaningCategory !== undefined ? { cleaningCategory: nextCleaningCategory } : {}),
+        ...(nextMaint !== undefined ? { maintenanceReadiness: nextMaint } : {}),
         cleanerAssigned,
         floor: room?.floor,
         typeTag: room?.typeTag,
@@ -820,37 +943,12 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   room.guestName,
                 );
 
-                const badgeColors: Record<string, string> = {
-                  READY:
-                    'bg-[#dcfce7] text-[#15803d] border border-[#bbf7d0] dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30',
-                  OCCUPIED:
-                    'bg-[#ede9fe] text-[#6d28d9] border border-[#ddd6fe] dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30',
-                  BOOKED:
-                    'bg-[#e0f2fe] text-[#0369a1] border border-[#bae6fd] dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30',
-                  'REQUIRED INSPECTION':
-                    'bg-[#f1f5f9] text-[#334155] border border-[#e2e8f0] dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40',
-                  'INSPECTION PENDING':
-                    'bg-[#f1f5f9] text-[#334155] border border-[#e2e8f0] dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40',
-                  CLEANING:
-                    'bg-[#fef3c7] text-[#b45309] border border-[#fde68a] dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30',
-                  OUT_OF_ORDER:
-                    'bg-[#ffe4e6] text-[#be123c] border border-[#fecdd3] dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-500/30',
-                  DND:
-                    'bg-[#ffe4e6] text-[#be123c] border border-[#fecdd3] dark:bg-rose-500/25 dark:text-rose-300 dark:border-rose-500/40',
-                };
-
-                const displayBadge = !dndEnabled && room.badgeStatus === 'DND'
-                  ? (isOccupied ? 'OCCUPIED' : 'READY')
-                  : isReadyRoom(room)
-                    ? 'READY'
-                    : !isOccupied && isCheckInTodayRoom(room)
-                      ? 'CHECK-IN'
-                      : room.badgeStatus;
-                const badgeClass =
-                  badgeColors[displayBadge ?? 'READY'] ||
-                  (displayBadge === 'CHECK-IN'
-                    ? 'bg-[#e0f2fe] text-[#0369a1] border border-[#bae6fd] dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30'
-                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300');
+                const activeBadges = getRoomActiveBadges(room, {
+                  dndEnabled,
+                  isReady: isReadyRoom(room),
+                  isCheckInToday: !isOccupied && isCheckInTodayRoom(room),
+                  isCheckOutToday: isCheckOutTodayRoom(room),
+                });
 
                 return (
                   <button
@@ -894,27 +992,20 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                       )}
                     </div>
 
-                    {/* Bottom: Status Badge (left) & Floor (right) */}
-                    <div className="flex items-center justify-between gap-1 pt-1 mt-auto">
+                    {/* Bottom: All Active Status Badges (left) & Floor (right) */}
+                    <div className="flex items-end justify-between gap-1.5 pt-1 mt-auto">
                       <div className="flex items-center gap-1 flex-wrap min-w-0">
-                        <span
-                          className={cn(
-                            'text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-md uppercase tracking-wide leading-tight',
-                            badgeClass
-                          )}
-                        >
-                          {displayBadge}
-                        </span>
-                        {room.maintenanceReadiness === 'need_to_repair' && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-rose-500/15 text-rose-600 border border-rose-500/30 dark:text-rose-300">
-                            Need to Repair
+                        {activeBadges.map((badge) => (
+                          <span
+                            key={badge.key}
+                            className={cn(
+                              'text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight',
+                              badge.className,
+                            )}
+                          >
+                            {badge.label}
                           </span>
-                        )}
-                        {room.maintenanceReadiness === 'repairing' && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight bg-sky-500/15 text-sky-700 border border-sky-500/30 dark:text-sky-300">
-                            Repairing
-                          </span>
-                        )}
+                        ))}
                       </div>
                       <span className="text-xs font-medium text-slate-500 dark:text-mist-400 shrink-0">
                         Fl {room.floor}
@@ -957,6 +1048,25 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   <p className="text-xs text-mist-300 font-medium mt-0.5">
                     Floor {drawerRoom.floor} · {drawerRoom.typeFull}
                   </p>
+                  {/* All active status badges on this room */}
+                  <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                    {getRoomActiveBadges(drawerRoom, {
+                      dndEnabled,
+                      isReady: isReadyRoom(drawerRoom),
+                      isCheckInToday: !isBookedRoom(drawerRoom) && isCheckInTodayRoom(drawerRoom),
+                      isCheckOutToday: isCheckOutTodayRoom(drawerRoom),
+                    }).map((badge) => (
+                      <span
+                        key={badge.key}
+                        className={cn(
+                          'text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight',
+                          badge.className,
+                        )}
+                      >
+                        {badge.label}
+                      </span>
+                    ))}
+                  </div>
                 </div>
 
                 <button
@@ -1041,6 +1151,67 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     ));
                   })()}
                 </select>
+              </div>
+
+              {/* Independent Multi-Status Operational Flag Toggles */}
+              <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mr-1">
+                  Flags:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void toggleRoomFlag('cleaning')}
+                  aria-pressed={isDirtyCleaningRoom(drawerRoom)}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
+                    isDirtyCleaningRoom(drawerRoom)
+                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
+                      : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
+                  )}
+                >
+                  {isDirtyCleaningRoom(drawerRoom) ? '✓ Cleaning' : '+ Cleaning'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleRoomFlag('maintenance')}
+                  aria-pressed={isMaintenanceRoom(drawerRoom)}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
+                    isMaintenanceRoom(drawerRoom)
+                      ? 'bg-orange-500/20 border-orange-400/60 text-orange-200'
+                      : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
+                  )}
+                >
+                  {isMaintenanceRoom(drawerRoom) ? '✓ Maintenance' : '+ Maintenance'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleRoomFlag('inspection')}
+                  aria-pressed={isRequiredInspectionRoom(drawerRoom)}
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
+                    isRequiredInspectionRoom(drawerRoom)
+                      ? 'bg-slate-500/30 border-slate-300/60 text-white'
+                      : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
+                  )}
+                >
+                  {isRequiredInspectionRoom(drawerRoom) ? '✓ Inspection' : '+ Inspection'}
+                </button>
+                {dndEnabled && isBookedRoom(drawerRoom) && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleRoomFlag('dnd')}
+                    aria-pressed={Boolean(drawerRoom.dnd)}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
+                      drawerRoom.dnd
+                        ? 'bg-rose-500/25 border-rose-400/60 text-rose-200'
+                        : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
+                    )}
+                  >
+                    {drawerRoom.dnd ? '✓ DND' : '+ DND'}
+                  </button>
+                )}
               </div>
 
               {(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed') && (

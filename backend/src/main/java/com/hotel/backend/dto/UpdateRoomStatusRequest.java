@@ -7,6 +7,8 @@ package com.hotel.backend.dto;
  */
 public class UpdateRoomStatusRequest {
     private String readiness;
+    private String maintenanceReadiness;
+    private String cleaningCategory;
     private String cleanerAssigned;
     private Boolean dnd;
     private String dndDuration;
@@ -19,6 +21,12 @@ public class UpdateRoomStatusRequest {
 
     public String getReadiness() { return readiness; }
     public void setReadiness(String readiness) { this.readiness = readiness; }
+
+    public String getMaintenanceReadiness() { return maintenanceReadiness; }
+    public void setMaintenanceReadiness(String maintenanceReadiness) { this.maintenanceReadiness = maintenanceReadiness; }
+
+    public String getCleaningCategory() { return cleaningCategory; }
+    public void setCleaningCategory(String cleaningCategory) { this.cleaningCategory = cleaningCategory; }
 
     public String getCleanerAssigned() { return cleanerAssigned; }
     public void setCleanerAssigned(String cleanerAssigned) { this.cleanerAssigned = cleanerAssigned; }
