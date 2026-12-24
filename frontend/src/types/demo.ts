@@ -643,6 +643,7 @@ export interface DashboardConfig {
 export interface FeedEntry {
   id: string;
   at: string;
+  createdAtMs?: number;
   role: string;
   text: string;
 }
@@ -720,6 +721,8 @@ export interface StayRecord {
   charges?: Array<{ label: string; amount: number }>;
   /** historical itemized folio lines preserved on a checked-out stay record */
   folioHistory?: FolioLine[];
+  /** epoch ms when the guest completed checkout (used for 30-day auto-deletion) */
+  checkedOutAtMs?: number;
   /** amount already paid online (simulated); becomes `paid` at check-in */
   prepaid?: number;
   guests?: number;

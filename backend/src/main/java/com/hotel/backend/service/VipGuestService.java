@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.*;
 
 @Service
@@ -63,8 +64,15 @@ public class VipGuestService {
         List<VipGuestDto> result = new ArrayList<>();
         Set<String> matchedRefs = new HashSet<>();
         Set<String> matchedRooms = new HashSet<>();
+        LocalDateTime checkoutCutoff = LocalDateTime.now().minusDays(30);
         for (VipGuest vg : records) {
             boolean isCheckedOut = "CHECKED_OUT".equalsIgnoreCase(vg.getStatus());
+            if (isCheckedOut) {
+                LocalDateTime lastChange = vg.getUpdatedAt() != null ? vg.getUpdatedAt() : vg.getCreatedAt();
+                if (lastChange != null && lastChange.isBefore(checkoutCutoff)) {
+                    continue;
+                }
+            }
             Room liveRoom = null;
             if (!isCheckedOut) {
                 if (vg.getStayRef() != null) {

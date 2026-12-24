@@ -1047,7 +1047,7 @@ export function FrontDeskConsole({
                 </span>
               </div>
               <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-14">
-                <FeedList limit={25} onSelectEntry={handleActivityClick} />
+                <FeedList limit={50} scope="front_desk" onSelectEntry={handleActivityClick} />
               </div>
             </div>
           </aside>
@@ -1531,7 +1531,7 @@ export function FrontDeskConsole({
 
             {/* Activity Feed */}
             <div className="flex-1 overflow-y-auto py-3">
-              <FeedList limit={25} onSelectEntry={handleActivityClick} />
+              <FeedList limit={50} scope="front_desk" onSelectEntry={handleActivityClick} />
             </div>
           </div>
         </div>
