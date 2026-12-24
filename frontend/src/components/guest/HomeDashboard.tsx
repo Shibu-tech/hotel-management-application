@@ -299,7 +299,7 @@ export function HomeDashboard({
       if (diningEnabled && (!event || event.type?.startsWith('ORDER_'))) {
         fetchMyActiveGuestOrders().then((orders) => {
           if (active) setDbActiveOrders(orders);
-        }).catch(() => {});
+        }).catch(() => { });
       } else if (!diningEnabled) {
         setDbActiveOrders([]);
       }
@@ -330,7 +330,7 @@ export function HomeDashboard({
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
     const list: PendingTimelineItem[] = (roomServiceRequests ?? []).filter(isActiveRoomService).map((request) => ({
-      id: request.id,
+      id: `rs-${request.id}`,
       type: 'service',
       category: 'housekeeping',
       serviceName: request.title,
@@ -387,7 +387,7 @@ export function HomeDashboard({
       }
 
       list.push({
-        id: item.id,
+        id: `item-${item.id}`,
         type: item.category === 'room_service' ? 'dining' : 'service',
         category: item.category,
         serviceName: item.title,
@@ -404,7 +404,7 @@ export function HomeDashboard({
       if (rem.status === 'dismissed') continue;
 
       list.push({
-        id: rem.id,
+        id: `rem-${rem.id}`,
         type: 'reminder',
         serviceName: rem.title || 'Scheduled Reminder',
         description: rem.text || rem.specialInstructions,
@@ -435,7 +435,7 @@ export function HomeDashboard({
       const cmpDate = (cmp as any).createdAt || (cmp as any).submittedAt || new Date().toISOString();
 
       list.push({
-        id: cmp.id,
+        id: `cmp-${cmp.id}`,
         type: 'complaint',
         serviceName: cmp.category ? `Complaint: ${cmp.category}` : 'Service Issue',
         description: cmp.description,
@@ -453,7 +453,7 @@ export function HomeDashboard({
       const rptDate = (rpt as any).reportedAt || (rpt as any).createdAt || new Date().toISOString();
 
       list.push({
-        id: rpt.id,
+        id: `lf-${rpt.id}`,
         type: 'lost_found',
         serviceName: `Lost & Found: ${rpt.itemName}`,
         description: rptLocation ? `Location: ${rptLocation}` : rpt.description,
@@ -585,163 +585,163 @@ export function HomeDashboard({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 lg:gap-4">
           {/* 1. Dining */}
           {diningEnabled && (
-          <button
-            data-guest-section="quick-dining"
-            type="button"
-            onClick={() => onNavigate('services', 'dining')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            {/* Subtle oversized faded background watermark icon in bottom-right corner */}
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <UtensilsCrossed className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="quick-dining"
+              type="button"
+              onClick={() => onNavigate('services', 'dining')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              {/* Subtle oversized faded background watermark icon in bottom-right corner */}
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <UtensilsCrossed className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Dining
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Menu &amp; Order
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Dining
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Menu &amp; Order
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 2. Room Service */}
           {roomServiceEnabled && (
-          <button
-            data-guest-section="quick-room-service"
-            type="button"
-            onClick={() => onNavigate('services', 'room_service')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <Sparkles className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="quick-room-service"
+              type="button"
+              onClick={() => onNavigate('services', 'room_service')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <Sparkles className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-cyan-400/15 text-cyan-300 border border-cyan-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <Sparkles className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-cyan-400/15 text-cyan-300 border border-cyan-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <Sparkles className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Room Service
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Amenities &amp; Care
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Room Service
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Amenities &amp; Care
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 3. Maintenance */}
           {maintenanceEnabled && (
-          <button
-            data-guest-section="quick-maintenance"
-            type="button"
-            onClick={() => onNavigate('services', 'maintenance')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <Wrench className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="quick-maintenance"
+              type="button"
+              onClick={() => onNavigate('services', 'maintenance')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <Wrench className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-sky-400/15 text-sky-300 border border-sky-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <Wrench className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-sky-400/15 text-sky-300 border border-sky-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <Wrench className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Maintenance
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Room Repairs
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Maintenance
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Room Repairs
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 4. Front Desk */}
           {frontDeskEnabled && (
-          <button
-            data-guest-section="front-desk"
-            type="button"
-            onClick={() => onNavigate('services', 'front_desk')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <MessageSquare className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="front-desk"
+              type="button"
+              onClick={() => onNavigate('services', 'front_desk')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <MessageSquare className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-indigo-400/15 text-indigo-300 border border-indigo-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <MessageSquare className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-indigo-400/15 text-indigo-300 border border-indigo-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <MessageSquare className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Front Desk
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                24/7 Desk Support
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Front Desk
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  24/7 Desk Support
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 5. Reminders */}
           {remindersEnabled && (
-          <button
-            type="button"
-            onClick={() => setReminderSheetOpen(true)}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <Bell className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              type="button"
+              onClick={() => setReminderSheetOpen(true)}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <Bell className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <Bell className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <Bell className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Reminders
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Wake-up Calls
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Reminders
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Wake-up Calls
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 6. Lost & Found */}
           {lostFoundEnabled && (
-          <button
-            type="button"
-            onClick={() => onNavigate('lost_found')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <PackageSearch className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('lost_found')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <PackageSearch className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-teal-400/15 text-teal-300 border border-teal-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <PackageSearch className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-teal-400/15 text-teal-300 border border-teal-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <PackageSearch className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Lost &amp; Found
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Item Inquiries
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Lost &amp; Found
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Item Inquiries
+                </p>
+              </div>
+            </button>
           )}
         </div>
       </section>
@@ -852,7 +852,7 @@ export function HomeDashboard({
         )}
       </section>
 
-      
+
       {/* EMERGENCY ADVISORY DETAIL & ACKNOWLEDGEMENT MODAL */}
       {alertDetailModalOpen && emergencyAlert && (
         <GuestSheet

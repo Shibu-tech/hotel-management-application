@@ -85,7 +85,9 @@ import { useDemo } from '@/lib/store';
 import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
 import { fetchHotelRoomTypes, type RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 import { cn } from '@/lib/utils';
-import type { FolioLine, RoomRecord, StayRecord } from '@/types/demo';
+import { summarizeStayFolio } from '@/lib/stayReport';
+import { StayReportButton } from './StayReportButton';
+import type { RoomRecord, StayRecord } from '@/types/demo';
 
 type Filter = 'all' | 'arrivals' | 'inhouse' | 'departures';
 type Dialog =
@@ -234,6 +236,7 @@ export function StaysPanel({
       }
       action={
         <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
+          <StayReportButton />
           <Button size="sm" variant="accent" iconLeft={Plus} className="shrink-0" onClick={() => setDialog({ kind: 'add' })}>
             Add Stay
           </Button>
@@ -1151,7 +1154,7 @@ function AddStayDialog({
       .then((t) => {
         if (!cancelled) setHotelRoomTypes(t);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };
@@ -1194,8 +1197,8 @@ function AddStayDialog({
     if (!dateRangeOk) return [];
     const backendAllowed =
       availability &&
-      availability.checkIn === effectiveCheckInDate &&
-      availability.checkOut === checkOutDate
+        availability.checkIn === effectiveCheckInDate &&
+        availability.checkOut === checkOutDate
         ? new Set(availability.availableRoomNumbers)
         : null;
 
@@ -1765,7 +1768,7 @@ export function CheckoutDialog({
     let active = true;
     hotelRoomServiceFolio(currentHotelSlug, stay.room)
       .then(charges => { if (active) setServiceCharges(charges); })
-      .catch(() => {}); // Retain the full inventory balance if the breakdown is unavailable.
+      .catch(() => { }); // Retain the full inventory balance if the breakdown is unavailable.
     return () => { active = false; };
   }, [currentHotelSlug, stay.room, stay.status, customRoomBalance]);
 
@@ -1805,57 +1808,7 @@ export function CheckoutDialog({
     serviceCharges,
   );
 
-  // Merge persistent DB-backed payment records so paid bills (Cash / UPI / Split + TXN ID)
-  // always remain visible across refreshes/SSE, and new mid-stay charges stay unpaid.
-  const dbPaidLines: FolioLine[] = dbPayments.map((p) => ({
-    id: `db-pay-${p.id}`,
-    label: p.itemLabel,
-    amount: Number(p.amount) || 0,
-    date: p.paidAtLabel || 'Paid',
-    paid: true,
-    paidAt: p.paidAtLabel || undefined,
-    paymentMethod: p.paymentMethod,
-    cashAmount: p.cashAmount != null ? Number(p.cashAmount) : undefined,
-    upiAmount: p.upiAmount != null ? Number(p.upiAmount) : undefined,
-    upiTransactionId: p.upiTransactionId || undefined,
-  }));
-
-  const dbPaidKeys = new Map<string, number>();
-  for (const pl of dbPaidLines) {
-    const key = `${pl.label.trim().toLowerCase()}|${pl.amount.toFixed(2)}`;
-    dbPaidKeys.set(key, (dbPaidKeys.get(key) ?? 0) + 1);
-  }
-
-  const mergedPaidLines: FolioLine[] = [...dbPaidLines];
-  const mergedUnpaidLines: FolioLine[] = [];
-  const consumedPaidKeys = new Map(dbPaidKeys);
-  for (const l of rawLines) {
-    const key = `${l.label.trim().toLowerCase()}|${(Number(l.amount) || 0).toFixed(2)}`;
-    if (l.paid) {
-      const count = consumedPaidKeys.get(key) ?? 0;
-      if (count > 0) {
-        consumedPaidKeys.set(key, count - 1);
-      } else {
-        mergedPaidLines.push(l);
-      }
-    } else {
-      const count = consumedPaidKeys.get(key) ?? 0;
-      if (count > 0) {
-        consumedPaidKeys.set(key, count - 1);
-      } else {
-        mergedUnpaidLines.push(l);
-      }
-    }
-  }
-
-  const lines = [...mergedPaidLines, ...mergedUnpaidLines];
-  const totalCharges = Math.round(lines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0) * 100) / 100;
-  const paidFromLines = Math.round(
-    mergedPaidLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0) * 100,
-  ) / 100;
-  const paidAmount = Math.max(paidFromLines, stay.paid ?? 0);
-  const unpaidLines = mergedUnpaidLines;
-  const paidLines = mergedPaidLines;
+  const { lines, totalCharges, paidAmount, unpaidLines, paidLines } = summarizeStayFolio(rawLines, dbPayments, stay.paid ?? 0);
   const selectedLines = unpaidLines.filter((l) => selectedFolioIds[l.id]);
   const selectedAmount = Math.round(selectedLines.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
   const outstanding = Math.max(0, Math.round((totalCharges - paidAmount) * 100) / 100);
@@ -2157,153 +2110,153 @@ export function CheckoutDialog({
           )}
         </div>
       ) : (
-      <div className="space-y-4">
-        <dl className="grid grid-cols-3 gap-2 text-center text-xs">
-          <div className="rounded-xl border border-white/10 px-2 py-2">
-            <dt className="text-mist-400">Charges</dt>
-            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-white">{inr(totalCharges)}</dd>
-          </div>
-          <div className="rounded-xl border border-white/10 px-2 py-2">
-            <dt className="text-mist-400">Paid</dt>
-            <dd className="mt-0.5 text-sm font-semibold tabular-nums text-emerald-400">
-              {inr(paidAmount)}
-              {selectedAmount > 0 && (
-                <span className="block text-[10px] text-amber-300">+ {inr(selectedAmount)}</span>
-              )}
-            </dd>
-          </div>
-          <div className="rounded-xl border border-white/10 px-2 py-2">
-            <dt className="text-mist-400">Balance</dt>
-            <dd
-              className={cn(
-                'mt-0.5 text-sm font-semibold tabular-nums',
-                (selectedAmount > 0 ? projectedBalance : outstanding) > 0 ? 'text-amber-300' : 'text-emerald-400',
-              )}
-            >
-              {inr(selectedAmount > 0 ? projectedBalance : outstanding)}
-            </dd>
-          </div>
-        </dl>
-
-        {/* Unpaid Itemized Bills (check one-by-one or all at once) */}
-        <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.02]">
-          <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-mist-400">
-            <span>Unpaid Bills (Check to Collect)</span>
-            {unpaidLines.length > 0 ? (
-              <button
-                type="button"
-                onClick={toggleSelectAllUnpaid}
-                className="cursor-pointer font-semibold normal-case text-amber-300 transition hover:text-amber-200"
+        <div className="space-y-4">
+          <dl className="grid grid-cols-3 gap-2 text-center text-xs">
+            <div className="rounded-xl border border-white/10 px-2 py-2">
+              <dt className="text-mist-400">Charges</dt>
+              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-white">{inr(totalCharges)}</dd>
+            </div>
+            <div className="rounded-xl border border-white/10 px-2 py-2">
+              <dt className="text-mist-400">Paid</dt>
+              <dd className="mt-0.5 text-sm font-semibold tabular-nums text-emerald-400">
+                {inr(paidAmount)}
+                {selectedAmount > 0 && (
+                  <span className="block text-[10px] text-amber-300">+ {inr(selectedAmount)}</span>
+                )}
+              </dd>
+            </div>
+            <div className="rounded-xl border border-white/10 px-2 py-2">
+              <dt className="text-mist-400">Balance</dt>
+              <dd
+                className={cn(
+                  'mt-0.5 text-sm font-semibold tabular-nums',
+                  (selectedAmount > 0 ? projectedBalance : outstanding) > 0 ? 'text-amber-300' : 'text-emerald-400',
+                )}
               >
-                {unpaidLines.every((l) => selectedFolioIds[l.id]) ? 'Clear All' : 'Select All'}
-              </button>
+                {inr(selectedAmount > 0 ? projectedBalance : outstanding)}
+              </dd>
+            </div>
+          </dl>
+
+          {/* Unpaid Itemized Bills (check one-by-one or all at once) */}
+          <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.02]">
+            <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-mist-400">
+              <span>Unpaid Bills (Check to Collect)</span>
+              {unpaidLines.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllUnpaid}
+                  className="cursor-pointer font-semibold normal-case text-amber-300 transition hover:text-amber-200"
+                >
+                  {unpaidLines.every((l) => selectedFolioIds[l.id]) ? 'Clear All' : 'Select All'}
+                </button>
+              ) : (
+                <span>Amount</span>
+              )}
+            </div>
+
+            {lines.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-mist-400">No charges on this folio.</div>
+            ) : unpaidLines.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs font-semibold text-emerald-400">
+                All folio bills are paid and settled.
+              </div>
             ) : (
-              <span>Amount</span>
+              <ul className="divide-y divide-white/[0.08] text-sm">
+                {unpaidLines.map((l) => {
+                  const isChecked = Boolean(selectedFolioIds[l.id]);
+                  return (
+                    <li key={l.id}>
+                      <label
+                        className={cn(
+                          'flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 transition',
+                          isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
+                        )}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleLine(l.id)}
+                            className="h-4 w-4 cursor-pointer rounded border-white/25 bg-white/5 accent-emerald-500"
+                          />
+                          <span className="min-w-0 text-mist-200">
+                            {l.label}
+                            {l.disputed && (
+                              <span className="ml-2 align-middle">
+                                <Badge tone="warning">Disputed</Badge>
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <span className="shrink-0 font-medium tabular-nums text-white">{inr(l.amount)}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </div>
 
-          {lines.length === 0 ? (
-            <div className="px-3 py-4 text-center text-xs text-mist-400">No charges on this folio.</div>
-          ) : unpaidLines.length === 0 ? (
-            <div className="px-3 py-4 text-center text-xs font-semibold text-emerald-400">
-              All folio bills are paid and settled.
-            </div>
-          ) : (
-            <ul className="divide-y divide-white/[0.08] text-sm">
-              {unpaidLines.map((l) => {
-                const isChecked = Boolean(selectedFolioIds[l.id]);
-                return (
-                  <li key={l.id}>
-                    <label
-                      className={cn(
-                        'flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 transition',
-                        isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
-                      )}
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => toggleLine(l.id)}
-                          className="h-4 w-4 cursor-pointer rounded border-white/25 bg-white/5 accent-emerald-500"
-                        />
-                        <span className="min-w-0 text-mist-200">
-                          {l.label}
-                          {l.disputed && (
-                            <span className="ml-2 align-middle">
-                              <Badge tone="warning">Disputed</Badge>
-                            </span>
-                          )}
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-medium tabular-nums text-white">{inr(l.amount)}</span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-
-        {/* Paid Section & Confirm Payment */}
-        {(paidLines.length > 0 || selectedLines.length > 0) && (
-          <div className="overflow-hidden rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04]">
-            <div className="flex items-center justify-between border-b border-emerald-500/20 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-              <span>Paid Section</span>
-              <span>
-                {inr(projectedPaid)} / {inr(totalCharges)}
-              </span>
-            </div>
-            <ul className="divide-y divide-emerald-500/15 text-xs">
-              {selectedLines.map((l) => (
-                <li key={`sel-${l.id}`} className="flex items-center justify-between gap-3 bg-amber-500/[0.06] px-3 py-2">
-                  <span className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
-                    <span className="truncate">{l.label}</span>
-                    <Badge tone="warning">Selected</Badge>
-                  </span>
-                  <span className="shrink-0 font-bold tabular-nums text-amber-300">+{inr(l.amount)}</span>
-                </li>
-              ))}
-              {paidLines.map((l) => (
-                <li key={`paid-${l.id}`} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-mist-200">
+          {/* Paid Section & Confirm Payment */}
+          {(paidLines.length > 0 || selectedLines.length > 0) && (
+            <div className="overflow-hidden rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04]">
+              <div className="flex items-center justify-between border-b border-emerald-500/20 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                <span>Paid Section</span>
+                <span>
+                  {inr(projectedPaid)} / {inr(totalCharges)}
+                </span>
+              </div>
+              <ul className="divide-y divide-emerald-500/15 text-xs">
+                {selectedLines.map((l) => (
+                  <li key={`sel-${l.id}`} className="flex items-center justify-between gap-3 bg-amber-500/[0.06] px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
                       <span className="truncate">{l.label}</span>
-                      <Badge tone="success">Paid</Badge>
-                      {l.paymentMethod && (
-                        <Badge tone="info">{l.paymentMethod}</Badge>
-                      )}
+                      <Badge tone="warning">Selected</Badge>
+                    </span>
+                    <span className="shrink-0 font-bold tabular-nums text-amber-300">+{inr(l.amount)}</span>
+                  </li>
+                ))}
+                {paidLines.map((l) => (
+                  <li key={`paid-${l.id}`} className="flex items-center justify-between gap-3 px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-mist-200">
+                        <span className="truncate">{l.label}</span>
+                        <Badge tone="success">Paid</Badge>
+                        {l.paymentMethod && (
+                          <Badge tone="info">{l.paymentMethod}</Badge>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-mist-400">
+                        {l.paidAt ? `Confirmed at ${l.paidAt}` : 'Paid'}
+                        {l.paymentMethod === 'Cash + UPI' && l.cashAmount !== undefined && l.upiAmount !== undefined && (
+                          <span> · Cash {inr(l.cashAmount)} + UPI {inr(l.upiAmount)}</span>
+                        )}
+                        {l.upiTransactionId && (
+                          <span className="font-mono"> · TXN: {l.upiTransactionId}</span>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-mist-400">
-                      {l.paidAt ? `Confirmed at ${l.paidAt}` : 'Paid'}
-                      {l.paymentMethod === 'Cash + UPI' && l.cashAmount !== undefined && l.upiAmount !== undefined && (
-                        <span> · Cash {inr(l.cashAmount)} + UPI {inr(l.upiAmount)}</span>
-                      )}
-                      {l.upiTransactionId && (
-                        <span className="font-mono"> · TXN: {l.upiTransactionId}</span>
-                      )}
-                    </div>
-                  </div>
-                  <span className="shrink-0 font-bold tabular-nums text-emerald-300">{inr(l.amount)}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+                    <span className="shrink-0 font-bold tabular-nums text-emerald-300">{inr(l.amount)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
-        <ul className="space-y-1.5 text-sm" aria-label="Checkout checklist">
-          <li className="flex items-center gap-2 text-mist-200">
-            {!hasOutstanding ? (
-              <CircleCheck className="h-4 w-4 text-emerald-400" aria-hidden />
-            ) : (
-              <CircleAlert className="h-4 w-4 text-amber-400" aria-hidden />
-            )}
-            {!hasOutstanding
-              ? 'Balance is ₹0 — ready to confirm departure'
-              : `Balance of ${inr(outstanding)} outstanding — select & confirm payment before departure`}
-          </li>
-        </ul>
-      </div>
+          <ul className="space-y-1.5 text-sm" aria-label="Checkout checklist">
+            <li className="flex items-center gap-2 text-mist-200">
+              {!hasOutstanding ? (
+                <CircleCheck className="h-4 w-4 text-emerald-400" aria-hidden />
+              ) : (
+                <CircleAlert className="h-4 w-4 text-amber-400" aria-hidden />
+              )}
+              {!hasOutstanding
+                ? 'Balance is ₹0 — ready to confirm departure'
+                : `Balance of ${inr(outstanding)} outstanding — select & confirm payment before departure`}
+            </li>
+          </ul>
+        </div>
       )}
     </Modal>
   );
@@ -2378,8 +2331,9 @@ function StayDetailDialog({
     <Modal
       title={stay.guest}
       onClose={onClose}
-      headerAction={
-        stay.status === 'checked_out' ? (
+      headerAction={<>
+        <StayReportButton stay={stay} />
+        {stay.status === 'checked_out' ? (
           confirmingDelete ? (
             <span className="flex items-center gap-1">
               <button
@@ -2411,8 +2365,8 @@ function StayDetailDialog({
               <Trash2 className="h-4 w-4" aria-hidden />
             </button>
           )
-        ) : undefined
-      }
+        ) : undefined}
+      </>}
       footer={
         <>
           <Button variant="subtle" onClick={onClose}>
