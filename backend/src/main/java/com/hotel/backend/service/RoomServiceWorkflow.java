@@ -116,9 +116,16 @@ public class RoomServiceWorkflow {
         RoomServiceRequest saved = requests.saveAndFlush(request);
 
         if (isGuestCleaningRequest(saved) && room.isOccupied()) {
-            room.setReadiness("cleaning");
+            // Set guest_request cleaning flag independently without overwriting Maintenance, DND, or Booked occupancy.
             room.setCleaningCategory("guest_request");
-            room.setBadgeStatus(room.isDnd() ? "DND" : "CLEANING");
+            String curReadiness = room.getReadiness() != null ? room.getReadiness().toLowerCase(Locale.ROOT) : "ready";
+            if (!"inspection_pending".equals(curReadiness)
+                    && !"inspection_failed".equals(curReadiness)
+                    && !"out_of_order".equals(curReadiness)) {
+                room.setReadiness("cleaning");
+            }
+            // Preserve Booked/Occupied base badge status.
+            room.setBadgeStatus("OCCUPIED");
             rooms.save(room);
 
             Hotel hotel = hotels.findById(guest.getHotelId()).orElse(null);
@@ -497,8 +504,16 @@ public class RoomServiceWorkflow {
         if (!stillHasOpenCleaning) {
             room.setCleaningCategory(null);
             room.setCleanerAssigned(null);
-            room.setReadiness("ready");
-            room.setBadgeStatus(room.isDnd() ? "DND" : (room.isOccupied() ? "OCCUPIED" : "READY"));
+            String curReadiness = room.getReadiness() != null ? room.getReadiness().toLowerCase(Locale.ROOT) : "ready";
+            // Preserve inspection_pending / inspection_failed / out_of_order if another operational workflow set it.
+            if ("cleaning".equals(curReadiness) || "dirty".equals(curReadiness)) {
+                room.setReadiness("ready");
+            }
+            if (room.isOccupied()) {
+                room.setBadgeStatus("OCCUPIED");
+            } else if (!room.isDnd() && ("cleaning".equals(curReadiness) || "dirty".equals(curReadiness))) {
+                room.setBadgeStatus("READY");
+            }
             rooms.save(room);
             realtimeService.publishHotelEventAfterCommit(completedReq.getHotelId(), "ROOM_UPDATED", null);
         }

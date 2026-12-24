@@ -38,6 +38,7 @@ import { cn } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
+import { ServiceRequestTimeline, type ServiceTimelineType } from './ActivitySection';
 import { fetchGuestSession } from '@/lib/guestAuthApi';
 import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 
@@ -84,8 +85,16 @@ interface PendingTimelineItem {
   id: string;
   type: 'service' | 'dining' | 'reminder' | 'message' | 'complaint' | 'lost_found';
   category?: string;
+  timelineType: ServiceTimelineType;
+  rawStatus: string;
+  ref?: string;
   serviceName: string;
   description?: string;
+  instructions?: string;
+  location?: string;
+  routedTo?: string;
+  hasStaffReply?: boolean;
+  staffUpdates?: Array<{ sender: string; text: string; at?: string }>;
   status: string;
   rawDate: string;
   timestamp: string;
@@ -210,6 +219,16 @@ export function HomeDashboard({
   const remMaxTime = remCheckoutBound && remDate === remCheckoutBound.dateStr ? remCheckoutBound.timeStr : undefined;
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [selectedPendingItemId, setSelectedPendingItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedPendingItemId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedPendingItemId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedPendingItemId]);
 
   function showToast(msg: string) {
     setToastMessage(msg);
@@ -299,7 +318,7 @@ export function HomeDashboard({
       if (diningEnabled && (!event || event.type?.startsWith('ORDER_'))) {
         fetchMyActiveGuestOrders().then((orders) => {
           if (active) setDbActiveOrders(orders);
-        }).catch(() => {});
+        }).catch(() => { });
       } else if (!diningEnabled) {
         setDbActiveOrders([]);
       }
@@ -330,9 +349,12 @@ export function HomeDashboard({
   // PENDING REQUESTS TIMELINE (Excludes Completed, Delivered, Cancelled, Resolved, Rejected)
   const pendingItems = useMemo(() => {
     const list: PendingTimelineItem[] = (roomServiceRequests ?? []).filter(isActiveRoomService).map((request) => ({
-      id: request.id,
+      id: `rs-${request.id}`,
       type: 'service',
       category: 'housekeeping',
+      timelineType: /clean|turnover/i.test(request.title || '') ? 'cleaning' : 'amenities',
+      rawStatus: request.status,
+      ref: request.reference || request.id,
       serviceName: request.title,
       description: request.description,
       status: roomServiceStatusLabels[request.status],
@@ -360,6 +382,9 @@ export function HomeDashboard({
         id: `db-ord-${ord.id}`,
         type: 'dining',
         category: 'room_service',
+        timelineType: 'dining',
+        rawStatus: ord.status || status,
+        ref: ord.orderRef,
         serviceName: `Dining order ${ord.orderRef}`,
         description: ord.itemsSummary,
         status,
@@ -386,10 +411,23 @@ export function HomeDashboard({
         status = 'In Progress';
       }
 
+      const itemCat = (item.category || '').toLowerCase();
+      const itemTimelineType: ServiceTimelineType =
+        itemCat === 'room_service'
+          ? 'dining'
+          : itemCat === 'maintenance'
+            ? 'maintenance'
+            : itemCat === 'housekeeping' && /clean|turnover/i.test(item.title)
+              ? 'cleaning'
+              : 'amenities';
+
       list.push({
-        id: item.id,
+        id: `item-${item.id}`,
         type: item.category === 'room_service' ? 'dining' : 'service',
         category: item.category,
+        timelineType: itemTimelineType,
+        rawStatus: item.status || status,
+        ref: item.ref,
         serviceName: item.title,
         description: item.description,
         status,
@@ -404,10 +442,14 @@ export function HomeDashboard({
       if (rem.status === 'dismissed') continue;
 
       list.push({
-        id: rem.id,
+        id: `rem-${rem.id}`,
         type: 'reminder',
+        timelineType: 'reminder',
+        rawStatus: rem.status || 'pending',
+        ref: rem.caseRef,
         serviceName: rem.title || 'Scheduled Reminder',
-        description: rem.text || rem.specialInstructions,
+        description: rem.text,
+        instructions: rem.specialInstructions,
         status: 'Pending',
         rawDate: rem.createdAt || new Date().toISOString(),
         timestamp: rem.dueDateTime || formatTimestamp(rem.createdAt),
@@ -417,11 +459,23 @@ export function HomeDashboard({
     // 3. Pending Front Desk Requests (live PostgreSQL records)
     for (const req of dbFrontDeskRequests) {
       if (isFrontDeskRequestDone(req.status)) continue;
+      const updates = (req.replies ?? []).map((reply) => ({
+        sender: reply.sender === 'front_desk' ? 'Front Desk' : 'You',
+        text: reply.text,
+        at: formatTimestamp(reply.at),
+      }));
       list.push({
         id: `fd-db-${req.id}`,
         type: 'message',
+        category: 'front_desk',
+        timelineType: 'front_desk',
+        rawStatus: req.status || 'Submitted',
+        ref: `FD-${req.id}`,
         serviceName: `Front Desk: ${req.category}`,
         description: req.description,
+        routedTo: req.routedTo || undefined,
+        hasStaffReply: (req.replies ?? []).some((r) => r.sender === 'front_desk'),
+        staffUpdates: updates,
         status: req.replies && req.replies.length > 0 ? 'In Progress' : req.status || 'Submitted',
         rawDate: req.createdAt || new Date().toISOString(),
         timestamp: formatTimestamp(req.createdAt),
@@ -433,12 +487,24 @@ export function HomeDashboard({
       if (cmp.room !== room) continue;
       if (['Resolved', 'Rejected', 'Cancelled', 'Closed'].includes(cmp.status)) continue;
       const cmpDate = (cmp as any).createdAt || (cmp as any).submittedAt || new Date().toISOString();
+      const cmpUpdates = Array.isArray((cmp as any).messages)
+        ? (cmp as any).messages.map((m: any) => ({
+          sender: m.sender === 'guest' ? 'You' : 'Front Desk',
+          text: m.text || m.message || '',
+          at: m.timestamp || m.at,
+        }))
+        : undefined;
 
       list.push({
-        id: cmp.id,
+        id: `cmp-${cmp.id}`,
         type: 'complaint',
+        timelineType: 'complaint',
+        rawStatus: cmp.status || 'Pending',
+        ref: cmp.id,
         serviceName: cmp.category ? `Complaint: ${cmp.category}` : 'Service Issue',
         description: cmp.description,
+        hasStaffReply: Boolean(cmpUpdates?.some((u: { sender: string }) => u.sender === 'Front Desk')),
+        staffUpdates: cmpUpdates,
         status: cmp.status === 'In Progress' ? 'In Progress' : cmp.status === 'Assigned' ? 'Assigned' : 'Pending',
         rawDate: cmpDate,
         timestamp: formatTimestamp(cmpDate),
@@ -449,14 +515,26 @@ export function HomeDashboard({
     for (const rpt of state.guestLostReports ?? []) {
       if (rpt.room !== room) continue;
       if (['Resolved', 'Returned', 'Closed', 'Cancelled'].includes(rpt.status)) continue;
-      const rptLocation = (rpt as any).location;
+      const rptLocation = (rpt as any).lastLocation || (rpt as any).location;
       const rptDate = (rpt as any).reportedAt || (rpt as any).createdAt || new Date().toISOString();
+      const rptUpdates = Array.isArray((rpt as any).history)
+        ? (rpt as any).history.map((h: any) => ({
+          sender: h.status || 'Update',
+          text: h.note || h.message || '',
+          at: h.time || h.at,
+        }))
+        : undefined;
 
       list.push({
-        id: rpt.id,
+        id: `lf-${rpt.id}`,
         type: 'lost_found',
+        timelineType: 'lost_found',
+        rawStatus: rpt.status || 'Reported',
+        ref: (rpt as any).ref || rpt.id,
         serviceName: `Lost & Found: ${rpt.itemName}`,
-        description: rptLocation ? `Location: ${rptLocation}` : rpt.description,
+        description: rpt.description,
+        location: rptLocation || undefined,
+        staffUpdates: rptUpdates,
         status: 'Pending',
         rawDate: rptDate,
         timestamp: formatTimestamp(rptDate),
@@ -585,163 +663,163 @@ export function HomeDashboard({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5 lg:gap-4">
           {/* 1. Dining */}
           {diningEnabled && (
-          <button
-            data-guest-section="quick-dining"
-            type="button"
-            onClick={() => onNavigate('services', 'dining')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            {/* Subtle oversized faded background watermark icon in bottom-right corner */}
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <UtensilsCrossed className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="quick-dining"
+              type="button"
+              onClick={() => onNavigate('services', 'dining')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              {/* Subtle oversized faded background watermark icon in bottom-right corner */}
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <UtensilsCrossed className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <UtensilsCrossed className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Dining
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Menu &amp; Order
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Dining
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Menu &amp; Order
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 2. Room Service */}
           {roomServiceEnabled && (
-          <button
-            data-guest-section="quick-room-service"
-            type="button"
-            onClick={() => onNavigate('services', 'room_service')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <Sparkles className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="quick-room-service"
+              type="button"
+              onClick={() => onNavigate('services', 'room_service')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <Sparkles className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-cyan-400/15 text-cyan-300 border border-cyan-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <Sparkles className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-cyan-400/15 text-cyan-300 border border-cyan-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <Sparkles className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Room Service
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Amenities &amp; Care
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Room Service
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Amenities &amp; Care
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 3. Maintenance */}
           {maintenanceEnabled && (
-          <button
-            data-guest-section="quick-maintenance"
-            type="button"
-            onClick={() => onNavigate('services', 'maintenance')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <Wrench className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="quick-maintenance"
+              type="button"
+              onClick={() => onNavigate('services', 'maintenance')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <Wrench className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-sky-400/15 text-sky-300 border border-sky-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <Wrench className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-sky-400/15 text-sky-300 border border-sky-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <Wrench className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Maintenance
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Room Repairs
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Maintenance
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Room Repairs
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 4. Front Desk */}
           {frontDeskEnabled && (
-          <button
-            data-guest-section="front-desk"
-            type="button"
-            onClick={() => onNavigate('services', 'front_desk')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <MessageSquare className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              data-guest-section="front-desk"
+              type="button"
+              onClick={() => onNavigate('services', 'front_desk')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <MessageSquare className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-indigo-400/15 text-indigo-300 border border-indigo-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <MessageSquare className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-indigo-400/15 text-indigo-300 border border-indigo-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <MessageSquare className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Front Desk
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                24/7 Desk Support
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Front Desk
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  24/7 Desk Support
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 5. Reminders */}
           {remindersEnabled && (
-          <button
-            type="button"
-            onClick={() => setReminderSheetOpen(true)}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <Bell className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              type="button"
+              onClick={() => setReminderSheetOpen(true)}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <Bell className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <Bell className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-amber-400/15 text-amber-300 border border-amber-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <Bell className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Reminders
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Wake-up Calls
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Reminders
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Wake-up Calls
+                </p>
+              </div>
+            </button>
           )}
 
           {/* 6. Lost & Found */}
           {lostFoundEnabled && (
-          <button
-            type="button"
-            onClick={() => onNavigate('lost_found')}
-            className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
-          >
-            <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
-              <PackageSearch className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
-            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('lost_found')}
+              className="relative overflow-hidden guest-tile p-3 sm:p-3.5 lg:p-4 text-left flex flex-row items-center gap-2.5 sm:gap-3 hover:border-cyan-400/40 hover:bg-white/[0.04] hover:shadow-[0_6px_20px_rgba(34,211,238,0.12)] transition-all group min-w-0 w-full box-border min-h-[72px] sm:min-h-[78px] lg:min-h-[82px]"
+            >
+              <div className="absolute -right-2 -bottom-2 opacity-[0.05] group-hover:opacity-[0.12] group-hover:scale-105 transition-all text-white pointer-events-none">
+                <PackageSearch className="h-16 w-16 sm:h-18 sm:w-18 lg:h-20 lg:w-20 transform -rotate-12" />
+              </div>
 
-            <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-teal-400/15 text-teal-300 border border-teal-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
-              <PackageSearch className="h-5 w-5 sm:h-6 sm:w-6" />
-            </span>
+              <span className="grid h-[42px] w-[42px] sm:h-12 sm:w-12 place-items-center rounded-xl sm:rounded-2xl shadow-sm bg-teal-400/15 text-teal-300 border border-teal-400/20 group-hover:scale-105 transition-transform p-2 sm:p-2.5 shrink-0 z-10">
+                <PackageSearch className="h-5 w-5 sm:h-6 sm:w-6" />
+              </span>
 
-            <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
-              <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
-                Lost &amp; Found
-              </p>
-              <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
-                Item Inquiries
-              </p>
-            </div>
-          </button>
+              <div className="flex flex-col justify-center min-w-0 flex-1 z-10">
+                <p className="text-xs sm:text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate leading-tight">
+                  Lost &amp; Found
+                </p>
+                <p className="text-[10px] sm:text-xs text-mist-400 group-hover:text-mist-200 truncate mt-0.5 font-medium leading-tight">
+                  Item Inquiries
+                </p>
+              </div>
+            </button>
           )}
         </div>
       </section>
@@ -811,7 +889,15 @@ export function HomeDashboard({
 
                   {/* Timeline Card */}
                   <div
-                    onClick={() => onNavigate('activity')}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedPendingItemId(item.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedPendingItemId(item.id);
+                      }
+                    }}
                     className="guest-card flex-1 min-w-0 w-full max-w-full overflow-hidden box-border p-3.5 sm:p-4.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 hover:border-cyan-400/40 hover:bg-white/[0.03] transition-all cursor-pointer shadow-sm group-hover:shadow-[0_4px_24px_rgba(0,0,0,0.25)]"
                   >
                     <div className="min-w-0 flex-1 overflow-hidden space-y-1">
@@ -852,7 +938,143 @@ export function HomeDashboard({
         )}
       </section>
 
-      
+      {/* CENTERED PENDING REQUEST DETAIL MODAL */}
+      {selectedPendingItemId && (() => {
+        const activeItem = pendingItems.find((p) => p.id === selectedPendingItemId);
+        if (!activeItem) return null;
+        const ItemIcon = getItemIcon(activeItem.type, activeItem.category);
+        const style = getStatusStyle(activeItem.status);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+            onClick={() => setSelectedPendingItemId(null)}
+            role="presentation"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={activeItem.serviceName}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-3xl border border-white/15 bg-ink-900 p-5 sm:p-6 text-white shadow-2xl space-y-4"
+            >
+              {/* Header */}
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-cyan-500/15 text-cyan-300 border border-cyan-400/20">
+                    <ItemIcon className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-base font-bold text-white leading-snug break-words">
+                      {activeItem.serviceName}
+                    </h3>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-mist-400">
+                      {activeItem.ref && (
+                        <span className="font-mono text-amber-300">{activeItem.ref}</span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {activeItem.timestamp}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPendingItemId(null)}
+                  aria-label="Close request details"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 hover:bg-white/10 hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Status pill */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={cn('px-3 py-1 rounded-full text-xs font-bold border tracking-wide', style.badge)}>
+                  {activeItem.status}
+                </span>
+                {activeItem.routedTo && (
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-medium border border-sky-400/25 bg-sky-500/10 text-sky-300">
+                    Routed to {activeItem.routedTo}
+                  </span>
+                )}
+              </div>
+
+              {/* Live Progress Timeline (same component used inside My Activity) */}
+              <ServiceRequestTimeline
+                type={activeItem.timelineType}
+                status={activeItem.rawStatus}
+                createdAt={activeItem.rawDate}
+                hasStaffReply={activeItem.hasStaffReply}
+              />
+
+              {/* Description / Instructions / Location */}
+              {(activeItem.description || activeItem.instructions || activeItem.location) && (
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2 text-xs">
+                  {activeItem.description && (
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                        Details
+                      </p>
+                      <p className="text-mist-200 leading-relaxed whitespace-pre-wrap break-words">
+                        {activeItem.description}
+                      </p>
+                    </div>
+                  )}
+                  {activeItem.instructions && (
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                        Instructions
+                      </p>
+                      <p className="text-mist-200 leading-relaxed whitespace-pre-wrap break-words">
+                        {activeItem.instructions}
+                      </p>
+                    </div>
+                  )}
+                  {activeItem.location && (
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                        Last Known Location
+                      </p>
+                      <p className="text-mist-200 break-words">{activeItem.location}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Staff Messages & Updates */}
+              {activeItem.staffUpdates && activeItem.staffUpdates.length > 0 && (
+                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                    Messages &amp; Updates
+                  </p>
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {activeItem.staffUpdates.map((upd, i) => (
+                      <div
+                        key={i}
+                        className={cn(
+                          'rounded-xl border p-2.5 text-xs',
+                          upd.sender === 'Front Desk'
+                            ? 'border-sky-400/20 bg-sky-500/10 text-sky-100'
+                            : 'border-white/10 bg-white/[0.03] text-mist-200',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <span className="font-bold text-[11px]">{upd.sender}</span>
+                          {upd.at && <span className="text-[10px] text-mist-400 font-mono">{upd.at}</span>}
+                        </div>
+                        <p className="leading-relaxed whitespace-pre-wrap break-words">{upd.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+
       {/* EMERGENCY ADVISORY DETAIL & ACKNOWLEDGEMENT MODAL */}
       {alertDetailModalOpen && emergencyAlert && (
         <GuestSheet
