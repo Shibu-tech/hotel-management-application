@@ -21,10 +21,16 @@ import {
   Eye,
   Layers,
   ArrowUpDown,
+  Upload,
+  RotateCcw,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import type { DiningMenuItem, DietaryType, AllergenType, MenuItemAddon } from '@/types/demo';
 import { INITIAL_DINING_CATEGORIES, COMMON_ALLERGENS } from '@/components/guest/diningData';
+import { uploadImageToGridFs } from '@/lib/imageUploadApi';
+
+const DEFAULT_DISH_IMAGE =
+  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
 
 // Preset sample dish images for quick addition
 const PRESET_DISH_IMAGES = [
@@ -63,9 +69,9 @@ export function DispatcherMenuOrdersTab() {
   const [newDishDietary, setNewDishDietary] = useState<DietaryType>('veg');
   const [newDishDesc, setNewDishDesc] = useState('');
   const [newDishIngredients, setNewDishIngredients] = useState('');
-  const [newDishImage, setNewDishImage] = useState(
-    'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80',
-  );
+  const [newDishImage, setNewDishImage] = useState(DEFAULT_DISH_IMAGE);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [newDishAllergens, setNewDishAllergens] = useState<AllergenType[]>([]);
   const [newDishSpiceLevel, setNewDishSpiceLevel] = useState(false);
   const [newDishPortionSize, setNewDishPortionSize] = useState(false);
@@ -118,10 +124,32 @@ export function DispatcherMenuOrdersTab() {
     setNewDishAddons((prev) => prev.filter((a) => a.id !== id));
   };
 
+  const handleDishImageFileChange = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setImageUploadError('Please select a valid image file (JPEG, PNG, WebP, or GIF).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setImageUploadError('Food image must be 10 MB or smaller.');
+      return;
+    }
+    setUploadingImage(true);
+    setImageUploadError(null);
+    try {
+      const uploaded = await uploadImageToGridFs(file, 'dining-menu');
+      setNewDishImage(uploaded.url);
+    } catch (err) {
+      setImageUploadError(err instanceof Error ? err.message : 'Failed to upload image.');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   // Handle Add Dish Submit
   const handleAddDishSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newDishName.trim()) return;
+    if (!newDishName.trim() || uploadingImage) return;
 
     const ingredientsList = newDishIngredients
       .split(',')
@@ -152,7 +180,8 @@ export function DispatcherMenuOrdersTab() {
     setNewDishCategory(categories.find((c) => c !== 'All') || 'Breakfast');
     setNewDishPrice(450);
     setNewDishDietary('veg');
-    setNewDishImage('https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80');
+    setNewDishImage(DEFAULT_DISH_IMAGE);
+    setImageUploadError(null);
     setNewDishDesc('');
     setNewDishIngredients('');
     setNewDishAllergens([]);
@@ -629,19 +658,62 @@ export function DispatcherMenuOrdersTab() {
                 </div>
               </div>
 
-              {/* Image URL & Live Preview */}
-              <div className="space-y-1">
-                <label className="font-bold text-mist-300">Food Image URL</label>
-                <div className="flex gap-3">
-                  <input
-                    type="url"
-                    value={newDishImage}
-                    onChange={(e) => setNewDishImage(e.target.value)}
-                    placeholder="https://images.unsplash.com/..."
-                    className="flex-1 rounded-xl bg-ink-950 border border-white/10 px-3 py-2 text-white focus:outline-none focus:border-amber-400/50 font-mono text-[11px]"
-                  />
-                  <div className="h-10 w-10 rounded-lg overflow-hidden border border-white/10 shrink-0 bg-ink-950">
-                    <img src={newDishImage} alt="preview" className="h-full w-full object-cover" />
+              {/* Food Image Upload & Live Preview */}
+              <div className="space-y-1.5">
+                <label className="font-bold text-mist-300">Food Image</label>
+                <div className="flex items-center gap-3">
+                  <div className="h-14 w-14 rounded-xl overflow-hidden border border-white/10 shrink-0 bg-ink-950">
+                    <img
+                      src={newDishImage || DEFAULT_DISH_IMAGE}
+                      alt="Food preview"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = DEFAULT_DISH_IMAGE;
+                      }}
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label
+                        className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-400/25 transition-colors cursor-pointer ${
+                          uploadingImage ? 'opacity-60 pointer-events-none' : ''
+                        }`}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{uploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          disabled={uploadingImage}
+                          onChange={(e) => {
+                            void handleDishImageFileChange(e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      {newDishImage && newDishImage !== DEFAULT_DISH_IMAGE && (
+                        <button
+                          type="button"
+                          disabled={uploadingImage}
+                          onClick={() => {
+                            setNewDishImage(DEFAULT_DISH_IMAGE);
+                            setImageUploadError(null);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-mist-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Reset</span>
+                        </button>
+                      )}
+                    </div>
+                    {imageUploadError ? (
+                      <p className="text-[11px] text-rose-400">{imageUploadError}</p>
+                    ) : (
+                      <p className="text-[11px] text-mist-400">
+                        Upload a dish photo from your device (JPEG, PNG, WebP or GIF, up to 10 MB).
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -788,16 +860,18 @@ export function DispatcherMenuOrdersTab() {
               <div className="flex items-center justify-end gap-2 pt-4 border-t border-white/10">
                 <button
                   type="button"
+                  disabled={uploadingImage}
                   onClick={() => setIsAddDishModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-white/5 text-mist-300 hover:text-white font-bold cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-white/5 text-mist-300 hover:text-white font-bold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-amber-400 text-ink-950 font-bold hover:bg-amber-300 shadow-md cursor-pointer"
+                  disabled={uploadingImage}
+                  className="px-5 py-2 rounded-xl bg-amber-400 text-ink-950 font-bold hover:bg-amber-300 shadow-md cursor-pointer disabled:opacity-50"
                 >
-                  Create Dish
+                  {uploadingImage ? 'Uploading Image...' : 'Create Dish'}
                 </button>
               </div>
             </form>
