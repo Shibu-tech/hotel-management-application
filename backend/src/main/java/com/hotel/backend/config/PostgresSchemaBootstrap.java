@@ -786,6 +786,67 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_lost_reports_hotel ON guest_lost_reports (hotel_id)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_lost_reports_hotel_room ON guest_lost_reports (hotel_id, room_number)");
+
+                // V17 SLA Targets & authoritative request/response/delivery timestamps
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS sla_targets (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            department_key VARCHAR(40) NOT NULL,
+                            display_name VARCHAR(80) NOT NULL,
+                            response_target_seconds INTEGER NOT NULL DEFAULT 120,
+                            fulfilment_target_seconds INTEGER NOT NULL DEFAULT 600,
+                            goal_percent INTEGER NOT NULL DEFAULT 95,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_sla_targets_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_sla_targets_hotel_dept UNIQUE (hotel_id, department_key)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_sla_targets_hotel ON sla_targets (hotel_id)");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP WITH TIME ZONE");
+                st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITH TIME ZONE");
+                st.execute("ALTER TABLE guest_orders ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP WITHOUT TIME ZONE");
+                st.execute("ALTER TABLE guest_orders ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITHOUT TIME ZONE");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP WITHOUT TIME ZONE");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITHOUT TIME ZONE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS acknowledged_at TIMESTAMP WITHOUT TIME ZONE");
+                st.execute("ALTER TABLE front_desk_requests ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP WITHOUT TIME ZONE");
+
+                // V18 Task Escalations & Review fields
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS task_escalations (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            source_type VARCHAR(32) NOT NULL,
+                            source_id VARCHAR(80) NOT NULL,
+                            task_ref VARCHAR(80) NOT NULL,
+                            department VARCHAR(120) NOT NULL,
+                            room_number VARCHAR(40),
+                            title VARCHAR(240) NOT NULL,
+                            priority VARCHAR(24) NOT NULL DEFAULT 'normal',
+                            fulfiller_id BIGINT,
+                            fulfiller_name VARCHAR(120),
+                            blocker_reason VARCHAR(1000) NOT NULL,
+                            supervisor_note VARCHAR(1000),
+                            gm_note VARCHAR(1000),
+                            escalated_by VARCHAR(120),
+                            resolved_by VARCHAR(120),
+                            photo_url TEXT,
+                            status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+                            reassign_decision VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            resolved_at TIMESTAMP WITHOUT TIME ZONE,
+                            escalated_at TIMESTAMP WITHOUT TIME ZONE,
+                            CONSTRAINT fk_task_escalations_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_task_esc_hotel_status ON task_escalations (hotel_id, status)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_task_esc_source ON task_escalations (hotel_id, source_type, source_id)");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS completion_message VARCHAR(1000)");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS completion_photo_url TEXT");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS blocker_reason VARCHAR(1000)");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS blocker_decision VARCHAR(24)");
             }
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
                     new org.springframework.core.io.ClassPathResource("db/migration/V11__room_service_catalog.sql"));

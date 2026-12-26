@@ -82,6 +82,24 @@ public class MaintenanceIssue {
     @Column(name = "active_for_guest", nullable = false)
     private boolean activeForGuest = true;
 
+    @Column(name = "completion_message", length = 1000)
+    private String completionMessage;
+
+    @Column(name = "completion_photo_url", columnDefinition = "TEXT")
+    private String completionPhotoUrl;
+
+    @Column(name = "blocker_reason", length = 1000)
+    private String blockerReason;
+
+    @Column(name = "blocker_decision", length = 24)
+    private String blockerDecision;
+
+    @Column(name = "acknowledged_at")
+    private LocalDateTime acknowledgedAt;
+
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -151,6 +169,34 @@ public class MaintenanceIssue {
 
     public boolean isActiveForGuest() { return activeForGuest; }
     public void setActiveForGuest(boolean activeForGuest) { this.activeForGuest = activeForGuest; }
+
+    public String getCompletionMessage() { return completionMessage; }
+    public void setCompletionMessage(String completionMessage) { this.completionMessage = completionMessage; }
+
+    public String getCompletionPhotoUrl() { return completionPhotoUrl; }
+    public void setCompletionPhotoUrl(String completionPhotoUrl) { this.completionPhotoUrl = completionPhotoUrl; }
+
+    public String getBlockerReason() { return blockerReason; }
+    public void setBlockerReason(String blockerReason) { this.blockerReason = blockerReason; }
+
+    public String getBlockerDecision() { return blockerDecision; }
+    public void setBlockerDecision(String blockerDecision) { this.blockerDecision = blockerDecision; }
+
+    public LocalDateTime getAcknowledgedAt() { return acknowledgedAt; }
+    public void setAcknowledgedAt(LocalDateTime acknowledgedAt) { this.acknowledgedAt = acknowledgedAt; }
+    public void markAcknowledged(LocalDateTime at) {
+        if (this.acknowledgedAt == null && at != null) {
+            this.acknowledgedAt = at;
+        }
+    }
+
+    public LocalDateTime getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(LocalDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
+    public void markDelivered(LocalDateTime at) {
+        if (this.deliveredAt == null && at != null) {
+            this.deliveredAt = at;
+        }
+    }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

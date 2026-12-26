@@ -473,6 +473,7 @@ public class FrontDeskRequestService {
                 return toDto(saved);
             }
             case "ACKNOWLEDGE" -> {
+                entity.markAcknowledged(java.time.LocalDateTime.now());
                 entity.setStatus("Acknowledged");
                 entity.setFdUnread(false);
                 entity.setSeen(true);
@@ -480,6 +481,9 @@ public class FrontDeskRequestService {
                         note != null ? note : "Acknowledged by " + actor));
             }
             case "COMPLETE" -> {
+                java.time.LocalDateTime now = java.time.LocalDateTime.now();
+                entity.markAcknowledged(now);
+                entity.markDelivered(now);
                 entity.setStatus("Completed");
                 entity.setFdUnread(false);
                 entity.setSeen(true);
@@ -491,6 +495,9 @@ public class FrontDeskRequestService {
                 if (note == null) {
                     throw new IllegalArgumentException("Resolution notes are required to close the case.");
                 }
+                java.time.LocalDateTime now = java.time.LocalDateTime.now();
+                entity.markAcknowledged(now);
+                entity.markDelivered(now);
                 entity.setStatus("Resolved");
                 entity.setFdUnread(false);
                 entity.setSeen(true);
@@ -557,6 +564,7 @@ public class FrontDeskRequestService {
                         replyText,
                         nowLabel()
                 ));
+                entity.markAcknowledged(java.time.LocalDateTime.now());
                 entity.setRepliesJson(serializeList(replies));
                 entity.setLastReplySender("front_desk");
                 entity.setFdUnread(false);

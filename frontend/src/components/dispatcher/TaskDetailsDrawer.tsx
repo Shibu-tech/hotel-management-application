@@ -28,7 +28,6 @@ interface TaskDetailsDrawerProps {
   onOpenAssign: () => void;
   onOpenDuplicate: () => void;
   onOpenEscalate: () => void;
-  onAutoAssign: () => void;
   onUpdateStatus?: (status: string) => void;
   onUpdatePriority?: (priority: string) => void;
 }
@@ -39,7 +38,6 @@ export function TaskDetailsDrawer({
   onOpenAssign,
   onOpenDuplicate,
   onOpenEscalate,
-  onAutoAssign,
   onUpdateStatus,
   onUpdatePriority,
 }: TaskDetailsDrawerProps) {
@@ -271,12 +269,6 @@ export function TaskDetailsDrawer({
                     </p>
                   </div>
                 </div>
-                {task.autoAssigned && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/10 text-amber-300 border border-amber-400/20 flex items-center gap-1">
-                    <Sparkles className="h-3 w-3" />
-                    Auto-Dispatched
-                  </span>
-                )}
               </div>
             ) : (
               <div className="flex items-center justify-between text-xs py-1">
@@ -365,24 +357,14 @@ export function TaskDetailsDrawer({
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               {task.status === 'Unassigned' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={onAutoAssign}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-md shadow-amber-500/20"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    <span>1-Click Auto Assign</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenAssign}
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-semibold text-white hover:bg-white/[0.08] transition"
-                  >
-                    <UserCheck className="h-4 w-4 text-amber-300" />
-                    <span>Manual Assign</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={onOpenAssign}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-md shadow-amber-500/20"
+                >
+                  <UserCheck className="h-4 w-4" />
+                  <span>Assign</span>
+                </button>
               )}
 
               {/* Status Update Quick Buttons */}

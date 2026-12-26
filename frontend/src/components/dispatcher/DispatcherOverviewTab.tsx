@@ -26,7 +26,7 @@ interface DispatcherOverviewTabProps {
 }
 
 export function DispatcherOverviewTab({ onNavigateTab = () => {} }: DispatcherOverviewTabProps) {
-  const { state, autoAssignTask, autoAssignAllPending } = useDemo();
+  const { state } = useDemo();
 
   const allTasks = [
     ...(state.items.department_dispatcher_supervisor ?? []),
@@ -43,8 +43,6 @@ export function DispatcherOverviewTab({ onNavigateTab = () => {} }: DispatcherOv
     (t) => t.ackStatus === 'overdue' || t.chip?.toLowerCase().includes('overdue') || t.slaDue?.toLowerCase().includes('overdue'),
   );
   const onDutyCount = fulfillers.filter((f) => f.status === 'active' && (!f.availability || f.availability === 'on_duty')).length;
-  const autoAssignedCount = allTasks.filter((t) => t.autoAssigned).length;
-  const autoAssignRate = totalTasks > 0 ? Math.round((autoAssignedCount / totalTasks) * 100) : 75;
   const escalatedCount = allTasks.filter((t) => t.status === 'Escalated' || t.escalatedTo).length;
 
   // Urgent items (overdue, safety, critical, vip)
@@ -145,18 +143,18 @@ export function DispatcherOverviewTab({ onNavigateTab = () => {} }: DispatcherOv
 
         {/* Metric 6 */}
         <div
-          onClick={() => onNavigateTab('routing')}
+          onClick={() => onNavigateTab('queue')}
           className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-white/20 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-mist-400 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Auto-Assign Ratio</span>
-            <Sparkles className="h-4 w-4 text-amber-300 group-hover:scale-110 transition" />
+            <span className="text-[11px] font-bold uppercase tracking-wider">Completed Today</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 group-hover:scale-110 transition" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold font-display text-white">{autoAssignRate}%</span>
-            <span className="text-xs text-emerald-400 font-mono">optimal</span>
+            <span className="text-2xl sm:text-3xl font-extrabold font-display text-white">{completedTasks.length}</span>
+            <span className="text-xs text-emerald-400 font-mono">done</span>
           </div>
-          <p className="text-[10px] text-mist-400 mt-1">Deterministic routing</p>
+          <p className="text-[10px] text-mist-400 mt-1">Manual dispatch queue</p>
         </div>
 
         {/* Metric 7 */}
@@ -235,11 +233,11 @@ export function DispatcherOverviewTab({ onNavigateTab = () => {} }: DispatcherOv
                   </span>
                   <button
                     type="button"
-                    onClick={() => autoAssignTask(item.id)}
+                    onClick={() => onNavigateTab('queue')}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition"
                   >
-                    <Sparkles className="h-3 w-3" />
-                    <span>Auto-Assign</span>
+                    <UserCheck className="h-3 w-3" />
+                    <span>Assign</span>
                   </button>
                 </div>
               </div>

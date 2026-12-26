@@ -30,8 +30,10 @@ import {
   QrCode,
   Sliders,
 } from 'lucide-react';
+import { useAuth } from '@/lib/authContext';
 import { ExecutiveOverviewTab } from '@/components/executive/ExecutiveOverviewTab';
 import { ExecutivePerformanceTab } from '@/components/executive/ExecutivePerformanceTab';
+import { fetchTaskEscalations } from '@/lib/taskEscalationsApi';
 import { ExecutiveIncidentsTab } from '@/components/executive/ExecutiveIncidentsTab';
 import { ExecutiveReportsTab } from '@/components/executive/ExecutiveReportsTab';
 import { ExecutiveProfileTab } from '@/components/executive/ExecutiveProfileTab';
@@ -44,6 +46,7 @@ import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
 import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
+import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
 import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
 import {
   fetchHotelFrontDeskRequests,
@@ -67,6 +70,7 @@ export type ExecutiveTabId =
   | 'role-policies'
   | 'dining-menu'
   | 'spa-pricing'
+  | 'sla-monitor'
   | 'dual-sla'
   | 'front-desk-ops'
   | 'performance'
@@ -124,8 +128,9 @@ export function isSafetyAlertNotification(notif: InAppNotification): boolean {
 }
 
 export function ExecutiveConsole() {
-  const { state, currentHotelSlug, markNotificationRead } = useDemo();
-  const slug = currentHotelSlug || 'grand-adp';
+  const { state, currentHotelSlug, markNotificationRead, notify } = useDemo();
+  const { user } = useAuth();
+  const slug = user?.hotelSlug || currentHotelSlug || 'grand-adp';
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
     hotelSlug: slug,
@@ -138,17 +143,22 @@ export function ExecutiveConsole() {
 
   // Live backend GM escalations count
   const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
+  const effectiveSlug = user?.hotelSlug || slug;
 
   useEffect(() => {
     let active = true;
     const sync = () => {
-      fetchHotelFrontDeskRequests(slug)
-        .then((reqs) => {
+      Promise.all([
+        fetchHotelFrontDeskRequests(effectiveSlug).catch(() => []),
+        fetchTaskEscalations(effectiveSlug, { gmOnly: true }).catch(() => []),
+      ])
+        .then(([reqs, taskEscs]) => {
           if (!active) return;
-          const count = reqs.filter(
+          const fdCount = reqs.filter(
             (r) => r.status === 'Escalated' && !isFrontDeskRequestDone(r.status),
           ).length;
-          setGmEscalationsCount(count);
+          const supCount = taskEscs.filter((e) => e.status === 'ESCALATED').length;
+          setGmEscalationsCount(fdCount + supCount);
         })
         .catch(() => {});
     };
@@ -156,8 +166,8 @@ export function ExecutiveConsole() {
     const onVisible = () => {
       if (document.visibilityState === 'visible') sync();
     };
-    const unsub = subscribeHotelFrontDeskStream(slug, (event) => {
-      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE'])) onVisible();
+    const unsub = subscribeHotelFrontDeskStream(effectiveSlug, (event) => {
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE', 'TASK_ESCALATION_'])) onVisible();
     });
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
@@ -167,7 +177,7 @@ export function ExecutiveConsole() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('online', onVisible);
     };
-  }, [slug]);
+  }, [effectiveSlug]);
 
   // Notifications State
   const [notifPopoverOpen, setNotifPopoverOpen] = useGmPopup('notifPopoverOpen', false);
@@ -324,6 +334,12 @@ export function ExecutiveConsole() {
       icon: Flower2,
     },
     {
+      id: 'sla-monitor',
+      label: 'SLA Monitor',
+      shortLabel: 'SLA Monitor',
+      icon: Gauge,
+    },
+    {
       id: 'dual-sla',
       label: 'Dual SLAs & Workflows',
       shortLabel: 'Workflows',
@@ -401,6 +417,11 @@ export function ExecutiveConsole() {
 
     if (tabId === 'workflow' || tabId === 'dual-sla') {
       setActiveTab('dual-sla');
+      return;
+    }
+
+    if (tabId === 'sla' || tabId === 'sla-monitor') {
+      setActiveTab('sla-monitor');
       return;
     }
 
@@ -785,6 +806,16 @@ export function ExecutiveConsole() {
 
           {/* SPA SERVICES & PRICING */}
           {activeTab === 'spa-pricing' && <AdminSpaTab />}
+
+          {/* LIVE SLA MONITOR (Backend-calculated Response & Fulfilment SLAs) */}
+          {activeTab === 'sla-monitor' && (
+            <SlaMonitorView
+              hotelSlug={slug}
+              mode="gm"
+              isLight={state.theme === 'light'}
+              onNotify={notify}
+            />
+          )}
 
           {/* DUAL SLAS & WORKFLOWS */}
           {activeTab === 'dual-sla' && <WorkflowConfigTab />}

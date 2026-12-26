@@ -162,7 +162,7 @@ class RoomServiceWorkflowIntegrationTest {
         mvc.perform(get(GUEST_PATH).cookie(guest.session())).andExpect(status().isUnauthorized());
         mvc.perform(get(STAFF_PATH).cookie(frontDesk.session()))
                 .andExpect(jsonPath("$[0].title").value("Check-Out Deep Cleaning"))
-                .andExpect(jsonPath("$[0].status").value("ASSIGNED"))
+                .andExpect(jsonPath("$[0].status").value("QUEUED"))
                 .andExpect(jsonPath("$[1].title").value("Extra towels"))
                 .andExpect(jsonPath("$[1].status").value("CANCELLED"));
     }
@@ -197,17 +197,16 @@ class RoomServiceWorkflowIntegrationTest {
         assertEquals(false, checkedOut.isOccupied());
         assertEquals("checkout", checkedOut.getCleaningCategory());
 
-        // Completing the auto-dispatched Check-Out Deep Cleaning task moves room 101 directly to READY
+        // Check-Out Deep Cleaning task is queued unassigned (no auto-assign); claiming, starting, and completing marks room 101 READY
         JsonNode deepClean = body(mvc.perform(get(STAFF_PATH).cookie(frontDesk.session()))
                         .andExpect(status().isOk())
                         .andReturn())
                 .get(0);
         assertEquals("Check-Out Deep Cleaning", deepClean.get("title").asText());
-        Sessions assignedFulfiller = "Other Fulfiller".equals(deepClean.get("assignee").asText())
-                ? otherFulfiller
-                : fulfiller;
-        JsonNode deepCleanStarted = action(STAFF_PATH, assignedFulfiller, deepClean, "START", "", "IN_PROGRESS");
-        action(STAFF_PATH, assignedFulfiller, deepCleanStarted, "COMPLETE", "", "COMPLETED");
+        assertEquals("QUEUED", deepClean.get("status").asText());
+        JsonNode deepCleanClaimed = action(STAFF_PATH, fulfiller, deepClean, "CLAIM", "", "ASSIGNED");
+        JsonNode deepCleanStarted = action(STAFF_PATH, fulfiller, deepCleanClaimed, "START", "", "IN_PROGRESS");
+        action(STAFF_PATH, fulfiller, deepCleanStarted, "COMPLETE", "", "COMPLETED");
 
         Room readyAfterDeepClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
         assertEquals("ready", readyAfterDeepClean.getReadiness());

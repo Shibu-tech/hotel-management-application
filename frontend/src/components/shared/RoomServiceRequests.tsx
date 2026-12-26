@@ -29,6 +29,7 @@ const actions: Record<RoomServiceAction, { label: string; note?: string }> = {
   CLAIM: { label: 'Claim request' },
   ASSIGN: { label: 'Assign to staff' },
   START: { label: 'Start work' },
+  SUBMIT_REVIEW: { label: 'Submit for review', note: 'Completion message' },
   COMPLETE: { label: 'Complete request' },
   ESCALATE: { label: 'Escalate to supervisor', note: 'Reason for escalation' },
   ACKNOWLEDGE: { label: 'Acknowledge escalation' },

@@ -23,7 +23,7 @@ export function UnifiedOperationsDesktop({
   activeDept = 'all',
   onSelectDept,
 }: UnifiedOperationsDesktopProps) {
-  const { state, autoAssignTask } = useDemo();
+  const { state } = useDemo();
 
   // Combine all dispatcher and supervisor tasks
   const allTasks = useMemo(() => {
@@ -342,10 +342,10 @@ export function UnifiedOperationsDesktop({
                     <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                       <button
                         type="button"
-                        onClick={() => autoAssignTask(task.id)}
+                        onClick={() => onNavigateTab('queue')}
                         className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-ink-950 text-xs font-bold transition shadow-sm"
                       >
-                        Auto-Assign
+                        Assign
                       </button>
                     </div>
                   </div>

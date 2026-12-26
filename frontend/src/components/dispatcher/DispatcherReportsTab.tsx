@@ -100,10 +100,11 @@ export function DispatcherReportsTab({ department, tasks }: DispatcherReportsTab
   const rawTotal = deptTasks.length || 14;
   const total = Math.round(rawTotal * timeframeConfig.multiplier);
 
-  const rawAuto = deptTasks.filter((t) => t.autoAssigned).length || Math.round(rawTotal * 0.72);
-  const autoRatio = rawTotal > 0 ? Math.round((rawAuto / rawTotal) * 100) : 72;
-  const autoCount = Math.round(total * (autoRatio / 100));
-  const manualCount = total - autoCount;
+  const assignedCount = deptTasks.filter((t) => Boolean(t.assignee)).length;
+  const manualRatio = rawTotal > 0 ? Math.round((assignedCount / rawTotal) * 100) : 0;
+  const autoCount = 0;
+  const manualCount = total;
+  const autoRatio = 0;
 
   const completedCount = Math.round(total * 0.78);
   const inProgressCount = Math.round(total * 0.16);
@@ -599,7 +600,7 @@ export function DispatcherReportsTab({ department, tasks }: DispatcherReportsTab
               </span>
             </div>
             <p className="text-xs text-mist-400">
-              Automated deterministic rules vs manual dispatcher interventions ({timeframeConfig.periodLabel})
+              Manual dispatcher task allocations ({timeframeConfig.periodLabel})
             </p>
           </div>
 
@@ -607,25 +608,17 @@ export function DispatcherReportsTab({ department, tasks }: DispatcherReportsTab
             <div className="flex items-center justify-between text-xs font-semibold">
               <span className="flex items-center gap-2 text-white">
                 <Sparkles className="h-4 w-4 text-amber-300" />
-                Deterministic Auto-Routing Engine
+                Manual Dispatch Allocation
               </span>
-              <span className="font-mono text-amber-300">{autoRatio}% ({autoCount} tasks)</span>
+              <span className="font-mono text-sky-300">{manualRatio}% assigned</span>
             </div>
             <div className="h-3 rounded-full bg-white/[0.08] overflow-hidden flex">
               <div
-                className="h-full bg-amber-400 rounded-l-full transition-all duration-500"
-                style={{ width: `${autoRatio}%` }}
-              />
-              <div
-                className="h-full bg-sky-400 rounded-r-full transition-all duration-500"
-                style={{ width: `${100 - autoRatio}%` }}
+                className="h-full bg-sky-400 rounded-full transition-all duration-500"
+                style={{ width: `${manualRatio}%` }}
               />
             </div>
             <div className="flex justify-between text-xs text-mist-400 pt-1">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-amber-400" />
-                Auto-assigned ({autoCount})
-              </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-sky-400" />
                 Manual dispatch ({manualCount})

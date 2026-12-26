@@ -54,10 +54,16 @@ public class RoomServiceWorkflow {
     private final HotelSpaService hotelSpaService;
     private final VipGuestRepository vipGuestRepository;
     private PushNotificationService pushNotificationService;
+    private TaskEscalationService taskEscalationService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setPushNotificationService(PushNotificationService pushNotificationService) {
         this.pushNotificationService = pushNotificationService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTaskEscalationService(TaskEscalationService taskEscalationService) {
+        this.taskEscalationService = taskEscalationService;
     }
 
     public RoomServiceWorkflow(RoomServiceRequestRepository requests, DepartmentRepository departments,
@@ -374,8 +380,12 @@ public class RoomServiceWorkflow {
                 && (note == null || note.isEmpty())) {
             throw new IllegalArgumentException("A reason is required for this action.");
         }
+        Instant actionTime = Instant.now();
         switch (input.action()) {
-            case CLAIM -> request.assign(staff.getUserId(), actor);
+            case CLAIM -> {
+                request.assign(staff.getUserId(), actor);
+                request.markAcknowledged(actionTime);
+            }
             case ASSIGN -> {
                 if (input.assigneeId() == null) {
                     throw new IllegalArgumentException("A registered staff member must be selected for assignment.");
@@ -386,14 +396,60 @@ public class RoomServiceWorkflow {
                         .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), request.getDepartmentId()))
                         .filter(u -> u.getRole() == Role.FULFILLER || u.getRole() == Role.SUPERVISOR)
                         .orElseThrow(() -> new IllegalArgumentException("Selected staff member is not active in this department."));
+                // Reassignment/routing never resets createdAt or acknowledgedAt.
                 request.assign(target.getId(), target.getFullName(), actor, note);
+                if (taskEscalationService != null) {
+                    taskEscalationService.clearPendingDecisionAfterAssign(
+                            request.getHotelId(), "ROOM_SERVICE", request.getId().toString());
+                }
             }
-            case START -> request.transition(Status.IN_PROGRESS, actor, note);
-            case COMPLETE -> request.transition(Status.COMPLETED, actor, note);
-            case ESCALATE -> request.transition(Status.ESCALATED, actor, note);
-            case ACKNOWLEDGE -> request.transition(Status.UNDER_REVIEW, actor, note);
+            case START -> {
+                request.markAcknowledged(actionTime);
+                request.transition(Status.IN_PROGRESS, actor, note);
+            }
+            case SUBMIT_REVIEW -> {
+                request.markAcknowledged(actionTime);
+                request.markDelivered(actionTime);
+                request.transition(Status.UNDER_REVIEW, actor,
+                        (note != null && !note.isEmpty()) ? note : "Completed by " + actor + ". Submitted for supervisor review.");
+            }
+            case COMPLETE -> {
+                request.markAcknowledged(actionTime);
+                request.markDelivered(actionTime);
+                request.transition(Status.COMPLETED, actor, note);
+            }
+            case ESCALATE -> {
+                request.transition(Status.ESCALATED, actor, note);
+                if (taskEscalationService != null) {
+                    Hotel hotel = hotels.findById(request.getHotelId()).orElse(null);
+                    String deptName = departments.findById(request.getDepartmentId())
+                            .map(Department::getName).orElse("Housekeeping");
+                    String ref = "RS-" + request.getId().toString().substring(0, 12).toUpperCase(Locale.ROOT);
+                    taskEscalationService.recordBlockerInternal(
+                            hotel,
+                            "ROOM_SERVICE",
+                            request.getId().toString(),
+                            ref,
+                            deptName,
+                            request.getRoomNumber(),
+                            request.getTitle(),
+                            "normal",
+                            staff.getUserId(),
+                            actor,
+                            note,
+                            null);
+                }
+            }
+            case ACKNOWLEDGE -> {
+                request.markAcknowledged(actionTime);
+                request.transition(Status.UNDER_REVIEW, actor, note);
+            }
             case REQUEUE -> request.requeue(actor, note);
-            case RESOLVE -> request.transition(Status.COMPLETED, actor, note);
+            case RESOLVE -> {
+                request.markAcknowledged(actionTime);
+                request.markDelivered(actionTime);
+                request.transition(Status.COMPLETED, actor, note);
+            }
             case CANCEL -> throw new AccessDeniedException("Only the requesting guest can cancel queued work.");
         }
         RoomServiceRequest saved = requests.saveAndFlush(request);
@@ -567,8 +623,8 @@ public class RoomServiceWorkflow {
             return List.of();
         }
         return switch (status) {
-            case ASSIGNED -> List.of(Action.START, Action.COMPLETE, Action.ESCALATE);
-            case IN_PROGRESS -> List.of(Action.COMPLETE, Action.ESCALATE);
+            case ASSIGNED -> List.of(Action.START, Action.SUBMIT_REVIEW, Action.COMPLETE, Action.ESCALATE);
+            case IN_PROGRESS -> List.of(Action.SUBMIT_REVIEW, Action.COMPLETE, Action.ESCALATE);
             default -> List.of();
         };
     }

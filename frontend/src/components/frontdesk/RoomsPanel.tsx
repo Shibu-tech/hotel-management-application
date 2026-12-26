@@ -1439,17 +1439,14 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                         <span className="text-[10px] uppercase font-bold tracking-wider text-violet-300">
                           Check-Out Cleanup
                         </span>
-                        <Badge tone="info">Auto-Dispatched</Badge>
+                        <Badge tone="info">Pending Assignment</Badge>
                       </div>
                       <p className="text-xs text-mist-200">
-                        Guest checked out of Room {drawerRoom.no}. A deep-cleaning turnover task was automatically
-                        created and routed to Housekeeping — the room will be ready for inspection once it&apos;s completed.
+                        Guest checked out of Room {drawerRoom.no}. A deep-cleaning turnover task was created
+                        and queued for Housekeeping — the room will be ready for inspection once it&apos;s completed.
                       </p>
                       <p className="text-[11px] text-mist-400">
                         Assigned Housekeeper: <strong className="text-white">{drawerRoom.cleanerAssigned || 'Unassigned'}</strong>
-                        {drawerRoom.cleanerAssigned && (
-                          <span className="text-mist-500"> · auto-assigned to the least busy fulfiller at checkout</span>
-                        )}
                       </p>
                     </div>
                   )}

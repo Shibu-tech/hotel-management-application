@@ -3,7 +3,7 @@ import { apiFetch, parseApiJson } from './authApi';
 export type RoomServiceStatus =
   | 'QUEUED' | 'ASSIGNED' | 'IN_PROGRESS' | 'ESCALATED' | 'UNDER_REVIEW' | 'COMPLETED' | 'CANCELLED';
 export type RoomServiceAction =
-  | 'CLAIM' | 'ASSIGN' | 'START' | 'COMPLETE' | 'ESCALATE' | 'ACKNOWLEDGE' | 'REQUEUE' | 'RESOLVE' | 'CANCEL';
+  | 'CLAIM' | 'ASSIGN' | 'START' | 'SUBMIT_REVIEW' | 'COMPLETE' | 'ESCALATE' | 'ACKNOWLEDGE' | 'REQUEUE' | 'RESOLVE' | 'CANCEL';
 
 export interface RoomServiceRequest {
   id: string;

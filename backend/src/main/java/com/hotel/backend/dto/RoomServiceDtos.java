@@ -16,7 +16,7 @@ public final class RoomServiceDtos {
     private RoomServiceDtos() {}
 
     public enum Action {
-        CLAIM, ASSIGN, START, COMPLETE, ESCALATE, ACKNOWLEDGE, REQUEUE, RESOLVE, CANCEL
+        CLAIM, ASSIGN, START, SUBMIT_REVIEW, COMPLETE, ESCALATE, ACKNOWLEDGE, REQUEUE, RESOLVE, CANCEL
     }
 
     public record CreateRequest(@NotNull UUID requestId,

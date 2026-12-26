@@ -136,7 +136,21 @@ public class GuestOrderService {
         String updatedFolio = null;
         if (status != null && !status.isBlank()) {
             String cleanStatus = status.trim();
+            String lowerStatus = cleanStatus.toLowerCase(Locale.ROOT);
+            java.time.LocalDateTime now = java.time.LocalDateTime.now();
             order.setStatus(cleanStatus);
+
+            if (lowerStatus.equals("confirmed")
+                    || lowerStatus.equals("accepted")
+                    || lowerStatus.equals("preparing")
+                    || lowerStatus.equals("in progress")
+                    || lowerStatus.equals("ready")
+                    || lowerStatus.equals("out for delivery")) {
+                order.markAcknowledged(now);
+            } else if (lowerStatus.equals("delivered") || lowerStatus.equals("completed")) {
+                order.markAcknowledged(now);
+                order.markDelivered(now);
+            }
 
             boolean isRejectedOrCancelled = "Rejected".equalsIgnoreCase(cleanStatus)
                     || "Cancelled".equalsIgnoreCase(cleanStatus);

@@ -108,6 +108,12 @@ public class FrontDeskRequest {
     @Column(name = "is_seen", nullable = false)
     private boolean seen = false;
 
+    @Column(name = "acknowledged_at")
+    private LocalDateTime acknowledgedAt;
+
+    @Column(name = "delivered_at")
+    private LocalDateTime deliveredAt;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -204,6 +210,22 @@ public class FrontDeskRequest {
 
     public boolean isSeen() { return seen; }
     public void setSeen(boolean seen) { this.seen = seen; }
+
+    public LocalDateTime getAcknowledgedAt() { return acknowledgedAt; }
+    public void setAcknowledgedAt(LocalDateTime acknowledgedAt) { this.acknowledgedAt = acknowledgedAt; }
+    public void markAcknowledged(LocalDateTime at) {
+        if (this.acknowledgedAt == null && at != null) {
+            this.acknowledgedAt = at;
+        }
+    }
+
+    public LocalDateTime getDeliveredAt() { return deliveredAt; }
+    public void setDeliveredAt(LocalDateTime deliveredAt) { this.deliveredAt = deliveredAt; }
+    public void markDelivered(LocalDateTime at) {
+        if (this.deliveredAt == null && at != null) {
+            this.deliveredAt = at;
+        }
+    }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

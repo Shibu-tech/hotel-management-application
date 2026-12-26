@@ -39,6 +39,7 @@ import {
   fetchHotelMaintenanceIssues,
   assignHotelMaintenanceIssue,
   updateHotelMaintenanceIssueStatus,
+  updateHotelMaintenanceIssuePriority,
   mapMaintenanceIssueToWorkItem,
   type BackendMaintenanceIssueDto,
 } from '@/lib/maintenanceIssuesApi';
@@ -46,6 +47,12 @@ import {
   type RoomServiceRequest,
   type RoomServiceAction,
 } from '@/lib/roomServiceApi';
+import {
+  fetchTaskEscalations,
+  decideTaskReassign,
+  directEscalateTaskToGm,
+  type TaskEscalationDto,
+} from '@/lib/taskEscalationsApi';
 import { seedItems, seedIncidents, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
 import type { SupervisorInspection, RoleId, DispatcherDepartment, WorkItem, StaffAccount } from '@/types/demo';
 
@@ -105,7 +112,7 @@ export function DispatcherSupervisorConsole({
 } = {}) {
   const {
     state,
-    currentHotelSlug,
+    currentHotelSlug: storeHotelSlug,
     setActiveDispatcherDept,
     approveInspection,
     reopenInspection,
@@ -121,6 +128,7 @@ export function DispatcherSupervisorConsole({
   } = useDemo();
 
   const { user } = useAuth();
+  const currentHotelSlug = user?.hotelSlug || storeHotelSlug;
   const [activeTab, setActiveTab] = useState<DispatcherSupervisorTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -244,6 +252,7 @@ export function DispatcherSupervisorConsole({
   const [dbEmployees, setDbEmployees] = useState<EmployeeRecord[]>([]);
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
+  const [taskEscalations, setTaskEscalations] = useState<TaskEscalationDto[]>([]);
   const showRoomService = currentDept === 'Housekeeping' && roomServiceOn && Boolean(currentHotelSlug);
   const roomService = useRoomServiceRequests(currentHotelSlug ?? undefined, showRoomService);
   const dbHousekeepingRequests = useMemo(() => roomService.requests ?? [], [roomService.requests]);
@@ -280,12 +289,17 @@ export function DispatcherSupervisorConsole({
       if (!event || /^(ROOM_UPDATED|DND_|CLEANING_)/.test(event.type || '')) fetchHotelInventory(currentHotelSlug).then((inv) => {
         if (active && inv?.allRooms) setDbRooms(inv.allRooms);
       });
+      if (!event || /^(TASK_ESCALATION_|MAINTENANCE_|ROOM_SERVICE_)/.test(event.type || '')) {
+        fetchTaskEscalations(currentHotelSlug, { department: currentDept }).then((rows) => {
+          if (active) setTaskEscalations(rows);
+        });
+      }
     };
     loadSupervisorBackendData();
     const detach = attachRealtimeListeners({
       scope: 'hotel',
       hotelSlug: currentHotelSlug,
-      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_'],
+      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_', 'TASK_ESCALATION_'],
       onSync: loadSupervisorBackendData,
     });
     return () => {
@@ -352,6 +366,13 @@ export function DispatcherSupervisorConsole({
       };
       const dbHkTasks: WorkItem[] = dbHousekeepingRequests.map((req) => {
         const mappedStatus = mapHkStatus(req.status);
+        const latestReview = [...(req.history ?? [])]
+          .reverse()
+          .find((h) => h.status === 'UNDER_REVIEW' && h.note)?.note;
+        const latestBlocker = [...(req.history ?? [])]
+          .reverse()
+          .find((h) => h.status === 'ESCALATED' && h.note)?.note;
+        const matchingEsc = taskEscalations.find((e) => e.sourceId === req.id);
         return {
           id: req.id,
           title: req.title,
@@ -375,6 +396,10 @@ export function DispatcherSupervisorConsole({
           assignee: req.assignee || undefined,
           assigneeId: req.assigneeId ? String(req.assigneeId) : undefined,
           createdAt: req.createdAt,
+          preferredTime: req.requestedFor || undefined,
+          review: latestReview || undefined,
+          blockerReason: latestBlocker || matchingEsc?.blockerReason || undefined,
+          blockerDecision: matchingEsc?.reassignDecision || undefined,
           history: (req.history ?? []).map((h) => ({
             at: h.at,
             status: mapHkStatus(h.status),
@@ -427,6 +452,7 @@ export function DispatcherSupervisorConsole({
     dbOrders,
     dbMaintenanceIssues,
     dbHousekeepingRequests,
+    taskEscalations,
     seedItemIds,
   ]);
 
@@ -469,6 +495,7 @@ export function DispatcherSupervisorConsole({
     taskId: string,
     nextStatus: string,
     note?: string,
+    photoUrl?: string,
   ): Promise<boolean> => {
     if (!currentHotelSlug) return false;
 
@@ -480,6 +507,7 @@ export function DispatcherSupervisorConsole({
         issueId,
         nextStatus,
         note || `Status updated to ${nextStatus} by Supervisor`,
+        photoUrl,
       );
       if (!updated) return false;
       setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
@@ -504,6 +532,80 @@ export function DispatcherSupervisorConsole({
     }
 
     return false;
+  };
+
+  const handleBlockerDecision = async (
+    task: WorkItem,
+    decision: 'ACCEPT' | 'REJECT',
+    note?: string,
+  ): Promise<boolean> => {
+    if (!currentHotelSlug) return false;
+    const isMaint = task.id.startsWith('db-maint-');
+    const isHk = dbHousekeepingRequests.some((r) => r.id === task.id);
+    const sourceType: 'MAINTENANCE' | 'ROOM_SERVICE' | 'GENERAL' = isMaint
+      ? 'MAINTENANCE'
+      : isHk
+        ? 'ROOM_SERVICE'
+        : 'GENERAL';
+    try {
+      await decideTaskReassign(currentHotelSlug, sourceType, task.id, decision, note);
+      const refreshedEsc = await fetchTaskEscalations(currentHotelSlug, { department: currentDept });
+      setTaskEscalations(refreshedEsc);
+      if (isMaint) {
+        const refreshedIssues = await fetchHotelMaintenanceIssues(currentHotelSlug, false);
+        setDbMaintenanceIssues(refreshedIssues);
+      }
+      return true;
+    } catch {
+      if (isMaint) {
+        const issueId = Number(task.id.replace('db-maint-', ''));
+        if (Number.isFinite(issueId)) {
+          await updateHotelMaintenanceIssueStatus(
+            currentHotelSlug,
+            issueId,
+            decision === 'ACCEPT' ? 'Unassigned' : 'Assigned',
+            note || (decision === 'ACCEPT' ? 'Blocker accepted for reassignment' : 'Blocker rejected'),
+          );
+          const refreshedIssues = await fetchHotelMaintenanceIssues(currentHotelSlug, false);
+          setDbMaintenanceIssues(refreshedIssues);
+          return true;
+        }
+      }
+      if (isHk) {
+        const hkReq = dbHousekeepingRequests.find((r) => r.id === task.id);
+        if (hkReq && decision === 'ACCEPT') {
+          await roomService.submit(hkReq, 'REQUEUE', note || 'Blocker accepted for reassignment');
+          return true;
+        }
+      }
+      return false;
+    }
+  };
+
+  const handleDirectEscalateTask = async (task: WorkItem, reason: string): Promise<boolean> => {
+    if (!currentHotelSlug) return false;
+    const isMaint = task.id.startsWith('db-maint-');
+    const isHk = dbHousekeepingRequests.some((r) => r.id === task.id);
+    const sourceType: 'MAINTENANCE' | 'ROOM_SERVICE' | 'GENERAL' = isMaint
+      ? 'MAINTENANCE'
+      : isHk
+        ? 'ROOM_SERVICE'
+        : 'GENERAL';
+    await directEscalateTaskToGm(currentHotelSlug, {
+      sourceType,
+      sourceId: task.id,
+      taskRef: task.ref || task.id.slice(0, 8),
+      department: currentDept,
+      roomNumber: task.room,
+      title: task.title,
+      priority: task.priority || 'normal',
+      fulfillerName: task.assignee,
+      reason,
+      photoUrl: task.photoUrl,
+    });
+    const refreshedEsc = await fetchTaskEscalations(currentHotelSlug, { department: currentDept });
+    setTaskEscalations(refreshedEsc);
+    return true;
   };
 
   const registeredStaffList = useMemo(() => {
@@ -688,12 +790,10 @@ export function DispatcherSupervisorConsole({
       t.slaDue?.toLowerCase().includes('overdue'),
   ).length;
 
-  const blockedCount = escalations.length + allTasks.filter(
-    (t) => t.status === 'Blocked' || (t.history && t.history[t.history.length - 1]?.status === 'Blocked'),
-  ).length;
-  const reassignPendingCount = allTasks.filter(
-    (t) => t.reassignPending || t.status === 'Reassignment requested',
-  ).length;
+  const blockedCount =
+    taskEscalations.filter((e) => e.status === 'PENDING').length +
+    escalations.filter((r) => r.status === 'UNDER_REVIEW').length;
+  const reassignPendingCount = 0;
 
   const medicalTherapyCount = useMemo(() => {
     if (currentDept !== 'Wellness') return 0;
@@ -1012,8 +1112,20 @@ export function DispatcherSupervisorConsole({
               tasks={allTasks}
               activeDept={currentDept}
               staffList={staffList}
+              taskEscalations={taskEscalations}
               onAssignDbTask={handleAssignDbMaintenanceTask}
               onUpdateDbTaskStatus={handleUpdateDbMaintenanceStatus}
+              onUpdateDbTaskPriority={async (taskId, priority) => {
+                if (!currentHotelSlug || !taskId.startsWith('db-maint-')) return false;
+                const issueId = Number(taskId.replace('db-maint-', ''));
+                if (!Number.isFinite(issueId)) return false;
+                const updated = await updateHotelMaintenanceIssuePriority(currentHotelSlug, issueId, priority);
+                if (!updated) return false;
+                setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+                return true;
+              }}
+              onBlockerDecision={handleBlockerDecision}
+              onEscalateTask={handleDirectEscalateTask}
             />
           )}
 
@@ -1049,6 +1161,14 @@ export function DispatcherSupervisorConsole({
               roomService={showRoomService ? { ...roomService, requests: escalations } : undefined}
               department={currentDept}
               tasks={allTasks}
+              taskEscalations={taskEscalations}
+              onRefreshEscalations={() => {
+                if (!currentHotelSlug) return;
+                fetchTaskEscalations(currentHotelSlug, { department: currentDept }).then(setTaskEscalations);
+                if (currentDept === 'Maintenance & Engineering') {
+                  fetchHotelMaintenanceIssues(currentHotelSlug, false).then(setDbMaintenanceIssues);
+                }
+              }}
               onOpenEscalateModal={() => setIsEscalateModalOpen(true)}
             />
           )}

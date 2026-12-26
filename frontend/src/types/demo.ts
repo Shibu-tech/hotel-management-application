@@ -169,10 +169,10 @@ export interface WorkItem {
   escalatedTo?: string;
   /** Escalation timestamp */
   escalatedAt?: string;
-  /** Whether the task was assigned via automated routing */
-  autoAssigned?: boolean;
-  /** Reason why auto-assignment could not match a staff member */
-  assignmentFailureReason?: string;
+  /** Blocker decision status (PENDING | ACCEPTED | REJECTED | RESOLVED | REASSIGNED) */
+  blockerDecision?: string;
+  /** Completion proof photo URL uploaded by task fulfiller or supervisor */
+  completionPhotoUrl?: string;
   /** Acknowledgment SLA deadline */
   ackSlaDue?: string;
   /** Acknowledgment SLA status */

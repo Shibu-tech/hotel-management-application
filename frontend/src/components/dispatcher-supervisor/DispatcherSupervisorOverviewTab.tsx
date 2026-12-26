@@ -51,7 +51,7 @@ export function DispatcherSupervisorOverviewTab({
   onNavigateTab = () => {},
   onOpenEscalate = () => {},
 }: DispatcherSupervisorOverviewTabProps) {
-  const { state, autoAssignTask, autoAssignAllPending } = useDemo();
+  const { state } = useDemo();
 
   // Tasks & Fulfiller metrics (Dispatcher Stream)
   const allTasks = tasks.length > 0 ? tasks : [
@@ -65,9 +65,8 @@ export function DispatcherSupervisorOverviewTab({
   const overdueTasks = allTasks.filter(
     (t) => t.ackStatus === 'overdue' || t.chip?.toLowerCase().includes('overdue') || t.slaDue?.toLowerCase().includes('overdue'),
   );
-  const autoAssignedCount = allTasks.filter((t) => t.autoAssigned).length;
-  const autoAssignRate = totalTasks > 0 ? Math.round((autoAssignedCount / totalTasks) * 100) : 75;
   const escalatedCount = allTasks.filter((t) => t.status === 'Escalated' || t.escalatedTo).length;
+  const completedCount = allTasks.filter((t) => t.status === 'Completed' || t.status === 'Delivered').length;
 
   // Urgent attention items (Dispatcher)
   const urgentItems = allTasks.filter(
@@ -240,18 +239,18 @@ export function DispatcherSupervisorOverviewTab({
           <p className="text-[10px] text-mist-400 mt-1">{activeDept ? `${activeDept} Team` : 'Department Attendants'}</p>
         </div>
 
-        {/* Metric 8: Auto-Assign & Escalations */}
+        {/* Metric 8: Completed & Escalations */}
         <div
           onClick={() => onNavigateTab('queue')}
           className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-white/20 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-mist-400 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider">Auto-Assign Rate</span>
-            <Sparkles className="h-4 w-4 text-amber-300 group-hover:scale-110 transition" />
+            <span className="text-[11px] font-bold uppercase tracking-wider">Completed Tasks</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-400 group-hover:scale-110 transition" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-extrabold font-display text-white">{autoAssignRate}%</span>
-            <span className="text-xs text-emerald-400 font-mono">optimal</span>
+            <span className="text-2xl sm:text-3xl font-extrabold font-display text-white">{completedCount}</span>
+            <span className="text-xs text-emerald-400 font-mono">done</span>
           </div>
           <p className="text-[10px] text-mist-400 mt-1">{escalatedCount} escalated to Mgr</p>
         </div>
@@ -362,11 +361,11 @@ export function DispatcherSupervisorOverviewTab({
                   </span>
                   <button
                     type="button"
-                    onClick={() => autoAssignTask(item.id)}
+                    onClick={() => onNavigateTab('queue')}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition"
                   >
-                    <Sparkles className="h-3 w-3" />
-                    <span>Auto-Assign</span>
+                    <UserCheck className="h-3 w-3" />
+                    <span>Assign</span>
                   </button>
                 </div>
               </div>
@@ -580,16 +579,14 @@ export function DispatcherSupervisorOverviewTab({
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => {
-                  autoAssignAllPending();
-                }}
+                onClick={() => onNavigateTab('queue')}
                 className="w-full p-3 rounded-2xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.06] hover:border-emerald-400/30 transition text-left flex items-center justify-between"
               >
                 <div className="flex items-center gap-2.5">
-                  <Sparkles className="h-4 w-4 text-emerald-400" />
+                  <UserCheck className="h-4 w-4 text-emerald-400" />
                   <div>
-                    <p className="text-xs font-bold text-white">Auto-Assign Pending</p>
-                    <p className="text-[11px] text-mist-400">Dispatch unassigned queue</p>
+                    <p className="text-xs font-bold text-white">Open Task Queue</p>
+                    <p className="text-[11px] text-mist-400">Assign pending requests manually</p>
                   </div>
                 </div>
                 <ArrowUpRight className="h-4 w-4 text-mist-400" />

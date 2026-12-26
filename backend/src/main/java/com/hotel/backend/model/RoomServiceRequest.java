@@ -61,6 +61,12 @@ public class RoomServiceRequest {
     @Column(nullable = false)
     private Instant createdAt;
 
+    @Column(name = "acknowledged_at")
+    private Instant acknowledgedAt;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
     @Version
     private long version;
 
@@ -125,6 +131,18 @@ public class RoomServiceRequest {
         transition(Status.QUEUED, supervisor, note);
     }
 
+    public void markAcknowledged(Instant at) {
+        if (this.acknowledgedAt == null && at != null) {
+            this.acknowledgedAt = at;
+        }
+    }
+
+    public void markDelivered(Instant at) {
+        if (this.deliveredAt == null && at != null) {
+            this.deliveredAt = at;
+        }
+    }
+
     public void transition(Status next, String actor, String note) {
         status = next;
         events.add(new Event(next, Instant.now(), actor, note));
@@ -142,6 +160,8 @@ public class RoomServiceRequest {
     public Long getAssigneeId() { return assigneeId; }
     public String getAssigneeName() { return assigneeName; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getAcknowledgedAt() { return acknowledgedAt; }
+    public Instant getDeliveredAt() { return deliveredAt; }
     public long getVersion() { return version; }
     public List<Event> getEvents() { return List.copyOf(events); }
 
