@@ -443,15 +443,13 @@ public class MaintenanceIssueService {
         }
 
         // Stage 3: Repair completed -> enter Front Desk / Supervisor "Require
-        // Inspection"
-        // Applies to both occupied and vacant rooms so every completed repair is
-        // inspected.
+        // Inspection" while preserving occupancy, DND, and active cleaning flags.
         if (anyAwaitingInspection
                 && !"inspection_pending".equalsIgnoreCase(room.getReadiness())
                 && !"inspection_failed".equalsIgnoreCase(room.getReadiness())
                 && !"out_of_order".equalsIgnoreCase(room.getReadiness())) {
             room.setReadiness("inspection_pending");
-            if (!room.isDnd()) {
+            if (!room.isOccupied() && !room.isDnd()) {
                 room.setBadgeStatus("REQUIRED INSPECTION");
             }
             changed = true;
@@ -460,15 +458,15 @@ public class MaintenanceIssueService {
                 && "Completed".equalsIgnoreCase(nextStatus)
                 && ("inspection_pending".equalsIgnoreCase(room.getReadiness())
                         || "inspection_failed".equalsIgnoreCase(room.getReadiness()))) {
-            // Stage 4: Inspection Passed -> route to Booked (if occupied/expected) or Ready
-            // (if vacant)
-            room.setReadiness("ready");
-            if (!room.isDnd()) {
-                if (room.isOccupied()) {
-                    room.setBadgeStatus("OCCUPIED");
-                } else if (!"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
-                    room.setBadgeStatus("READY");
-                }
+            // Stage 4: Inspection Passed -> keep Cleaning if a guest cleaning request is still active,
+            // otherwise mark ready (Booked stays Booked via occupied=true).
+            boolean cleaningStillActive = room.isOccupied()
+                    && "guest_request".equalsIgnoreCase(room.getCleaningCategory());
+            room.setReadiness(cleaningStillActive ? "cleaning" : "ready");
+            if (room.isOccupied()) {
+                room.setBadgeStatus("OCCUPIED");
+            } else if (!room.isDnd() && !"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
+                room.setBadgeStatus(cleaningStillActive ? "CLEANING" : "READY");
             }
             changed = true;
         }

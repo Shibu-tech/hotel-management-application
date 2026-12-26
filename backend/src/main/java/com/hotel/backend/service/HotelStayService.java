@@ -153,6 +153,12 @@ public class HotelStayService {
             // Re-sync of an existing room without a type in the request: use the room's own type price
             roomType = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag()).orElse(null);
         }
+        if (roomType != null && roomType.getMaxGuests() != null
+                && req.getGuestsCount() != null && req.getGuestsCount() > roomType.getMaxGuests()) {
+            throw new IllegalArgumentException(
+                    "Guest count (" + req.getGuestsCount() + ") exceeds maximum occupancy of "
+                            + roomType.getMaxGuests() + " for room type '" + roomType.getName() + "'.");
+        }
         boolean hasExistingOccupant = (room.isOccupied() || "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()))
                 && room.getGuestName() != null && !room.getGuestName().isBlank();
         String requestedRef = req.getBookingRef() != null ? req.getBookingRef().trim() : "";

@@ -34,6 +34,7 @@ import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesAp
 import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
   fetchHotelMaintenanceIssues,
@@ -1185,7 +1186,9 @@ export function DispatcherSupervisorConsole({
 
           {activeTab === 'notifications' && (
             <SupervisorNotificationsTab
-              notifications={state.notifications ?? []}
+              notifications={(state.notifications ?? []).filter((n) =>
+                isStoreNotificationFresh(n, Date.now()),
+              )}
               onMarkRead={markNotificationRead}
               onClearAll={clearAllNotifications}
               onNavigateTab={(tab) => setActiveTab(tab as DispatcherSupervisorTab)}

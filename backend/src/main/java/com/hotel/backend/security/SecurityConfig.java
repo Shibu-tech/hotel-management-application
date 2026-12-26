@@ -103,7 +103,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/forgot-password").permitAll()
                 // Guest QR Portal passwordless auth (verifies active room stay & HttpOnly hotel_guest_token cookie)
                 .requestMatchers(HttpMethod.POST, "/api/guest-auth/login", "/api/guest-auth/checkout", "/api/guest-auth/logout").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/spa-services", "/api/guest-auth/folio-charges", "/api/guest-auth/room-service/catalog", "/api/guest-auth/room-service/folio", "/api/guest-auth/services", "/api/guest-auth/room-service", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-stream", "/api/guest-auth/request-categories", "/api/guest-auth/dnd").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/guest-auth/session", "/api/guest-auth/spa-services", "/api/guest-auth/spa-slots", "/api/guest-auth/folio-charges", "/api/guest-auth/room-service/catalog", "/api/guest-auth/room-service/folio", "/api/guest-auth/services", "/api/guest-auth/room-service", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-stream", "/api/guest-auth/request-categories", "/api/guest-auth/dnd").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/guest-auth/folio-charges", "/api/guest-auth/room-service", "/api/guest-auth/room-service/*/actions", "/api/guest-auth/spa-bookings", "/api/guest-auth/orders", "/api/guest-auth/maintenance-issues", "/api/guest-auth/front-desk-requests", "/api/guest-auth/front-desk-requests/*/reply", "/api/guest-auth/front-desk-requests/*/read", "/api/guest-auth/dnd").permitAll()
                 // Guest Portal reminders & lost-and-found (authenticated inside controllers via HttpOnly hotel_guest_token cookie)
                 .requestMatchers("/api/guest-reminders", "/api/guest-reminders/**").permitAll()
@@ -114,7 +114,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public", "/api/hotels/*/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-spa").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-spa", "/api/hotels/*/public-spa/slots").permitAll()
                 // MongoDB GridFS image upload (staff or guest verified in controller) and public image retrieval
                 .requestMatchers(HttpMethod.GET, "/api/images/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/images/upload").permitAll()

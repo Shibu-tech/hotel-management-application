@@ -1,5 +1,6 @@
 import type { RoomServiceCharge } from './roomServiceApi';
 import { nextOperationalReference } from './operational-references.ts';
+import { pruneFeedEntries } from '@/lib/activityRetention';
 /**
  * Front Desk workflow logic (FRONTEND ONLY).
  *
@@ -59,7 +60,11 @@ export const inr = (n: number) =>
   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 function feedWith(s: DemoState, role: string, text: string): DemoState['feed'] {
-  return [{ id: uid('fd'), at: nowLabel(), role, text }, ...s.feed].slice(0, 30);
+  const nowMs = Date.now();
+  return pruneFeedEntries(
+    [{ id: uid('fd'), at: nowLabel(), createdAtMs: nowMs, role, text }, ...s.feed],
+    nowMs,
+  ).slice(0, 120);
 }
 
 function patchRoom(rooms: RoomRecord[], no: string, patch: Partial<RoomRecord>): RoomRecord[] {
@@ -465,7 +470,14 @@ export function markCheckedOut(fd: FrontDeskState, room: string): FrontDeskState
     ...fd,
     stays: fd.stays.map((st) =>
       st.room === room && st.status === 'in_house'
-        ? { ...st, status: 'checked_out' as const, guestEmail: undefined, guestPhone: undefined, accessPin: undefined }
+        ? {
+            ...st,
+            status: 'checked_out' as const,
+            checkedOutAtMs: Date.now(),
+            guestEmail: undefined,
+            guestPhone: undefined,
+            accessPin: undefined,
+          }
         : st,
     ),
     rooms: patchRoom(fd.rooms, room, { occupied: false, readiness: 'dirty', dnd: false }),

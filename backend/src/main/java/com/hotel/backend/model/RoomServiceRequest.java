@@ -53,6 +53,21 @@ public class RoomServiceRequest {
     @Column(nullable = false, length = 24)
     private Status status;
 
+    @Column(name = "appointment_date")
+    private LocalDate appointmentDate;
+
+    @Column(name = "slot_start_mins")
+    private Integer slotStartMins;
+
+    @Column(name = "slot_end_mins")
+    private Integer slotEndMins;
+
+    @Column(name = "female_therapists_requested")
+    private Integer femaleTherapistsRequested;
+
+    @Column(name = "male_therapists_requested")
+    private Integer maleTherapistsRequested;
+
     private Long assigneeId;
 
     @Column(length = 120)
@@ -107,6 +122,19 @@ public class RoomServiceRequest {
         folioPosted = false;
     }
 
+    public void recordSpaSchedule(
+            LocalDate appointmentDate,
+            Integer slotStartMins,
+            Integer slotEndMins,
+            Integer femaleTherapistsRequested,
+            Integer maleTherapistsRequested) {
+        this.appointmentDate = appointmentDate;
+        this.slotStartMins = slotStartMins;
+        this.slotEndMins = slotEndMins;
+        this.femaleTherapistsRequested = femaleTherapistsRequested;
+        this.maleTherapistsRequested = maleTherapistsRequested;
+    }
+
     public boolean isFolioPosted() { return folioPosted; }
 
     public void markFolioPosted() { folioPosted = true; }
@@ -157,6 +185,11 @@ public class RoomServiceRequest {
     public String getDescription() { return description; }
     public String getRequestedFor() { return requestedFor; }
     public Status getStatus() { return status; }
+    public LocalDate getAppointmentDate() { return appointmentDate; }
+    public Integer getSlotStartMins() { return slotStartMins; }
+    public Integer getSlotEndMins() { return slotEndMins; }
+    public Integer getFemaleTherapistsRequested() { return femaleTherapistsRequested; }
+    public Integer getMaleTherapistsRequested() { return maleTherapistsRequested; }
     public Long getAssigneeId() { return assigneeId; }
     public String getAssigneeName() { return assigneeName; }
     public Instant getCreatedAt() { return createdAt; }

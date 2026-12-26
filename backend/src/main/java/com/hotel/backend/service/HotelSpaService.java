@@ -10,12 +10,14 @@ import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.HotelSpaConfig;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomType;
 import com.hotel.backend.model.SpaPricingMode;
 import com.hotel.backend.model.SpaService;
 import com.hotel.backend.model.SpaServiceRoomPrice;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.HotelSpaConfigRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.SpaServiceRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -40,13 +42,6 @@ public class HotelSpaService {
             "Essential Spa",
             "Exotic & Luxury Experiences",
             "Wellness");
-
-    private static final List<String> DEFAULT_ROOM_TYPES = List.of(
-            "Standard",
-            "Deluxe",
-            "Suite",
-            "Executive Suite",
-            "Presidential Suite");
 
     private static final List<String> TIER_KEYWORDS = List.of(
             "presidential",
@@ -146,6 +141,7 @@ public class HotelSpaService {
 
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
+    private final RoomTypeRepository roomTypeRepository;
     private final SpaServiceRepository spaServiceRepository;
     private final HotelSpaConfigRepository hotelSpaConfigRepository;
     private final TransactionTemplate requiresNewTx;
@@ -166,11 +162,13 @@ public class HotelSpaService {
     public HotelSpaService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
+            RoomTypeRepository roomTypeRepository,
             SpaServiceRepository spaServiceRepository,
             HotelSpaConfigRepository hotelSpaConfigRepository,
             PlatformTransactionManager transactionManager) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
+        this.roomTypeRepository = roomTypeRepository;
         this.spaServiceRepository = spaServiceRepository;
         this.hotelSpaConfigRepository = hotelSpaConfigRepository;
         TransactionTemplate tt = new TransactionTemplate(transactionManager);
@@ -569,23 +567,23 @@ public class HotelSpaService {
 
     private List<String> collectHotelRoomTypes(Hotel hotel, List<SpaService> services) {
         LinkedHashMap<String, String> byNorm = new LinkedHashMap<>();
-        for (String base : DEFAULT_ROOM_TYPES) {
-            byNorm.putIfAbsent(normalizeRoomType(base), base);
-        }
-        for (Room room : roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel)) {
-            if (room.getTypeFull() != null && !room.getTypeFull().isBlank()) {
-                String clean = room.getTypeFull().trim();
-                byNorm.putIfAbsent(normalizeRoomType(clean), clean);
-            }
-        }
-        for (SpaService service : services) {
-            for (SpaServiceRoomPrice rp : service.getRoomPrices()) {
-                if (rp.getRoomType() != null && !rp.getRoomType().isBlank()) {
-                    byNorm.putIfAbsent(rp.getNormalizedRoomType(), rp.getRoomType().trim());
+        if (roomTypeRepository != null) {
+            for (RoomType roomType : roomTypeRepository.findByHotelOrderByNameAsc(hotel)) {
+                String candidate = roomType.getName() != null && !roomType.getName().isBlank()
+                        ? roomType.getName()
+                        : roomType.getTag();
+                if (candidate != null && !candidate.isBlank()) {
+                    String clean = candidate.trim();
+                    byNorm.putIfAbsent(normalizeRoomType(clean), clean);
                 }
             }
         }
         return new ArrayList<>(byNorm.values());
+    }
+
+    private static boolean shouldSeedBaselineDefaults(Hotel hotel) {
+        String slug = hotel != null && hotel.getSlug() != null ? hotel.getSlug().trim() : "";
+        return "grand-adp".equalsIgnoreCase(slug);
     }
 
     private HotelSpaConfig ensureCatalogInitialized(Hotel hotel) {
@@ -602,7 +600,9 @@ public class HotelSpaService {
                     if (existingOpt.isPresent()) {
                         HotelSpaConfig existing = existingOpt.get();
                         if (!existing.isCatalogSeeded() && spaServiceRepository.countByHotelId(hotel.getId()) == 0) {
-                            seedBaselineServices(hotel);
+                            if (shouldSeedBaselineDefaults(hotel)) {
+                                seedBaselineServices(hotel);
+                            }
                             existing.setCatalogSeeded(true);
                             existing.bumpVersion();
                             return hotelSpaConfigRepository.save(existing);
@@ -611,7 +611,7 @@ public class HotelSpaService {
                     }
 
                     boolean alreadyHasRows = spaServiceRepository.countByHotelId(hotel.getId()) > 0;
-                    if (!alreadyHasRows) {
+                    if (!alreadyHasRows && shouldSeedBaselineDefaults(hotel)) {
                         seedBaselineServices(hotel);
                     }
                     HotelSpaConfig created = new HotelSpaConfig(hotel, true, 1L);
@@ -653,7 +653,9 @@ public class HotelSpaService {
         if (slug == null || slug.isBlank()) {
             throw new IllegalArgumentException("Hotel slug is required.");
         }
-        return hotelRepository.findBySlug(slug.trim())
+        String trimmed = slug.trim();
+        return hotelRepository.findBySlug(trimmed.toLowerCase(Locale.ROOT))
+                .or(() -> hotelRepository.findBySlug(trimmed))
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with slug: " + slug));
     }
 
@@ -782,11 +784,9 @@ public class HotelSpaService {
             resolvedSession = "couple";
             resolvedPeople = 2;
             totalAmount = couplePrice;
-        } else if ("group".equals(normSession) || "multiple".equals(normSession) || rawPeopleCount > 2
-                || ("couple".equals(normSession) && !matched.isSupportsCouple())) {
+        } else if ("group".equals(normSession) || "multiple".equals(normSession) || rawPeopleCount >= 2) {
             resolvedSession = "group";
-            int minGroup = matched.isSupportsCouple() ? 3 : 2;
-            resolvedPeople = Math.max(minGroup, Math.min(20, rawPeopleCount));
+            resolvedPeople = Math.max(2, Math.min(20, rawPeopleCount));
             totalAmount = singlePrice.multiply(BigDecimal.valueOf(resolvedPeople));
         } else {
             resolvedSession = "single";

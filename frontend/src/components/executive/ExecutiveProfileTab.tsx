@@ -46,6 +46,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import type {
   InAppNotification,
   WorkItem,
@@ -343,7 +344,10 @@ export function ExecutiveProfileTab({
     skills: ['Executive Oversight', 'High Limit Approvals'],
   };
 
-  const notifications = state.notifications ?? [];
+  const nowMsForNotifs = Date.now();
+  const notifications = (state.notifications ?? []).filter((n) =>
+    isStoreNotificationFresh(n, nowMsForNotifs),
+  );
   const unreadCount = notifications.filter((n) => !n.read).length;
   const urgentCount = notifications.filter(
     (n) => n.priority === 'urgent' || n.priority === 'critical' || n.priority === 'vip',

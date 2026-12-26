@@ -6,6 +6,7 @@ public class CreateRoomTypeRequest {
     private String name;
     private String tag;
     private BigDecimal price;
+    private Integer maxGuests;
 
     public CreateRoomTypeRequest() {}
 
@@ -17,4 +18,7 @@ public class CreateRoomTypeRequest {
 
     public BigDecimal getPrice() { return price; }
     public void setPrice(BigDecimal price) { this.price = price; }
+
+    public Integer getMaxGuests() { return maxGuests; }
+    public void setMaxGuests(Integer maxGuests) { this.maxGuests = maxGuests; }
 }

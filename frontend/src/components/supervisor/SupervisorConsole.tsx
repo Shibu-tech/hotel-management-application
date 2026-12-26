@@ -19,6 +19,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import type { SupervisorInspection } from '@/types/demo';
 
 // Tabs
@@ -99,7 +100,10 @@ export function SupervisorConsole() {
   const incidents = useMemo(() => state.incidents ?? [], [state.incidents]);
   const handovers = useMemo(() => state.shiftHandovers ?? [], [state.shiftHandovers]);
   const auditTrail = useMemo(() => state.auditTrail ?? [], [state.auditTrail]);
-  const notifications = useMemo(() => state.notifications ?? [], [state.notifications]);
+  const notifications = useMemo(() => {
+    const nowMs = Date.now();
+    return (state.notifications ?? []).filter((n) => isStoreNotificationFresh(n, nowMs));
+  }, [state.notifications]);
 
   // Dynamic counts for sidebar badges
   const reassignPendingCount = tasks.filter((t) => t.reassignPending).length;
