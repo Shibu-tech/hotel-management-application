@@ -134,7 +134,7 @@ Code references. frontend/src/components/dispatcher-supervisor, components/dispa
 | Free allowance, then paid | The remaining free uses for this stay or day and the price after the allowance. Daily allowances reset at midnight in India. |
 | Paid from first request | The exact price in INR before confirmation. |
 
-**Guest Portal** — Browse active items, scroll through photos, choose a preferred time and confirm the quoted price. A changed price requires a new confirmation. Guests can track requests through fulfillment and escalation. Cancelling a queued request restores the use and removes any corresponding charge.
+**Guest Portal** — Hotel-specific guest links open directly in production, including room-specific links for hotels added after the build. Browse active items, scroll through photos, choose a preferred time and confirm the quoted price. A changed price requires a new confirmation. Guests can track requests through fulfillment and escalation. Cancelling a queued request restores the use and removes any corresponding charge.
 
 **Folio** — Paid requests increase the stored room balance once. Guest Profile and the Front Desk room folio show the itemized charges. A room change carries completed charges and usage forward and cancels unfinished work. Card processing and external PMS settlement remain simulated.
 

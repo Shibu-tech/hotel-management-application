@@ -231,7 +231,7 @@ The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../bac
 
 ## Browser state and operational workflows
 
-**Guest scan and activity.** The scan page caches public hotel details per hotel in sessionStorage for five minutes. Manual retry bypasses the cache. The lookup retries HTTP 429, 502 and 503 responses. The maintenance form uses the stay checkout time to constrain preferred visits. GuestPortalPreview anchors mobile notifications below the header. ActivitySection lists maintenance tickets alongside tracked room service orders.
+**Guest scan and activity.** The hotel role route renders on demand in production, and the guest page reads its room and token from the current request. The scan page caches public hotel details per hotel in sessionStorage for five minutes. Manual retry bypasses the cache. The lookup retries HTTP 429, 502 and 503 responses. The maintenance form uses the stay checkout time to constrain preferred visits. GuestPortalPreview anchors mobile notifications below the header. ActivitySection lists maintenance tickets alongside tracked room service orders.
 
 **Integration with main.** The GM policy editor and removal confirmation use the GM popup stack. [Role policies](../frontend/src/lib/rolePoliciesApi.ts) use hotel-scoped management routes and `GET /api/policies/me` for staff. [Guest DND](../frontend/src/components/guest/GuestDndQuickAction.tsx) uses `GET` and `POST /api/guest-auth/dnd` with an optional end time. The guest assistant requires `AI_ASSISTANT` and stays hidden on room service and cleaning screens. Housekeeping and Wellness load server tasks through the shared request hook, preserving the Housekeeping escalation flow and the Wellness department filter.
 
