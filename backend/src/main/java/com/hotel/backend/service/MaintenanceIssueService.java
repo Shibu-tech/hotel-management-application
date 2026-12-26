@@ -42,6 +42,7 @@ public class MaintenanceIssueService {
     private GridFsImageService gridFsImageService;
     private FrontDeskRealtimeService realtimeService;
     private PushNotificationService pushNotificationService;
+    private TaskEscalationService taskEscalationService;
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -73,6 +74,11 @@ public class MaintenanceIssueService {
     @Autowired(required = false)
     public void setPushNotificationService(PushNotificationService pushNotificationService) {
         this.pushNotificationService = pushNotificationService;
+    }
+
+    @Autowired(required = false)
+    public void setTaskEscalationService(TaskEscalationService taskEscalationService) {
+        this.taskEscalationService = taskEscalationService;
     }
 
     @Transactional
@@ -213,6 +219,8 @@ public class MaintenanceIssueService {
         issue.setAssigneeId(assignee.getId());
         issue.setAssigneeEmployeeCode(assignee.getEmployeeCode());
         issue.setAssigneeName(assignee.getFullName());
+        issue.setBlockerReason(null);
+        issue.setBlockerDecision(null);
         issue.setStatus("Assigned");
 
         String actorName = actor != null ? actor.getFullName() : "Maintenance Supervisor";
@@ -222,6 +230,10 @@ public class MaintenanceIssueService {
         issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), "Assigned", actorName, entryNote));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        if (taskEscalationService != null) {
+            taskEscalationService.clearPendingDecisionAfterAssign(
+                    hotel.getId(), "MAINTENANCE", "db-maint-" + saved.getId());
+        }
         boolean roomChanged = roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
                 .map(room -> syncRoomMaintenanceReadiness(hotel, room, null, "Assigned")).orElse(false);
         publishMaintenanceUpdate(hotel.getId(), roomChanged);
@@ -242,6 +254,12 @@ public class MaintenanceIssueService {
     @Transactional
     public MaintenanceIssueDto updateIssueStatus(
             String slug, Long issueId, String status, String note, AuthenticatedUserPrincipal actor) {
+        return updateIssueStatus(slug, issueId, status, note, null, actor);
+    }
+
+    @Transactional
+    public MaintenanceIssueDto updateIssueStatus(
+            String slug, Long issueId, String status, String note, String photoUrl, AuthenticatedUserPrincipal actor) {
         Hotel hotel = resolveHotel(slug);
         MaintenanceIssue issue = maintenanceIssueRepository.findById(issueId)
                 .filter(i -> i.getHotel() != null && hotel.getId().equals(i.getHotel().getId()))
@@ -249,6 +267,54 @@ public class MaintenanceIssueService {
 
         String prevStatus = issue.getStatus();
         String nextStatus = (status != null && !status.isBlank()) ? status.trim() : issue.getStatus();
+        String lowerNext = nextStatus.toLowerCase(Locale.ROOT);
+        if (actor != null && actor.getRole() == Role.FULFILLER && lowerNext.equals("unassigned")) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Task fulfillers cannot revoke or unassign tasks.");
+        }
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        if (lowerNext.equals("accepted")
+                || lowerNext.equals("acknowledged")
+                || lowerNext.equals("on the way")
+                || lowerNext.equals("in progress")
+                || lowerNext.equals("working")
+                || lowerNext.equals("repairing")) {
+            issue.markAcknowledged(now);
+            issue.setBlockerDecision(null);
+            issue.setBlockerReason(null);
+        } else if (lowerNext.equals("awaiting inspection")) {
+            issue.markAcknowledged(now);
+            issue.markDelivered(now);
+            issue.setBlockerDecision(null);
+            issue.setBlockerReason(null);
+            if (note != null && !note.isBlank()) {
+                issue.setCompletionMessage(note.trim().length() > 1000 ? note.trim().substring(0, 1000) : note.trim());
+            }
+            if (photoUrl != null && !photoUrl.isBlank()) {
+                issue.setCompletionPhotoUrl(resolvePhotoUrl(photoUrl, issue.getIssueRef() + "-done",
+                        actor != null ? actor.getFullName() : "Staff"));
+            }
+        } else if (lowerNext.equals("completed")
+                || lowerNext.equals("resolved")
+                || lowerNext.equals("delivered")) {
+            issue.markAcknowledged(now);
+            issue.markDelivered(now);
+            issue.setBlockerDecision(null);
+            issue.setBlockerReason(null);
+            if (note != null && !note.isBlank() && (issue.getCompletionMessage() == null || issue.getCompletionMessage().isBlank())) {
+                issue.setCompletionMessage(note.trim().length() > 1000 ? note.trim().substring(0, 1000) : note.trim());
+            }
+            if (photoUrl != null && !photoUrl.isBlank()) {
+                issue.setCompletionPhotoUrl(resolvePhotoUrl(photoUrl, issue.getIssueRef() + "-done",
+                        actor != null ? actor.getFullName() : "Staff"));
+            }
+        } else if (lowerNext.equals("blocked")) {
+            String reason = (note != null && !note.isBlank())
+                    ? note.trim()
+                    : "Operational blocker reported by fulfiller";
+            issue.setBlockerReason(reason.length() > 1000 ? reason.substring(0, 1000) : reason);
+            issue.setBlockerDecision("PENDING");
+        }
         if ("Unassigned".equalsIgnoreCase(nextStatus)) {
             issue.setAssigneeId(null);
             issue.setAssigneeEmployeeCode(null);
@@ -261,9 +327,46 @@ public class MaintenanceIssueService {
         issue.setTimelineJson(appendTimelineEntry(issue.getTimelineJson(), nextStatus, actorName, entryNote));
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        if (lowerNext.equals("blocked") && taskEscalationService != null) {
+            taskEscalationService.recordBlockerInternal(
+                    hotel,
+                    "MAINTENANCE",
+                    "db-maint-" + saved.getId(),
+                    saved.getIssueRef(),
+                    "Maintenance & Engineering",
+                    saved.getRoomNumber(),
+                    saved.getTitle(),
+                    saved.getPriority(),
+                    actor != null ? actor.getUserId() : saved.getAssigneeId(),
+                    actorName,
+                    entryNote,
+                    saved.getPhotoUrl());
+        }
         boolean roomChanged = roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
                 .map(room -> syncRoomMaintenanceReadiness(hotel, room, prevStatus, nextStatus)).orElse(false);
         publishMaintenanceUpdate(hotel.getId(), roomChanged);
+        return MaintenanceIssueDto.fromEntity(saved);
+    }
+
+    @Transactional
+    public MaintenanceIssueDto updateIssuePriority(
+            String slug, Long issueId, String priority, AuthenticatedUserPrincipal actor) {
+        Hotel hotel = resolveHotel(slug);
+        MaintenanceIssue issue = maintenanceIssueRepository.findById(issueId)
+                .filter(i -> i.getHotel() != null && hotel.getId().equals(i.getHotel().getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Maintenance issue not found with id: " + issueId));
+
+        String nextPriority = normalizePriority(priority);
+        issue.setPriority(nextPriority);
+        String actorName = actor != null ? actor.getFullName() : "Supervisor";
+        issue.setTimelineJson(appendTimelineEntry(
+                issue.getTimelineJson(),
+                issue.getStatus(),
+                actorName,
+                "Priority changed to " + nextPriority.toUpperCase(Locale.ROOT)));
+
+        MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
+        publishMaintenanceUpdate(hotel.getId(), false);
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -340,15 +443,13 @@ public class MaintenanceIssueService {
         }
 
         // Stage 3: Repair completed -> enter Front Desk / Supervisor "Require
-        // Inspection"
-        // Applies to both occupied and vacant rooms so every completed repair is
-        // inspected.
+        // Inspection" while preserving occupancy, DND, and active cleaning flags.
         if (anyAwaitingInspection
                 && !"inspection_pending".equalsIgnoreCase(room.getReadiness())
                 && !"inspection_failed".equalsIgnoreCase(room.getReadiness())
                 && !"out_of_order".equalsIgnoreCase(room.getReadiness())) {
             room.setReadiness("inspection_pending");
-            if (!room.isDnd()) {
+            if (!room.isOccupied() && !room.isDnd()) {
                 room.setBadgeStatus("REQUIRED INSPECTION");
             }
             changed = true;
@@ -357,15 +458,15 @@ public class MaintenanceIssueService {
                 && "Completed".equalsIgnoreCase(nextStatus)
                 && ("inspection_pending".equalsIgnoreCase(room.getReadiness())
                         || "inspection_failed".equalsIgnoreCase(room.getReadiness()))) {
-            // Stage 4: Inspection Passed -> route to Booked (if occupied/expected) or Ready
-            // (if vacant)
-            room.setReadiness("ready");
-            if (!room.isDnd()) {
-                if (room.isOccupied()) {
-                    room.setBadgeStatus("OCCUPIED");
-                } else if (!"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
-                    room.setBadgeStatus("READY");
-                }
+            // Stage 4: Inspection Passed -> keep Cleaning if a guest cleaning request is still active,
+            // otherwise mark ready (Booked stays Booked via occupied=true).
+            boolean cleaningStillActive = room.isOccupied()
+                    && "guest_request".equalsIgnoreCase(room.getCleaningCategory());
+            room.setReadiness(cleaningStillActive ? "cleaning" : "ready");
+            if (room.isOccupied()) {
+                room.setBadgeStatus("OCCUPIED");
+            } else if (!room.isDnd() && !"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
+                room.setBadgeStatus(cleaningStillActive ? "CLEANING" : "READY");
             }
             changed = true;
         }
@@ -387,8 +488,14 @@ public class MaintenanceIssueService {
         if (raw == null || raw.isBlank())
             return "normal";
         String lower = raw.trim().toLowerCase(Locale.ROOT);
-        if (lower.equals("urgent") || lower.equals("safety"))
+        if (lower.equals("low")
+                || lower.equals("normal")
+                || lower.equals("urgent")
+                || lower.equals("critical")
+                || lower.equals("vip")
+                || lower.equals("safety")) {
             return lower;
+        }
         return "normal";
     }
 

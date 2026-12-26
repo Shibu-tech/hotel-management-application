@@ -31,10 +31,14 @@ import { useDemo } from '@/lib/store';
 import {
   bookGuestSpaService,
   fetchAuthenticatedGuestSpaCatalog,
+  fetchGuestSpaSlotAvailability,
   fetchPublicHotelSpaCatalog,
+  fetchPublicSpaSlotAvailability,
   subscribeSpaCatalogUpdates,
   type SpaPricingMode,
   type SpaServiceRecord,
+  type SpaSlotAvailabilityResponse,
+  type SpaSlotStatus,
 } from '@/lib/hotelSpaApi';
 import { money } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
@@ -44,7 +48,8 @@ import {
   SPA_TREATMENTS,
   CONCIERGE_SERVICES,
   RECREATION_ACTIVITIES,
-  SPA_TIME_SLOTS,
+  SPA_SLOT_BUFFER_MINS,
+  generateSpaTimeSlots,
   type SpaTreatment,
   type ConciergeService,
   type RecreationActivity,
@@ -109,15 +114,19 @@ export function SpaConciergeTab({
 
   // 1. Spa Booking Modal State
   const [bookingSpa, setBookingSpa] = useState<LiveSpaTreatment | null>(null);
-  const [spaSessionType, setSpaSessionType] = useState<'single' | 'couple' | 'group'>('single');
-  const [spaPeopleCount, setSpaPeopleCount] = useState<number>(3);
+  const [spaPeopleCount, setSpaPeopleCount] = useState<number>(1);
   const [spaBookingBusy, setSpaBookingBusy] = useState(false);
   const [spaBookingError, setSpaBookingError] = useState<string | null>(null);
   const [spaDate, setSpaDate] = useState<'today' | 'tomorrow' | 'day_after'>('today');
   const [spaTimeSlot, setSpaTimeSlot] = useState<string>('03:00 PM');
-  const [therapistPref, setTherapistPref] = useState<'none' | 'female' | 'male'>('none');
+  const [therapistPref, setTherapistPref] = useState<'female' | 'male'>('female');
+  const [femaleTherapists, setFemaleTherapists] = useState<number>(1);
+  const [maleTherapists, setMaleTherapists] = useState<number>(0);
   const [spaSpecialNotes, setSpaSpecialNotes] = useState('');
-  const [spaChargeFolio, setSpaChargeFolio] = useState(true);
+  const [liveSlotAvailability, setLiveSlotAvailability] =
+    useState<SpaSlotAvailabilityResponse | null>(null);
+  const [slotsLoading, setSlotsLoading] = useState(false);
+  const [availabilityRevision, setAvailabilityRevision] = useState(0);
 
   // 2. Concierge Request Modal State
   const [activeConcierge, setActiveConcierge] = useState<ConciergeService | null>(null);
@@ -156,10 +165,111 @@ export function SpaConciergeTab({
     therapistLabel: string;
     routingStatus: 'dispatched' | 'queued';
     totalPrice: number;
-    chargeToFolio: boolean;
   } | null>(null);
 
-  const nowHour = new Date().getHours();
+  const nowDateObj = new Date();
+  const nowHour = nowDateObj.getHours();
+  const nowMins = nowHour * 60 + nowDateObj.getMinutes();
+
+  const fallbackSpaSlots: SpaSlotStatus[] = useMemo(() => {
+    if (!bookingSpa) return [];
+    return generateSpaTimeSlots(bookingSpa.durationMins, SPA_SLOT_BUFFER_MINS).map((slot) => {
+      const isPast = spaDate === 'today' && slot.startMins <= nowMins;
+      return {
+        time: slot.time,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        startMins: slot.startMins,
+        endMins: slot.endMins,
+        availableFemale: 1,
+        availableMale: 1,
+        available: !isPast,
+        past: isPast,
+        unavailableReason: isPast ? 'Past' : null,
+      };
+    });
+  }, [bookingSpa, spaDate, nowMins]);
+
+  const effectiveSpaSlots: SpaSlotStatus[] = useMemo(() => {
+    if (
+      liveSlotAvailability &&
+      liveSlotAvailability.date === spaDate &&
+      liveSlotAvailability.durationMins === Math.max(15, Math.min(360, Math.round(bookingSpa?.durationMins || 60))) &&
+      Array.isArray(liveSlotAvailability.slots)
+    ) {
+      return liveSlotAvailability.slots;
+    }
+    return fallbackSpaSlots;
+  }, [liveSlotAvailability, spaDate, bookingSpa, fallbackSpaSlots]);
+
+  useEffect(() => {
+    if (!bookingSpa) {
+      setLiveSlotAvailability(null);
+      setSlotsLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const peopleCount = Math.max(1, Math.min(12, spaPeopleCount));
+    const neededFemale =
+      peopleCount === 1
+        ? therapistPref === 'female'
+          ? 1
+          : 0
+        : Math.max(0, Math.min(peopleCount, femaleTherapists));
+    const neededMale =
+      peopleCount === 1
+        ? therapistPref === 'male'
+          ? 1
+          : 0
+        : peopleCount - neededFemale;
+
+    setSlotsLoading(true);
+    const requestPromise = isAuthenticatedGuest
+      ? fetchGuestSpaSlotAvailability({
+          date: spaDate,
+          durationMins: bookingSpa.durationMins,
+          femaleTherapists: neededFemale,
+          maleTherapists: neededMale,
+        })
+      : fetchPublicSpaSlotAvailability(effectiveHotelSlug, {
+          date: spaDate,
+          durationMins: bookingSpa.durationMins,
+          femaleTherapists: neededFemale,
+          maleTherapists: neededMale,
+        });
+
+    void requestPromise.then((res) => {
+      if (cancelled) return;
+      setLiveSlotAvailability(res);
+      setSlotsLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    bookingSpa,
+    spaDate,
+    spaPeopleCount,
+    therapistPref,
+    femaleTherapists,
+    maleTherapists,
+    isAuthenticatedGuest,
+    effectiveHotelSlug,
+    availabilityRevision,
+  ]);
+
+  useEffect(() => {
+    if (!bookingSpa || effectiveSpaSlots.length === 0) return;
+    const currentStillValid = effectiveSpaSlots.some(
+      (s) => s.time === spaTimeSlot && s.available,
+    );
+    if (!currentStillValid) {
+      const nextValid = effectiveSpaSlots.find((s) => s.available);
+      setSpaTimeSlot(nextValid ? nextValid.time : '');
+    }
+  }, [bookingSpa, effectiveSpaSlots, spaTimeSlot]);
 
   const loadLiveSpa = useCallback(async () => {
     const catalog = isAuthenticatedGuest
@@ -205,9 +315,10 @@ export function SpaConciergeTab({
     if (isAuthenticatedGuest) {
       const detach = attachRealtimeListeners({
         scope: 'guest',
-        eventPrefixes: ['SPA_'],
+        eventPrefixes: ['SPA_', 'ROOM_SERVICE_', 'STAFF_'],
         onSync: () => {
           void loadLiveSpa();
+          setAvailabilityRevision((prev) => prev + 1);
         },
       });
       return () => {
@@ -234,21 +345,30 @@ export function SpaConciergeTab({
     };
   }, [effectiveHotelSlug, loadLiveSpa, isAuthenticatedGuest]);
 
+  const allowDemoSeedFallback = !isAuthenticatedGuest && effectiveHotelSlug === 'grand-adp';
+
   const activeSpaTreatments: LiveSpaTreatment[] = useMemo(() => {
-    const source = liveSpaCatalog ?? SPA_TREATMENTS;
+    const source =
+      liveSpaCatalog !== null
+        ? liveSpaCatalog
+        : allowDemoSeedFallback
+          ? SPA_TREATMENTS
+          : [];
     return source.filter((t) => t.isAvailable);
-  }, [liveSpaCatalog]);
+  }, [liveSpaCatalog, allowDemoSeedFallback]);
 
   const spaCategories = useMemo(() => {
     const base =
       liveSpaCatalog !== null && liveSpaCategories !== null
         ? liveSpaCategories
-        : ['Essential Spa', 'Exotic & Luxury Experiences', 'Wellness'];
+        : allowDemoSeedFallback
+          ? ['Essential Spa', 'Exotic & Luxury Experiences', 'Wellness']
+          : [];
     const extras = activeSpaTreatments
       .map((t) => t.category)
       .filter((c) => c && !base.includes(c));
     return ['all', ...base, ...Array.from(new Set(extras))];
-  }, [activeSpaTreatments, liveSpaCatalog, liveSpaCategories]);
+  }, [activeSpaTreatments, liveSpaCatalog, liveSpaCategories, allowDemoSeedFallback]);
 
   // Filtered Spa Treatments
   const filteredSpa = useMemo(() => {
@@ -301,43 +421,128 @@ export function SpaConciergeTab({
   }, [recreationCategory, searchQuery]);
 
   function resolveSpaPricing(treatment: LiveSpaTreatment) {
-    const minGroupPeople = treatment.supportsCouple ? 3 : 2;
-    const clampedGroupCount = Math.max(minGroupPeople, Math.min(12, spaPeopleCount));
-    if (spaSessionType === 'couple' && treatment.supportsCouple) {
+    const peopleCount = Math.max(1, Math.min(12, spaPeopleCount));
+    const totalPrice = Math.round(treatment.price * peopleCount * 100) / 100;
+    return {
+      peopleCount,
+      totalPrice,
+      sessionLabel: `${peopleCount} ${peopleCount === 1 ? 'Person' : 'People'}`,
+    };
+  }
+
+  function updateSpaPeopleCount(nextRaw: number) {
+    const next = Math.max(1, Math.min(12, nextRaw));
+    if (next === spaPeopleCount) return;
+    setSpaPeopleCount(next);
+
+    if (next === 1) {
+      const singleChoice: 'female' | 'male' =
+        maleTherapists > femaleTherapists
+          ? 'male'
+          : femaleTherapists > 0
+            ? 'female'
+            : therapistPref;
+      setTherapistPref(singleChoice);
+      setFemaleTherapists(singleChoice === 'female' ? 1 : 0);
+      setMaleTherapists(singleChoice === 'male' ? 1 : 0);
+      return;
+    }
+
+    if (spaPeopleCount === 1) {
+      if (therapistPref === 'male') {
+        setFemaleTherapists(0);
+        setMaleTherapists(next);
+      } else {
+        setFemaleTherapists(next);
+        setMaleTherapists(0);
+      }
+      return;
+    }
+
+    if (next > spaPeopleCount) {
+      const diff = next - spaPeopleCount;
+      if (maleTherapists > femaleTherapists) {
+        setMaleTherapists(maleTherapists + diff);
+      } else {
+        setFemaleTherapists(femaleTherapists + diff);
+      }
+      return;
+    }
+
+    const clampedFemale = Math.min(femaleTherapists, next);
+    setFemaleTherapists(clampedFemale);
+    setMaleTherapists(next - clampedFemale);
+  }
+
+  function adjustTherapistGenderCount(gender: 'female' | 'male', delta: 1 | -1) {
+    const total = Math.max(2, Math.min(12, spaPeopleCount));
+    if (gender === 'female') {
+      const nextFemale = Math.max(0, Math.min(total, femaleTherapists + delta));
+      setFemaleTherapists(nextFemale);
+      setMaleTherapists(total - nextFemale);
+    } else {
+      const nextMale = Math.max(0, Math.min(total, maleTherapists + delta));
+      setMaleTherapists(nextMale);
+      setFemaleTherapists(total - nextMale);
+    }
+  }
+
+  function resolveTherapistSelection(peopleCount: number): {
+    preference: 'female' | 'male' | 'mixed';
+    femaleCount: number;
+    maleCount: number;
+    label: string;
+  } {
+    if (peopleCount === 1) {
+      return therapistPref === 'male'
+        ? { preference: 'male', femaleCount: 0, maleCount: 1, label: 'Male Therapist' }
+        : { preference: 'female', femaleCount: 1, maleCount: 0, label: 'Female Therapist' };
+    }
+    const clampedFemale = Math.max(0, Math.min(peopleCount, femaleTherapists));
+    const clampedMale = peopleCount - clampedFemale;
+    if (clampedFemale > 0 && clampedMale > 0) {
       return {
-        peopleCount: 2,
-        totalPrice: treatment.couplePrice,
-        sessionLabel: 'Couple Session (Dual Therapists · 2 People)',
+        preference: 'mixed',
+        femaleCount: clampedFemale,
+        maleCount: clampedMale,
+        label: `${clampedFemale} Female, ${clampedMale} Male Therapists`,
       };
     }
-    if (spaSessionType === 'group') {
+    if (clampedMale > 0) {
       return {
-        peopleCount: clampedGroupCount,
-        totalPrice: Math.round(treatment.price * clampedGroupCount * 100) / 100,
-        sessionLabel: `Group Session (${clampedGroupCount} People)`,
+        preference: 'male',
+        femaleCount: 0,
+        maleCount: clampedMale,
+        label: `${clampedMale} Male Therapists`,
       };
     }
     return {
-      peopleCount: 1,
-      totalPrice: treatment.price,
-      sessionLabel: 'Individual Session (1 Person)',
+      preference: 'female',
+      femaleCount: clampedFemale,
+      maleCount: 0,
+      label: `${clampedFemale} Female Therapists`,
     };
   }
 
   // Handle Spa Booking Submission
   async function handleConfirmSpa() {
     if (!bookingSpa || spaBookingBusy) return;
+    const selectedSlot = effectiveSpaSlots.find(
+      (s) => s.time === spaTimeSlot && s.available,
+    );
+    if (!selectedSlot) {
+      setSpaBookingError(
+        'Selected time slot is unavailable for your therapist preference. Please select another available slot.',
+      );
+      return;
+    }
 
     const { peopleCount, totalPrice, sessionLabel } = resolveSpaPricing(bookingSpa);
     const dateStr =
       spaDate === 'today' ? 'Today' : spaDate === 'tomorrow' ? 'Tomorrow' : 'Day After';
-    const requestedFor = `${dateStr} at ${spaTimeSlot}`;
-    const therapistLabel =
-      therapistPref === 'female'
-        ? 'Female Therapist'
-        : therapistPref === 'male'
-          ? 'Male Therapist'
-          : 'No Preference';
+    const requestedFor = `${dateStr} at ${selectedSlot.time}`;
+    const therapistSelection = resolveTherapistSelection(peopleCount);
+    const therapistLabel = therapistSelection.label;
 
     setSpaBookingError(null);
 
@@ -349,13 +554,19 @@ export function SpaConciergeTab({
             ? crypto.randomUUID()
             : `${Date.now()}-${Math.random().toString(16).slice(2)}`,
           spaServiceId: bookingSpa.id,
-          sessionType: spaSessionType,
+          sessionType: peopleCount === 1 ? 'single' : 'group',
           peopleCount,
           requestedFor,
-          therapistPreference: therapistPref,
-          chargeToFolio: spaChargeFolio,
+          appointmentDate: spaDate,
+          slotStartMins: selectedSlot.startMins,
+          slotEndMins: selectedSlot.endMins,
+          therapistPreference: therapistSelection.preference,
+          femaleTherapists: therapistSelection.femaleCount,
+          maleTherapists: therapistSelection.maleCount,
+          chargeToFolio: true,
           note: spaSpecialNotes.trim() || undefined,
         });
+        setAvailabilityRevision((prev) => prev + 1);
         setConfirmedRef(created.reference);
         setConfirmedType('Spa Appointment');
         setSpaBookedModal({
@@ -367,11 +578,11 @@ export function SpaConciergeTab({
           therapistLabel,
           routingStatus: created.status === 'ASSIGNED' ? 'dispatched' : 'queued',
           totalPrice,
-          chargeToFolio: spaChargeFolio,
         });
         setBookingSpa(null);
         setSpaSpecialNotes('');
       } catch (err) {
+        setAvailabilityRevision((prev) => prev + 1);
         setSpaBookingError(
           err instanceof Error ? err.message : 'Unable to complete your spa booking. Please try again.',
         );
@@ -387,11 +598,7 @@ export function SpaConciergeTab({
       `Duration: ${bookingSpa.duration}`,
       `Appointment Time: ${requestedFor}`,
       `Therapist Preference: ${therapistLabel}`,
-      `Billing: ${
-        spaChargeFolio
-          ? `Billed to Room ${room} folio upon completion (₹${totalPrice})`
-          : `Pay at Spa Reception (₹${totalPrice})`
-      }`,
+      `Billing: Billed to Room ${room} folio upon completion (₹${totalPrice})`,
       spaSpecialNotes.trim() && `Guest Notes / Sensitivities: "${spaSpecialNotes.trim()}"`,
     ].filter(Boolean);
 
@@ -402,9 +609,7 @@ export function SpaConciergeTab({
       category: 'spa',
       description: descLines.join('\n\n'),
       priority: 'normal',
-      pendingFolioCharge: spaChargeFolio
-        ? { label: `Spa · ${bookingSpa.name} (${sessionLabel})`, amount: totalPrice }
-        : undefined,
+      pendingFolioCharge: { label: `Spa · ${bookingSpa.name} (${sessionLabel})`, amount: totalPrice },
     });
 
     setConfirmedRef(ref);
@@ -418,7 +623,6 @@ export function SpaConciergeTab({
       therapistLabel,
       routingStatus: 'dispatched',
       totalPrice,
-      chargeToFolio: spaChargeFolio,
     });
     setBookingSpa(null);
     setSpaSpecialNotes('');
@@ -687,9 +891,15 @@ export function SpaConciergeTab({
           {filteredSpa.length === 0 ? (
             <div className="guest-card p-8 text-center space-y-1.5 border border-white/10">
               <Flower2 className="h-7 w-7 mx-auto text-purple-400/75" />
-              <p className="text-sm font-bold text-white">No Spa treatments in this category yet</p>
+              <p className="text-sm font-bold text-white">
+                {activeSpaTreatments.length === 0
+                  ? 'No Spa services available yet'
+                  : 'No Spa treatments in this category yet'}
+              </p>
               <p className="text-xs text-mist-400">
-                Try another category or clear your search filter.
+                {activeSpaTreatments.length === 0
+                  ? 'Spa treatments added by this hotel’s General Manager will appear here.'
+                  : 'Try another category or clear your search filter.'}
               </p>
             </div>
           ) : (
@@ -746,9 +956,19 @@ export function SpaConciergeTab({
                     <button
                       type="button"
                       onClick={() => {
+                        const initialSlots = generateSpaTimeSlots(
+                          treatment.durationMins,
+                          SPA_SLOT_BUFFER_MINS,
+                        );
+                        const currentNowMins = new Date().getHours() * 60 + new Date().getMinutes();
+                        const nextTodaySlot = initialSlots.find((s) => s.startMins > currentNowMins);
                         setBookingSpa(treatment);
-                        setSpaSessionType('single');
-                        setSpaPeopleCount(treatment.supportsCouple ? 3 : 2);
+                        setSpaPeopleCount(1);
+                        setTherapistPref('female');
+                        setFemaleTherapists(1);
+                        setMaleTherapists(0);
+                        setSpaDate(nextTodaySlot ? 'today' : 'tomorrow');
+                        setSpaTimeSlot((nextTodaySlot ?? initialSlots[0])?.time ?? '');
                         setSpaBookingError(null);
                       }}
                       className="px-3.5 py-1.5 rounded-xl bg-purple-500 text-white font-bold text-xs hover:bg-purple-400 active:scale-95 transition-all shadow-md"
@@ -971,9 +1191,7 @@ export function SpaConciergeTab({
       {/* MODAL 1: SPA BOOKING SHEET                               */}
       {/* ======================================================== */}
       {bookingSpa && (() => {
-        const minGroupPeople = bookingSpa.supportsCouple ? 3 : 2;
         const pricing = resolveSpaPricing(bookingSpa);
-        const quickCounts = bookingSpa.supportsCouple ? [3, 4, 5, 6] : [2, 3, 4, 5];
 
         return (
         <GuestSheet
@@ -1011,120 +1229,47 @@ export function SpaConciergeTab({
               </div>
             )}
 
-            {/* Session Type: Individual / Couple / Multiple People */}
+            {/* Session Type: Number of People Stepper */}
             <div className="space-y-2">
               <label className="text-xs font-bold text-white flex items-center gap-1.5">
                 <Users className="h-3.5 w-3.5 text-purple-400" />
                 <span>Session Type</span>
               </label>
-              <div className={`grid gap-2 ${bookingSpa.supportsCouple ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                <button
-                  type="button"
-                  onClick={() => setSpaSessionType('single')}
-                  className={`p-2.5 rounded-xl border text-xs font-bold text-center transition-all ${
-                    spaSessionType === 'single'
-                      ? 'border-purple-400 bg-purple-400 text-ink-950 shadow-md'
-                      : 'border-white/10 bg-white/5 text-mist-300 hover:text-white'
-                  }`}
-                >
-                  <span>Individual</span>
-                  <span className="block text-[10px] opacity-80">1 Person</span>
-                  <span className="block text-[10px] font-mono mt-0.5">₹{bookingSpa.price}</span>
-                </button>
 
-                {bookingSpa.supportsCouple && (
+              <div className="p-3 rounded-xl border border-purple-400/30 bg-purple-400/10 flex items-center justify-between gap-3">
+                <div>
+                  <span className="text-xs font-bold text-white block">
+                    Number of People
+                  </span>
+                  <span className="text-[11px] text-purple-200 font-mono">
+                    ₹{bookingSpa.price} &times; {pricing.peopleCount} {pricing.peopleCount === 1 ? 'person' : 'people'} = ₹{pricing.totalPrice}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setSpaSessionType('couple')}
-                    className={`p-2.5 rounded-xl border text-xs font-bold text-center transition-all ${
-                      spaSessionType === 'couple'
-                        ? 'border-purple-400 bg-purple-400 text-ink-950 shadow-md'
-                        : 'border-white/10 bg-white/5 text-mist-300 hover:text-white'
-                    }`}
+                    aria-label="Decrease number of people"
+                    onClick={() => updateSpaPeopleCount(pricing.peopleCount - 1)}
+                    disabled={pricing.peopleCount <= 1}
+                    className="h-8 w-8 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-sm hover:bg-white/20 disabled:opacity-40 cursor-pointer"
                   >
-                    <span>Couple</span>
-                    <span className="block text-[10px] opacity-80">2 People</span>
-                    <span className="block text-[10px] font-mono mt-0.5">₹{bookingSpa.couplePrice}</span>
+                    -
                   </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSpaSessionType('group');
-                    setSpaPeopleCount((prev) => Math.max(minGroupPeople, prev));
-                  }}
-                  className={`p-2.5 rounded-xl border text-xs font-bold text-center transition-all ${
-                    spaSessionType === 'group'
-                      ? 'border-purple-400 bg-purple-400 text-ink-950 shadow-md'
-                      : 'border-white/10 bg-white/5 text-mist-300 hover:text-white'
-                  }`}
-                >
-                  <span>Multiple People</span>
-                  <span className="block text-[10px] opacity-80">Group / Room</span>
-                  <span className="block text-[10px] font-mono mt-0.5">
-                    {spaSessionType === 'group' ? `₹${pricing.totalPrice}` : `₹${bookingSpa.price}/person`}
+                  <span className="w-8 text-center font-mono text-sm font-bold text-white">
+                    {pricing.peopleCount}
                   </span>
-                </button>
-              </div>
-
-              {spaSessionType === 'group' && (
-                <div className="p-3 rounded-xl border border-purple-400/30 bg-purple-400/10 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <span className="text-xs font-bold text-white block">
-                        Number of People Wanting This Service
-                      </span>
-                      <span className="text-[11px] text-purple-200 font-mono">
-                        ₹{bookingSpa.price} &times; {pricing.peopleCount} people = ₹{pricing.totalPrice}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        aria-label="Decrease number of people"
-                        onClick={() =>
-                          setSpaPeopleCount((prev) => Math.max(minGroupPeople, prev - 1))
-                        }
-                        disabled={pricing.peopleCount <= minGroupPeople}
-                        className="h-8 w-8 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-sm hover:bg-white/20 disabled:opacity-40 cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="w-8 text-center font-mono text-sm font-bold text-white">
-                        {pricing.peopleCount}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="Increase number of people"
-                        onClick={() => setSpaPeopleCount((prev) => Math.min(12, prev + 1))}
-                        disabled={pricing.peopleCount >= 12}
-                        className="h-8 w-8 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-sm hover:bg-white/20 disabled:opacity-40 cursor-pointer"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {quickCounts.map((count) => (
-                      <button
-                        key={count}
-                        type="button"
-                        onClick={() => setSpaPeopleCount(count)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
-                          pricing.peopleCount === count
-                            ? 'bg-purple-400 text-ink-950'
-                            : 'bg-white/5 text-mist-300 border border-white/10 hover:text-white'
-                        }`}
-                      >
-                        {count} People · ₹{Math.round(bookingSpa.price * count * 100) / 100}
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    aria-label="Increase number of people"
+                    onClick={() => updateSpaPeopleCount(pricing.peopleCount + 1)}
+                    disabled={pricing.peopleCount >= 12}
+                    className="h-8 w-8 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-sm hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    +
+                  </button>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Date Selection */}
@@ -1134,15 +1279,15 @@ export function SpaConciergeTab({
                 <span>Appointment Date</span>
               </label>
               <div className="grid grid-cols-3 gap-2">
-                {[
+                {([
                   { id: 'today', label: 'Today' },
                   { id: 'tomorrow', label: 'Tomorrow' },
                   { id: 'day_after', label: 'Day After' },
-                ].map((d) => (
+                ] as const).map((d) => (
                   <button
                     key={d.id}
                     type="button"
-                    onClick={() => setSpaDate(d.id as any)}
+                    onClick={() => setSpaDate(d.id)}
                     className={`py-2 px-3 rounded-xl text-xs font-bold text-center transition-all ${
                       spaDate === d.id
                         ? 'bg-purple-400/20 text-purple-300 border border-purple-400/40'
@@ -1155,60 +1300,99 @@ export function SpaConciergeTab({
               </div>
             </div>
 
-            {/* Time Slot Grid */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-white flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-purple-400" />
-                <span>Available Treatment Slot (Spa Operating Hours: 08:30 AM – 09:00 PM)</span>
-              </label>
-              <div className="grid grid-cols-3 gap-1.5 max-h-36 overflow-y-auto pr-1">
-                {SPA_TIME_SLOTS.map((slot) => {
-                  const isPast = spaDate === 'today' && slot.hour24 <= nowHour;
-                  const isSelected = spaTimeSlot === slot.time;
-                  return (
+            {/* Therapist Gender Preference */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-white">Therapist Preference</label>
+                {pricing.peopleCount > 1 && (
+                  <span className="text-[11px] text-purple-200 font-mono">
+                    {femaleTherapists} Female &middot; {maleTherapists} Male ({pricing.peopleCount} total)
+                  </span>
+                )}
+              </div>
+
+              {pricing.peopleCount === 1 ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { id: 'female', label: 'Female Therapist' },
+                    { id: 'male', label: 'Male Therapist' },
+                  ].map((opt) => (
                     <button
-                      key={slot.time}
+                      key={opt.id}
                       type="button"
-                      disabled={isPast}
-                      onClick={() => setSpaTimeSlot(slot.time)}
-                      className={`p-2 rounded-xl text-xs font-mono font-semibold transition-all ${
-                        isPast
-                          ? 'opacity-30 bg-white/5 cursor-not-allowed line-through text-mist-500'
-                          : isSelected
-                          ? 'bg-purple-400 text-ink-950 font-bold shadow-md'
+                      onClick={() => {
+                        const choice = opt.id as 'female' | 'male';
+                        setTherapistPref(choice);
+                        setFemaleTherapists(choice === 'female' ? 1 : 0);
+                        setMaleTherapists(choice === 'male' ? 1 : 0);
+                      }}
+                      className={`py-2 px-2 rounded-xl text-xs font-semibold text-center transition-all cursor-pointer ${
+                        therapistPref === opt.id
+                          ? 'bg-purple-400/20 text-purple-300 border border-purple-400/40 font-bold'
                           : 'bg-white/5 text-mist-300 hover:text-white border border-white/5'
                       }`}
                     >
-                      {slot.time}
+                      {opt.label}
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-white/10 bg-white/5">
+                    <span className="text-xs font-semibold text-white">Female Therapist</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="Decrease female therapists"
+                        onClick={() => adjustTherapistGenderCount('female', -1)}
+                        disabled={femaleTherapists <= 0}
+                        className="h-7 w-7 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-xs hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <span className="w-6 text-center font-mono text-xs font-bold text-purple-200">
+                        {femaleTherapists}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Increase female therapists"
+                        onClick={() => adjustTherapistGenderCount('female', 1)}
+                        disabled={femaleTherapists >= pricing.peopleCount}
+                        className="h-7 w-7 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-xs hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
 
-            {/* Therapist Gender Preference */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-white">Therapist Preference</label>
-              <div className="grid grid-cols-3 gap-2">
-                {[
-                  { id: 'none', label: 'No Preference' },
-                  { id: 'female', label: 'Female Therapist' },
-                  { id: 'male', label: 'Male Therapist' },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setTherapistPref(opt.id as any)}
-                    className={`py-2 px-2 rounded-xl text-xs font-semibold text-center transition-all ${
-                      therapistPref === opt.id
-                        ? 'bg-purple-400/20 text-purple-300 border border-purple-400/40 font-bold'
-                        : 'bg-white/5 text-mist-300 hover:text-white border border-white/5'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-white/10 bg-white/5">
+                    <span className="text-xs font-semibold text-white">Male Therapist</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        aria-label="Decrease male therapists"
+                        onClick={() => adjustTherapistGenderCount('male', -1)}
+                        disabled={maleTherapists <= 0}
+                        className="h-7 w-7 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-xs hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        -
+                      </button>
+                      <span className="w-6 text-center font-mono text-xs font-bold text-purple-200">
+                        {maleTherapists}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Increase male therapists"
+                        onClick={() => adjustTherapistGenderCount('male', 1)}
+                        disabled={maleTherapists >= pricing.peopleCount}
+                        className="h-7 w-7 rounded-lg border border-white/15 bg-white/10 text-white font-bold text-xs hover:bg-white/20 disabled:opacity-40 cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Allergy & Sensitivity Advisory */}
@@ -1231,37 +1415,70 @@ export function SpaConciergeTab({
               />
             </div>
 
-            {/* Folio Billing Toggle */}
-            <button
-              type="button"
-              onClick={() => setSpaChargeFolio(!spaChargeFolio)}
-              className="w-full p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between text-xs"
-            >
-              <div className="text-left">
-                <p className="font-bold text-white">Charge to Room {room} Folio</p>
-                <p className="text-[10px] text-mist-400">
-                  {spaChargeFolio
-                    ? `Cost added to Room ${room} folio once completed by Spa team`
-                    : 'Pay at spa reception upon arrival'}
+            {/* Time Slot Grid */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 text-purple-400" />
+                  <span>
+                    Available Treatment Slot ({bookingSpa.duration} &middot; 08:30 AM – 09:00 PM)
+                  </span>
+                </label>
+                {liveSlotAvailability && (
+                  <span className="text-[11px] font-mono text-emerald-300">
+                    {slotsLoading
+                      ? 'Checking availability...'
+                      : `On-Duty: ${liveSlotAvailability.activeFemaleTherapists} Female · ${liveSlotAvailability.activeMaleTherapists} Male`}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto pr-1">
+                {effectiveSpaSlots.map((slot) => {
+                  const isDisabled = !slot.available;
+                  const isSelected = slot.available && spaTimeSlot === slot.time;
+                  return (
+                    <button
+                      key={slot.time}
+                      type="button"
+                      disabled={isDisabled}
+                      title={slot.unavailableReason || undefined}
+                      onClick={() => setSpaTimeSlot(slot.time)}
+                      className={`p-2 rounded-xl text-xs font-mono font-semibold transition-all text-center ${
+                        isDisabled
+                          ? 'opacity-40 bg-white/5 cursor-not-allowed text-mist-400 border border-white/5'
+                          : isSelected
+                          ? 'bg-purple-400 text-ink-950 font-bold shadow-md'
+                          : 'bg-white/5 text-mist-300 hover:text-white border border-white/5 cursor-pointer'
+                      }`}
+                    >
+                      <span className={slot.past ? 'block line-through' : 'block'}>
+                        {slot.startTime}
+                      </span>
+                      <span className="block text-[10px] opacity-75">to {slot.endTime}</span>
+                      {!slot.available && slot.unavailableReason && (
+                        <span className="block text-[9px] font-sans font-semibold text-rose-300 mt-0.5 truncate">
+                          {slot.unavailableReason}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {!slotsLoading && effectiveSpaSlots.every((slot) => !slot.available) && (
+                <p className="text-[11px] text-amber-300">
+                  No available slots for your selected therapist preference on{' '}
+                  {spaDate === 'today' ? 'Today' : spaDate === 'tomorrow' ? 'Tomorrow' : 'Day After'}.
+                  Try another date or adjust therapist counts.
                 </p>
-              </div>
-              <div
-                className={`h-5 w-5 rounded-md border grid place-items-center shrink-0 ${
-                  spaChargeFolio
-                    ? 'border-purple-400 bg-purple-400 text-ink-950 font-bold'
-                    : 'border-white/20'
-                }`}
-              >
-                {spaChargeFolio && <Check className="h-3.5 w-3.5 stroke-[3]" />}
-              </div>
-            </button>
+              )}
+            </div>
 
             {/* Confirm Button */}
             <button
               type="button"
-              disabled={spaBookingBusy}
+              disabled={spaBookingBusy || slotsLoading || !spaTimeSlot}
               onClick={() => void handleConfirmSpa()}
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-500 text-white font-black text-xs hover:brightness-110 active:scale-[0.99] transition-all shadow-xl disabled:opacity-60"
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-500 text-white font-black text-xs hover:brightness-110 active:scale-[0.99] transition-all shadow-xl disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {spaBookingBusy
                 ? 'Confirming Spa Booking...'
@@ -1321,9 +1538,7 @@ export function SpaConciergeTab({
               </div>
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/10">
                 <span className="text-mist-400">
-                  {spaBookedModal.chargeToFolio
-                    ? `Room ${room} Folio (added after completion)`
-                    : 'Pay at Spa Reception'}
+                  Room {room} Folio (added after completion)
                 </span>
                 <span className="font-mono font-bold text-amber-300">₹{spaBookedModal.totalPrice}</span>
               </div>

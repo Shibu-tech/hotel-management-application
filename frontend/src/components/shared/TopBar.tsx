@@ -58,6 +58,7 @@ import { Button } from '@/components/ui/Button';
 import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { useDemo } from '@/lib/store';
@@ -158,8 +159,11 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
     return () => window.removeEventListener('fd-unread-count', onCount);
   }, [isFd]);
 
-  // Notifications for this specific active role
-  const roleNotifications = (state.notifications ?? []).filter((n) => !roleId || n.roleId === roleId);
+  // Notifications for this specific active role (strictly within 48 hours)
+  const nowMsForNotifs = Date.now();
+  const roleNotifications = (state.notifications ?? []).filter(
+    (n) => (!roleId || n.roleId === roleId) && isStoreNotificationFresh(n, nowMsForNotifs),
+  );
   const storeUnreadCount = roleNotifications.filter((n) => !n.read).length;
   const unreadCount = isFd ? fdUnreadCount : storeUnreadCount;
 

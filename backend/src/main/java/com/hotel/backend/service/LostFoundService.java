@@ -8,10 +8,12 @@ import com.hotel.backend.model.GuestLostReport;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.LostFoundClaim;
 import com.hotel.backend.model.LostFoundItem;
+import com.hotel.backend.model.Room;
 import com.hotel.backend.repository.GuestLostReportRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.LostFoundClaimRepository;
 import com.hotel.backend.repository.LostFoundItemRepository;
+import com.hotel.backend.repository.RoomRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +57,12 @@ public class LostFoundService {
     private final GuestAuthService guestAuthService;
     private final FrontDeskNotificationService notificationService;
     private FrontDeskRealtimeService realtimeService;
+    private RoomRepository roomRepository;
+
+    @Autowired(required = false)
+    public void setRoomRepository(RoomRepository roomRepository) {
+        this.roomRepository = roomRepository;
+    }
 
     @Autowired(required = false)
     public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
@@ -316,6 +324,70 @@ public class LostFoundService {
         LostFoundClaim savedClaim = claimRepository.save(claim);
         publishLostFoundUpdate(hotel.getId());
         return LostFoundClaimDto.fromEntity(savedClaim);
+    }
+
+    @Transactional
+    public GuestLostReportDto createReportForHotel(String slug, CreateHotelLostReportRequest req) {
+        Hotel hotel = findHotelBySlugOrThrow(slug);
+
+        String roomNumber = cleanRequired(req.getRoomNumber(), "Room number is required.");
+        String guestName = cleanRequired(req.getGuestName(), "Guest name is required.");
+        String itemName = cleanRequired(req.getItemName(), "Item name is required.");
+        String description = cleanOrDefault(req.getDescription(), "Logged by Front Desk");
+        String bookingRef = cleanOptional(req.getBookingRef());
+        String guestPhone = cleanOptional(req.getGuestPhone());
+        boolean isVip = false;
+
+        // Bind to the live room record when available so bookingRef, phone, and VIP flag stay accurate
+        // and the report appears directly inside the guest's portal history/timeline.
+        if (roomRepository != null) {
+            Room room = roomRepository.findByHotelAndRoomNumber(hotel, roomNumber).orElse(null);
+            if (room != null) {
+                if (bookingRef == null) {
+                    bookingRef = cleanOptional(room.getBookingRef());
+                }
+                if (guestPhone == null) {
+                    guestPhone = cleanOptional(room.getGuestPhone());
+                }
+                isVip = room.isVip();
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        String nowTime = now.format(TIME_FMT);
+        long suffix = Math.abs(System.currentTimeMillis() % 10000);
+        String ref = "LF-" + roomNumber + "-" + String.format("%04d", suffix);
+
+        String lastLoc = cleanOrDefault(req.getLastLocation(), "Hotel Property");
+        List<GuestLostReportDto.HistoryEntry> history = new ArrayList<>();
+        history.add(new GuestLostReportDto.HistoryEntry(nowTime, "Reported", "Logged by Front Desk · Last seen: " + lastLoc));
+        history.add(new GuestLostReportDto.HistoryEntry(nowTime, "Searching", "Searching property inventory"));
+
+        GuestLostReport entity = new GuestLostReport();
+        entity.setHotel(hotel);
+        entity.setRef(ref);
+        entity.setRoomNumber(roomNumber);
+        entity.setGuestName(guestName);
+        entity.setGuestPhone(guestPhone);
+        entity.setBookingRef(bookingRef);
+        entity.setItemName(itemName);
+        entity.setCategory(cleanOrDefault(req.getCategory(), "Other Items"));
+        entity.setDescription(description);
+        entity.setDateLost(cleanOrDefault(req.getDateLost(), "Today"));
+        entity.setTimeLost(cleanOptional(req.getTimeLost()));
+        entity.setLastLocation(lastLoc);
+        entity.setPhotoUrl(cleanOptional(req.getPhotoUrl()));
+        entity.setStatus("Reported");
+        entity.setSubmittedAt("Today, " + nowTime);
+        entity.setHistoryJson(writeHistoryJson(history));
+
+        GuestLostReport savedReport = reportRepository.save(entity);
+        notificationService.createNotification(hotel, null,
+                isVip ? "VIP_GUEST_LOST_FOUND" : "GUEST_LOST_FOUND",
+                "Lost item report · Room " + roomNumber, itemName,
+                roomNumber, guestName, "lostfound");
+        publishLostFoundUpdate(hotel.getId());
+        return GuestLostReportDto.fromEntity(savedReport);
     }
 
     @Transactional

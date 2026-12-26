@@ -8,6 +8,7 @@ import {
   Bell,
   Building2,
   CheckCircle2,
+  Gauge,
   Globe,
   ListChecks,
   LogOut,
@@ -35,6 +36,7 @@ import { FulfillerNotificationsTab } from './FulfillerNotificationsTab';
 import { FulfillerPerformanceTab } from './FulfillerPerformanceTab';
 import { FulfillerProfileTab } from './FulfillerProfileTab';
 import { FulfillerPoliciesTab } from './FulfillerPoliciesTab';
+import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
 import { useFulfillerI18n } from './fulfillerI18n';
 import {
   FULFILLER_PROFILES,
@@ -48,7 +50,7 @@ import { BreakRequestModal } from './BreakRequestModal';
 import { useBreakRequest, type DutyRequestRecord } from './breakRequests';
 import type { DutyStatusRequest, ShiftScheduleRecord, StaffAccount } from '@/types/demo';
 
-type FulfillerTab = 'tasks' | 'notifications' | 'policies' | 'performance' | 'profile';
+type FulfillerTab = 'tasks' | 'sla' | 'notifications' | 'policies' | 'performance' | 'profile';
 
 type NavbarDutyStatusKey =
   | 'loading'
@@ -1418,6 +1420,14 @@ function FulfillerAppContent() {
           {activeTab === 'tasks' && tasksServiceEnabled && (
             <FulfillerTasksTab profile={profile} serviceEnabled={tasksServiceEnabled} />
           )}
+          {activeTab === 'sla' && (
+            <SlaMonitorView
+              hotelSlug={user?.hotelSlug || currentHotelSlug || 'grand-adp'}
+              mode="fulfiller"
+              isLight={isLight}
+              onNotify={notify}
+            />
+          )}
           {activeTab === 'notifications' && (
             <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
           )}
@@ -1436,7 +1446,7 @@ function FulfillerAppContent() {
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#d9cebe]',
           )}
         >
-          <div className={cn('grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto', tasksServiceEnabled ? 'grid-cols-4' : 'grid-cols-3')}>
+          <div className={cn('grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto', tasksServiceEnabled ? 'grid-cols-5' : 'grid-cols-4')}>
             {/* My Tasks */}
             {tasksServiceEnabled && (
             <button
@@ -1469,6 +1479,25 @@ function FulfillerAppContent() {
               <span className="text-[9px] leading-tight">{tr('navTasks')}</span>
             </button>
             )}
+
+            {/* SLA Monitor */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('sla')}
+              className={cn(
+                'relative flex flex-col items-center gap-1 py-1 text-center transition-colors cursor-pointer',
+                activeTab === 'sla'
+                  ? isLight
+                    ? 'text-[#0f4c3a] font-bold'
+                    : 'text-[#dfc187] font-bold'
+                  : isLight
+                    ? 'text-[#686252] hover:text-[#353229]'
+                    : 'text-[#a69886] hover:text-[#f7f4ed]',
+              )}
+            >
+              <Gauge className="h-4 w-4" />
+              <span className="text-[9px] leading-tight">SLA</span>
+            </button>
 
             {/* Policies */}
             <button

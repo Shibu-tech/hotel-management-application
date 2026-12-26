@@ -27,6 +27,7 @@ export interface VipGuestDto {
   earlyCheckIn?: boolean;
   earlyCheckInFee?: number;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface RegisterVipGuestPayload {

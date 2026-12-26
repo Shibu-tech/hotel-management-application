@@ -33,6 +33,8 @@ export interface CreateRoomPayload {
 
 export interface UpdateRoomStatusPayload {
   readiness?: 'ready' | 'cleaning' | 'dirty' | 'inspection_pending' | 'inspection_failed' | 'out_of_order';
+  maintenanceReadiness?: 'ready' | 'need_to_repair' | 'repairing';
+  cleaningCategory?: 'guest_request' | 'checkout' | 'cycle' | '';
   cleanerAssigned?: string;
   dnd?: boolean;
   dndDuration?: string;

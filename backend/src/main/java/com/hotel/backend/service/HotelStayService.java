@@ -153,6 +153,12 @@ public class HotelStayService {
             // Re-sync of an existing room without a type in the request: use the room's own type price
             roomType = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag()).orElse(null);
         }
+        if (roomType != null && roomType.getMaxGuests() != null
+                && req.getGuestsCount() != null && req.getGuestsCount() > roomType.getMaxGuests()) {
+            throw new IllegalArgumentException(
+                    "Guest count (" + req.getGuestsCount() + ") exceeds maximum occupancy of "
+                            + roomType.getMaxGuests() + " for room type '" + roomType.getName() + "'.");
+        }
         boolean hasExistingOccupant = (room.isOccupied() || "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()))
                 && room.getGuestName() != null && !room.getGuestName().isBlank();
         String requestedRef = req.getBookingRef() != null ? req.getBookingRef().trim() : "";
@@ -600,37 +606,7 @@ public class HotelStayService {
                         + ". Automatic deep-cleaning turnover required before the room can be marked Ready.",
                 "Front Desk");
 
-        User assignee = findLeastBusyHousekeepingFulfiller(hotel.getId(), housekeeping.getId());
-        if (assignee != null) {
-            task.assign(assignee.getId(), assignee.getFullName(), "System",
-                    "Auto-assigned at checkout to the least busy Housekeeping fulfiller.");
-            room.setCleanerAssigned(assignee.getFullName());
-        }
-
         roomServiceRequests.saveAndFlush(task);
-    }
-
-    /** Picks the active Housekeeping FULFILLER with the fewest currently open (non-terminal) requests. */
-    private User findLeastBusyHousekeepingFulfiller(Long hotelId, Long departmentId) {
-        List<User> fulfillers = userRepository.findByHotelId(hotelId).stream()
-                .filter(User::isActive)
-                .filter(u -> u.getRole() == Role.FULFILLER)
-                .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), departmentId))
-                .toList();
-        if (fulfillers.isEmpty()) {
-            return null;
-        }
-
-        Map<Long, Long> openTaskCountByAssignee = new HashMap<>();
-        for (RoomServiceRequest request : roomServiceRequests.findByHotelIdAndDepartmentIdOrderByCreatedAtDesc(hotelId, departmentId)) {
-            if (request.getAssigneeId() != null && OPEN_ROOM_SERVICE_STATUSES.contains(request.getStatus())) {
-                openTaskCountByAssignee.merge(request.getAssigneeId(), 1L, Long::sum);
-            }
-        }
-
-        return fulfillers.stream()
-                .min(Comparator.comparingLong(u -> openTaskCountByAssignee.getOrDefault(u.getId(), 0L)))
-                .orElse(null);
     }
 
     private long clearGuestFieldsAndMarkDirty(Room room) {

@@ -65,7 +65,7 @@ export const ROLE_AUTHORITY_PROFILES: Record<RoleId, RoleAuthorityProfile> = {
     financialLimit: 0,
     financialLimitDisplay: '₹0 (Operational management only)',
     operationalAuthority: [
-      'Triage incoming guest requests and manual/auto-assign to field fulfillers',
+      'Triage incoming guest requests and manually assign to field fulfillers',
       'Conduct 5-category room quality inspections; certify clean for scores ≥85%',
       'Reopen failed rooms with mandatory deficiency notes and attendant directive',
       'Review and approve or reject fulfiller task reassignment requests',

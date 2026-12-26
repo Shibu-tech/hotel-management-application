@@ -189,7 +189,7 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const [descTouched, setDescTouched] = useState(false);
 
   // 3. Priority Level (Minor, Urgent)
-  const [priority, setPriority] = useState<'normal' | 'urgent'>('normal');
+  const [priority, setPriority] = useState<'low' | 'normal' | 'urgent' | 'critical' | 'vip'>('normal');
 
   // 4. Real Photo Attachments (up to 3 files)
   const [photos, setPhotos] = useState<string[]>([]);
@@ -454,7 +454,7 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
       priority,
       photoAttached: photos.length > 0,
       photoUrl: safePhotoUrl,
-      tone: priority === 'urgent' ? 'warning' : 'info',
+      tone: priority === 'critical' ? 'danger' : priority === 'urgent' || priority === 'vip' ? 'warning' : 'info',
     });
 
     setConfirmedRef(result.issue.issueRef || ref);
@@ -636,34 +636,34 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
           )}
         </div>
 
-        {/* 5. PRIORITY SELECTION (Minor & Urgent only) */}
+        {/* 5. PRIORITY SELECTION (Low, Normal, Urgent, Critical, VIP) */}
         <div className="space-y-2">
           <GuestSectionHeader title="3. Priority" />
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              aria-pressed={priority === 'normal'}
-              onClick={() => setPriority('normal')}
-              className={`py-2.5 px-3 rounded-xl border text-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${priority === 'normal'
-                  ? 'border-cyan-400 bg-cyan-400/15 text-white ring-2 ring-cyan-400/30 shadow-md'
-                  : 'border-white/10 bg-ink-900/80 text-mist-300 hover:text-white hover:border-white/20'
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {(
+              [
+                { value: 'low', label: 'Low', active: 'border-sky-400 bg-sky-400/15 text-sky-300 ring-2 ring-sky-400/30 shadow-md' },
+                { value: 'normal', label: 'Normal', active: 'border-cyan-400 bg-cyan-400/15 text-white ring-2 ring-cyan-400/30 shadow-md' },
+                { value: 'urgent', label: 'Urgent', active: 'border-amber-400 bg-amber-400/15 text-amber-300 ring-2 ring-amber-400/30 shadow-md' },
+                { value: 'critical', label: 'Critical', active: 'border-rose-400 bg-rose-400/15 text-rose-300 ring-2 ring-rose-400/30 shadow-md' },
+                { value: 'vip', label: 'VIP', active: 'border-purple-400 bg-purple-400/15 text-purple-300 ring-2 ring-purple-400/30 shadow-md' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={priority === opt.value}
+                onClick={() => setPriority(opt.value)}
+                className={`py-2.5 px-3 rounded-xl border text-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                  priority === opt.value
+                    ? opt.active
+                    : 'border-white/10 bg-ink-900/80 text-mist-300 hover:text-white hover:border-white/20'
                 }`}
-            >
-              Minor
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={priority === 'urgent'}
-              onClick={() => setPriority('urgent')}
-              className={`py-2.5 px-3 rounded-xl border text-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${priority === 'urgent'
-                  ? 'border-cyan-400 bg-cyan-400/15 text-amber-300 ring-2 ring-cyan-400/30 shadow-md'
-                  : 'border-white/10 bg-ink-900/80 text-mist-300 hover:text-white hover:border-white/20'
-                }`}
-            >
-              Urgent
-            </button>
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -766,12 +766,7 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
 
         {/* 8. ROOM ACCESS PERMISSION */}
         <div className="space-y-2.5 sm:space-y-3">
-          <div className="flex items-center justify-between">
-            <GuestSectionHeader
-              title="6. Can our maintenance team enter your room if you are away?"
-              hint="Please select your suite entry preference"
-            />
-          </div>
+          <GuestSectionHeader title="6. Please select your preference" />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
             <button
@@ -781,22 +776,17 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
                 setRoomAccess('yes');
                 setRoomAccessTouched(true);
               }}
-              className={`p-3.5 sm:p-4 md:p-4.5 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all ${roomAccess === 'yes'
+              className={`p-3.5 sm:p-4 md:p-4.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all ${roomAccess === 'yes'
                   ? 'border-emerald-400 bg-emerald-400/15 text-white ring-2 ring-emerald-400/30 shadow-md'
                   : 'border-white/10 bg-ink-900/80 text-mist-300 hover:text-white hover:border-white/20'
                 }`}
             >
-              <div className="space-y-0.5">
-                <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-400" />
-                  <span>Yes, I give permission</span>
-                </p>
-                <p className="text-[11px] sm:text-xs text-mist-400 leading-snug">
-                  Authorized engineering staff may enter with master key if you are away.
-                </p>
-              </div>
+              <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+                <KeyRound className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-400" />
+                <span>Yes, I give permission</span>
+              </p>
               <div
-                className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full border grid place-items-center shrink-0 mt-0.5 ${roomAccess === 'yes'
+                className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full border grid place-items-center shrink-0 ${roomAccess === 'yes'
                     ? 'border-emerald-400 bg-emerald-400 text-ink-950'
                     : 'border-white/20'
                   }`}
@@ -812,22 +802,17 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
                 setRoomAccess('no');
                 setRoomAccessTouched(true);
               }}
-              className={`p-3.5 sm:p-4 md:p-4.5 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all ${roomAccess === 'no'
+              className={`p-3.5 sm:p-4 md:p-4.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all ${roomAccess === 'no'
                   ? 'border-amber-400 bg-amber-400/15 text-white ring-2 ring-amber-400/30 shadow-md'
                   : 'border-white/10 bg-ink-900/80 text-mist-300 hover:text-white hover:border-white/20'
                 }`}
             >
-              <div className="space-y-0.5">
-                <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
-                  <PhoneCall className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400" />
-                  <span>No, please contact me first</span>
-                </p>
-                <p className="text-[11px] sm:text-xs text-mist-400 leading-snug">
-                  Staff must contact your suite phone or mobile before entering.
-                </p>
-              </div>
+              <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+                <PhoneCall className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-amber-400" />
+                <span>No, please contact me first</span>
+              </p>
               <div
-                className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full border grid place-items-center shrink-0 mt-0.5 ${roomAccess === 'no'
+                className={`h-4 w-4 sm:h-5 sm:w-5 rounded-full border grid place-items-center shrink-0 ${roomAccess === 'no'
                     ? 'border-amber-400 bg-amber-400 text-ink-950'
                     : 'border-white/20'
                   }`}

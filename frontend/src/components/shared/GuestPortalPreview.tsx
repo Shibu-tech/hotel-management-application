@@ -43,6 +43,7 @@ import {
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
 import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
+import { isStoreNotificationFresh, isWithin48Hours } from '@/lib/notificationExpiry';
 import {
   GUEST_SUBTAB_SERVICE_MAP,
   useServiceVisibility,
@@ -89,7 +90,7 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound } = useDemo();
+  const { state, setTheme, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound, markGuestNotificationRead } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
@@ -347,25 +348,39 @@ export function GuestPortalPreview({
     const sync = () => {
       fetchGuestFrontDeskRequests()
         .then((reqs) => {
-          if (active) setDbUnreadNotifCount(reqs.filter((r) => Boolean(r.guestUnread)).length);
+          if (!active) return;
+          const nowMs = Date.now();
+          const unreadFresh = reqs.filter((r) => {
+            if (!r.guestUnread) return false;
+            const ts = new Date(r.updatedAt || r.createdAt).getTime();
+            return Number.isNaN(ts) || isWithin48Hours(ts, nowMs);
+          });
+          setDbUnreadNotifCount(unreadFresh.length);
         })
         .catch(() => {});
     };
     sync();
+    window.addEventListener('guest-notifications-updated', sync);
     const detach = attachRealtimeListeners({
       scope: 'guest',
-      eventPrefixes: ['REQUEST_', 'GUEST_'],
+      eventPrefixes: ['REQUEST_', 'GUEST_', 'REMINDER_', 'LOST_FOUND_'],
       onSync: sync,
     });
     return () => {
       active = false;
+      window.removeEventListener('guest-notifications-updated', sync);
       detach();
     };
   }, [isAuthenticatedGuestRoute, valid, room, isServiceEnabled]);
 
-  // Unread personal notifications count for badge
+  // Unread personal notifications count for badge (strictly within 48 hours)
   const unreadNotifCount = useMemo(() => {
-    return (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read).length + dbUnreadNotifCount;
+    const nowMs = Date.now();
+    return (
+      (state.guestNotifications ?? []).filter(
+        (n) => n.room === room && !n.read && isStoreNotificationFresh(n, nowMs),
+      ).length + dbUnreadNotifCount
+    );
   }, [state.guestNotifications, room, dbUnreadNotifCount]);
 
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
@@ -422,6 +437,34 @@ export function GuestPortalPreview({
     if (tab === targetTab && subtab === targetSubtab) return;
     setTab(targetTab);
     setSubtab(targetSubtab);
+
+    // Auto-clear matching guest notifications when opening the relevant section
+    const roomNotifs = (state.guestNotifications ?? []).filter((n) => n.room === room && !n.read);
+    if (roomNotifs.length > 0) {
+      let cleared = false;
+      for (const n of roomNotifs) {
+        const text = `${n.title} ${n.message} ${n.category} ${n.targetTab ?? ''} ${n.targetSubtab ?? ''}`.toLowerCase();
+        const shouldClear =
+          (targetTab === 'services' &&
+            targetSubtab === 'front_desk' &&
+            (n.targetSubtab === 'front_desk' || /front desk|message|reply/.test(text))) ||
+          (targetTab === 'services' &&
+            targetSubtab === 'reminders' &&
+            (n.targetSubtab === 'reminders' || /reminder|wake.?up|alarm/.test(text))) ||
+          (targetTab === 'services' &&
+            targetSubtab === 'lost_found' &&
+            (n.targetTab === 'lost_found' || n.targetSubtab === 'lost_found' || /lost|found|item|claim/.test(text))) ||
+          (targetTab === 'activity' &&
+            /request|order|booking|progress|routed|forwarded|completed|resolved|acknowledged/.test(text));
+        if (shouldClear) {
+          markGuestNotificationRead(n.id);
+          cleared = true;
+        }
+      }
+      if (cleared && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('guest-notifications-updated'));
+      }
+    }
 
     if (typeof window !== 'undefined') {
       window.history.pushState(

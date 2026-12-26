@@ -27,7 +27,13 @@ import {
   subscribeHotelFrontDeskStream,
   type FrontDeskRequestDto,
 } from '@/lib/frontDeskRequestsApi';
+import {
+  fetchTaskEscalations,
+  gmResolveTaskEscalation,
+  type TaskEscalationDto,
+} from '@/lib/taskEscalationsApi';
 import { useDemo } from '@/lib/store';
+import { useAuth } from '@/lib/authContext';
 import { cn } from '@/lib/utils';
 
 interface ExecutiveIncidentsTabProps {
@@ -37,10 +43,14 @@ interface ExecutiveIncidentsTabProps {
 
 export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
   const { state, currentHotelSlug, notify } = useDemo();
+  const { user } = useAuth();
   const isLight = state.theme === 'light';
-  const slug = currentHotelSlug || 'grand-adp';
+  const slug = user?.hotelSlug || currentHotelSlug || 'grand-adp';
 
   const [requests, setRequests] = useState<FrontDeskRequestDto[]>([]);
+  const [taskEscalations, setTaskEscalations] = useState<TaskEscalationDto[]>([]);
+  const [selectedTaskEsc, setSelectedTaskEsc] = useState<TaskEscalationDto | null>(null);
+  const [gmEscNote, setGmEscNote] = useState('');
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'open' | 'resolved'>('open');
   const [query, setQuery] = useState('');
@@ -53,10 +63,17 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
     async (showLoader = false) => {
       if (showLoader) setLoading(true);
       try {
-        const list = await fetchHotelFrontDeskRequests(slug);
+        const [list, taskEscs] = await Promise.all([
+          fetchHotelFrontDeskRequests(slug),
+          fetchTaskEscalations(slug, { gmOnly: true }),
+        ]);
         setRequests(list);
+        setTaskEscalations(taskEscs);
         setSelected((prev) =>
           prev ? list.find((r) => r.id === prev.id) ?? prev : null,
+        );
+        setSelectedTaskEsc((prev) =>
+          prev ? taskEscs.find((e) => e.id === prev.id) ?? prev : null,
         );
       } catch {
         // Ignore transient fetch errors
@@ -73,7 +90,7 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
       if (document.visibilityState === 'visible') void syncEscalations(false);
     };
     const unsubscribeStream = subscribeHotelFrontDeskStream(slug, (event) => {
-      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE'])) onSync();
+      if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE', 'TASK_ESCALATION_'])) onSync();
     });
     document.addEventListener('visibilitychange', onSync);
     window.addEventListener('online', onSync);
@@ -103,6 +120,47 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
     () => escalatedItems.filter((r) => isFrontDeskRequestDone(r.status)),
     [escalatedItems],
   );
+
+  const openTaskEscalations = useMemo(
+    () => taskEscalations.filter((e) => e.status === 'ESCALATED'),
+    [taskEscalations],
+  );
+
+  const resolvedTaskEscalations = useMemo(
+    () => taskEscalations.filter((e) => e.status === 'GM_RESOLVED'),
+    [taskEscalations],
+  );
+
+  const visibleTaskEscalations = useMemo(() => {
+    const base = filter === 'open' ? openTaskEscalations : resolvedTaskEscalations;
+    const term = query.trim().toLowerCase();
+    if (!term) return base;
+    return base.filter((e) =>
+      `${e.taskRef} ${e.title} ${e.department} ${e.roomNumber ?? ''} ${e.fulfillerName ?? ''} ${e.blockerReason} ${e.supervisorNote ?? ''}`
+        .toLowerCase()
+        .includes(term),
+    );
+  }, [filter, openTaskEscalations, resolvedTaskEscalations, query]);
+
+  const handleGmResolveTaskEscalation = async () => {
+    if (!selectedTaskEsc || busyAction) return;
+    setBusyAction(true);
+    try {
+      const updated = await gmResolveTaskEscalation(
+        slug,
+        selectedTaskEsc.id,
+        gmEscNote.trim() || 'Resolved by General Manager',
+      );
+      setTaskEscalations((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+      setSelectedTaskEsc(null);
+      setGmEscNote('');
+      notify('Escalated task resolved and closed.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Unable to resolve escalation.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
 
   const visibleItems = useMemo(() => {
     const base = filter === 'open' ? openItems : resolvedItems;
@@ -166,7 +224,7 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
                   : 'text-mist-300 hover:bg-white/[0.06] hover:text-[#ffffff]',
             )}
           >
-            Open ({openItems.length})
+            Open ({openItems.length + openTaskEscalations.length})
           </button>
           <button
             type="button"
@@ -182,7 +240,7 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
                   : 'text-mist-300 hover:bg-white/[0.06] hover:text-[#ffffff]',
             )}
           >
-            Resolved ({resolvedItems.length})
+            Resolved ({resolvedItems.length + resolvedTaskEscalations.length})
           </button>
         </div>
 
@@ -218,7 +276,7 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
         >
           Loading escalated cases...
         </div>
-      ) : visibleItems.length === 0 ? (
+      ) : visibleItems.length === 0 && visibleTaskEscalations.length === 0 ? (
         <div
           className={cn(
             'rounded-2xl border border-dashed py-12 text-center text-xs',
@@ -226,11 +284,88 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
           )}
         >
           {filter === 'open'
-            ? 'No open escalations from Front Desk.'
+            ? 'No open escalations.'
             : 'No resolved escalations yet.'}
         </div>
       ) : (
         <div className="space-y-2.5">
+          {visibleTaskEscalations.map((esc) => {
+            const done = esc.status === 'GM_RESOLVED';
+            return (
+              <button
+                key={`task-esc-${esc.id}`}
+                type="button"
+                onClick={() => {
+                  setSelectedTaskEsc(esc);
+                  setGmEscNote(esc.gmNote || '');
+                }}
+                className={cn(
+                  'w-full text-left rounded-2xl border p-4 transition shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer',
+                  isLight
+                    ? 'border-slate-200 bg-[#ffffff] hover:border-amber-400/70'
+                    : 'border-white/10 bg-ink-900/60 hover:border-amber-400/50',
+                )}
+              >
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={cn(
+                        'px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold border',
+                        isLight
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/25',
+                      )}
+                    >
+                      {esc.taskRef}
+                    </span>
+                    {esc.roomNumber && (
+                      <span
+                        className={cn(
+                          'px-2.5 py-0.5 rounded-lg text-xs font-black border',
+                          isLight
+                            ? 'bg-cyan-50 text-cyan-800 border-cyan-200'
+                            : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/25',
+                        )}
+                      >
+                        Room {esc.roomNumber}
+                      </span>
+                    )}
+                    <span className={cn('text-sm font-bold truncate', isLight ? 'text-slate-900' : 'text-[#ffffff]')}>
+                      {esc.title}
+                    </span>
+                    <span
+                      className={cn(
+                        'px-2 py-0.5 rounded-full text-[10px] font-bold border',
+                        done
+                          ? isLight
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                          : isLight
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-rose-500/15 text-rose-300 border-rose-500/25',
+                      )}
+                    >
+                      {done ? 'Resolved' : 'Escalated'}
+                    </span>
+                  </div>
+                  <p className={cn('text-xs line-clamp-2', isLight ? 'text-slate-600' : 'text-mist-200')}>
+                    {esc.blockerReason}
+                  </p>
+                  <div className={cn('flex items-center gap-3 text-[11px] flex-wrap', isLight ? 'text-slate-500' : 'text-mist-400')}>
+                    <span>{esc.department}</span>
+                    <span>·</span>
+                    <span>Fulfiller: {esc.fulfillerName || 'Staff'}</span>
+                    {esc.escalatedBy && (
+                      <>
+                        <span>·</span>
+                        <span>Escalated by: {esc.escalatedBy}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
           {visibleItems.map((item) => {
             const done = isFrontDeskRequestDone(item.status);
             return (
@@ -339,6 +474,109 @@ export function ExecutiveIncidentsTab(_props: ExecutiveIncidentsTabProps = {}) {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* Supervisor Task Escalation Detail Modal */}
+      {selectedTaskEsc && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/65 backdrop-blur-sm"
+          onClick={() => !busyAction && setSelectedTaskEsc(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className={cn(
+              'w-full max-w-xl max-h-[90vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
+              isLight
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-ink-900 text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={cn('flex items-center justify-between gap-3 px-5 py-4 border-b', isLight ? 'border-slate-200' : 'border-white/10')}>
+              <div className="min-w-0">
+                <h3 className={cn('text-sm font-bold truncate', isLight ? 'text-slate-900' : 'text-[#ffffff]')}>
+                  {selectedTaskEsc.taskRef} · {selectedTaskEsc.title}
+                </h3>
+                <p className={cn('text-[11px]', isLight ? 'text-slate-500' : 'text-mist-400')}>
+                  {selectedTaskEsc.department}{selectedTaskEsc.roomNumber ? ` · Room ${selectedTaskEsc.roomNumber}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => !busyAction && setSelectedTaskEsc(null)}
+                className={cn('p-2 rounded-xl cursor-pointer', isLight ? 'text-slate-400 hover:bg-slate-100' : 'text-slate-400 hover:bg-white/10')}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-3 text-xs">
+              <div className={cn('grid grid-cols-2 gap-3 p-3.5 rounded-2xl border', isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.02]')}>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Fulfiller</span>
+                  <strong>{selectedTaskEsc.fulfillerName || 'Staff'}</strong>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Escalated By</span>
+                  <strong>{selectedTaskEsc.escalatedBy || 'Supervisor'}</strong>
+                </div>
+              </div>
+
+              <div className={cn('p-3.5 rounded-2xl border space-y-1', isLight ? 'border-rose-200 bg-rose-50 text-rose-700' : 'border-rose-500/25 bg-rose-500/10 text-rose-200')}>
+                <span className="text-[10px] font-bold uppercase block">Blocker Reason</span>
+                <p className="text-sm font-medium">{selectedTaskEsc.blockerReason}</p>
+              </div>
+
+              {selectedTaskEsc.supervisorNote && (
+                <div className={cn('p-3.5 rounded-2xl border space-y-1', isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]')}>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">Supervisor Note</span>
+                  <p>{selectedTaskEsc.supervisorNote}</p>
+                </div>
+              )}
+
+              {selectedTaskEsc.photoUrl && (
+                <div className="rounded-2xl overflow-hidden border border-white/10">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={selectedTaskEsc.photoUrl} alt="Evidence" className="w-full max-h-56 object-cover" />
+                </div>
+              )}
+
+              {selectedTaskEsc.status === 'GM_RESOLVED' ? (
+                <div className={cn('p-3.5 rounded-2xl border space-y-1', isLight ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-200')}>
+                  <span className="text-[10px] font-bold uppercase block">GM Resolution</span>
+                  <p>{selectedTaskEsc.gmNote || 'Resolved'}</p>
+                </div>
+              ) : (
+                <div className={cn('p-3.5 rounded-2xl border space-y-2.5', isLight ? 'border-emerald-200 bg-emerald-50/70' : 'border-emerald-500/25 bg-emerald-500/5')}>
+                  <span className={cn('text-xs font-bold block', isLight ? 'text-emerald-700' : 'text-emerald-300')}>GM Resolution</span>
+                  <textarea
+                    rows={2}
+                    value={gmEscNote}
+                    onChange={(e) => setGmEscNote(e.target.value)}
+                    placeholder="Add resolution note..."
+                    className={cn(
+                      'w-full p-2.5 rounded-xl border text-xs',
+                      isLight
+                        ? 'border-slate-200 bg-[#ffffff] text-slate-900 placeholder:text-slate-400'
+                        : 'border-white/10 bg-ink-950/60 text-[#ffffff] placeholder:text-mist-400',
+                    )}
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => void handleGmResolveTaskEscalation()}
+                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-[#ffffff] text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Resolve &amp; Close
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
 

@@ -1,6 +1,10 @@
 'use client';
 
 import { useDemo } from '@/lib/store';
+import {
+  isFrontDeskActivityEntry,
+  isFrontDeskActivityFresh,
+} from '@/lib/activityRetention';
 import { cn } from '@/lib/utils';
 
 const DEPT_CONFIG: Record<string, { pill: string; dot: string; ring: string }> = {
@@ -71,19 +75,30 @@ function formatFeedText(text: string) {
 export interface FeedEntryItem {
   id: string;
   at: string;
+  createdAtMs?: number;
   role: string;
   text: string;
 }
 
 export function FeedList({
   limit = 25,
+  scope = 'all',
   onSelectEntry,
 }: {
   limit?: number;
+  scope?: 'front_desk' | 'all';
   onSelectEntry?: (entry: FeedEntryItem) => void;
 }) {
   const { state } = useDemo();
-  const liveFeed = state.feed ?? [];
+  const nowMs = Date.now();
+  const rawLiveFeed = state.feed ?? [];
+  const liveFeed =
+    scope === 'front_desk'
+      ? rawLiveFeed.filter(
+          (entry) =>
+            isFrontDeskActivityEntry(entry) && isFrontDeskActivityFresh(entry, nowMs),
+        )
+      : rawLiveFeed;
 
   // Derive persistent activity entries from real DB-backed stays so guests added
   // in earlier sessions (e.g. yesterday or before a page refresh) always appear
@@ -113,10 +128,14 @@ export function FeedList({
       return {
         id: `stay-activity-${stay.id}-${stay.status}`,
         at,
+        createdAtMs: stay.status === 'checked_out' ? stay.checkedOutAtMs : undefined,
         role: 'Front Desk',
         text: `${action} · ${stay.guest} · Room ${stay.room}${vipSuffix}`,
       };
-    });
+    })
+    .filter((entry) =>
+      scope === 'front_desk' ? isFrontDeskActivityFresh(entry, nowMs) : true,
+    );
 
   const rows = [...liveFeed, ...stayFeed].slice(0, limit);
 

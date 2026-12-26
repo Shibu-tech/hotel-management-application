@@ -160,7 +160,9 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
       setRequests((prev) =>
         prev.map((r) => (r.id === req.id ? { ...r, guestUnread: false } : r)),
       );
-      void markGuestFrontDeskRequestRead(req.id).catch(() => {});
+      void markGuestFrontDeskRequestRead(req.id)
+        .then(() => window.dispatchEvent(new CustomEvent('guest-notifications-updated')))
+        .catch(() => {});
     }
   }
 

@@ -8,7 +8,7 @@ export interface CreateMaintenanceIssuePayload {
   subcategory?: string;
   title: string;
   description: string;
-  priority: 'normal' | 'urgent' | 'safety';
+  priority: 'low' | 'normal' | 'urgent' | 'critical' | 'vip' | 'safety';
   photoUrl?: string;
 }
 
@@ -33,6 +33,10 @@ export interface BackendMaintenanceIssueDto {
   assigneeName?: string | null;
   timelineJson?: string | null;
   activeForGuest: boolean;
+  completionMessage?: string | null;
+  completionPhotoUrl?: string | null;
+  blockerReason?: string | null;
+  blockerDecision?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -150,13 +154,34 @@ export async function updateHotelMaintenanceIssueStatus(
   issueId: number,
   status: string,
   note?: string,
+  photoUrl?: string,
 ): Promise<BackendMaintenanceIssueDto | null> {
   try {
     const res = await apiFetch(
       `/hotels/${encodeURIComponent(slug)}/maintenance-issues/${issueId}/status`,
       {
         method: 'PATCH',
-        body: JSON.stringify({ status, note }),
+        body: JSON.stringify({ status, note, ...(photoUrl ? { photoUrl } : {}) }),
+      },
+    );
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function updateHotelMaintenanceIssuePriority(
+  slug: string,
+  issueId: number,
+  priority: string,
+): Promise<BackendMaintenanceIssueDto | null> {
+  try {
+    const res = await apiFetch(
+      `/hotels/${encodeURIComponent(slug)}/maintenance-issues/${issueId}/priority`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ priority }),
       },
     );
     if (!res.ok) return null;
@@ -206,13 +231,26 @@ export function mapMaintenanceIssueToWorkItem(issue: BackendMaintenanceIssueDto)
     category: 'maintenance',
     department: 'Maintenance & Engineering',
     description: issue.description,
-    priority: issue.priority === 'safety' || issue.priority === 'urgent' ? issue.priority : 'normal',
+    priority:
+      issue.priority === 'low' ||
+      issue.priority === 'normal' ||
+      issue.priority === 'urgent' ||
+      issue.priority === 'critical' ||
+      issue.priority === 'vip' ||
+      issue.priority === 'safety'
+        ? issue.priority
+        : 'normal',
     photoAttached: Boolean(issue.photoUrl),
     photoUrl: issue.photoUrl || undefined,
+    completionPhotoUrl: issue.completionPhotoUrl || undefined,
     ref: issue.issueRef,
     assignee: issue.assigneeName || undefined,
     assigneeId: issue.assigneeEmployeeCode || (issue.assigneeId ? String(issue.assigneeId) : undefined),
     createdAt: issue.createdAt,
+    blockerReason: issue.blockerReason || undefined,
+    review: issue.completionMessage || undefined,
+    reassignPending: issue.blockerDecision === 'PENDING' || issue.blockerDecision === 'ACCEPTED',
+    blockerDecision: issue.blockerDecision || undefined,
     history,
   };
 }

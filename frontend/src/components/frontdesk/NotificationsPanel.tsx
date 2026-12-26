@@ -19,6 +19,7 @@ import {
   subscribeHotelFrontDeskStream,
   type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
+import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 
 function formatNotifTime(raw?: string | null): string {
@@ -34,11 +35,17 @@ function formatNotifTime(raw?: string | null): string {
 }
 
 function sortNotifications(items: HotelNotificationDto[]): HotelNotificationDto[] {
-  return [...items].sort((a, b) => {
-    const vipRank = Number(b.category.toUpperCase().includes('VIP')) - Number(a.category.toUpperCase().includes('VIP'));
-    if (vipRank !== 0) return vipRank;
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+  const now = Date.now();
+  return [...items]
+    .filter((n) => {
+      const ts = new Date(n.createdAt).getTime();
+      return Number.isNaN(ts) || isWithin48Hours(ts, now);
+    })
+    .sort((a, b) => {
+      const vipRank = Number(b.category.toUpperCase().includes('VIP')) - Number(a.category.toUpperCase().includes('VIP'));
+      if (vipRank !== 0) return vipRank;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
 }
 
 export function NotificationsPanel({ onNavigate }: { onNavigate?: (tab: string) => void }) {

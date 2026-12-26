@@ -612,11 +612,17 @@ export function getComputedRoomsAndFloors(
       ? Boolean(spec.dnd ?? existingStateRoom?.dnd)
       : Boolean(state.guestPreferences?.[no]?.dnd ?? existingStateRoom?.dnd ?? spec.dnd);
     let badgeStatus = spec.badgeStatus;
+    let maintenanceReadiness: MaintenanceReadiness = spec.maintenanceReadiness ?? 'ready';
+    let cleaningCategoryOverride: RoomTileData['cleaningCategory'] | null = null;
 
     if (override) {
       if (override.readiness !== undefined) readiness = override.readiness;
       if (override.occupied !== undefined) occupied = override.occupied;
       if (override.dnd !== undefined) dnd = override.dnd;
+      if (override.maintenanceReadiness !== undefined) maintenanceReadiness = override.maintenanceReadiness;
+      if ('cleaningCategory' in override) {
+        cleaningCategoryOverride = override.cleaningCategory;
+      }
     }
 
     let statusKind: RoomTileData['statusKind'] = 'ready';
@@ -625,7 +631,11 @@ export function getComputedRoomsAndFloors(
     const checkoutTime = undefined;
     const cleanerAssigned = spec.cleanerAssigned;
     const normalizedCategory =
-      (spec.cleaningCategory as string) === 'post_departure' ? 'checkout' : spec.cleaningCategory;
+      cleaningCategoryOverride !== null
+        ? cleaningCategoryOverride
+        : (spec.cleaningCategory as string) === 'post_departure'
+          ? 'checkout'
+          : spec.cleaningCategory;
     const effectiveOccupied = Boolean(occupied || stay?.status === 'in_house');
     const cleaningCategory: RoomTileData['cleaningCategory'] =
       normalizedCategory === 'guest_request' && !effectiveOccupied
@@ -758,7 +768,7 @@ export function getComputedRoomsAndFloors(
       vip: hasRegisteredGuest ? Boolean(activeStay ? activeStay.vip : spec.vip) : false,
       stay: activeStay,
       pin: generateRoomPin(no),
-      maintenanceReadiness: spec.maintenanceReadiness ?? 'ready',
+      maintenanceReadiness,
     };
   });
 
@@ -781,4 +791,119 @@ export function getComputedRoomsAndFloors(
   const floors = Array.from(floorSet).sort((a, b) => a - b);
 
   return { allRooms, floors, floorInfo };
+}
+
+export interface RoomActiveBadge {
+  key: string;
+  label: string;
+  className: string;
+}
+
+/**
+ * Returns ALL currently active status badges/flags for a room so occupancy/schedule
+ * states and operational flags (Cleaning, Maintenance, Inspection, DND, Check-Out)
+ * render together simultaneously instead of overwriting one another.
+ */
+export function getRoomActiveBadges(
+  room: RoomTileData,
+  opts?: {
+    dndEnabled?: boolean;
+    isReady?: boolean;
+    isCheckInToday?: boolean;
+    isCheckOutToday?: boolean;
+  },
+): RoomActiveBadge[] {
+  const badges: RoomActiveBadge[] = [];
+  const dndEnabled = opts?.dndEnabled ?? true;
+  const isOccupied = Boolean(room.occupied || room.stay?.status === 'in_house');
+  const isCleaning =
+    (isOccupied && room.cleaningCategory === 'guest_request') ||
+    room.readiness === 'dirty' ||
+    room.readiness === 'cleaning';
+  const isNeedRepair =
+    room.maintenanceReadiness === 'need_to_repair' ||
+    (room.readiness === 'out_of_order' && room.maintenanceReadiness !== 'repairing');
+  const isRepairing = room.maintenanceReadiness === 'repairing';
+  const isInspection =
+    room.readiness === 'inspection_pending' || room.readiness === 'inspection_failed';
+  const isDnd = Boolean(dndEnabled && room.dnd);
+
+  // 1. Occupancy / Schedule Base Badge
+  if (isOccupied) {
+    badges.push({
+      key: 'booked',
+      label: 'BOOKED',
+      className:
+        'bg-[#ede9fe] text-[#6d28d9] border border-[#ddd6fe] dark:bg-indigo-500/20 dark:text-indigo-300 dark:border-indigo-500/30',
+    });
+  } else if (opts?.isCheckInToday) {
+    badges.push({
+      key: 'checkin',
+      label: 'CHECK-IN',
+      className:
+        'bg-[#e0f2fe] text-[#0369a1] border border-[#bae6fd] dark:bg-sky-500/20 dark:text-sky-300 dark:border-sky-500/30',
+    });
+  } else if (
+    opts?.isReady ||
+    (!isCleaning && !isNeedRepair && !isRepairing && !isInspection && !isDnd && room.readiness === 'ready')
+  ) {
+    badges.push({
+      key: 'ready',
+      label: 'READY',
+      className:
+        'bg-[#dcfce7] text-[#15803d] border border-[#bbf7d0] dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-500/30',
+    });
+  }
+
+  // 2. Simultaneous Operational Flags
+  if (opts?.isCheckOutToday) {
+    badges.push({
+      key: 'checkout',
+      label: 'CHECK-OUT',
+      className:
+        'bg-[#ffedd5] text-[#c2410c] border border-[#fed7aa] dark:bg-orange-500/20 dark:text-orange-300 dark:border-orange-500/30',
+    });
+  }
+  if (isCleaning) {
+    badges.push({
+      key: 'cleaning',
+      label: 'CLEANING',
+      className:
+        'bg-[#fef3c7] text-[#b45309] border border-[#fde68a] dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500/30',
+    });
+  }
+  if (isNeedRepair) {
+    badges.push({
+      key: 'need_to_repair',
+      label: 'NEED TO REPAIR',
+      className:
+        'bg-rose-500/15 text-rose-600 border border-rose-500/30 dark:text-rose-300',
+    });
+  }
+  if (isRepairing) {
+    badges.push({
+      key: 'repairing',
+      label: 'REPAIRING',
+      className:
+        'bg-sky-500/15 text-sky-700 border border-sky-500/30 dark:text-sky-300',
+    });
+  }
+  if (isInspection) {
+    badges.push({
+      key: 'inspection',
+      label: 'REQUIRED INSPECTION',
+      className:
+        'bg-[#f1f5f9] text-[#334155] border border-[#e2e8f0] dark:bg-slate-700/40 dark:text-slate-300 dark:border-slate-600/40',
+    });
+  }
+  if (isDnd) {
+    badges.push({
+      key: 'dnd',
+      label: 'DND',
+      className:
+        'bg-[#ffe4e6] text-[#be123c] border border-[#fecdd3] dark:bg-rose-500/25 dark:text-rose-300 dark:border-rose-500/40',
+    });
+  }
+
+  return badges;
 }

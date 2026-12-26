@@ -1,62 +1,96 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import {
   Search,
-  Filter,
   UserCheck,
-  Sparkles,
-  Link2,
-  AlertTriangle,
   Clock,
   Layers,
   MapPin,
   CheckCircle2,
-  Send,
-  MoreVertical,
   Table,
   LayoutGrid,
   X,
-  Eye,
-  SlidersHorizontal,
   Plus,
-  Play,
+  AlertTriangle,
+  Eye,
   Check,
-  ChevronDown,
-  ArrowRightLeft,
+  XCircle,
+  RefreshCw,
+  Flame,
+  Camera,
+  ImageIcon,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
 import { AssignTaskModal } from '@/components/dispatcher/AssignTaskModal';
-import { LinkDuplicateModal } from '@/components/dispatcher/LinkDuplicateModal';
-import { EscalateTaskModal } from '@/components/dispatcher/EscalateTaskModal';
-import { TaskDetailsDrawer } from '@/components/dispatcher/TaskDetailsDrawer';
 import { CreateTaskModal } from '@/components/dispatcher/CreateTaskModal';
 import { DispatcherCompletedTasksTab } from '@/components/dispatcher/DispatcherCompletedTasksTab';
 import type { WorkItem, DispatcherDepartment, StaffAccount } from '@/types/demo';
+import type { TaskEscalationDto } from '@/lib/taskEscalationsApi';
+import { cn } from '@/lib/utils';
 
 interface DispatcherQueueTabProps {
   tasks?: WorkItem[];
   activeDept?: DispatcherDepartment;
   staffList?: StaffAccount[];
+  taskEscalations?: TaskEscalationDto[];
   onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
-  onUpdateDbTaskStatus?: (taskId: string, status: string, note?: string) => Promise<boolean>;
+  onUpdateDbTaskStatus?: (taskId: string, status: string, note?: string, photoUrl?: string) => Promise<boolean>;
+  onUpdateDbTaskPriority?: (taskId: string, priority: string) => Promise<boolean>;
+  onBlockerDecision?: (task: WorkItem, decision: 'ACCEPT' | 'REJECT', note?: string) => Promise<boolean>;
+  onEscalateTask?: (task: WorkItem, reason: string) => Promise<boolean>;
+}
+
+function getLatestNoteForStatuses(task: WorkItem, statuses: string[]): string | undefined {
+  const lower = new Set(statuses.map((s) => s.toLowerCase()));
+  const match = [...(task.history ?? [])]
+    .reverse()
+    .find((h) => h.status && lower.has(h.status.toLowerCase()) && h.note && h.note.trim());
+  return match?.note;
+}
+
+function isTaskCompleted(task: WorkItem): boolean {
+  const s = (task.status || '').toLowerCase();
+  return s === 'completed' || s === 'delivered' || s === 'resolved';
+}
+
+function isTaskAwaitingReview(task: WorkItem): boolean {
+  const s = (task.status || '').toLowerCase();
+  return s === 'awaiting inspection' || s === 'supervisor reviewing' || s === 'under_review';
+}
+
+function isTaskBlocked(task: WorkItem): boolean {
+  const s = (task.status || '').toLowerCase();
+  return (
+    s === 'blocked' ||
+    s === 'escalated' ||
+    s === 'reassignment requested' ||
+    task.blockerDecision === 'PENDING' ||
+    task.blockerDecision === 'ACCEPTED' ||
+    Boolean(task.reassignPending)
+  );
 }
 
 export function DispatcherQueueTab({
   tasks,
   activeDept,
   staffList,
+  taskEscalations = [],
   onAssignDbTask,
   onUpdateDbTaskStatus,
+  onUpdateDbTaskPriority,
+  onBlockerDecision,
+  onEscalateTask,
 }: DispatcherQueueTabProps = {}) {
   const {
     state,
-    autoAssignTask,
-    autoAssignAllPending,
     updateDispatcherTaskStatus,
     updateDispatcherTaskPriority,
+    notify,
   } = useDemo();
+  const isLight = state.theme === 'light';
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -68,24 +102,145 @@ export function DispatcherQueueTab({
 
   // Modals state
   const [assignModalTask, setAssignModalTask] = useState<WorkItem | null>(null);
-  const [duplicateModalTask, setDuplicateModalTask] = useState<WorkItem | null>(null);
+  const [reviewModalTask, setReviewModalTask] = useState<WorkItem | null>(null);
+  const [reassignDecisionTask, setReassignDecisionTask] = useState<WorkItem | null>(null);
+  const [decisionNote, setDecisionNote] = useState('');
+  const [decisionBusy, setDecisionBusy] = useState(false);
+  const [detailModalTask, setDetailModalTask] = useState<WorkItem | null>(null);
+  const [completeModalTask, setCompleteModalTask] = useState<WorkItem | null>(null);
+  const [completePhotoPreview, setCompletePhotoPreview] = useState<string | null>(null);
+  const [completePhotoError, setCompletePhotoError] = useState<string | null>(null);
+  const [completeNote, setCompleteNote] = useState('');
+  const [completeBusy, setCompleteBusy] = useState(false);
+  const completeGalleryRef = useRef<HTMLInputElement>(null);
+  const completeCameraRef = useRef<HTMLInputElement>(null);
   const [escalateModalTask, setEscalateModalTask] = useState<WorkItem | null>(null);
-  const [detailsDrawerTask, setDetailsDrawerTask] = useState<WorkItem | null>(null);
+  const [escalateReason, setEscalateReason] = useState('');
+  const [escalateBusy, setEscalateBusy] = useState(false);
+  const [escalateError, setEscalateError] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const effectiveDept = activeDept || state.activeDispatcherDept || 'Housekeeping';
   const isDiningDept = effectiveDept === 'Food & Beverages';
 
-  const handleQuickStatusChange = (taskId: string, nextStatus: string) => {
+  const latestEscalationBySource = useMemo(() => {
+    const map = new Map<string, TaskEscalationDto>();
+    for (const esc of taskEscalations) {
+      if (!map.has(esc.sourceId)) {
+        map.set(esc.sourceId, esc);
+      }
+    }
+    return map;
+  }, [taskEscalations]);
+
+  const handleMarkComplete = (taskId: string, note?: string, photoUrl?: string) => {
     if (onUpdateDbTaskStatus) {
-      void onUpdateDbTaskStatus(taskId, nextStatus).then((handled) => {
+      void onUpdateDbTaskStatus(taskId, 'Completed', note || 'Marked complete by Supervisor', photoUrl).then((handled) => {
         if (!handled) {
-          updateDispatcherTaskStatus(taskId, nextStatus);
+          updateDispatcherTaskStatus(taskId, 'Completed');
         }
+        notify('Task marked complete.');
       });
+    } else {
+      updateDispatcherTaskStatus(taskId, 'Completed');
+      notify('Task marked complete.');
+    }
+    setReviewModalTask((prev) => (prev?.id === taskId ? null : prev));
+    setDetailModalTask((prev) => (prev?.id === taskId ? null : prev));
+    setCompleteModalTask((prev) => (prev?.id === taskId ? null : prev));
+  };
+
+  const openCompleteModal = (task: WorkItem) => {
+    setCompleteModalTask(task);
+    setCompletePhotoPreview(task.completionPhotoUrl || null);
+    setCompletePhotoError(null);
+    setCompleteNote('');
+  };
+
+  const handleCompletePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setCompletePhotoError('Image must be under 5 MB.');
       return;
     }
-    updateDispatcherTaskStatus(taskId, nextStatus);
+    setCompletePhotoError(null);
+    void uploadImageWithDataUrlFallback(file, 'completion-proof').then((url) => {
+      if (url) setCompletePhotoPreview(url);
+    });
+  };
+
+  const handleSubmitCompleteModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!completeModalTask || completeBusy) return;
+    setCompleteBusy(true);
+    try {
+      handleMarkComplete(
+        completeModalTask.id,
+        completeNote.trim() || 'Marked complete by Supervisor',
+        completePhotoPreview || undefined,
+      );
+      setCompletePhotoPreview(null);
+      setCompleteNote('');
+      setCompletePhotoError(null);
+    } finally {
+      setCompleteBusy(false);
+    }
+  };
+
+  const handleDecision = async (task: WorkItem, decision: 'ACCEPT' | 'REJECT') => {
+    if (decisionBusy) return;
+    setDecisionBusy(true);
+    try {
+      let handled = false;
+      if (onBlockerDecision) {
+        handled = await onBlockerDecision(task, decision, decisionNote.trim() || undefined);
+      }
+      if (!handled) {
+        if (decision === 'ACCEPT') {
+          updateDispatcherTaskStatus(task.id, 'Unassigned');
+          notify('Blocker accepted. Click Reassign to assign another fulfiller.');
+        } else {
+          updateDispatcherTaskStatus(task.id, 'Assigned');
+          notify('Blocker rejected. Task remains with the current fulfiller.');
+        }
+      }
+      setReassignDecisionTask(null);
+      setDecisionNote('');
+    } finally {
+      setDecisionBusy(false);
+    }
+  };
+
+  const handleConfirmEscalate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!escalateModalTask || escalateBusy) return;
+    const reasonText = escalateReason.trim();
+    if (!reasonText) {
+      setEscalateError('Please enter a reason for escalating this task.');
+      return;
+    }
+    setEscalateBusy(true);
+    setEscalateError('');
+    try {
+      let handled = false;
+      if (onEscalateTask) {
+        handled = await onEscalateTask(escalateModalTask, reasonText);
+      }
+      if (!handled) {
+        setEscalateError('Unable to escalate task right now. Please try again.');
+        return;
+      }
+      notify('Task escalated to General Manager.');
+      setEscalateModalTask(null);
+      setEscalateReason('');
+      setDetailModalTask((prev) => (prev?.id === escalateModalTask.id ? null : prev));
+    } catch (err) {
+      setEscalateError(err instanceof Error ? err.message : 'Unable to escalate task right now.');
+    } finally {
+      setEscalateBusy(false);
+    }
   };
 
   const seedItemIds = useMemo(
@@ -148,12 +303,21 @@ export function DispatcherQueueTab({
             return true;
           });
 
-    if (!isDiningDept) return base;
+    const enriched = base.map((t) => {
+      const esc = latestEscalationBySource.get(t.id);
+      if (!esc) return t;
+      return {
+        ...t,
+        blockerReason: t.blockerReason || esc.blockerReason,
+        blockerDecision: t.blockerDecision || esc.reassignDecision,
+      };
+    });
 
-    // For Dining, remove all dummy seed items and show only tasks assigned to registered staff
+    if (!isDiningDept) return enriched;
+
     const registeredIds = new Set(registeredDiningStaff.map((s) => s.employeeId.toLowerCase()));
     const registeredNames = new Set(registeredDiningStaff.map((s) => s.name.toLowerCase()));
-    return base
+    return enriched
       .filter((t) => !seedItemIds.has(t.id))
       .filter((t) => {
         const assigneeId = (t.assigneeId || '').trim().toLowerCase();
@@ -164,55 +328,46 @@ export function DispatcherQueueTab({
           (assigneeName && registeredNames.has(assigneeName))
         );
       });
-  }, [tasks, state.items.department_dispatcher_supervisor, state.items.department_dispatcher, effectiveDept, isDiningDept, registeredDiningStaff, seedItemIds]);
+  }, [
+    tasks,
+    state.items.department_dispatcher_supervisor,
+    state.items.department_dispatcher,
+    effectiveDept,
+    isDiningDept,
+    registeredDiningStaff,
+    seedItemIds,
+    latestEscalationBySource,
+  ]);
 
-  const completedCount = useMemo(() => {
-    return rawTasks.filter((t) => {
-      const s = (t.status || '').toLowerCase();
-      return s === 'completed' || s === 'delivered' || s === 'resolved';
-    }).length;
-  }, [rawTasks]);
+  const completedCount = useMemo(() => rawTasks.filter(isTaskCompleted).length, [rawTasks]);
+  const activeQueueCount = useMemo(() => rawTasks.filter((t) => !isTaskCompleted(t)).length, [rawTasks]);
 
-  const activeQueueCount = useMemo(() => {
-    return rawTasks.filter((t) => {
-      const s = (t.status || '').toLowerCase();
-      return s !== 'completed' && s !== 'delivered' && s !== 'resolved';
-    }).length;
-  }, [rawTasks]);
-
-  // Filtered task list
   const filteredTasks = useMemo(() => {
     return rawTasks.filter((task) => {
-      // Search query
+      if (isTaskCompleted(task)) return false;
+
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        const matchTitle = task.title.toLowerCase().includes(q);
-        const matchMeta = task.meta.toLowerCase().includes(q);
-        const matchRef = task.ref?.toLowerCase().includes(q);
-        const matchRoom = task.room?.toLowerCase().includes(q);
-        const matchDesc = task.description?.toLowerCase().includes(q);
-        const matchAssignee = task.assignee?.toLowerCase().includes(q);
-        if (!matchTitle && !matchMeta && !matchRef && !matchRoom && !matchDesc && !matchAssignee) {
-          return false;
-        }
+        const match =
+          (task.title || '').toLowerCase().includes(q) ||
+          (task.meta || '').toLowerCase().includes(q) ||
+          (task.ref || '').toLowerCase().includes(q) ||
+          (task.room || '').toLowerCase().includes(q) ||
+          (task.description || '').toLowerCase().includes(q) ||
+          (task.assignee || '').toLowerCase().includes(q);
+        if (!match) return false;
       }
 
-      // Priority filter
-      if (selectedPriority !== 'all' && task.priority !== selectedPriority) {
-        return false;
-      }
+      if (selectedPriority !== 'all' && task.priority !== selectedPriority) return false;
 
-      // Status filter
       if (selectedStatus !== 'all') {
         if (selectedStatus === 'unassigned' && task.status !== 'Unassigned' && task.status !== 'Received') return false;
         if (selectedStatus === 'assigned' && task.status !== 'Assigned') return false;
         if (selectedStatus === 'in_progress' && task.status !== 'In progress' && task.status !== 'Accepted') return false;
-        if (selectedStatus === 'completed' && task.status !== 'Completed') return false;
-        if (selectedStatus === 'duplicate' && !task.isLinkedDuplicate) return false;
-        if (selectedStatus === 'escalated' && task.status !== 'Escalated') return false;
+        if (selectedStatus === 'review' && !isTaskAwaitingReview(task)) return false;
+        if (selectedStatus === 'blocked' && !isTaskBlocked(task)) return false;
       }
 
-      // Floor filter
       if (selectedFloor !== 'all') {
         const taskFloor = task.floor ? String(task.floor) : task.room ? task.room[0] : '';
         if (taskFloor !== selectedFloor) return false;
@@ -239,9 +394,110 @@ export function DispatcherQueueTab({
     selectedStatus !== 'all' ||
     selectedFloor !== 'all';
 
+  const renderPrimaryAction = (task: WorkItem) => {
+    if (isTaskAwaitingReview(task)) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setReviewModalTask(task);
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-[#ffffff] font-bold text-xs shadow-sm transition cursor-pointer"
+        >
+          <Eye className="h-3.5 w-3.5" />
+          <span>Review</span>
+        </button>
+      );
+    }
+
+    if (isTaskBlocked(task)) {
+      const isAcceptedForReassign = task.blockerDecision === 'ACCEPTED' && !task.assignee;
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isAcceptedForReassign) {
+              setAssignModalTask(task);
+            } else {
+              setReassignDecisionTask(task);
+              setDecisionNote('');
+            }
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-[#ffffff] font-bold text-xs shadow-sm transition cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          <span>Reassign</span>
+        </button>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setAssignModalTask(task);
+        }}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] font-bold text-xs shadow-sm transition cursor-pointer"
+      >
+        <UserCheck className="h-3.5 w-3.5" />
+        <span>Assign</span>
+      </button>
+    );
+  };
+
+  const renderMarkCompleteAction = (task: WorkItem) => (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        openCompleteModal(task);
+      }}
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] font-bold text-xs shadow-sm transition cursor-pointer"
+    >
+      <CheckCircle2 className="h-3.5 w-3.5" />
+      <span>Mark Complete</span>
+    </button>
+  );
+
+  const renderEscalateAction = (task: WorkItem) => {
+    const alreadyEscalated = latestEscalationBySource.get(task.id)?.status === 'ESCALATED';
+    return (
+      <button
+        type="button"
+        disabled={alreadyEscalated}
+        onClick={(e) => {
+          e.stopPropagation();
+          setEscalateModalTask(task);
+          setEscalateReason(task.blockerReason || '');
+          setEscalateError('');
+        }}
+        className={cn(
+          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs shadow-sm transition',
+          alreadyEscalated
+            ? 'bg-rose-500/20 text-rose-500 border border-rose-500/30 cursor-not-allowed'
+            : 'bg-rose-600 hover:bg-rose-700 text-[#ffffff] cursor-pointer',
+        )}
+      >
+        <Flame className="h-3.5 w-3.5" />
+        <span>{alreadyEscalated ? 'Escalated' : 'Escalate'}</span>
+      </button>
+    );
+  };
+
+  const modalSurface = isLight
+    ? 'bg-[#ffffff] text-[#0f172a] border-[#e2e8f0]'
+    : 'bg-[#0f172a] text-[#f8fafc] border-white/15';
+  const modalMuted = isLight ? 'text-[#64748b]' : 'text-[#94a3b8]';
+  const modalBox = isLight
+    ? 'bg-[#f8fafc] border-[#e2e8f0]'
+    : 'bg-white/[0.04] border-white/10';
+
   return (
     <div className="space-y-6">
-      {/* Subtab Navigation Switcher: Task Queue vs Completed Task */}
+      {/* Subtab Navigation Switcher */}
       <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-ink-900/90 border border-white/10 backdrop-blur-xl w-fit shadow-lg">
         <button
           type="button"
@@ -290,572 +546,378 @@ export function DispatcherQueueTab({
 
       {taskSubTab === 'queue' ? (
         <>
-          {/* Top Banner & Batch Action Strip */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="h-2.5 w-2.5 rounded-full bg-amber-400 animate-pulse" />
-            <h1 className="text-xl font-bold font-display text-white">
-              Live Inbound Requests & Dispatch Queue
-            </h1>
-          </div>
-          <p className="text-xs text-mist-300 mt-1">
-            Orchestrate room requests, engineering defects, and room service deliveries across field personnel.
-          </p>
-        </div>
+          {/* Top Header */}
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 animate-pulse" />
+              <h1 className="text-xl font-bold font-display text-white">
+                Live Inbound Requests &amp; Dispatch Queue
+              </h1>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsCreateModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-lg shadow-amber-500/20 active:scale-95"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Create Task</span>
-          </button>
-
-          {unassignedCount > 0 && (
-            <button
-              type="button"
-              onClick={() => autoAssignAllPending()}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl border border-amber-400/30 bg-amber-400/10 text-amber-300 text-xs font-bold hover:bg-amber-400/20 transition shadow-lg shadow-amber-500/10 active:scale-95"
-            >
-              <Sparkles className="h-4 w-4" />
-              <span>Auto-Assign All Pending ({unassignedCount})</span>
-            </button>
-          )}
-
-          {/* View Mode Toggle */}
-          <div className="flex items-center rounded-2xl border border-white/10 bg-ink-950/60 p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`p-1.5 rounded-xl transition ${
-                viewMode === 'table' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
-              }`}
-              title="Table View"
-            >
-              <Table className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              className={`p-1.5 rounded-xl transition ${
-                viewMode === 'cards' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
-              }`}
-              title="Cards View"
-            >
-              <LayoutGrid className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-4 backdrop-blur-md shadow-lg space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by ticket ref, room number, guest, issue description..."
-              className="w-full rounded-2xl border border-white/10 bg-ink-950/60 pl-10 pr-4 py-2 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
-            />
-            {searchQuery && (
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-lg shadow-amber-500/20 active:scale-95 cursor-pointer"
               >
-                <X className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4" />
+                <span>Create Task</span>
               </button>
-            )}
-          </div>
 
-          {/* Quick Dropdowns */}
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-
-            {/* Priority */}
-            <select
-              value={selectedPriority}
-              onChange={(e) => setSelectedPriority(e.target.value)}
-              className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
-            >
-              <option value="all">All Priorities</option>
-              <option value="critical">Critical</option>
-              <option value="safety">Safety</option>
-              <option value="urgent">Urgent</option>
-              <option value="vip">VIP</option>
-              <option value="normal">Normal</option>
-            </select>
-
-            {/* Status */}
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
-            >
-              <option value="all">All Statuses</option>
-              <option value="unassigned">Unassigned / Pending</option>
-              <option value="assigned">Assigned</option>
-              <option value="in_progress">In Progress</option>
-              <option value="completed">Completed</option>
-              <option value="escalated">Escalated</option>
-              <option value="duplicate">Duplicate Linked</option>
-            </select>
-
-            {/* Floor */}
-            <select
-              value={selectedFloor}
-              onChange={(e) => setSelectedFloor(e.target.value)}
-              className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
-            >
-              <option value="all">All Floors</option>
-              <option value="1">Level 1</option>
-              <option value="2">Level 2</option>
-              <option value="3">Level 3</option>
-              <option value="4">Level 4</option>
-              <option value="5">Level 5 (VIP)</option>
-            </select>
-
-            {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-white/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 transition"
-              >
-                <X className="h-3 w-3" />
-                <span>Reset</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Results count strip */}
-        <div className="flex items-center justify-between text-[11px] text-mist-400 pt-1">
-          <span>
-            Showing <strong className="text-white">{filteredTasks.length}</strong> of{' '}
-            {rawTasks.length} tasks
-          </span>
-          <span className="font-mono">
-            {unassignedCount} unassigned · {rawTasks.filter((t) => t.status === 'Completed').length} resolved today
-          </span>
-        </div>
-      </div>
-
-      {/* Main Task List: Table or Cards View */}
-      {filteredTasks.length === 0 ? (
-        <div className="rounded-3xl border border-white/10 bg-ink-900/60 p-12 text-center text-mist-400 space-y-3">
-          <Clock className="h-8 w-8 mx-auto text-mist-500" />
-          <p className="font-semibold text-white text-base">No tasks match your current filter parameters</p>
-          <p className="text-xs text-mist-400 max-w-sm mx-auto">
-            Try adjusting your search criteria, clearing department or priority filters, or resetting filters.
-          </p>
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="px-4 py-2 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition"
-          >
-            Clear All Filters
-          </button>
-        </div>
-      ) : viewMode === 'table' ? (
-        <div className="rounded-3xl border border-white/10 bg-ink-900/90 backdrop-blur-xl shadow-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] uppercase font-bold tracking-wider text-mist-400">
-                <tr>
-                  <th className="py-3.5 pl-6 pr-3">Ref & Priority</th>
-                  <th className="py-3.5 px-3">Room / Location</th>
-                  <th className="py-3.5 px-3">Task Details</th>
-                  <th className="py-3.5 px-3">Dual SLAs (Ack / Res)</th>
-                  <th className="py-3.5 px-3">Status & Assignee</th>
-                  <th className="py-3.5 pl-3 pr-6 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06]">
-                {filteredTasks.map((task) => {
-                  const isUnassigned = task.status === 'Unassigned' || task.status === 'Received';
-                  const isCompleted = task.status === 'Completed' || task.status === 'Delivered';
-                  const isInProgress = task.status === 'In progress';
-                  const isOverdue =
-                    task.ackStatus === 'overdue' ||
-                    task.chip?.toLowerCase().includes('overdue');
-
-                  return (
-                    <tr
-                      key={task.id}
-                      className="hover:bg-white/[0.02] transition group"
-                    >
-                      {/* Ref & Priority */}
-                      <td className="py-4 pl-6 pr-3 space-y-1">
-                        <div className="flex items-center gap-1.5 font-mono font-bold text-white">
-                          <span>{task.ref || task.id.slice(0, 8)}</span>
-                        </div>
-                        {/* Quick Priority Switcher */}
-                        <select
-                          aria-label="Change task priority"
-                          value={task.priority || 'normal'}
-                          onChange={(e) => updateDispatcherTaskPriority(task.id, e.target.value)}
-                          className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md border focus:outline-none cursor-pointer ${
-                            task.priority === 'critical' || task.priority === 'safety'
-                              ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                              : task.priority === 'urgent'
-                              ? 'bg-amber-400/20 text-amber-300 border-amber-400/40'
-                              : task.priority === 'vip'
-                              ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
-                              : 'bg-slate-800 text-mist-300 border-white/10'
-                          }`}
-                        >
-                          <option value="low" className="bg-slate-900 text-white">Low</option>
-                          <option value="normal" className="bg-slate-900 text-white">Normal</option>
-                          <option value="urgent" className="bg-slate-900 text-white">Urgent</option>
-                          <option value="vip" className="bg-slate-900 text-white">VIP</option>
-                          <option value="critical" className="bg-slate-900 text-white">Critical</option>
-                        </select>
-                      </td>
-
-                      {/* Location */}
-                      <td className="py-4 px-3">
-                        <div className="flex items-center gap-1.5 font-semibold text-white">
-                          <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-                          <span>{task.room ? `Room ${task.room}` : 'Property'}</span>
-                        </div>
-                        <span className="text-[10px] text-mist-400">
-                          {task.floor ? `Level ${task.floor}` : task.room ? `Level ${task.room[0]}` : 'General'}
-                        </span>
-                      </td>
-
-                      {/* Task title */}
-                      <td className="py-4 px-3 max-w-xs">
-                        <p onClick={() => setDetailsDrawerTask(task)} className="font-semibold text-white truncate cursor-pointer hover:text-amber-300 transition" title="Click to view full details">{task.title}</p>
-                        {task.isLinkedDuplicate && (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-sky-300 font-mono mt-0.5">
-                            <Link2 className="h-3 w-3" />
-                            Linked to {task.linkedToRef}
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Dual SLAs */}
-                      <td className="py-4 px-3 space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <span
-                            className={`h-2 w-2 rounded-full ${
-                              task.ackStatus === 'overdue'
-                                ? 'bg-rose-400 animate-pulse'
-                                : isUnassigned
-                                ? 'bg-amber-400'
-                                : 'bg-emerald-400'
-                            }`}
-                          />
-                          <span className="text-[11px] font-mono font-medium">
-                            Ack: {task.ackSlaDue || '5m'}
-                          </span>
-                        </div>
-                        <div className="text-[10px] text-mist-400 font-mono">
-                          Res: {task.slaDue || '30m'}
-                        </div>
-                      </td>
-
-                      {/* Status & Assignee */}
-                      <td className="py-4 px-3 space-y-1">
-                        {isUnassigned ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
-                            <AlertTriangle className="h-3 w-3" />
-                            Unassigned
-                          </span>
-                        ) : (
-                          <div className="space-y-0.5">
-                            <span className="inline-block text-[10px] font-semibold text-emerald-300">
-                              {task.status}
-                            </span>
-                            <p className="text-[11px] font-bold text-white truncate max-w-[120px]">
-                              {task.assignee || 'Assigned'}
-                            </p>
-                          </div>
-                        )}
-                      </td>
-
-                      {/* Actions: Full suite of operations */}
-                      <td className="py-4 pl-3 pr-6 text-right">
-                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                          {/* 1. Quick Status Controls */}
-                          {!isCompleted && !isInProgress && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(task.id, 'In progress')}
-                              className="p-1.5 rounded-xl border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white transition"
-                              title="Start Task / Mark In Progress"
-                            >
-                              <Play className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-
-                          {!isCompleted && (
-                            <button
-                              type="button"
-                              onClick={() => handleQuickStatusChange(task.id, 'Completed')}
-                              className="p-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white transition"
-                              title="Mark Task Completed"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-
-                          {/* 2. Assign / Reassign */}
-                          {isUnassigned ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setAssignModalTask(task)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 hover:bg-amber-300 font-bold text-xs shadow-sm transition cursor-pointer"
-                                title="Assign Task to Registered Staff"
-                              >
-                                <UserCheck className="h-3.5 w-3.5" />
-                                <span>Assign</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => autoAssignTask(task.id)}
-                                className="p-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 hover:bg-amber-400 hover:text-ink-950 font-bold text-[11px] transition flex items-center gap-1 px-2.5"
-                                title="1-Click Auto Assign"
-                              >
-                                <Sparkles className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Auto</span>
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setAssignModalTask(task)}
-                              className="p-1.5 rounded-xl border border-white/10 text-mist-300 hover:text-white hover:bg-white/[0.06] text-[11px] font-semibold transition px-2"
-                              title="Reassign Staff"
-                            >
-                              <UserCheck className="h-3.5 w-3.5 text-amber-300" />
-                            </button>
-                          )}
-
-                          {/* 3. Link Duplicate */}
-                          <button
-                            type="button"
-                            onClick={() => setDuplicateModalTask(task)}
-                            className="p-1.5 rounded-xl border border-sky-500/30 text-sky-300 hover:bg-sky-500/20 transition"
-                            title="Link Duplicate Task"
-                          >
-                            <Link2 className="h-3.5 w-3.5" />
-                          </button>
-
-                          {/* 4. Escalate to Manager */}
-                          <button
-                            type="button"
-                            onClick={() => setEscalateModalTask(task)}
-                            className="p-1.5 rounded-xl border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 transition"
-                            title="Escalate to Duty Manager"
-                          >
-                            <Send className="h-3.5 w-3.5" />
-                          </button>
-
-                          {/* 5. View Full Details */}
-                          <button
-                            type="button"
-                            onClick={() => setDetailsDrawerTask(task)}
-                            className="p-1.5 rounded-xl border border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.06] transition"
-                            title="View Full Details"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        /* Cards View */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filteredTasks.map((task) => {
-            const isUnassigned = task.status === 'Unassigned' || task.status === 'Received';
-            const isOverdue =
-              task.ackStatus === 'overdue' ||
-              task.chip?.toLowerCase().includes('overdue');
-
-            return (
-              <div
-                key={task.id}
-                className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-4 hover:border-white/20 transition"
-              >
-                <div className="space-y-3">
-                  {/* Top line: Ref & Priority & Room */}
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-mono font-bold text-amber-300">
-                      {task.ref || task.id.slice(0, 8)}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-white flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-amber-300" />
-                        {task.room ? `Room ${task.room}` : 'Property'}
-                      </span>
-                      <span
-                        className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded-md ${
-                          task.priority === 'critical' || task.priority === 'safety'
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                            : task.priority === 'urgent'
-                            ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30'
-                            : task.priority === 'vip'
-                            ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                            : 'bg-white/10 text-mist-300'
-                        }`}
-                      >
-                        {task.priority || 'Normal'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Title & Description */}
-                  <div>
-                    <h3 onClick={() => setDetailsDrawerTask(task)} className="font-bold text-sm text-white line-clamp-1 cursor-pointer hover:text-amber-300 transition" title="Click to view full details">{task.title}</h3>
-                  </div>
-
-                  {/* SLA Strip */}
-                  <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-2.5 text-xs flex items-center justify-between font-mono">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`h-2 w-2 rounded-full ${
-                          task.ackStatus === 'overdue' ? 'bg-rose-400 animate-pulse' : 'bg-amber-400'
-                        }`}
-                      />
-                      <span className="text-[11px] text-mist-300">
-                        Ack: {task.ackSlaDue || '5m'}
-                      </span>
-                    </div>
-                    <span className="text-[11px] text-mist-400">
-                      Res: {task.slaDue || '30m'}
-                    </span>
-                  </div>
-
-                  {/* Assignee / Status */}
-                  <div className="flex items-center justify-between text-xs pt-1">
-                    <span className="text-mist-400">Assignee:</span>
-                    {task.assignee ? (
-                      <span className="font-bold text-white">{task.assignee}</span>
-                    ) : (
-                      <span className="text-rose-300 font-bold flex items-center gap-1">
-                        <AlertTriangle className="h-3 w-3" />
-                        Unassigned
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Card Actions Footer */}
-                <div className="border-t border-white/[0.08] pt-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    {/* Quick status actions */}
-                    {task.status !== 'Completed' && task.status !== 'In progress' && (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStatusChange(task.id, 'In progress')}
-                        className="p-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 hover:bg-blue-500 hover:text-white transition"
-                        title="Start Task / Mark In Progress"
-                      >
-                        <Play className="h-3 w-3" />
-                      </button>
-                    )}
-
-                    {task.status !== 'Completed' && (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickStatusChange(task.id, 'Completed')}
-                        className="p-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500 hover:text-white transition"
-                        title="Mark Task Completed"
-                      >
-                        <Check className="h-3 w-3" />
-                      </button>
-                    )}
-
-                    {/* Link duplicate */}
-                    <button
-                      type="button"
-                      onClick={() => setDuplicateModalTask(task)}
-                      className="p-1.5 rounded-lg border border-sky-500/30 text-sky-300 hover:bg-sky-500/20 transition"
-                      title="Link Duplicate"
-                    >
-                      <Link2 className="h-3 w-3" />
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-1.5">
-                    {isUnassigned ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => setAssignModalTask(task)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 shadow-sm transition cursor-pointer"
-                        >
-                          <UserCheck className="h-3.5 w-3.5" />
-                          <span>Assign</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => autoAssignTask(task.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-300 font-bold text-xs hover:bg-amber-400 hover:text-ink-950 transition"
-                          title="1-Click Auto Assign"
-                        >
-                          <Sparkles className="h-3 w-3" />
-                          <span>Auto</span>
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setAssignModalTask(task)}
-                        className="px-2.5 py-1.5 rounded-xl border border-white/10 text-xs font-semibold text-mist-200 hover:bg-white/[0.05] transition"
-                      >
-                        Reassign
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => setEscalateModalTask(task)}
-                      className="p-1.5 rounded-xl border border-rose-500/30 text-rose-300 hover:bg-rose-500/20 transition"
-                      title="Escalate"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setDetailsDrawerTask(task)}
-                      className="px-2.5 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-semibold text-mist-300 hover:text-white transition flex items-center gap-1"
-                    >
-                      <Eye className="h-3 w-3" />
-                      <span>Details</span>
-                    </button>
-                  </div>
-                </div>
+              <div className="flex items-center rounded-2xl border border-white/10 bg-ink-950/60 p-1">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`p-1.5 rounded-xl transition cursor-pointer ${
+                    viewMode === 'table' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
+                  }`}
+                  title="Table View"
+                >
+                  <Table className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('cards')}
+                  className={`p-1.5 rounded-xl transition cursor-pointer ${
+                    viewMode === 'cards' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
+                  }`}
+                  title="Cards View"
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                </button>
               </div>
-            );
-          })}
-        </div>
-      )}
+            </div>
+          </div>
+
+          {/* Filter & Search Bar */}
+          <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-4 backdrop-blur-md shadow-lg space-y-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by ticket ref, room number, guest, issue description..."
+                  className="w-full rounded-2xl border border-white/10 bg-ink-950/60 pl-10 pr-4 py-2 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <select
+                  value={selectedPriority}
+                  onChange={(e) => setSelectedPriority(e.target.value)}
+                  className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="all">All Priorities</option>
+                  <option value="critical">Critical</option>
+                  <option value="safety">Safety</option>
+                  <option value="urgent">Urgent</option>
+                  <option value="vip">VIP</option>
+                  <option value="normal">Normal</option>
+                </select>
+
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="unassigned">Unassigned</option>
+                  <option value="assigned">Assigned</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="review">Ready for Review</option>
+                  <option value="blocked">Blocked / Reassign</option>
+                </select>
+
+                <select
+                  value={selectedFloor}
+                  onChange={(e) => setSelectedFloor(e.target.value)}
+                  className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
+                >
+                  <option value="all">All Floors</option>
+                  <option value="1">Level 1</option>
+                  <option value="2">Level 2</option>
+                  <option value="3">Level 3</option>
+                  <option value="4">Level 4</option>
+                  <option value="5">Level 5 (VIP)</option>
+                </select>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-white/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-mist-400 pt-1">
+              <span>
+                Showing <strong className="text-white">{filteredTasks.length}</strong> of {activeQueueCount} active tasks
+              </span>
+              <span className="font-mono">
+                {unassignedCount} unassigned · {completedCount} completed
+              </span>
+            </div>
+          </div>
+
+          {/* Main Task List */}
+          {filteredTasks.length === 0 ? (
+            <div className="rounded-3xl border border-white/10 bg-ink-900/60 p-12 text-center text-mist-400 space-y-3">
+              <Clock className="h-8 w-8 mx-auto text-mist-500" />
+              <p className="font-semibold text-white text-base">No active tasks match your filters</p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-4 py-2 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition cursor-pointer"
+                >
+                  Clear All Filters
+                </button>
+              )}
+            </div>
+          ) : viewMode === 'table' ? (
+            <div className="rounded-3xl border border-white/10 bg-ink-900/90 backdrop-blur-xl shadow-xl overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] uppercase font-bold tracking-wider text-mist-400">
+                    <tr>
+                      <th className="py-3.5 pl-6 pr-3">Priority</th>
+                      <th className="py-3.5 px-3">Room / Location</th>
+                      <th className="py-3.5 px-3">Task Details</th>
+                      <th className="py-3.5 px-3">Dual SLAs (Ack / Res)</th>
+                      <th className="py-3.5 px-3">Status &amp; Assignee</th>
+                      <th className="py-3.5 pl-3 pr-6 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06]">
+                    {filteredTasks.map((task) => {
+                      const isUnassigned = task.status === 'Unassigned' || task.status === 'Received';
+                      const blocked = isTaskBlocked(task);
+                      const awaitingReview = isTaskAwaitingReview(task);
+
+                      return (
+                        <tr
+                          key={task.id}
+                          onClick={() => setDetailModalTask(task)}
+                          className="hover:bg-white/[0.04] transition cursor-pointer"
+                        >
+                          <td className="py-4 pl-6 pr-3" onClick={(e) => e.stopPropagation()}>
+                            <select
+                              aria-label="Change task priority"
+                              value={task.priority || 'normal'}
+                              onChange={(e) => {
+                                const nextPriority = e.target.value;
+                                if (onUpdateDbTaskPriority) {
+                                  void onUpdateDbTaskPriority(task.id, nextPriority).then((handled) => {
+                                    if (!handled) {
+                                      updateDispatcherTaskPriority(task.id, nextPriority);
+                                    }
+                                    notify(`Priority updated to ${nextPriority.toUpperCase()}.`);
+                                  });
+                                } else {
+                                  updateDispatcherTaskPriority(task.id, nextPriority);
+                                }
+                              }}
+                              style={(() => {
+                                const p = (task.priority || 'normal').toLowerCase();
+                                if (p === 'critical' || p === 'safety') {
+                                  return isLight
+                                    ? { backgroundColor: '#ffe4e6', color: '#be123c', borderColor: '#fda4af' }
+                                    : { backgroundColor: 'rgba(244,63,94,0.2)', color: '#fda4af', borderColor: 'rgba(244,63,94,0.4)' };
+                                }
+                                if (p === 'urgent') {
+                                  return isLight
+                                    ? { backgroundColor: '#fef3c7', color: '#b45309', borderColor: '#fcd34d' }
+                                    : { backgroundColor: 'rgba(251,191,36,0.2)', color: '#fcd34d', borderColor: 'rgba(251,191,36,0.4)' };
+                                }
+                                if (p === 'vip') {
+                                  return isLight
+                                    ? { backgroundColor: '#f3e8ff', color: '#7e22ce', borderColor: '#d8b4fe' }
+                                    : { backgroundColor: 'rgba(168,85,247,0.2)', color: '#d8b4fe', borderColor: 'rgba(168,85,247,0.4)' };
+                                }
+                                if (p === 'low') {
+                                  return isLight
+                                    ? { backgroundColor: '#e0f2fe', color: '#0369a1', borderColor: '#7dd3fc' }
+                                    : { backgroundColor: 'rgba(14,165,233,0.2)', color: '#7dd3fc', borderColor: 'rgba(14,165,233,0.4)' };
+                                }
+                                return isLight
+                                  ? { backgroundColor: '#f1f5f9', color: '#0f172a', borderColor: '#cbd5e1' }
+                                  : { backgroundColor: '#1e293b', color: '#f1f5f9', borderColor: 'rgba(255,255,255,0.2)' };
+                              })()}
+                              className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border focus:outline-none cursor-pointer"
+                            >
+                              <option value="low" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Low</option>
+                              <option value="normal" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Normal</option>
+                              <option value="urgent" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Urgent</option>
+                              <option value="vip" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>VIP</option>
+                              <option value="critical" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Critical</option>
+                            </select>
+                          </td>
+
+                          <td className="py-4 px-3">
+                            <div className="flex items-center gap-1.5 font-semibold text-white">
+                              <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                              <span>{task.room ? `Room ${task.room}` : 'Property'}</span>
+                            </div>
+                            <span className="text-[10px] text-mist-400">
+                              {task.floor ? `Level ${task.floor}` : task.room ? `Level ${task.room[0]}` : 'General'}
+                            </span>
+                          </td>
+
+                          <td className="py-4 px-3 max-w-xs">
+                            <p className="font-semibold text-white truncate">{task.title}</p>
+                            {blocked && task.blockerReason && (
+                              <p className="text-[10px] text-rose-400 truncate mt-0.5">
+                                Blocker: {task.blockerReason}
+                              </p>
+                            )}
+                            {awaitingReview && (
+                              <p className="text-[10px] text-sky-400 truncate mt-0.5">
+                                Submitted for supervisor review
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="py-4 px-3 space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`h-2 w-2 rounded-full ${
+                                  task.ackStatus === 'overdue'
+                                    ? 'bg-rose-400 animate-pulse'
+                                    : isUnassigned
+                                    ? 'bg-amber-400'
+                                    : 'bg-emerald-400'
+                                }`}
+                              />
+                              <span className="text-[11px] font-mono font-medium">
+                                Ack: {task.ackSlaDue || '5m'}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-mist-400 font-mono">
+                              Res: {task.slaDue || '30m'}
+                            </div>
+                          </td>
+
+                          <td className="py-4 px-3 space-y-1">
+                            {blocked ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+                                <AlertTriangle className="h-3 w-3" />
+                                {task.blockerDecision === 'ACCEPTED' && !task.assignee ? 'Awaiting Reassign' : 'Blocked'}
+                              </span>
+                            ) : awaitingReview ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-bold">
+                                Ready for Review
+                              </span>
+                            ) : isUnassigned ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+                                <AlertTriangle className="h-3 w-3" />
+                                Unassigned
+                              </span>
+                            ) : (
+                              <span className="inline-block text-[10px] font-semibold text-emerald-300">
+                                {task.status}
+                              </span>
+                            )}
+                            {task.assignee && (
+                              <p className="text-[11px] font-bold text-white truncate max-w-[140px]">
+                                {task.assignee}
+                              </p>
+                            )}
+                          </td>
+
+                          <td className="py-4 pl-3 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="flex items-center justify-end gap-2 flex-nowrap">
+                              {renderPrimaryAction(task)}
+                              {renderMarkCompleteAction(task)}
+                              {renderEscalateAction(task)}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredTasks.map((task) => {
+                const blocked = isTaskBlocked(task);
+                const awaitingReview = isTaskAwaitingReview(task);
+
+                return (
+                  <div
+                    key={task.id}
+                    onClick={() => setDetailModalTask(task)}
+                    className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-4 hover:border-white/25 transition cursor-pointer"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-white flex items-center gap-1">
+                          <MapPin className="h-3 w-3 text-amber-300" />
+                          {task.room ? `Room ${task.room}` : 'Property'}
+                        </span>
+                        <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-mist-300">
+                          {task.priority || 'Normal'}
+                        </span>
+                      </div>
+
+                      <h3 className="font-bold text-sm text-white line-clamp-1">{task.title}</h3>
+
+                      {blocked && task.blockerReason && (
+                        <p className="text-[11px] text-rose-300 line-clamp-2">Blocker: {task.blockerReason}</p>
+                      )}
+                      {awaitingReview && (
+                        <p className="text-[11px] text-sky-300">Ready for supervisor review</p>
+                      )}
+
+                      <div className="flex items-center justify-between text-xs pt-1">
+                        <span className="text-mist-400">Assignee:</span>
+                        <span className={task.assignee ? 'font-bold text-white' : 'text-rose-300 font-bold'}>
+                          {task.assignee || 'Unassigned'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className="border-t border-white/[0.08] pt-3 flex items-center justify-end gap-2 flex-wrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {renderPrimaryAction(task)}
+                      {renderMarkCompleteAction(task)}
+                      {renderEscalateAction(task)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </>
       ) : (
         <DispatcherCompletedTasksTab
           tasks={rawTasks}
           activeDept={effectiveDept}
-          onOpenDetails={(t) => setDetailsDrawerTask(t)}
+          onOpenDetails={(t) => setDetailModalTask(t)}
         />
       )}
 
-      {/* Render Modals */}
+      {/* Assign / Scrollable Task Fulfiller Picker */}
       {assignModalTask && (
         <AssignTaskModal
           task={assignModalTask}
@@ -867,57 +929,558 @@ export function DispatcherQueueTab({
         />
       )}
 
-      {duplicateModalTask && (
-        <LinkDuplicateModal
-          task={duplicateModalTask}
-          onClose={() => setDuplicateModalTask(null)}
-        />
+      {/* Centered Blurred Task Details Modal (styled like Front Desk Room modal) */}
+      {detailModalTask && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-6 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => setDetailModalTask(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Task details"
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className={cn(
+              'w-full max-w-xl max-h-[calc(100dvh-1.25rem)] sm:max-h-[calc(100vh-3.5rem)] rounded-[28px] border shadow-2xl flex flex-col overflow-hidden',
+              modalSurface,
+            )}
+          >
+            {/* Header */}
+            <div className={cn('p-4 sm:p-5 border-b flex items-start justify-between gap-3', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-xl font-black tracking-tight">
+                    {detailModalTask.room ? `Room ${detailModalTask.room}` : 'Property'}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-400/20 text-amber-500 border border-amber-400/30">
+                    {detailModalTask.priority || 'normal'}
+                  </span>
+                </div>
+                <p className={cn('text-xs mt-1 font-medium', modalMuted)}>
+                  {detailModalTask.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailModalTask(null)}
+                className={cn('h-8 w-8 rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition', isLight ? 'border-[#e2e8f0] text-[#64748b] hover:bg-[#f1f5f9]' : 'border-white/10 text-[#94a3b8] hover:bg-white/10')}
+                aria-label="Close task details"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Minimal Guest-Shared Body */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs">
+              {detailModalTask.description && (
+                <div className={cn('p-3.5 rounded-2xl border space-y-1', modalBox)}>
+                  <span className={cn('text-[10px] font-bold uppercase tracking-wider', modalMuted)}>Details</span>
+                  <p className="text-sm whitespace-pre-wrap break-words leading-relaxed">{detailModalTask.description}</p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className={cn('p-3 rounded-2xl border', modalBox)}>
+                  <span className={cn('text-[10px] font-bold uppercase block', modalMuted)}>Assignee</span>
+                  <span className="font-bold text-xs">{detailModalTask.assignee || 'Unassigned'}</span>
+                </div>
+                <div className={cn('p-3 rounded-2xl border', modalBox)}>
+                  <span className={cn('text-[10px] font-bold uppercase block', modalMuted)}>Category</span>
+                  <span className="font-bold text-xs capitalize">{(detailModalTask.category || 'general').replace(/_/g, ' ')}</span>
+                </div>
+              </div>
+
+              {detailModalTask.preferredTime && (
+                <div className={cn('p-3 rounded-2xl border', modalBox)}>
+                  <span className={cn('text-[10px] font-bold uppercase block', modalMuted)}>Preferred Time</span>
+                  <span className="font-bold text-xs">{detailModalTask.preferredTime}</span>
+                </div>
+              )}
+
+              {detailModalTask.blockerReason && (
+                <div className="p-3.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500">Blocker Reason</span>
+                  <p className="font-medium text-xs">{detailModalTask.blockerReason}</p>
+                </div>
+              )}
+
+              {(detailModalTask.review || getLatestNoteForStatuses(detailModalTask, ['Awaiting inspection', 'Supervisor reviewing', 'under_review'])) && (
+                <div className="p-3.5 rounded-2xl border border-sky-500/30 bg-sky-500/10 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-500">Fulfiller Completion Message</span>
+                  <p className="font-medium text-xs">
+                    {detailModalTask.review || getLatestNoteForStatuses(detailModalTask, ['Awaiting inspection', 'Supervisor reviewing', 'under_review'])}
+                  </p>
+                </div>
+              )}
+
+              {detailModalTask.photoUrl && (
+                <div className={cn('rounded-2xl overflow-hidden border', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={detailModalTask.photoUrl} alt="Task photo" className="w-full max-h-60 object-cover" />
+                </div>
+              )}
+            </div>
+
+            {!isTaskCompleted(detailModalTask) && (
+              <div className={cn('p-4 border-t flex items-center justify-end gap-2 flex-wrap', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+                {renderPrimaryAction(detailModalTask)}
+                {renderMarkCompleteAction(detailModalTask)}
+                {(() => {
+                  const alreadyEscalated = latestEscalationBySource.get(detailModalTask.id)?.status === 'ESCALATED';
+                  return (
+                    <button
+                      type="button"
+                      disabled={alreadyEscalated}
+                      onClick={() => {
+                        setEscalateModalTask(detailModalTask);
+                        setEscalateReason(detailModalTask.blockerReason || '');
+                        setEscalateError('');
+                      }}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs shadow-sm transition',
+                        alreadyEscalated
+                          ? 'bg-rose-500/20 text-rose-500 border border-rose-500/30 cursor-not-allowed'
+                          : 'bg-rose-600 hover:bg-rose-700 text-[#ffffff] cursor-pointer',
+                      )}
+                    >
+                      <Flame className="h-3.5 w-3.5" />
+                      <span>{alreadyEscalated ? 'Escalated' : 'Escalate'}</span>
+                    </button>
+                  );
+                })()}
+              </div>
+            )}
+          </aside>
+        </div>
       )}
 
-      {escalateModalTask && (
-        <EscalateTaskModal
-          task={escalateModalTask}
-          onClose={() => setEscalateModalTask(null)}
-        />
-      )}
+      {/* Review Fulfiller Completion Modal */}
+      {reviewModalTask && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => setReviewModalTask(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review completed task"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={cn('w-full max-w-md rounded-[28px] border shadow-2xl p-5 space-y-4', modalSurface)}
+          >
+            <div className={cn('flex items-start justify-between gap-2 pb-3 border-b', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <div>
+                <h3 className="text-base font-black">Review Completed Task</h3>
+                {reviewModalTask.room && (
+                  <p className={cn('text-xs mt-0.5', modalMuted)}>
+                    Room {reviewModalTask.room}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewModalTask(null)}
+                className={cn('h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-      {detailsDrawerTask && (
-        <TaskDetailsDrawer
-          task={detailsDrawerTask}
-          onClose={() => setDetailsDrawerTask(null)}
-          onOpenAssign={() => {
-            setAssignModalTask(detailsDrawerTask);
-            setDetailsDrawerTask(null);
-          }}
-          onOpenDuplicate={() => {
-            setDuplicateModalTask(detailsDrawerTask);
-            setDetailsDrawerTask(null);
-          }}
-          onOpenEscalate={() => {
-            setEscalateModalTask(detailsDrawerTask);
-            setDetailsDrawerTask(null);
-          }}
-          onAutoAssign={() => {
-            autoAssignTask(detailsDrawerTask.id);
-            setDetailsDrawerTask(null);
-          }}
-          onUpdateStatus={(st) => {
-            if (onUpdateDbTaskStatus) {
-              void onUpdateDbTaskStatus(detailsDrawerTask.id, st).then((handled) => {
-                if (!handled) {
-                  updateDispatcherTaskStatus(detailsDrawerTask.id, st);
+            <div className="space-y-3 text-xs">
+              <div className={cn('p-3 rounded-2xl border', modalBox)}>
+                <span className={cn('text-[10px] font-bold uppercase block', modalMuted)}>Task</span>
+                <p className="font-bold text-sm mt-0.5">{reviewModalTask.title}</p>
+                {reviewModalTask.assignee && (
+                  <p className={cn('text-[11px] mt-1', modalMuted)}>Fulfiller: {reviewModalTask.assignee}</p>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-2xl border border-sky-500/30 bg-sky-500/10 space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-500 block">
+                  Completion Message
+                </span>
+                <p className="text-sm font-medium whitespace-pre-wrap break-words">
+                  {reviewModalTask.review ||
+                    getLatestNoteForStatuses(reviewModalTask, ['Awaiting inspection', 'Supervisor reviewing', 'under_review']) ||
+                    'Completed by fulfiller and submitted for review.'}
+                </p>
+              </div>
+
+              {(reviewModalTask.completionPhotoUrl || reviewModalTask.photoUrl) && (
+                <div className={cn('rounded-2xl overflow-hidden border', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+                  <div className={cn('px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider border-b', modalMuted, isLight ? 'border-[#e2e8f0] bg-[#f8fafc]' : 'border-white/10 bg-white/[0.03]')}>
+                    {reviewModalTask.completionPhotoUrl ? 'Completed Task Photo' : 'Attached Photo'}
+                  </div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={reviewModalTask.completionPhotoUrl || reviewModalTask.photoUrl}
+                    alt="Completion evidence"
+                    className="w-full max-h-60 object-contain bg-black/5"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className={cn('flex items-center justify-end gap-2 pt-3 border-t', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <button
+                type="button"
+                onClick={() => setReviewModalTask(null)}
+                className={cn('px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#475569] hover:bg-[#f1f5f9]' : 'border-white/10 text-[#cbd5e1] hover:bg-white/10')}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleMarkComplete(
+                    reviewModalTask.id,
+                    'Reviewed and marked complete by Supervisor',
+                  )
                 }
-              });
-            } else {
-              updateDispatcherTaskStatus(detailsDrawerTask.id, st);
-            }
-            setDetailsDrawerTask((prev) => (prev ? { ...prev, status: st } : null));
-          }}
-          onUpdatePriority={(pr) => {
-            updateDispatcherTaskPriority(detailsDrawerTask.id, pr);
-            setDetailsDrawerTask((prev) => (prev ? { ...prev, priority: pr as any } : null));
-          }}
-        />
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold cursor-pointer"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Mark Complete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reassign Blocker Decision Modal (Accept / Reject) */}
+      {reassignDecisionTask && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !decisionBusy && setReassignDecisionTask(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review blocker request"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={cn('w-full max-w-md rounded-[28px] border shadow-2xl p-5 space-y-4', modalSurface)}
+          >
+            <div className={cn('flex items-start justify-between gap-2 pb-3 border-b', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <div>
+                <h3 className="text-base font-black flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 text-rose-500" />
+                  <span>Blocker Request</span>
+                </h3>
+                <p className={cn('text-xs mt-0.5', modalMuted)}>
+                  {reassignDecisionTask.ref || reassignDecisionTask.id.slice(0, 8)} · {reassignDecisionTask.room ? `Room ${reassignDecisionTask.room}` : 'Property'}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={decisionBusy}
+                onClick={() => setReassignDecisionTask(null)}
+                className={cn('h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className={cn('p-3 rounded-2xl border', modalBox)}>
+                <span className={cn('text-[10px] font-bold uppercase block', modalMuted)}>Task</span>
+                <p className="font-bold text-sm mt-0.5">{reassignDecisionTask.title}</p>
+                <p className={cn('text-[11px] mt-1', modalMuted)}>
+                  Fulfiller: {reassignDecisionTask.assignee || 'Assigned staff'}
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-2xl border border-rose-500/30 bg-rose-500/10 space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-rose-500 block">
+                  Reason Given
+                </span>
+                <p className="text-sm font-medium">
+                  {reassignDecisionTask.blockerReason ||
+                    getLatestNoteForStatuses(reassignDecisionTask, ['Blocked', 'Escalated']) ||
+                    'Fulfiller flagged a blocker for this task.'}
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <label className={cn('text-[10px] font-bold uppercase block', modalMuted)}>
+                  Note (optional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={decisionNote}
+                  onChange={(e) => setDecisionNote(e.target.value)}
+                  placeholder="Add a note for the fulfiller..."
+                  className={cn(
+                    'w-full rounded-xl border p-2.5 text-xs focus:outline-none resize-none',
+                    isLight
+                      ? 'bg-[#f8fafc] border-[#e2e8f0] text-[#0f172a]'
+                      : 'bg-white/[0.04] border-white/10 text-[#f8fafc]',
+                  )}
+                />
+              </div>
+            </div>
+
+            <div className={cn('flex items-center justify-end gap-2 pt-3 border-t', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <button
+                type="button"
+                disabled={decisionBusy}
+                onClick={() => void handleDecision(reassignDecisionTask, 'REJECT')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-500/40 bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <XCircle className="h-4 w-4" />
+                <span>Reject</span>
+              </button>
+              <button
+                type="button"
+                disabled={decisionBusy}
+                onClick={() => void handleDecision(reassignDecisionTask, 'ACCEPT')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Check className="h-4 w-4" />
+                <span>Accept</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Supervisor Mark Complete Modal (photo + completion message, matching Fulfiller portal) */}
+      <input
+        ref={completeGalleryRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleCompletePhotoChange}
+      />
+      <input
+        ref={completeCameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleCompletePhotoChange}
+      />
+      {completeModalTask && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !completeBusy && setCompleteModalTask(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mark task complete"
+        >
+          <form
+            onSubmit={handleSubmitCompleteModal}
+            onClick={(e) => e.stopPropagation()}
+            className={cn('w-full max-w-md rounded-[28px] border shadow-2xl p-5 space-y-4', modalSurface)}
+          >
+            <div className={cn('flex items-start justify-between gap-2 pb-3 border-b', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <div className="flex items-center gap-2">
+                <Camera className="h-5 w-5 text-emerald-500" />
+                <div>
+                  <h3 className="text-base font-black">Complete Task &amp; Upload Photo</h3>
+                  {completeModalTask.room && (
+                    <p className={cn('text-xs mt-0.5', modalMuted)}>Room {completeModalTask.room}</p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={completeBusy}
+                onClick={() => setCompleteModalTask(null)}
+                className={cn('h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className={cn('rounded-2xl border p-3 text-xs', modalBox)}>
+              <p className="font-bold text-sm">{completeModalTask.title}</p>
+            </div>
+
+            <div className="space-y-2">
+              {completePhotoPreview ? (
+                <div className={cn('relative rounded-2xl overflow-hidden border', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={completePhotoPreview}
+                    alt="Completion proof"
+                    className="w-full h-44 object-contain bg-black/60"
+                  />
+                  <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => completeGalleryRef.current?.click()}
+                      className="rounded-lg bg-black/80 px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] cursor-pointer"
+                    >
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompletePhotoPreview(null)}
+                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-[10px] font-semibold text-[#ffffff] cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className={cn('flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-4 text-center space-y-2', isLight ? 'border-[#cbd5e1] bg-[#f8fafc]' : 'border-white/15 bg-white/[0.03]')}>
+                  <Camera className={cn('h-6 w-6', modalMuted)} />
+                  <p className="text-xs font-semibold">Attach completion photo (optional)</p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => completeGalleryRef.current?.click()}
+                      className={cn('inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer', isLight ? 'border-[#cbd5e1] bg-[#ffffff] text-[#0f172a]' : 'border-white/15 bg-white/[0.06] text-[#f8fafc]')}
+                    >
+                      <ImageIcon className="h-3.5 w-3.5" />
+                      Upload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => completeCameraRef.current?.click()}
+                      className={cn('inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer', isLight ? 'border-[#cbd5e1] bg-[#ffffff] text-[#0f172a]' : 'border-white/15 bg-white/[0.06] text-[#f8fafc]')}
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      Camera
+                    </button>
+                  </div>
+                </div>
+              )}
+              {completePhotoError && <p className="text-xs text-rose-500">{completePhotoError}</p>}
+            </div>
+
+            <div className="space-y-1">
+              <label className={cn('text-[10px] font-bold uppercase block', modalMuted)}>
+                Completion Message
+              </label>
+              <textarea
+                rows={2}
+                maxLength={500}
+                value={completeNote}
+                onChange={(e) => setCompleteNote(e.target.value)}
+                placeholder="Share brief notes about the completed task..."
+                className={cn(
+                  'w-full rounded-xl border p-2.5 text-xs focus:outline-none resize-none',
+                  isLight ? 'bg-[#f8fafc] border-[#e2e8f0] text-[#0f172a]' : 'bg-white/[0.04] border-white/10 text-[#f8fafc]',
+                )}
+              />
+            </div>
+
+            <div className={cn('flex items-center justify-end gap-2 pt-3 border-t', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <button
+                type="button"
+                disabled={completeBusy}
+                onClick={() => setCompleteModalTask(null)}
+                className={cn('px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#475569]' : 'border-white/10 text-[#cbd5e1]')}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={completeBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Mark Complete</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Escalate Task Modal (triggered from Task Details modal or Queue Actions) */}
+      {escalateModalTask && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-6 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !escalateBusy && setEscalateModalTask(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Escalate task to General Manager"
+        >
+          <form
+            onSubmit={handleConfirmEscalate}
+            onClick={(e) => e.stopPropagation()}
+            className={cn('w-full max-w-md rounded-[28px] border shadow-2xl p-5 space-y-4', modalSurface)}
+          >
+            <div className={cn('flex items-start justify-between gap-2 pb-3 border-b', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <div>
+                <h3 className="text-base font-black flex items-center gap-2">
+                  <Flame className="h-4 w-4 text-rose-500" />
+                  <span>Escalate to General Manager</span>
+                </h3>
+                {escalateModalTask.room && (
+                  <p className={cn('text-xs mt-0.5', modalMuted)}>Room {escalateModalTask.room}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={escalateBusy}
+                onClick={() => setEscalateModalTask(null)}
+                className={cn('h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className={cn('p-3 rounded-2xl border', modalBox)}>
+                <span className={cn('text-[10px] font-bold uppercase block', modalMuted)}>Issue</span>
+                <p className="font-bold text-sm mt-0.5">{escalateModalTask.title}</p>
+              </div>
+
+              <div className="space-y-1">
+                <label className={cn('text-[10px] font-bold uppercase block', modalMuted)}>
+                  Escalation Reason
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={escalateReason}
+                  onChange={(e) => {
+                    setEscalateReason(e.target.value);
+                    setEscalateError('');
+                  }}
+                  placeholder="Why does this task need General Manager attention?"
+                  className={cn(
+                    'w-full rounded-xl border p-2.5 text-xs focus:outline-none resize-none',
+                    isLight
+                      ? 'bg-[#f8fafc] border-[#e2e8f0] text-[#0f172a]'
+                      : 'bg-white/[0.04] border-white/10 text-[#f8fafc]',
+                  )}
+                />
+              </div>
+
+              {escalateError && (
+                <p role="alert" className="text-xs font-semibold text-rose-500">
+                  {escalateError}
+                </p>
+              )}
+            </div>
+
+            <div className={cn('flex items-center justify-end gap-2 pt-3 border-t', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+              <button
+                type="button"
+                disabled={escalateBusy}
+                onClick={() => setEscalateModalTask(null)}
+                className={cn('px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#475569]' : 'border-white/10 text-[#cbd5e1]')}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={escalateBusy || !escalateReason.trim()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-[#ffffff] text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Flame className="h-4 w-4" />
+                <span>Send to General Manager</span>
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Manual Task Creation Modal */}

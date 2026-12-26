@@ -252,6 +252,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   const [photoModalTask, setPhotoModalTask] = useState<WorkItem | null>(null);
   const [photoModalPreview, setPhotoModalPreview] = useState<string | null>(null);
   const [photoModalError, setPhotoModalError] = useState<string | null>(null);
+  const [completionNote, setCompletionNote] = useState('');
 
   // Helper to determine if a task is truly an unassigned queue item waiting to be claimed
   const isQueueTaskUnassigned = (task: WorkItem): boolean => {
@@ -472,6 +473,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     setPhotoModalTask(task);
     setPhotoModalPreview(task.photoUrl || null);
     setPhotoModalError(null);
+    setCompletionNote('');
   }
 
   function openPhotoUpload(task: WorkItem) {
@@ -517,27 +519,6 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     });
   }
 
-  function handleRevokeTask(task: WorkItem) {
-    const dbIssue = dbMaintenanceById.get(task.id);
-    if (!dbIssue || !user?.hotelSlug) return;
-    updateHotelMaintenanceIssueStatus(
-      user.hotelSlug,
-      dbIssue.id,
-      'Unassigned',
-      `Released back to the queue by ${activeProfile.employeeName}`,
-    ).then((updated) => {
-      if (!updated) {
-        notify('Unable to revoke this task right now. Refresh and try again.');
-        return;
-      }
-      setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      if (selectedTask?.id === task.id) {
-        setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
-      }
-      notify(`${task.ref || task.title} sent back to Need to Repair.`);
-    });
-  }
-
   function handleStartWork(task: WorkItem) {
     const dbIssue = dbMaintenanceById.get(task.id);
     if (dbIssue && user?.hotelSlug) {
@@ -576,13 +557,18 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
 
   function handleSubmitCompletionWithPhoto() {
     if (!photoModalTask) return;
+    const messageText = completionNote.trim();
     const dbIssue = dbMaintenanceById.get(photoModalTask.id);
     if (dbIssue && user?.hotelSlug) {
+      const note = messageText
+        ? messageText
+        : `Repair completed by ${activeProfile.employeeName}. Submitted for inspection by Supervisor ${activeProfile.supervisorName}.`;
       updateHotelMaintenanceIssueStatus(
         user.hotelSlug,
         dbIssue.id,
         'Awaiting inspection',
-        `Repair completed by ${activeProfile.employeeName}. Submitted for inspection by Supervisor ${activeProfile.supervisorName}.`,
+        note,
+        photoModalPreview || undefined,
       ).then((updated) => {
         if (!updated) {
           notify('Unable to submit repair for inspection right now. Refresh and try again.');
@@ -592,18 +578,29 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         if (selectedTask?.id === photoModalTask.id) {
           setSelectedTask(mapMaintenanceIssueToWorkItem(updated));
         }
-        notify(`${photoModalTask.ref || photoModalTask.title} submitted for inspection by Supervisor ${activeProfile.supervisorName}.`);
+        notify(`${photoModalTask.ref || photoModalTask.title} submitted for Supervisor review.`);
       });
       setPhotoModalTask(null);
       setPhotoModalPreview(null);
       setPhotoModalError(null);
+      setCompletionNote('');
       return;
     }
     const dbHk = dbHousekeepingById.get(photoModalTask.id);
     if (dbHk && user?.hotelSlug) {
-      roomService.submit(dbHk, 'COMPLETE', `Completed by ${activeProfile.employeeName}`)
+      const completesDirectly = activeProfile.deptKey === 'wellness';
+      const actionToSend =
+        !completesDirectly && dbHk.availableActions.includes('SUBMIT_REVIEW')
+          ? 'SUBMIT_REVIEW'
+          : 'COMPLETE';
+      const note = messageText || `Completed by ${activeProfile.employeeName}`;
+      roomService.submit(dbHk, actionToSend, note)
         .then(() => {
-          notify(`${photoModalTask.ref || photoModalTask.title} marked Completed.`);
+          notify(
+            actionToSend === 'SUBMIT_REVIEW'
+              ? `${photoModalTask.ref || photoModalTask.title} submitted for Supervisor review.`
+              : `${photoModalTask.ref || photoModalTask.title} marked Completed.`,
+          );
           if (typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('guest-folio-updated'));
           }
@@ -614,6 +611,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       setPhotoModalTask(null);
       setPhotoModalPreview(null);
       setPhotoModalError(null);
+      setCompletionNote('');
       return;
     }
     const finalPhoto =
@@ -625,19 +623,20 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
 
     const completesDirectly = activeProfile.deptKey === 'wellness';
     const nextStatus = completesDirectly ? 'Completed' : 'Awaiting inspection';
+    const noteText = messageText
+      ? messageText
+      : completesDirectly
+        ? `Spa service completed by ${activeProfile.employeeName}.`
+        : `Work completed by ${activeProfile.employeeName}. Submitted for supervisor review.`;
     advance(
       'task_fulfiller',
       photoModalTask.id,
       {
-        label: completesDirectly ? 'Mark completed' : 'Submit for inspection',
+        label: completesDirectly ? 'Mark completed' : 'Submit for review',
         next: nextStatus,
-        message: completesDirectly
-          ? `Spa service completed by ${activeProfile.employeeName}.`
-          : `Work completed by ${activeProfile.employeeName}. Submitted for supervisor inspection`,
+        message: noteText,
       },
-      completesDirectly
-        ? `Spa service completed with proof by ${activeProfile.employeeName}. Room folio updated.`
-        : `Work finished with photo evidence by ${activeProfile.employeeName}. Awaiting sign-off by Supervisor ${activeProfile.supervisorName}`,
+      noteText,
     );
 
     if (selectedTask?.id === photoModalTask.id) {
@@ -646,6 +645,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           ? {
               ...prev,
               status: nextStatus,
+              review: noteText,
               photoUrl: finalPhoto,
               photoAttached: true,
               history: [
@@ -653,9 +653,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 {
                   at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
                   status: nextStatus,
-                  note: completesDirectly
-                    ? `Spa service completed by ${activeProfile.employeeName}.`
-                    : `Work completed with photo proof by ${activeProfile.employeeName}. Submitted for quality inspection by Supervisor ${activeProfile.supervisorName}`,
+                  note: noteText,
                   actor: activeProfile.employeeName,
                   role: 'Task Fulfiller',
                 },
@@ -673,6 +671,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     setPhotoModalTask(null);
     setPhotoModalPreview(null);
     setPhotoModalError(null);
+    setCompletionNote('');
   }
 
   function closeBlocker() {
@@ -687,7 +686,31 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   async function handleBlockerSubmit() {
     if (!blockerModalTask || sendingBlocker) return;
     const reason = blockerReason === 'Others' ? customBlockerReason.trim() : blockerReason;
-    if (isDbOnlyHk || dbHousekeepingById.has(blockerModalTask.id)) {
+    const dbMaint = dbMaintenanceById.get(blockerModalTask.id);
+    if (dbMaint && user?.hotelSlug) {
+      if (!reason) {
+        setBlockerError('Describe the blocker for your supervisor.');
+        return;
+      }
+      setSendingBlocker(true);
+      setBlockerError('');
+      try {
+        const updated = await updateHotelMaintenanceIssueStatus(
+          user.hotelSlug,
+          dbMaint.id,
+          'Blocked',
+          reason,
+        );
+        if (!updated) {
+          setBlockerError('Could not send the blocker. Try again.');
+          return;
+        }
+        setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        notify(`${dbMaint.issueRef} · Blocker sent to Supervisor`);
+      } finally {
+        setSendingBlocker(false);
+      }
+    } else if (isDbOnlyHk || dbHousekeepingById.has(blockerModalTask.id)) {
       const request = dbHousekeepingById.get(blockerModalTask.id);
       if (!request?.availableActions.includes('ESCALATE')) {
         setBlockerError('This task has changed. Close and review its current status.');
@@ -1548,22 +1571,36 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       </button>
                     )}
 
-                    {/* Assigned to Me: Accept Task -> transitions to Work In Progress with Mark Completed button */}
+                    {/* Assigned to Me: Accept Task or report Blocker */}
                     {!isUnassigned && isAssignedToMe && isAssigned && (
-                      <button
-                        type="button"
-                        style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
-                        onClick={(e) => { e.stopPropagation(); handleAcceptTask(task); }}
-                        className={cn(
-                          'w-full flex items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer btn-dark',
-                          isLight
-                            ? 'bg-[#353229] hover:bg-[#484438] text-white'
-                            : 'bg-[#dfc187] hover:bg-[#e8cf9a] text-[#14120e]',
-                        )}
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        {tr('acceptTask')}
-                      </button>
+                      <div className="flex items-center gap-2 w-full">
+                        <button
+                          type="button"
+                          style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
+                          onClick={(e) => { e.stopPropagation(); handleAcceptTask(task); }}
+                          className={cn(
+                            'flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 px-3 text-xs font-semibold shadow-xs active:scale-[0.98] transition-all cursor-pointer btn-dark',
+                            isLight
+                              ? 'bg-[#353229] hover:bg-[#484438] text-white'
+                              : 'bg-[#dfc187] hover:bg-[#e8cf9a] text-[#14120e]',
+                          )}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {tr('acceptTask')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setBlockerModalTask(task); }}
+                          className={cn(
+                            'rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer',
+                            isLight
+                              ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                              : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20',
+                          )}
+                        >
+                          {tr('blocker')}
+                        </button>
+                      </div>
                     )}
 
                     {!isUnassigned && isAssignedToMe && isAccepted && (
@@ -1597,6 +1634,18 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         </button>
                         <button
                           type="button"
+                          onClick={() => setBlockerModalTask(task)}
+                          className={cn(
+                            'rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer',
+                            isLight
+                              ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                              : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20',
+                          )}
+                        >
+                          {tr('blocker')}
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setReassignModalTask(task)}
                           className={cn(
                             'rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer',
@@ -1607,16 +1656,6 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('reassign')}
                         </button>
-                        {dbMaintenanceById.has(task.id) && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeTask(task)}
-                            title="Send this ticket back to Need to Repair"
-                            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 transition-colors cursor-pointer hover:bg-amber-500/20"
-                          >
-                            Revoke
-                          </button>
-                        )}
                       </div>
                     )}
 
@@ -1662,16 +1701,6 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('reassign')}
                         </button>
-                        {dbMaintenanceById.has(task.id) && (
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeTask(task)}
-                            title="Send this ticket back to Need to Repair"
-                            className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-300 transition-colors cursor-pointer hover:bg-amber-500/20"
-                          >
-                            Revoke
-                          </button>
-                        )}
                       </div>
                     )}
 
@@ -2810,6 +2839,26 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 {photoModalError && (
                   <p className="mt-1 text-[11px] font-medium text-rose-500">{photoModalError}</p>
                 )}
+              </div>
+
+              {/* Optional Completion Message */}
+              <div className="mt-3 space-y-1">
+                <label className={cn('text-[11px] font-semibold uppercase tracking-wide block', isLight ? 'text-[#686252]' : 'text-[#d4b896]')}>
+                  Completion Message
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={completionNote}
+                  onChange={(e) => setCompletionNote(e.target.value)}
+                  placeholder="Share brief notes about the completed task for the supervisor..."
+                  className={cn(
+                    'w-full rounded-xl border p-2.5 text-xs focus:outline-none resize-none',
+                    isLight
+                      ? 'border-[#e7e2d7] bg-[#fbfaf7] text-[#353229] placeholder:text-[#8c8472] focus:border-[#b7b09e]'
+                      : 'border-[rgba(165,130,95,0.25)] bg-white/[0.04] text-[#f7f4ed] placeholder:text-[#a69886] focus:border-[#dfc187]',
+                  )}
+                />
               </div>
 
               {/* Actions */}

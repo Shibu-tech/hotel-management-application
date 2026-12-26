@@ -99,6 +99,12 @@ import {
   MANAGER_COMPENSATION_THRESHOLD,
 } from '@/lib/mockData';
 import { afterAdvance, markCheckedOut, type FdResult } from '@/lib/frontDesk';
+import {
+  CHECKED_OUT_STAY_TTL_MS,
+  parseActivityTimestamp,
+  pruneExpiredCheckedOutStays,
+  pruneFeedEntries,
+} from '@/lib/activityRetention';
 import { inferStayNights } from '@/lib/bookings';
 import { seedFrontDeskClaims } from '@/lib/financialClaims';
 import { roleById } from '@/lib/roles';
@@ -521,8 +527,6 @@ interface DemoApi {
   clearAllNotifications: (roleId?: RoleId) => void;
   /** Department Dispatcher & Workload Orchestration APIs */
   assignDispatcherTask: (taskId: string, staffId: string) => void;
-  autoAssignTask: (taskId: string) => { success: boolean; staffName?: string; reason?: string };
-  autoAssignAllPending: () => { assignedCount: number; unassignedCount: number };
   reassignDispatcherTask: (taskId: string, newStaffId: string, reason?: string) => void;
   linkDuplicateTask: (taskId: string, parentRef: string) => void;
   escalateTaskToManager: (taskId: string, reason: string) => void;
@@ -835,6 +839,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             ? {
                 ...base.frontDesk,
                 ...saved.frontDesk,
+                stays: pruneExpiredCheckedOutStays(saved.frontDesk.stays ?? base.frontDesk.stays),
                 complaints: [
                   ...(saved.frontDesk.complaints ?? []),
                   ...(base.frontDesk?.complaints ?? []).filter(
@@ -843,7 +848,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 ],
               }
             : base.frontDesk,
-          feed: saved.feed ?? base.feed,
+          feed: pruneFeedEntries(saved.feed ?? base.feed),
           integrations: { ...base.integrations, ...saved.integrations },
           revokedRooms: saved.revokedRooms ?? [],
           folios: { ...base.folios, ...saved.folios },
@@ -1131,6 +1136,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               staysCopy[activeIdx] = {
                 ...prevStay,
                 status: 'checked_out',
+                checkedOutAtMs: prevStay.checkedOutAtMs ?? Date.now(),
                 guestEmail: undefined,
                 guestPhone: undefined,
                 accessPin: undefined,
@@ -1362,6 +1368,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 verifiedBy: v.verifiedBy || cur.verifiedBy,
               };
             } else if (v.status === 'CHECKED_OUT' && v.roomNumber) {
+              const rawCheckoutStamp =
+                parseActivityTimestamp(v.updatedAt) ||
+                parseActivityTimestamp(v.createdAt) ||
+                parseActivityTimestamp(v.checkOutDate);
+              if (rawCheckoutStamp > 0 && Date.now() - rawCheckoutStamp > CHECKED_OUT_STAY_TTL_MS) {
+                continue;
+              }
               const alreadyHistory = stays.some(
                 (st) =>
                   st.status === 'checked_out' &&
@@ -1383,6 +1396,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   departure: v.checkOutDate || 'Checked Out',
                   nights: parsedNights,
                   status: 'checked_out',
+                  ...(rawCheckoutStamp > 0 ? { checkedOutAtMs: rawCheckoutStamp } : {}),
                   vip: true,
                   vipTier: v.vipTag || 'VIP',
                   memberCode: v.memberCode,
@@ -1417,7 +1431,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             vipGuests: vips,
             frontDesk: {
               ...prev.frontDesk,
-              stays,
+              stays: pruneExpiredCheckedOutStays(stays),
             },
           };
         });
@@ -2092,8 +2106,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           assignedAt: timestamp,
           chip: `Assigned: ${staff.name.split(' ')[0]}`,
           tone: 'info',
-          autoAssigned: false,
-          assignmentFailureReason: undefined,
           history: [...(task.history ?? []), historyEntry],
         };
 
@@ -2155,167 +2167,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
         details: `Assignee: ${staffId}`,
       });
       notify(`Assigned task to ${staffId}`);
-    },
-    [notify, recordAuditEvent],
-  );
-
-  const autoAssignTask = useCallback<DemoApi['autoAssignTask']>(
-    (taskId) => {
-      const timestamp = nowLabel();
-      const currentState = stateRef.current;
-      const task = currentState.items.department_dispatcher?.find((i) => i.id === taskId);
-      if (!task) return { success: false, reason: 'Task not found' };
-
-      const taskDept = task.department?.toLowerCase() ||
-        (task.category === 'housekeeping' ? 'housekeeping' :
-          task.category === 'maintenance' ? 'maintenance' :
-            task.category === 'room_service' ? 'food & beverage' : 'operations');
-
-      const taskFloor = task.floor || (task.room ? parseInt(task.room[0], 10) : undefined);
-
-      const eligibleStaff = (currentState.staffAccounts ?? []).filter((s) => {
-        if (s.roleId !== 'task_fulfiller' || s.status !== 'active') return false;
-        if (s.availability && s.availability !== 'on_duty') return false;
-        const staffDept = s.department.toLowerCase();
-        return staffDept.includes(taskDept) || taskDept.includes(staffDept);
-      });
-
-      if (eligibleStaff.length === 0) {
-        setState((prev) => ({
-          ...prev,
-          items: {
-            ...prev.items,
-            department_dispatcher: prev.items.department_dispatcher.map((i) =>
-              i.id === taskId
-                ? { ...i, assignmentFailureReason: `No on-duty ${taskDept} staff available` }
-                : i
-            ),
-          },
-        }));
-        notify(`Auto-assign failed: No on-duty ${task.department || 'field'} staff available`);
-        return { success: false, reason: 'No on-duty staff available in department' };
-      }
-
-      // 1. Calculate active tasks and capacity for each eligible staff member
-      const staffWithLoads = eligibleStaff.map((staff) => {
-        const activeCount = (currentState.items.task_fulfiller ?? []).filter(
-          (f) => f.assigneeId === staff.employeeId && f.status !== 'Completed' && f.status !== 'Cancelled'
-        ).length;
-        const maxLoad = staff.maxWorkload || 5;
-        const isOverloaded = activeCount >= maxLoad;
-        const floorMatch = matchesFloorZone(staff.floorZone, taskFloor);
-
-        return {
-          staff,
-          activeCount,
-          maxLoad,
-          isOverloaded,
-          floorMatch,
-        };
-      });
-
-      // 2. Exclude employees who have reached configured capacity
-      const withCapacity = staffWithLoads.filter((s) => !s.isOverloaded);
-      if (withCapacity.length === 0) {
-        setState((prev) => ({
-          ...prev,
-          items: {
-            ...prev.items,
-            department_dispatcher: prev.items.department_dispatcher.map((i) =>
-              i.id === taskId
-                ? { ...i, assignmentFailureReason: `All ${eligibleStaff.length} eligible ${taskDept} employees are at maximum task capacity` }
-                : i
-            ),
-          },
-        }));
-        notify(`Auto-assign failed: All ${taskDept} staff are at maximum capacity`);
-        return { success: false, reason: 'All eligible staff are at maximum capacity' };
-      }
-
-      // 3. Match floor/zone when applicable
-      const floorMatched = withCapacity.filter((s) => s.floorMatch);
-      const candidatePool = floorMatched.length > 0 ? floorMatched : withCapacity;
-
-      // 4. Select eligible employee with lowest active workload; deterministic tie-breaker by employeeId
-      candidatePool.sort((a, b) => a.activeCount - b.activeCount || a.staff.employeeId.localeCompare(b.staff.employeeId));
-      const chosen = candidatePool[0];
-
-      const assignedStaff = chosen.staff;
-      const matchNote = chosen.floorMatch && floorMatched.length > 0
-        ? `Floor-matched (${assignedStaff.floorZone}) with lowest active workload (${chosen.activeCount}/${chosen.maxLoad})`
-        : `Lowest active workload (${chosen.activeCount}/${chosen.maxLoad})`;
-
-      const historyEntry: GuestHistoryEntry = {
-        at: timestamp,
-        status: 'Assigned',
-        note: `Auto-dispatched: ${matchNote} to ${assignedStaff.name} (${assignedStaff.employeeId}) via Deterministic Engine`,
-      };
-
-      const updatedTask: WorkItem = {
-        ...task,
-        status: 'Assigned',
-        assignee: assignedStaff.name,
-        assigneeId: assignedStaff.employeeId,
-        assignedAt: timestamp,
-        chip: `Auto: ${assignedStaff.name.split(' ')[0]}`,
-        tone: 'info',
-        autoAssigned: true,
-        assignmentFailureReason: undefined,
-        history: [...(task.history ?? []), historyEntry],
-      };
-
-      let nextFulfillerItems = currentState.items.task_fulfiller ?? [];
-      const existingIdx = nextFulfillerItems.findIndex(
-        (f) => f.id === task.id || (task.ref && f.ref === task.ref)
-      );
-      const fulfillerTask: WorkItem = {
-        ...updatedTask,
-        location: updatedTask.location || (task.room ? `Room ${task.room}, Level ${task.floor || task.room[0]}` : undefined),
-        evidenceRequired: task.category === 'maintenance' || task.category === 'housekeeping',
-      };
-      if (existingIdx >= 0) {
-        nextFulfillerItems = nextFulfillerItems.map((f, i) => (i === existingIdx ? fulfillerTask : f));
-      } else {
-        nextFulfillerItems = [fulfillerTask, ...nextFulfillerItems];
-      }
-
-      const notif: InAppNotification = {
-        id: uid(),
-        roleId: 'task_fulfiller',
-        title: 'Auto-Routed Task Assigned',
-        message: `${task.title} auto-routed to your queue · SLA ${task.slaDue || '25m'}`,
-        timestamp,
-        read: false,
-        type: 'task',
-        itemId: task.id,
-      };
-
-      setState((prev) => ({
-        ...prev,
-        items: {
-          ...prev.items,
-          department_dispatcher: prev.items.department_dispatcher.map((i) => (i.id === taskId ? updatedTask : i)),
-          task_fulfiller: nextFulfillerItems,
-        },
-        notifications: [notif, ...(prev.notifications ?? [])],
-        feed: [
-          { id: uid(), at: timestamp, role: 'Auto-Router', text: `Deterministic engine assigned ${task.ref || task.title} to ${assignedStaff.name}` },
-          ...prev.feed,
-        ].slice(0, 30),
-      }));
-
-      recordAuditEvent({
-        actor: 'Auto-Routing Engine',
-        actorRole: 'Department Dispatcher',
-        action: 'Deterministic auto-assignment executed',
-        category: 'Workflow',
-        resource: `Task ${task.ref || task.id}`,
-        outcome: 'success',
-        details: `Matched to ${assignedStaff.name} (${assignedStaff.employeeId}) with current load ${chosen.activeCount}/${chosen.maxLoad}`,
-      });
-
-      notify(`Auto-assigned to ${assignedStaff.name} (${assignedStaff.department})`);
-      return { success: true, staffName: assignedStaff.name };
     },
     [notify, recordAuditEvent],
   );
@@ -2422,20 +2273,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     },
     [notify, recordAuditEvent],
   );
-
-  const autoAssignAllPending = useCallback<DemoApi['autoAssignAllPending']>(() => {
-    const unassigned = (stateRef.current.items.department_dispatcher ?? []).filter(
-      (i) => i.status === 'Unassigned' || i.status === 'Received'
-    );
-    let assignedCount = 0;
-    unassigned.forEach((task) => {
-      const res = autoAssignTask(task.id);
-      if (res.success) assignedCount++;
-    });
-    const unassignedCount = unassigned.length - assignedCount;
-    notify(`Auto-dispatch complete: ${assignedCount} assigned, ${unassignedCount} remaining unassigned`);
-    return { assignedCount, unassignedCount };
-  }, [autoAssignTask, notify]);
 
   const linkDuplicateTask = useCallback<DemoApi['linkDuplicateTask']>(
     (taskId, parentRef) => {
@@ -6159,8 +5996,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           assignedAt: timestamp,
           chip: `Claimed: ${fulfillerName.split(' ')[0]}`,
           tone: 'info',
-          autoAssigned: false,
-          assignmentFailureReason: undefined,
           history: [...(task.history ?? []), historyEntry],
         };
 
@@ -8525,8 +8360,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       markNotificationRead,
       clearAllNotifications,
       assignDispatcherTask,
-      autoAssignTask,
-      autoAssignAllPending,
       reassignDispatcherTask,
       linkDuplicateTask,
       escalateTaskToManager,
@@ -8666,8 +8499,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       markNotificationRead,
       clearAllNotifications,
       assignDispatcherTask,
-      autoAssignTask,
-      autoAssignAllPending,
       reassignDispatcherTask,
       linkDuplicateTask,
       escalateTaskToManager,

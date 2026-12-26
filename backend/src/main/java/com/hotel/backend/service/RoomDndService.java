@@ -319,9 +319,9 @@ public class RoomDndService {
     }
 
     private static String resolveBadgeStatus(Room room) {
+        if (room.isOccupied()) return "OCCUPIED";
         if (room.isDnd()) return "DND";
         if ("guest_request".equalsIgnoreCase(room.getCleaningCategory())) return "CLEANING";
-        if (room.isOccupied()) return "OCCUPIED";
         String readiness = room.getReadiness() != null ? room.getReadiness().trim().toLowerCase(Locale.ROOT) : "ready";
         return switch (readiness) {
             case "dirty" -> "DIRTY";

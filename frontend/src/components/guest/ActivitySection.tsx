@@ -477,7 +477,7 @@ function getWorkItemServiceType(item: WorkItem): ServiceTimelineType {
   return 'amenities';
 }
 
-function ServiceRequestTimeline({
+export function ServiceRequestTimeline({
   type = 'amenities',
   status = 'pending',
   createdAt,

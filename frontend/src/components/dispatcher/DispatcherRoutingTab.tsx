@@ -358,7 +358,7 @@ export function DispatcherRoutingTab() {
               </div>
 
               <div className="rounded-xl border border-white/10 bg-ink-950/60 p-3 space-y-1 sm:col-span-2">
-                <span className="text-[10px] text-mist-400 uppercase font-bold">3. Auto-Assigned Personnel</span>
+                <span className="text-[10px] text-mist-400 uppercase font-bold">3. Suggested Personnel</span>
                 {simResult.chosenStaff ? (
                   <div>
                     <p className="font-bold text-emerald-400 text-sm">

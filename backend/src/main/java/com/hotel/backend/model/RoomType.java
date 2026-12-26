@@ -45,6 +45,10 @@ public class RoomType {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price = BigDecimal.ZERO;
 
+    /** Optional max occupancy (persons) per room of this type. NULL = Unlimited capacity. */
+    @Column(name = "max_guests")
+    private Integer maxGuests;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
@@ -56,10 +60,15 @@ public class RoomType {
     public RoomType() {}
 
     public RoomType(Hotel hotel, String tag, String name, BigDecimal price) {
+        this(hotel, tag, name, price, null);
+    }
+
+    public RoomType(Hotel hotel, String tag, String name, BigDecimal price, Integer maxGuests) {
         this.hotel = hotel;
         this.tag = tag;
         this.name = name;
         this.price = price;
+        this.maxGuests = maxGuests;
     }
 
     public Long getId() { return id; }
@@ -76,6 +85,9 @@ public class RoomType {
 
     public BigDecimal getPrice() { return price; }
     public void setPrice(BigDecimal price) { this.price = price; }
+
+    public Integer getMaxGuests() { return maxGuests; }
+    public void setMaxGuests(Integer maxGuests) { this.maxGuests = maxGuests; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

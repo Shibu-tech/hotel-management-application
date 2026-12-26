@@ -82,7 +82,19 @@ public class MaintenanceIssueController {
             @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         String status = payload != null ? payload.get("status") : null;
         String note = payload != null ? payload.get("note") : null;
-        return ResponseEntity.ok(maintenanceIssueService.updateIssueStatus(slug, issueId, status, note, principal));
+        String photoUrl = payload != null ? payload.get("photoUrl") : null;
+        return ResponseEntity.ok(maintenanceIssueService.updateIssueStatus(slug, issueId, status, note, photoUrl, principal));
+    }
+
+    @PatchMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/priority")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> updateIssuePriority(
+            @PathVariable String slug,
+            @PathVariable Long issueId,
+            @RequestBody Map<String, String> payload,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        String priority = payload != null ? payload.get("priority") : null;
+        return ResponseEntity.ok(maintenanceIssueService.updateIssuePriority(slug, issueId, priority, principal));
     }
 
     private String extractGuestCookie(HttpServletRequest request) {

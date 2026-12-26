@@ -25,6 +25,10 @@ public record MaintenanceIssueDto(
         String assigneeName,
         String timelineJson,
         boolean activeForGuest,
+        String completionMessage,
+        String completionPhotoUrl,
+        String blockerReason,
+        String blockerDecision,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -50,6 +54,10 @@ public record MaintenanceIssueDto(
                 issue.getAssigneeName(),
                 issue.getTimelineJson(),
                 issue.isActiveForGuest(),
+                issue.getCompletionMessage(),
+                issue.getCompletionPhotoUrl(),
+                issue.getBlockerReason(),
+                issue.getBlockerDecision(),
                 issue.getCreatedAt(),
                 issue.getUpdatedAt()
         );

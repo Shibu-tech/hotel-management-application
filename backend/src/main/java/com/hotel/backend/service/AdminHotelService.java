@@ -8,6 +8,7 @@ import com.hotel.backend.dto.ResetPasswordRequest;
 import com.hotel.backend.dto.UpdateHotelRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.HotelSpaConfig;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
@@ -133,6 +134,9 @@ public class AdminHotelService {
                 .build();
         Hotel savedHotel = hotelRepository.save(hotel);
         serviceVisibilityService.provisionDefaultsForHotel(savedHotel);
+        if (hotelSpaConfigRepository.findByHotelId(savedHotel.getId()).isEmpty()) {
+            hotelSpaConfigRepository.save(new HotelSpaConfig(savedHotel, true, 1L));
+        }
 
         User gm = User.builder()
                 .fullName(request.getGmName().trim())

@@ -53,6 +53,21 @@ public class RoomServiceRequest {
     @Column(nullable = false, length = 24)
     private Status status;
 
+    @Column(name = "appointment_date")
+    private LocalDate appointmentDate;
+
+    @Column(name = "slot_start_mins")
+    private Integer slotStartMins;
+
+    @Column(name = "slot_end_mins")
+    private Integer slotEndMins;
+
+    @Column(name = "female_therapists_requested")
+    private Integer femaleTherapistsRequested;
+
+    @Column(name = "male_therapists_requested")
+    private Integer maleTherapistsRequested;
+
     private Long assigneeId;
 
     @Column(length = 120)
@@ -60,6 +75,12 @@ public class RoomServiceRequest {
 
     @Column(nullable = false)
     private Instant createdAt;
+
+    @Column(name = "acknowledged_at")
+    private Instant acknowledgedAt;
+
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
 
     @Version
     private long version;
@@ -101,6 +122,19 @@ public class RoomServiceRequest {
         folioPosted = false;
     }
 
+    public void recordSpaSchedule(
+            LocalDate appointmentDate,
+            Integer slotStartMins,
+            Integer slotEndMins,
+            Integer femaleTherapistsRequested,
+            Integer maleTherapistsRequested) {
+        this.appointmentDate = appointmentDate;
+        this.slotStartMins = slotStartMins;
+        this.slotEndMins = slotEndMins;
+        this.femaleTherapistsRequested = femaleTherapistsRequested;
+        this.maleTherapistsRequested = maleTherapistsRequested;
+    }
+
     public boolean isFolioPosted() { return folioPosted; }
 
     public void markFolioPosted() { folioPosted = true; }
@@ -125,6 +159,18 @@ public class RoomServiceRequest {
         transition(Status.QUEUED, supervisor, note);
     }
 
+    public void markAcknowledged(Instant at) {
+        if (this.acknowledgedAt == null && at != null) {
+            this.acknowledgedAt = at;
+        }
+    }
+
+    public void markDelivered(Instant at) {
+        if (this.deliveredAt == null && at != null) {
+            this.deliveredAt = at;
+        }
+    }
+
     public void transition(Status next, String actor, String note) {
         status = next;
         events.add(new Event(next, Instant.now(), actor, note));
@@ -139,9 +185,16 @@ public class RoomServiceRequest {
     public String getDescription() { return description; }
     public String getRequestedFor() { return requestedFor; }
     public Status getStatus() { return status; }
+    public LocalDate getAppointmentDate() { return appointmentDate; }
+    public Integer getSlotStartMins() { return slotStartMins; }
+    public Integer getSlotEndMins() { return slotEndMins; }
+    public Integer getFemaleTherapistsRequested() { return femaleTherapistsRequested; }
+    public Integer getMaleTherapistsRequested() { return maleTherapistsRequested; }
     public Long getAssigneeId() { return assigneeId; }
     public String getAssigneeName() { return assigneeName; }
     public Instant getCreatedAt() { return createdAt; }
+    public Instant getAcknowledgedAt() { return acknowledgedAt; }
+    public Instant getDeliveredAt() { return deliveredAt; }
     public long getVersion() { return version; }
     public List<Event> getEvents() { return List.copyOf(events); }
 

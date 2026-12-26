@@ -11,11 +11,15 @@ import com.hotel.backend.repository.HotelRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
 @Service
 public class FrontDeskNotificationService {
+
+    /** Strict 2-day (48-hour) retention window for unseen notifications. */
+    private static final long RETENTION_HOURS = 48L;
 
     private final FrontDeskNotificationRepository notificationRepository;
     private final FrontDeskRequestRepository requestRepository;
@@ -36,7 +40,9 @@ public class FrontDeskNotificationService {
     @Transactional(readOnly = true)
     public List<NotificationDto> listUnreadForHotel(String slug) {
         Hotel hotel = findHotelOrThrow(slug);
-        return notificationRepository.findByHotelIdAndIsReadFalseOrderByCreatedAtDesc(hotel.getId())
+        LocalDateTime cutoff = LocalDateTime.now().minusHours(RETENTION_HOURS);
+        return notificationRepository
+                .findByHotelIdAndIsReadFalseAndCreatedAtAfterOrderByCreatedAtDesc(hotel.getId(), cutoff)
                 .stream()
                 .map(NotificationDto::fromEntity)
                 .toList();
@@ -63,8 +69,28 @@ public class FrontDeskNotificationService {
         notif.setActionTab(truncate(actionTab, 40, "requests"));
         notif.setRead(false);
         FrontDeskNotification saved = notificationRepository.save(notif);
+        try {
+            notificationRepository.deleteByCreatedAtBefore(LocalDateTime.now().minusHours(RETENTION_HOURS));
+        } catch (Exception ignored) {
+            // Best-effort cleanup of expired (>48h) notifications
+        }
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", requestId);
         return NotificationDto.fromEntity(saved);
+    }
+
+    @Transactional
+    public void markSectionRead(String slug, String actionTab) {
+        if (actionTab == null || actionTab.isBlank()) return;
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanTab = actionTab.trim().toLowerCase(Locale.ROOT);
+        List<FrontDeskNotification> unread =
+                notificationRepository.findByHotelIdAndActionTabIgnoreCaseAndIsReadFalse(hotel.getId(), cleanTab);
+        if (unread.isEmpty()) return;
+        for (FrontDeskNotification n : unread) {
+            n.setRead(true);
+        }
+        notificationRepository.saveAll(unread);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "NOTIFICATIONS_UPDATED", null);
     }
 
     @Transactional

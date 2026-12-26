@@ -71,23 +71,46 @@ export function parseDemoDay(label?: string): string | null {
   return `${DEMO_YEAR}-${String(MO.indexOf(m[2]) + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
 }
 
-/** Parses ISO, "Fri 23 Oct", or "Nov 06, 2026" date labels into an ISO date string. */
+/**
+ * Parses ISO dates, ISO timestamps, "23 Dec 2026", "Fri 23 Dec", "Dec 23, 2026",
+ * "DD/MM/YYYY", or "Today"/"Yesterday" into a normalized calendar date (YYYY-MM-DD).
+ */
 export function parseFlexibleDateIso(raw?: string): string | null {
   if (!raw) return null;
-  const iso = /(\d{4}-\d{2}-\d{2})/.exec(raw);
-  if (iso && isIsoDate(iso[1])) return iso[1];
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
 
-  const mdy = /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})(?:,\s*(\d{4}))?/i.exec(raw);
-  if (mdy) {
-    const monIdx = MO.findIndex((m) => m.toLowerCase() === mdy[1].toLowerCase());
-    if (monIdx >= 0) {
-      const year = mdy[3] ?? String(DEMO_YEAR);
-      const isoCand = `${year}-${String(monIdx + 1).padStart(2, '0')}-${mdy[2].padStart(2, '0')}`;
-      if (isIsoDate(isoCand)) return isoCand;
+  const toLocalIso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  if (/^today\b/i.test(trimmed)) {
+    return toLocalIso(new Date());
+  }
+  if (/^yesterday\b/i.test(trimmed)) {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return toLocalIso(d);
+  }
+
+  // Full ISO timestamp with time + timezone offset:
+  // Midnight UTC (T00:00:00Z) preserves its calendar date; non-midnight timestamps use local calendar date.
+  if (/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+    const isMidnightUtc = /^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?(?:Z|[+-]00:?00)?$/i.test(trimmed);
+    if (isMidnightUtc) {
+      const datePart = trimmed.slice(0, 10);
+      if (isIsoDate(datePart)) return datePart;
+    }
+    const parsedTs = new Date(trimmed);
+    if (!Number.isNaN(parsedTs.getTime())) {
+      return toLocalIso(parsedTs);
     }
   }
 
-  const dm = /(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+(\d{4}))?/i.exec(raw);
+  const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(trimmed);
+  if (iso && isIsoDate(iso[1])) return iso[1];
+
+  // Check "DD Mon [YYYY]" BEFORE "Mon DD [YYYY]" so "23 Dec 2026" is never misread as "Dec 20".
+  const dm = /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[a-z]*)(?:,?\s+(\d{4}))?\b/i.exec(trimmed);
   if (dm) {
     const monIdx = MO.findIndex((m) => m.toLowerCase() === dm[2].toLowerCase());
     if (monIdx >= 0) {
@@ -96,6 +119,25 @@ export function parseFlexibleDateIso(raw?: string): string | null {
       if (isIsoDate(isoCand)) return isoCand;
     }
   }
+
+  // Require (?!\d) after the day so "Dec 2026" cannot match as day "20".
+  const mdy = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[a-z]*)\s+(\d{1,2})(?!\d)(?:,?\s*(\d{4}))?\b/i.exec(trimmed);
+  if (mdy) {
+    const monIdx = MO.findIndex((m) => m.toLowerCase() === mdy[1].toLowerCase());
+    if (monIdx >= 0) {
+      const year = mdy[3] ?? String(new Date().getFullYear());
+      const isoCand = `${year}-${String(monIdx + 1).padStart(2, '0')}-${mdy[2].padStart(2, '0')}`;
+      if (isIsoDate(isoCand)) return isoCand;
+    }
+  }
+
+  // Numeric DD/MM/YYYY or DD-MM-YYYY
+  const dmyNum = /\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/.exec(trimmed);
+  if (dmyNum) {
+    const isoCand = `${dmyNum[3]}-${dmyNum[2].padStart(2, '0')}-${dmyNum[1].padStart(2, '0')}`;
+    if (isIsoDate(isoCand)) return isoCand;
+  }
+
   return null;
 }
 
