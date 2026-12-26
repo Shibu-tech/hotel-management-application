@@ -51,14 +51,21 @@ public class PushNotificationService {
 
     @PostConstruct
     public void initFirebase() {
-        if (serviceAccountJson == null || serviceAccountJson.isBlank()) {
+        String rawJson = serviceAccountJson;
+        if (rawJson == null || rawJson.isBlank()) {
+            rawJson = System.getenv("FIREBASE_SERVICE_ACCOUNT_JSON");
+        }
+        if (rawJson == null || rawJson.isBlank()) {
+            rawJson = System.getProperty("FIREBASE_SERVICE_ACCOUNT_JSON");
+        }
+        if (rawJson == null || rawJson.isBlank()) {
             log.info("FIREBASE_SERVICE_ACCOUNT_JSON is not set; Android push notifications are disabled until configured.");
             return;
         }
         try {
             if (FirebaseApp.getApps().isEmpty()) {
                 try (ByteArrayInputStream stream = new ByteArrayInputStream(
-                        serviceAccountJson.trim().getBytes(StandardCharsets.UTF_8))) {
+                        rawJson.trim().getBytes(StandardCharsets.UTF_8))) {
                     FirebaseOptions options = FirebaseOptions.builder()
                             .setCredentials(GoogleCredentials.fromStream(stream))
                             .build();
@@ -66,7 +73,7 @@ public class PushNotificationService {
                 }
             }
             firebaseReady = true;
-            log.info("Firebase Admin SDK initialized for Android FCM push notifications.");
+            log.info("Firebase Admin SDK initialized for Android FCM push notifications (credential length={}).", rawJson.trim().length());
         } catch (Exception ex) {
             log.warn("Failed to initialize Firebase Admin SDK: {}", ex.getMessage());
         }
@@ -94,17 +101,30 @@ public class PushNotificationService {
         }
     }
 
+    public boolean isFirebaseReady() {
+        return firebaseReady;
+    }
+
+    public int countTokensForUser(Long userId) {
+        if (userId == null) return 0;
+        return tokenRepository.findByUserId(userId).size();
+    }
+
+    @Transactional
     public void notifyUser(Long userId, String title, String body, Map<String, String> data) {
         if (!firebaseReady || userId == null) {
+            log.info("FCM push skipped in notifyUser: firebaseReady={}, userId={}", firebaseReady, userId);
             return;
         }
         List<UserDeviceToken> tokens = tokenRepository.findByUserId(userId);
         if (tokens.isEmpty()) {
+            log.info("FCM push skipped in notifyUser: no registered device tokens for userId={}", userId);
             return;
         }
         sendToTokens(tokens, title, body, data);
     }
 
+    @Transactional
     public void notifyDepartmentFulfillers(
             Long hotelId,
             String departmentKeyword,
@@ -115,9 +135,8 @@ public class PushNotificationService {
             return;
         }
         String keyword = departmentKeyword != null ? departmentKeyword.toLowerCase(Locale.ROOT) : "";
-        List<Long> targetUserIds = userRepository.findAll().stream()
+        List<Long> targetUserIds = userRepository.findByHotelIdWithDepartment(hotelId).stream()
                 .filter(User::isActive)
-                .filter(u -> u.getHotel() != null && hotelId.equals(u.getHotel().getId()))
                 .filter(u -> u.getRole() == Role.FULFILLER)
                 .filter(u -> keyword.isEmpty()
                         || (u.getDepartment() != null && u.getDepartment().getName() != null
@@ -167,7 +186,8 @@ public class PushNotificationService {
                     .putAllData(safeData)
                     .build();
             try {
-                FirebaseMessaging.getInstance().send(message);
+                String messageId = FirebaseMessaging.getInstance().send(message);
+                log.info("FCM push sent to userId={} (messageId={})", deviceToken.getUserId(), messageId);
             } catch (FirebaseMessagingException ex) {
                 MessagingErrorCode code = ex.getMessagingErrorCode();
                 if (code == MessagingErrorCode.UNREGISTERED || code == MessagingErrorCode.INVALID_ARGUMENT) {

@@ -99,6 +99,7 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
 
   // Search & Filtering states
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string>('all');
   const [dietaryFilter, setDietaryFilter] = useState<'all' | 'veg' | 'non_veg' | 'vegan'>('all');
   const [excludedAllergens, setExcludedAllergens] = useState<AllergenType[]>([]);
@@ -460,27 +461,6 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
 
   return (
     <div className="space-y-6 sm:space-y-8 pb-32 max-w-7xl mx-auto w-full">
-      {/* 1. SEARCH BAR - PROMINENT FIRST ELEMENT */}
-      <div className="relative w-full pt-1">
-        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search dishes, cuisines, or ingredients..."
-          className="w-full rounded-2xl bg-ink-900/90 border border-white/10 pl-10 pr-9 py-3 text-xs sm:text-sm text-white placeholder-mist-400 focus:outline-none focus:border-amber-400/60 shadow-md transition-colors"
-        />
-        {searchQuery && (
-          <button
-            type="button"
-            onClick={() => setSearchQuery('')}
-            className="absolute right-3.5 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white p-1"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-
       {/* ACTIVE CUSTOM DISH LIVE NOTICES & QUOTE APPROVAL */}
       {activeCustomRequests.length > 0 && (
         <div className="space-y-3">
@@ -605,16 +585,55 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
         </div>
       )}
 
-      {/* Minimal Request a Custom Dish Button */}
-      <div>
-        <button
-          type="button"
-          onClick={() => setCustomDishModalOpen(true)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 shadow-md transition-all cursor-pointer"
+      {/* Custom dish and expandable dining search */}
+      <div className="flex w-full items-center">
+        <div
+          className={`shrink-0 overflow-hidden transition-[max-width,opacity,margin] duration-200 motion-reduce:transition-none ${searchOpen ? 'mr-0 max-w-0 opacity-0 delay-100' : 'mr-2.5 max-w-[2.5rem] opacity-100'}`}
+          aria-hidden="true"
         >
-          <UtensilsCrossed className="h-3.5 w-3.5" />
-          <span>Request a Custom Dish</span>
-        </button>
+          <span className="grid h-10 w-10 place-items-center rounded-xl border border-amber-400/30 bg-amber-400/20 text-amber-300">
+            <ChefHat className="h-5 w-5" />
+          </span>
+        </div>
+        <div
+          className={`shrink-0 overflow-hidden transition-[max-width,opacity,margin] duration-200 motion-reduce:transition-none ${searchOpen ? 'mr-0 max-w-0 opacity-0' : 'mr-2.5 max-w-[15rem] opacity-100 delay-100'}`}
+          inert={searchOpen}
+        >
+          <button
+            type="button"
+            onClick={() => setCustomDishModalOpen(true)}
+            className="inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-400 px-4 text-xs font-bold text-ink-950 shadow-md transition-colors hover:bg-amber-300"
+          >
+            <UtensilsCrossed className="h-3.5 w-3.5" />
+            <span>Request a Custom Dish</span>
+          </button>
+        </div>
+        <div className="flex h-10 min-w-0 flex-1 items-center rounded-xl border border-white/10 bg-ink-900/90 text-mist-400 transition-colors focus-within:border-amber-400/60">
+          {searchOpen && (
+            <input
+              type="search"
+              autoFocus
+              aria-label="Search dishes, cuisines, or ingredients"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search dishes, cuisines, or ingredients..."
+              className="min-w-0 flex-1 bg-transparent pl-3 text-xs text-white placeholder-mist-400 focus:outline-none sm:text-sm"
+            />
+          )}
+          <button
+            type="button"
+            aria-label={searchOpen ? 'Close dining search' : 'Search dining menu'}
+            aria-expanded={searchOpen}
+            onClick={() => {
+              if (searchOpen) setSearchQuery('');
+              setSearchOpen(!searchOpen);
+            }}
+            className={`inline-flex h-full items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold hover:text-white ${searchOpen ? 'shrink-0' : 'w-full'}`}
+          >
+            {searchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+            <span>{searchOpen ? 'Close' : 'Search'}</span>
+          </button>
+        </div>
       </div>
 
       {/* 2. COMPACT FOOD FILTERS & ALLERGENS */}

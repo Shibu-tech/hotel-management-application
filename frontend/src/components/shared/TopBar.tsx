@@ -38,6 +38,7 @@ import {
   Hotel,
   House,
   LogOut,
+  Menu,
   Moon,
   RotateCcw,
   ShieldAlert,
@@ -57,6 +58,7 @@ import { Button } from '@/components/ui/Button';
 import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { useDemo } from '@/lib/store';
@@ -70,9 +72,10 @@ interface TopBarProps {
   active: ActiveId;
   showRail?: boolean;
   hideGestureButton?: boolean;
+  onToggleSidebar?: () => void;
 }
 
-export function TopBar({ active, showRail = true, hideGestureButton = false }: TopBarProps) {
+export function TopBar({ active, showRail = true, hideGestureButton = false, onToggleSidebar }: TopBarProps) {
   const router = useRouter();
   const { t } = useI18n();
   const { user, logout } = useAuth();
@@ -156,8 +159,11 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
     return () => window.removeEventListener('fd-unread-count', onCount);
   }, [isFd]);
 
-  // Notifications for this specific active role
-  const roleNotifications = (state.notifications ?? []).filter((n) => !roleId || n.roleId === roleId);
+  // Notifications for this specific active role (strictly within 48 hours)
+  const nowMsForNotifs = Date.now();
+  const roleNotifications = (state.notifications ?? []).filter(
+    (n) => (!roleId || n.roleId === roleId) && isStoreNotificationFresh(n, nowMsForNotifs),
+  );
   const storeUnreadCount = roleNotifications.filter((n) => !n.read).length;
   const unreadCount = isFd ? fdUnreadCount : storeUnreadCount;
 
@@ -185,33 +191,50 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
 
   return (
     <>
-      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
-        <div className={cn("mx-auto flex max-w-7xl items-center gap-3", isFd ? "px-4 sm:px-5 py-1.5 h-[52px] min-h-[52px]" : "px-4 py-3 sm:px-6")}>
+      <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
+        <div className={cn("mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3", isFd || isDispatcherSupervisor ? "px-3 sm:px-5 py-1.5 h-[52px] min-h-[52px]" : "px-4 py-3 sm:px-6")}>
+          {(isFd || isDispatcherSupervisor) && onToggleSidebar && (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              className="lg:hidden h-9 w-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-mist-200 hover:text-white hover:bg-white/10 active:scale-95 transition shrink-0 cursor-pointer"
+              aria-label="Open navigation sidebar"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+          )}
+
           {/* Brand & Home Navigation */}
           <Link
             href="/"
-            className="flex items-center gap-3 transition-opacity hover:opacity-90"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 transition-opacity hover:opacity-90"
             title="The Grand ADP Resort · View Public Website"
           >
             <span
-              className={cn("icon-tile shrink-0", isFd ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")}
+              className={cn("icon-tile shrink-0", isFd || isDispatcherSupervisor ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")}
               style={accentVars(role ?? HOME_ACCENT)}
             >
               <Hotel className="h-5 w-5" aria-hidden />
             </span>
-            <span className="leading-tight">
-              <span className="flex items-center gap-2">
-                <span className={cn("block font-display text-white", isFd ? "text-sm sm:text-base leading-snug" : "text-lg")}>
+            <span className="leading-tight min-w-0">
+              <span className="flex items-center gap-2 min-w-0">
+                <span className={cn("block font-display text-white truncate", isFd || isDispatcherSupervisor ? "text-sm sm:text-base leading-snug" : "text-lg")}>
                   {currentHotelName || 'The Grand ADP'}
                 </span>
-                {currentHotelSlug && currentHotelSlug !== 'grand-adp' && (
+                {!(isFd || isDispatcherSupervisor) && currentHotelSlug && currentHotelSlug !== 'grand-adp' && (
                   <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40">
                     {currentHotelSlug}
                   </span>
                 )}
               </span>
-              <span className={cn("block uppercase text-mist-400", isFd ? "text-[9px] tracking-[0.2em]" : "text-[10px] tracking-[0.22em]")}>
-                {isRole ? `${role?.name} Portal` : 'Resort · Staff Portals'}
+              <span className={cn("block uppercase text-mist-400 truncate", isFd || isDispatcherSupervisor ? "text-[9px] tracking-[0.2em]" : "text-[10px] tracking-[0.22em]")}>
+                {isFd
+                  ? 'Front Desk'
+                  : isDispatcherSupervisor
+                    ? 'Supervisor'
+                    : isRole
+                      ? `${role?.name} Portal`
+                      : 'Resort · Staff Portals'}
               </span>
             </span>
           </Link>
@@ -221,8 +244,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false }: T
             {isRole && staff ? (
               /* Authentic Employee Account Header */
               <div className="flex items-center gap-2 sm:gap-3">
-                {/* Clickable Employee Profile Button & Popover Card */}
-                <div className="relative" ref={profileRef}>
+                {/* Clickable Employee Profile Button & Popover Card (hidden on mobile for Front Desk — moved to sidebar drawer) */}
+                <div className={cn('relative', isFd && 'hidden lg:block')} ref={profileRef}>
                   <button
                     type="button"
                     onClick={() => {

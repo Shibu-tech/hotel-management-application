@@ -1,6 +1,10 @@
 'use client';
 
 import { useDemo } from '@/lib/store';
+import {
+  isFrontDeskActivityEntry,
+  isFrontDeskActivityFresh,
+} from '@/lib/activityRetention';
 import { cn } from '@/lib/utils';
 
 const DEPT_CONFIG: Record<string, { pill: string; dot: string; ring: string }> = {
@@ -68,9 +72,80 @@ function formatFeedText(text: string) {
   });
 }
 
-export function FeedList({ limit = 25 }: { limit?: number }) {
+export interface FeedEntryItem {
+  id: string;
+  at: string;
+  createdAtMs?: number;
+  role: string;
+  text: string;
+}
+
+export function FeedList({
+  limit = 25,
+  scope = 'all',
+  onSelectEntry,
+}: {
+  limit?: number;
+  scope?: 'front_desk' | 'all';
+  onSelectEntry?: (entry: FeedEntryItem) => void;
+}) {
   const { state } = useDemo();
-  const rows = state.feed.slice(0, limit);
+  const nowMs = Date.now();
+  const rawLiveFeed = state.feed ?? [];
+  const liveFeed =
+    scope === 'front_desk'
+      ? rawLiveFeed.filter(
+          (entry) =>
+            isFrontDeskActivityEntry(entry) && isFrontDeskActivityFresh(entry, nowMs),
+        )
+      : rawLiveFeed;
+
+  // Derive persistent activity entries from real DB-backed stays so guests added
+  // in earlier sessions (e.g. yesterday or before a page refresh) always appear
+  // in Recent Activity without extra database queries.
+  const stayFeed = (state.frontDesk?.stays ?? [])
+    .filter((stay) => Boolean(stay.guest && stay.room))
+    .filter((stay) => {
+      const guestLower = stay.guest.trim().toLowerCase();
+      const roomToken = `room ${stay.room}`.toLowerCase();
+      return !liveFeed.some((entry) => {
+        const textLower = entry.text.toLowerCase();
+        return textLower.includes(roomToken) && textLower.includes(guestLower);
+      });
+    })
+    .map((stay) => {
+      const action =
+        stay.status === 'checked_out'
+          ? 'Checked out'
+          : stay.status === 'expected'
+            ? 'Arriving'
+            : 'Checked in';
+      const at =
+        stay.status === 'checked_out'
+          ? stay.departure || stay.arrival || ''
+          : stay.arrival || stay.departure || '';
+      const vipSuffix = stay.vip ? ' · VIP' : '';
+      return {
+        id: `stay-activity-${stay.id}-${stay.status}`,
+        at,
+        createdAtMs: stay.status === 'checked_out' ? stay.checkedOutAtMs : undefined,
+        role: 'Front Desk',
+        text: `${action} · ${stay.guest} · Room ${stay.room}${vipSuffix}`,
+      };
+    })
+    .filter((entry) =>
+      scope === 'front_desk' ? isFrontDeskActivityFresh(entry, nowMs) : true,
+    );
+
+  const rows = [...liveFeed, ...stayFeed].slice(0, limit);
+
+  if (rows.length === 0) {
+    return (
+      <div className="px-3 py-8 text-center text-xs text-mist-400">
+        No recent activity yet.
+      </div>
+    );
+  }
 
   return (
     <div className="relative pl-4 pr-0.5 py-1">
@@ -97,7 +172,25 @@ export function FeedList({ limit = 25 }: { limit?: number }) {
               />
 
               {/* Structured Activity Card */}
-              <div className="flex-1 min-w-0 p-2.5 sm:px-3 sm:py-2.5 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all duration-150 shadow-sm space-y-1.5">
+              <div
+                role={onSelectEntry ? 'button' : undefined}
+                tabIndex={onSelectEntry ? 0 : undefined}
+                onClick={onSelectEntry ? () => onSelectEntry(entry) : undefined}
+                onKeyDown={
+                  onSelectEntry
+                    ? (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onSelectEntry(entry);
+                        }
+                      }
+                    : undefined
+                }
+                className={cn(
+                  'flex-1 min-w-0 p-2.5 sm:px-3 sm:py-2.5 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-white/20 transition-all duration-150 shadow-sm space-y-1.5',
+                  onSelectEntry && 'cursor-pointer hover:border-sky-400/40 active:scale-[0.99]',
+                )}
+              >
                 {/* Top Meta Row: Department Badge Pill on left + Timestamp on far right */}
                 <div className="flex items-center justify-between gap-2">
                   <span

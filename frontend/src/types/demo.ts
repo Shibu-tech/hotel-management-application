@@ -301,6 +301,7 @@ export interface InAppNotification {
   message?: string;
   summary?: string;
   timestamp: string;
+  createdAtMs?: number;
   roleId?: RoleId;
   read: boolean;
   type?: 'task' | 'alert' | 'system' | 'reassign';
@@ -408,6 +409,10 @@ export interface FolioLine {
   disputeReason?: string;
   paid?: boolean;
   paidAt?: string;
+  paymentMethod?: 'Cash' | 'UPI' | 'Cash + UPI';
+  cashAmount?: number;
+  upiAmount?: number;
+  upiTransactionId?: string;
 }
 
 /* ---- Financial Operator & Guest Billing Models (ER_DIAGRAMS Domain 3) ---- */
@@ -638,6 +643,7 @@ export interface DashboardConfig {
 export interface FeedEntry {
   id: string;
   at: string;
+  createdAtMs?: number;
   role: string;
   text: string;
 }
@@ -715,6 +721,8 @@ export interface StayRecord {
   charges?: Array<{ label: string; amount: number }>;
   /** historical itemized folio lines preserved on a checked-out stay record */
   folioHistory?: FolioLine[];
+  /** epoch ms when the guest completed checkout (used for 30-day auto-deletion) */
+  checkedOutAtMs?: number;
   /** amount already paid online (simulated); becomes `paid` at check-in */
   prepaid?: number;
   guests?: number;
@@ -1627,6 +1635,7 @@ export interface GuestNotification {
   message: string;
   date: string;
   time: string;
+  createdAtMs?: number;
   read: boolean;
   targetTab?: 'services' | 'alerts' | 'complaints' | 'lost_found' | 'notifications' | 'profile';
   targetSubtab?: string;

@@ -39,6 +39,7 @@ import {
   Paperclip,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, matchesRealtimeEvent, type FrontDeskRequestDto, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
@@ -476,7 +477,7 @@ function getWorkItemServiceType(item: WorkItem): ServiceTimelineType {
   return 'amenities';
 }
 
-function ServiceRequestTimeline({
+export function ServiceRequestTimeline({
   type = 'amenities',
   status = 'pending',
   createdAt,
@@ -1142,11 +1143,22 @@ export function ActivitySection({
   const activeComplaintsCount = myComplaints.filter((c) => c.status !== 'Resolved' && c.status !== 'Rejected').length;
   const activeIncidentsCount = myIncidents.filter((inc) => inc.status !== 'Resolved' && inc.status !== 'Closed').length;
 
+  const { isServiceEnabled } = useGuestPortalServices();
+  const frontDeskReqEnabled = isServiceEnabled('FRONT_DESK_REQUEST');
+  const lostFoundEnabled = isServiceEnabled('LOST_AND_FOUND');
+  const remindersEnabled = isServiceEnabled('REMINDER');
+
+  useEffect(() => {
+    if (activeFilter === 'messages' && !frontDeskReqEnabled) setActiveFilter('all');
+    if (activeFilter === 'lost_found' && !lostFoundEnabled) setActiveFilter('all');
+    if (activeFilter === 'reminders' && !remindersEnabled) setActiveFilter('all');
+  }, [activeFilter, frontDeskReqEnabled, lostFoundEnabled, remindersEnabled]);
+
   const totalActiveCount =
     activeWorkCount +
     activeCustomDiningCount +
     activeRefundsCount +
-    activeRemindersCount +
+    (remindersEnabled ? activeRemindersCount : 0) +
     activeComplaintsCount +
     activeIncidentsCount;
 
@@ -1154,11 +1166,11 @@ export function ActivitySection({
   const showDining = activeFilter === 'all' || activeFilter === 'dining' || activeFilter === 'active';
   const showServices = activeFilter === 'all' || activeFilter === 'services' || activeFilter === 'active';
   const showRefunds = activeFilter === 'all' || activeFilter === 'refunds' || (activeFilter === 'active' && activeRefundsCount > 0);
-  const showReminders = activeFilter === 'all' || activeFilter === 'reminders' || (activeFilter === 'active' && activeRemindersCount > 0);
+  const showReminders = remindersEnabled && (activeFilter === 'all' || activeFilter === 'reminders' || (activeFilter === 'active' && activeRemindersCount > 0));
   const showComplaints = activeFilter === 'all' || activeFilter === 'complaints' || (activeFilter === 'active' && activeComplaintsCount > 0);
   const showIncidents = activeFilter === 'all' || activeFilter === 'incidents' || (activeFilter === 'active' && activeIncidentsCount > 0);
-  const showMessages = activeFilter === 'all' || activeFilter === 'messages';
-  const showLostFound = activeFilter === 'all' || activeFilter === 'lost_found';
+  const showMessages = frontDeskReqEnabled && (activeFilter === 'all' || activeFilter === 'messages');
+  const showLostFound = lostFoundEnabled && (activeFilter === 'all' || activeFilter === 'lost_found');
 
   // Filtered regular work items
   const filteredWorkItems = useMemo(() => {
@@ -1376,38 +1388,44 @@ export function ActivitySection({
             <span>Incidents ({myIncidents.length})</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveFilter('messages')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'messages'
-                ? 'bg-amber-400 text-ink-950 font-bold'
-                : 'bg-white/5 text-mist-300 hover:text-white'
-              }`}
-          >
-            Front Desk ({myMessages.length})
-          </button>
+          {frontDeskReqEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveFilter('messages')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'messages'
+                  ? 'bg-amber-400 text-ink-950 font-bold'
+                  : 'bg-white/5 text-mist-300 hover:text-white'
+                }`}
+            >
+              Front Desk ({myMessages.length})
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveFilter('lost_found')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'lost_found'
-                ? 'bg-amber-400 text-ink-950 font-bold'
-                : 'bg-white/5 text-mist-300 hover:text-white'
-              }`}
-          >
-            Lost &amp; Found ({myLostReports.length})
-          </button>
+          {lostFoundEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveFilter('lost_found')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'lost_found'
+                  ? 'bg-amber-400 text-ink-950 font-bold'
+                  : 'bg-white/5 text-mist-300 hover:text-white'
+                }`}
+            >
+              Lost &amp; Found ({myLostReports.length})
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveFilter('reminders')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'reminders'
-                ? 'bg-amber-400 text-ink-950 font-bold'
-                : 'bg-white/5 text-mist-300 hover:text-white'
-              }`}
-          >
-            Reminders ({myReminders.length})
-          </button>
+          {remindersEnabled && (
+            <button
+              type="button"
+              onClick={() => setActiveFilter('reminders')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${activeFilter === 'reminders'
+                  ? 'bg-amber-400 text-ink-950 font-bold'
+                  : 'bg-white/5 text-mist-300 hover:text-white'
+                }`}
+            >
+              Reminders ({myReminders.length})
+            </button>
+          )}
         </div>
       </div>
 

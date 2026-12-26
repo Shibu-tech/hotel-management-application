@@ -7,6 +7,7 @@ import './portal-login.css';
 import {
   Building2,
   RotateCcw,
+  RefreshCw,
   Sun,
   Moon,
   Mail,
@@ -34,7 +35,9 @@ import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import {
   ApiError,
   getApiBaseUrl,
+  isBackendWakingError,
   requestForgotPassword,
+  waitForBackendReady,
   type BackendRole,
 } from '@/lib/authApi';
 import { useAuth, type DevQuickAccessEntry } from '@/lib/authContext';
@@ -96,16 +99,6 @@ const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
   process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'
     ? []
     : [
-      {
-        id: 'dev-admin',
-        name: 'Admin',
-        role: 'ADMIN',
-        email: 'admin@thegrandadp.com',
-        pass: 'admin123',
-        hotelSlug: null,
-        icon: ShieldAlert,
-        accent: 'from-purple-500 to-indigo-600',
-      },
       {
         id: 'dev-grand-adp-gm',
         name: 'General Manager',
@@ -289,6 +282,9 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [forgotNotice, setForgotNotice] = useState<string | null>(null);
+  const [backendWaking, setBackendWaking] = useState(false);
+  const [wakeSeconds, setWakeSeconds] = useState(0);
+  const [backendReady, setBackendReady] = useState(false);
 
   const isLight = state.theme === 'light';
 
@@ -317,35 +313,71 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   }, [isLight, state.theme]);
 
   const fetchPublicHotels = useCallback(async () => {
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/hotels/public-list`, {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const data: HotelOption[] = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          setAvailableHotels(data);
-          if (!lockedHotel && !data.some((h) => h.slug === selectedHotelSlug)) {
-            setSelectedHotelSlug(data[0].slug);
+    const retryDelaysMs = [3000, 5000, 8000, 10000];
+    for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+      try {
+        const res = await fetch(`${getApiBaseUrl()}/hotels/public-list`, {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data: HotelOption[] = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            setAvailableHotels(data);
+            if (!lockedHotel && !data.some((h) => h.slug === selectedHotelSlug)) {
+              setSelectedHotelSlug(data[0].slug);
+            }
+            return;
           }
+          return true;
         }
+        if (res.status === 429) {
+          return;
+        }
+      } catch {
+        // Keep retrying if backend is waking up from cold start
       }
-    } catch {
-      // Keep default list when backend is temporarily unreachable
+      if (attempt < retryDelaysMs.length) {
+        await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
+      }
     }
+    return false;
   }, [lockedHotel, selectedHotelSlug]);
 
+  // Wake sleeping Render Free Tier backend sequentially (1 gentle /health ping at a time)
+  // BEFORE firing hotel/staff fetches so Render never hits a cold-start 429 burst.
   useEffect(() => {
-    fetchPublicHotels();
-  }, [fetchPublicHotels]);
+    let active = true;
+    const boot = async () => {
+      const ready = await waitForBackendReady({
+        maxWaitMs: 150_000,
+        onProgress: (sec) => {
+          if (!active) return;
+          setBackendWaking(true);
+          setWakeSeconds(sec);
+        },
+      });
+      if (!active) return;
+      setBackendWaking(false);
+      if (ready) {
+        setBackendReady(true);
+        await fetchPublicHotels();
+      }
+    };
+    void boot();
+    return () => {
+      active = false;
+    };
+    // Run once on page open
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Fetch active staff presets (GM, Front Desk, Supervisor, Fulfiller) for the currently selected hotel
   const [loadingStaffPresets, setLoadingStaffPresets] = useState(false);
   const [staffPresetsError, setStaffPresetsError] = useState(false);
 
   const fetchPublicStaffPresets = useCallback(async () => {
-    if (!devQuickAccessEnabled || !selectedHotelSlug) return;
+    if (!devQuickAccessEnabled || !selectedHotelSlug || !backendReady) return;
     setLoadingStaffPresets(true);
     setStaffPresetsError(false);
     const retryDelaysMs = [3000, 5000, 8000, 10000];
@@ -366,6 +398,11 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
             return;
           }
         }
+        if (res.status !== 429 && res.status !== 502 && res.status !== 503 && res.status !== 504) {
+          setStaffPresetsError(true);
+          setLoadingStaffPresets(false);
+          return;
+        }
       } catch {
         // Retry if backend is waking up from cold start
       }
@@ -375,7 +412,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     }
     setStaffPresetsError(true);
     setLoadingStaffPresets(false);
-  }, [devQuickAccessEnabled, selectedHotelSlug]);
+  }, [devQuickAccessEnabled, selectedHotelSlug, backendReady]);
 
   useEffect(() => {
     setServerStaffPresets([]);
@@ -388,8 +425,11 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
     const byEmail = new Map<string, QuickFillItem>();
 
-    // 1. Add baseline dev accounts matching global ADMIN or selected hotel
+    const hasServerStaff = serverStaffPresets.length > 0;
+
+    // 1. Add baseline dev accounts (only global ADMIN when server staff loaded, or all matching baseline when offline)
     for (const item of DEV_BASELINE_ACCOUNTS) {
+      if (hasServerStaff && item.hotelSlug !== null) continue;
       if (item.hotelSlug === null || item.hotelSlug.toLowerCase() === selectedHotelSlug.toLowerCase()) {
         byEmail.set(item.email.toLowerCase(), item);
       }
@@ -426,7 +466,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       });
     }
 
-    // 3. Overlay any localStorage/session-created accounts (ensuring latest passwords take precedence)
+    // 3. Overlay any localStorage/session-created accounts (only matching DB staff when server staff loaded)
     for (const entry of devQuickAccessEntries as DevQuickAccessEntry[]) {
       if (entry.role === 'GUEST') continue;
       const matchesHotel =
@@ -438,6 +478,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       const serverMatch = serverStaffPresets.find(
         (s) => s.email.toLowerCase() === entry.email.toLowerCase(),
       );
+      if (hasServerStaff && entry.role !== 'ADMIN' && !serverMatch) continue;
       const baselineMatch = DEV_BASELINE_ACCOUNTS.find(
         (b) => b.email.toLowerCase() === entry.email.toLowerCase(),
       );
@@ -473,15 +514,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
     return Array.from(byEmail.values()).sort((a, b) => order[a.role] - order[b.role]);
   }, [devQuickAccessEnabled, devQuickAccessEntries, selectedHotelSlug, serverStaffPresets]);
-
-  const handleReset = () => {
-    setEmail('');
-    setPassword('');
-    setSelectedQuickId(null);
-    setAuthError(null);
-    setForgotNotice(null);
-    setToastMessage('Form cleared');
-  };
 
   const handleToggleTheme = () => {
     setTheme(isLight ? 'dark' : 'light');
@@ -546,7 +578,25 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
     setIsSubmitting(true);
     try {
-      const authUser = await login(cleanEmail, password);
+      let authUser;
+      try {
+        authUser = await login(cleanEmail, password);
+      } catch (firstErr) {
+        if (!isBackendWakingError(firstErr)) throw firstErr;
+        // Backend is sleeping (Render cold start) — wake gently and retry login automatically
+        setBackendWaking(true);
+        setWakeSeconds(1);
+        const ready = await waitForBackendReady({
+          maxWaitMs: 150_000,
+          onProgress: (sec) => setWakeSeconds(sec),
+        });
+        setBackendWaking(false);
+        if (!ready) {
+          throw new ApiError(503, 'Server is still starting up. Please wait a moment and click Sign In again.');
+        }
+        setBackendReady(true);
+        authUser = await login(cleanEmail, password);
+      }
 
       if (authUser.hotelSlug) {
         setCurrentHotelSlug(authUser.hotelSlug, authUser.hotelName || undefined);
@@ -640,7 +690,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
       {/* Top Navigation Header */}
       <header
-        className={`relative z-20 px-5 sm:px-10 py-3.5 sm:py-4 flex items-center justify-between portal-login-header ${isLight
+        className={`relative z-20 px-3 sm:px-10 py-3.5 sm:py-4 flex flex-wrap items-center justify-between gap-3 portal-login-header ${isLight
           ? 'border-b border-slate-200/70 bg-[#ffffff]/80 backdrop-blur-md'
           : 'border-b border-white/10 bg-[#070c17]/80 backdrop-blur-md'
           }`}
@@ -652,9 +702,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
           <div>
             <span className={`font-bold text-[15px] tracking-wide block ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
               The Grand ADP
-            </span>
-            <span className={`text-[11px] block -mt-0.5 ${isLight ? 'text-slate-400' : 'text-slate-500'}`}>
-              Multi-Tenant Hospitality Portal
             </span>
           </div>
         </Link>
@@ -675,20 +722,6 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
 
           <button
             type="button"
-            id="resetDemoBtn"
-            onClick={handleReset}
-            title="Clear form"
-            className={`inline-flex items-center gap-2 text-xs sm:text-[13px] px-3.5 py-2 rounded-xl transition-all cursor-pointer portal-header-btn ${isLight
-              ? 'text-slate-600 hover:text-slate-900 bg-[#ffffff] border border-slate-200 hover:border-slate-300'
-              : 'text-slate-400 hover:text-white bg-transparent border border-white/10 hover:border-white/20'
-              }`}
-          >
-            <RotateCcw className="w-4 h-4" />
-            <span>{t('common.clear')}</span>
-          </button>
-
-          <button
-            type="button"
             id="themeToggleBtn"
             onClick={handleToggleTheme}
             aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
@@ -703,7 +736,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 flex flex-col justify-center">
+      <main className="relative z-10 flex-1 min-w-0 max-w-[1140px] w-full mx-auto px-3 sm:px-8 py-5 sm:py-12 flex flex-col justify-center">
         {/* Title & Minimal Top Hotel Selector Toggle */}
         <div
           className={
@@ -771,7 +804,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
           {/* LEFT: Clean Login Form Card */}
           <section className={devQuickAccessEnabled ? 'lg:col-span-5 w-full' : 'w-full'}>
             <div
-              className={`rounded-2xl p-6 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
+              className={`rounded-2xl p-4 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
                 ? 'bg-[#ffffff]/95 border border-slate-200/80 shadow-xl shadow-slate-900/10'
                 : 'bg-[#0c1424]/90 border border-white/10 shadow-2xl shadow-black/50'
                 }`}
@@ -806,6 +839,21 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                 >
                   <span className="font-semibold">{lockedHotel.name}</span>
                   <span className="font-mono text-[11px]">ID #{lockedHotel.id}</span>
+                </div>
+              )}
+
+              {backendWaking && (
+                <div
+                  role="status"
+                  className={`mb-4 p-3 rounded-xl border text-xs flex items-start gap-2 ${isLight
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+                    }`}
+                >
+                  <RefreshCw className="w-4 h-4 shrink-0 mt-0.5 animate-spin text-amber-500" />
+                  <span>
+                    Waking up server ({wakeSeconds}s)… Render free tier takes 1–2 min to start after idle. You will be signed in automatically once ready.
+                  </span>
                 </div>
               )}
 
@@ -946,9 +994,12 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => void fetchPublicStaffPresets()}
+                      onClick={() => {
+                        void fetchPublicHotels();
+                        void fetchPublicStaffPresets();
+                      }}
                       disabled={loadingStaffPresets}
-                      title="Refresh registered employees from database"
+                      title="Refresh registered hotels and employees from database"
                       className="p-1 rounded-lg text-slate-400 hover:text-amber-400 hover:bg-white/5 cursor-pointer disabled:opacity-50"
                     >
                       <RotateCcw className={`w-3.5 h-3.5 ${loadingStaffPresets ? 'animate-spin' : ''}`} />
@@ -1018,8 +1069,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
                               {(item.role === 'SUPERVISOR' || item.role === 'FULFILLER') && item.departmentName && (
                                 <span
                                   className={`inline-block px-2 py-0.5 rounded-md text-[10px] font-semibold border ${isLight
-                                      ? 'bg-sky-50 border-sky-200 text-sky-700'
-                                      : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
+                                    ? 'bg-sky-50 border-sky-200 text-sky-700'
+                                    : 'bg-sky-500/15 border-sky-500/30 text-sky-300'
                                     }`}
                                 >
                                   {item.departmentName}

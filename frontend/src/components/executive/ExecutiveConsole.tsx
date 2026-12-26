@@ -53,6 +53,7 @@ import {
 } from '@/lib/frontDeskRequestsApi';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { useDemo } from '@/lib/store';
+import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { cn } from '@/lib/utils';
 import type { WorkItem, InAppNotification } from '@/types/demo';
 
@@ -178,16 +179,16 @@ export function ExecutiveConsole() {
   const [selectedSafetyAlertId, setSelectedSafetyAlertId] = useState<string | null>(null);
   const [selectedCompensationId, setSelectedCompensationId] = useState<string | null>(null);
 
-  const gmNotifications = useMemo(
-    () =>
-      (state.notifications ?? []).filter(
-        (n) =>
-          !n.roleId ||
+  const gmNotifications = useMemo(() => {
+    const nowMs = Date.now();
+    return (state.notifications ?? []).filter(
+      (n) =>
+        isStoreNotificationFresh(n, nowMs) &&
+        (!n.roleId ||
           n.roleId === 'general_manager' ||
-          n.roleId === 'executive_viewer',
-      ),
-    [state.notifications],
-  );
+          n.roleId === 'executive_viewer'),
+    );
+  }, [state.notifications]);
 
   const unreadNotificationsCount = gmNotifications.filter((n) => !n.read).length;
 

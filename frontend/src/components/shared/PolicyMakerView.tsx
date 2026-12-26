@@ -4,8 +4,11 @@ import { dismissOutside, useGmPopup } from '../executive/GmNavigation';
 import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
+  ChevronRight,
   Edit3,
   Eye,
   EyeOff,
@@ -80,6 +83,7 @@ export function PolicyMakerView({
   const [previewMode, setPreviewMode] = useState(false);
 
   const [pendingDelete, setPendingDelete] = useGmPopup<RolePolicyDto | null>('policyDelete', null, saving);
+  const [selectedPolicy, setSelectedPolicy] = useState<RolePolicyDto | null>(null);
   const [hotelStaff, setHotelStaff] = useState<EmployeeRecord[]>([]);
 
   useEffect(() => {
@@ -187,12 +191,22 @@ export function PolicyMakerView({
   }
 
   async function handleSave() {
+    if (mode === 'gm') {
+      if (policyRoles.length === 0) {
+        setError('Create an active staff role (Front Desk, Supervisor, or Task Fulfiller) in Staff & RBAC Accounts first.');
+        return;
+      }
+      if (!targetRole || !policyRoles.some((r) => r.id === targetRole)) {
+        setError('Please select a valid role before saving.');
+        return;
+      }
+    }
     if (!title.trim()) {
-      setError('Please enter a policy title.');
+      setError('Policy title is required. Please enter a title before saving.');
       return;
     }
     if (isPolicyHtmlEmpty(contentHtml)) {
-      setError('Please add policy content before publishing.');
+      setError('Policy content cannot be empty. Please write your policy details before saving.');
       return;
     }
     setSaving(true);
@@ -206,7 +220,8 @@ export function PolicyMakerView({
           published,
         };
         if (editingId) {
-          await updateGmPolicy(editingId, payload);
+          const updated = await updateGmPolicy(editingId, payload);
+          if (selectedPolicy?.id === editingId) setSelectedPolicy(updated);
           showNotice('General Manager policy updated.');
         } else {
           await createGmPolicy(payload);
@@ -221,7 +236,8 @@ export function PolicyMakerView({
           published,
         };
         if (editingId) {
-          await updateHotelStaffPolicy(hotelSlug, editingId, payload);
+          const updated = await updateHotelStaffPolicy(hotelSlug, editingId, payload);
+          if (selectedPolicy?.id === editingId) setSelectedPolicy(updated);
           showNotice('Role policy updated.');
         } else {
           await createHotelStaffPolicy(hotelSlug, payload);
@@ -256,6 +272,9 @@ export function PolicyMakerView({
         });
       }
       showNotice(!p.published ? 'Policy published.' : 'Policy hidden (draft).');
+      if (selectedPolicy?.id === p.id) {
+        setSelectedPolicy({ ...selectedPolicy, published: !p.published });
+      }
       await loadPolicies();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update policy status.');
@@ -288,6 +307,9 @@ export function PolicyMakerView({
         await deleteGmPolicy(pendingDelete.id);
       } else if (hotelSlug) {
         await deleteHotelStaffPolicy(hotelSlug, pendingDelete.id);
+      }
+      if (selectedPolicy?.id === pendingDelete.id) {
+        setSelectedPolicy(null);
       }
       setPendingDelete(null);
       showNotice('Policy deleted.');
@@ -331,7 +353,9 @@ export function PolicyMakerView({
         <button
           type="button"
           onClick={openNewEditor}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs px-4 py-2 transition cursor-pointer shrink-0"
+          disabled={mode === 'gm' && policyRoles.length === 0}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-ink-950 font-bold text-xs px-4 py-2 transition cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
+          title={mode === 'gm' && policyRoles.length === 0 ? 'Create a staff role first in Staff & RBAC Accounts' : 'Create new policy'}
         >
           <Plus className="h-3.5 w-3.5" />
           <span>New Policy</span>
@@ -374,7 +398,7 @@ export function PolicyMakerView({
                     'rounded-xl border px-3.5 py-2 text-xs font-semibold transition cursor-pointer',
                     gmRoleFilter === r.id
                       ? isLight
-                        ? 'border-amber-400 bg-amber-50 text-amber-800 font-bold shadow-xs'
+                        ? 'border-amber-400 bg-amber-100 text-amber-900 font-bold shadow-xs'
                         : 'border-amber-400/60 bg-amber-400/15 text-amber-300'
                       : isLight
                         ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-slate-50 hover:text-slate-900'
@@ -409,34 +433,143 @@ export function PolicyMakerView({
       </div>
 
       {notice && (
-        <div
-          className={cn(
-            'rounded-xl border px-3.5 py-2 text-xs font-semibold',
-            isLight
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
-          )}
-        >
+        <div className={cn(
+          'rounded-xl border px-3.5 py-2 text-xs font-semibold',
+          isLight
+            ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+        )}>
           {notice}
         </div>
       )}
-      {error && (
-        <div
-          className={cn(
-            'rounded-xl border px-3.5 py-2 text-xs font-semibold',
-            isLight
-              ? 'border-rose-300 bg-rose-50 text-rose-800'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-400',
-          )}
-        >
-          {error}
+      {error && !editorOpen && (
+        <div className={cn(
+          'rounded-xl border px-3.5 py-2 text-xs font-semibold flex items-center gap-2',
+          isLight
+            ? 'border-rose-300 bg-rose-50 text-rose-700'
+            : 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+        )}>
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Policy List */}
-      {loading ? (
-        <div className={cn('rounded-2xl border p-8 text-center text-xs', isLight ? 'border-slate-200 bg-[#ffffff] text-slate-500' : 'border-white/10 text-mist-400')}>
+      {/* Full Policy Detail View OR Minimal Role Badge Cards */}
+      {selectedPolicy ? (
+        <div
+          className={cn(
+            'rounded-2xl border p-4 sm:p-6 space-y-4',
+            isLight ? 'border-slate-200 bg-white' : 'border-white/10 bg-ink-900/70',
+          )}
+        >
+          <div className={cn('flex flex-wrap items-center justify-between gap-3 pb-3 border-b', isLight ? 'border-slate-200' : 'border-white/10')}>
+            <button
+              type="button"
+              onClick={() => setSelectedPolicy(null)}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer',
+                isLight
+                  ? 'border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  : 'border-white/10 bg-white/[0.04] text-mist-200 hover:bg-white/10 hover:text-white',
+              )}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Policies</span>
+            </button>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => void handleTogglePublished(selectedPolicy)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer',
+                  isLight
+                    ? 'border-slate-300 text-slate-700 hover:bg-slate-100'
+                    : 'border-white/10 text-mist-200 hover:bg-white/10',
+                )}
+              >
+                {selectedPolicy.published ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                <span>{selectedPolicy.published ? 'Set Draft' : 'Publish'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditEditor(selectedPolicy)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-ink-950 px-3 py-1.5 text-xs font-bold transition cursor-pointer"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                <span>Edit Policy</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingDelete(selectedPolicy)}
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition cursor-pointer',
+                  isLight
+                    ? 'border-rose-300 text-rose-700 hover:bg-rose-50'
+                    : 'border-rose-500/30 text-rose-400 hover:bg-rose-500/15',
+                )}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className={cn('text-lg font-bold', isLight ? 'text-slate-900' : 'text-white')}>
+                {selectedPolicy.title}
+              </h3>
+              <span
+                className={cn(
+                  'rounded-md px-2 py-0.5 text-[10px] font-bold uppercase border',
+                  selectedPolicy.published
+                    ? isLight
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                      : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    : isLight
+                      ? 'bg-slate-100 text-slate-600 border-slate-300'
+                      : 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+                )}
+              >
+                {selectedPolicy.published ? 'Published' : 'Draft'}
+              </span>
+              <span
+                className={cn(
+                  'rounded-md px-2 py-0.5 text-[10px] font-semibold border',
+                  isLight
+                    ? 'bg-amber-50 text-amber-800 border-amber-300'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/20',
+                )}
+              >
+                {mode === 'admin'
+                  ? selectedPolicy.hotelName || 'Global (All GMs)'
+                  : `${STAFF_ROLES.find((r) => r.id === selectedPolicy.targetRole)?.label || selectedPolicy.targetRole}${selectedPolicy.departmentName ? ` · ${selectedPolicy.departmentName}` : ''}`}
+              </span>
+            </div>
+          </div>
+
+          <div
+            className={cn(
+              'rounded-2xl border p-4 sm:p-5',
+              isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/10 bg-white/[0.03]',
+            )}
+          >
+            <PolicyHtmlRenderer html={selectedPolicy.contentHtml} isLight={isLight} />
+          </div>
+        </div>
+      ) : loading ? (
+        <div className={cn('rounded-2xl border p-8 text-center text-xs', isLight ? 'border-slate-200 text-slate-500' : 'border-white/10 text-mist-400')}>
           Loading policies...
+        </div>
+      ) : mode === 'gm' && policyRoles.length === 0 ? (
+        <div className={cn('rounded-2xl border border-dashed p-10 text-center space-y-2', isLight ? 'border-slate-300 bg-slate-50' : 'border-white/15 bg-white/[0.02]')}>
+          <p className={cn('text-sm font-semibold', isLight ? 'text-slate-700' : 'text-white')}>
+            No active staff roles created yet
+          </p>
+          <p className={cn('text-xs', isLight ? 'text-slate-500' : 'text-mist-400')}>
+            Create a Front Desk, Supervisor, or Task Fulfiller account in Staff &amp; RBAC Accounts first. Created roles will automatically appear here for policy assignment.
+          </p>
         </div>
       ) : policies.length === 0 ? (
         <div className={cn('rounded-2xl border border-dashed p-10 text-center space-y-2', isLight ? 'border-slate-300 bg-[#ffffff]' : 'border-white/15 bg-white/[0.02]')}>
@@ -448,102 +581,112 @@ export function PolicyMakerView({
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {policies.map((p, idx) => (
-            <article
+            <div
               key={p.id}
+              onClick={() => setSelectedPolicy(p)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedPolicy(p);
+                }
+              }}
               className={cn(
-                'rounded-2xl border p-4 space-y-3 transition',
-                isLight ? 'border-slate-200 bg-[#ffffff] shadow-xs' : 'border-white/10 bg-ink-900/70',
+                'rounded-2xl border p-4 flex flex-col justify-between gap-3 transition cursor-pointer group',
+                isLight
+                  ? 'border-slate-200 bg-white hover:border-amber-400 hover:shadow-sm'
+                  : 'border-white/10 bg-ink-900/70 hover:border-amber-400/50 hover:bg-white/[0.04]',
                 !p.published && 'opacity-70',
               )}
             >
-              <div className={cn('flex flex-wrap items-start justify-between gap-2 pb-2 border-b', isLight ? 'border-slate-200' : 'border-white/10')}>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className={cn('text-sm font-bold', isLight ? 'text-slate-900' : 'text-[#ffffff]')}>
-                      {p.title}
-                    </h3>
-                    <span
-                      className={cn(
-                        'rounded-md px-2 py-0.5 text-[10px] font-bold uppercase border',
-                        p.published
-                          ? isLight
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                          : isLight
-                            ? 'bg-slate-100 text-slate-600 border-slate-300'
-                            : 'bg-slate-500/15 text-slate-400 border-slate-500/30',
-                      )}
-                    >
-                      {p.published ? 'Published' : 'Draft'}
-                    </span>
-                    <span
-                      className={cn(
-                        'rounded-md px-2 py-0.5 text-[10px] font-semibold border',
-                        isLight
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-amber-500/10 text-amber-400 border-amber-500/20',
-                      )}
-                    >
-                      {mode === 'admin'
-                        ? p.hotelName || 'Global (All GMs)'
-                        : p.departmentName || 'All Departments'}
-                    </span>
-                  </div>
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-start justify-between gap-2">
+                  <span
+                    className={cn(
+                      'rounded-md px-2 py-0.5 text-[10px] font-semibold border truncate max-w-[80%]',
+                      isLight
+                        ? 'bg-amber-50 text-amber-800 border-amber-300'
+                        : 'bg-amber-500/10 text-amber-300 border-amber-500/20',
+                    )}
+                  >
+                    {mode === 'admin'
+                      ? p.hotelName || 'Global (All GMs)'
+                      : `${STAFF_ROLES.find((r) => r.id === p.targetRole)?.label || p.targetRole}${p.departmentName ? ` · ${p.departmentName}` : ''}`}
+                  </span>
+                  <ChevronRight
+                    className={cn(
+                      'h-4 w-4 shrink-0 transition group-hover:translate-x-0.5',
+                      isLight ? 'text-slate-400 group-hover:text-amber-700' : 'text-mist-400 group-hover:text-amber-300',
+                    )}
+                  />
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <h3 className={cn('text-sm font-bold line-clamp-2', isLight ? 'text-slate-900' : 'text-white')}>
+                  {p.title}
+                </h3>
+              </div>
+
+              <div
+                className={cn(
+                  'flex items-center justify-between gap-2 pt-2.5 border-t',
+                  isLight ? 'border-slate-100' : 'border-white/10',
+                )}
+              >
+                <span
+                  className={cn(
+                    'rounded-md px-2 py-0.5 text-[10px] font-bold uppercase border',
+                    p.published
+                      ? isLight
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : isLight
+                        ? 'bg-slate-100 text-slate-600 border-slate-300'
+                        : 'bg-slate-500/15 text-slate-300 border-slate-500/30',
+                  )}
+                >
+                  {p.published ? 'Published' : 'Draft'}
+                </span>
+
+                <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                   <button
                     type="button"
                     onClick={() => void handleMove(idx, -1)}
                     disabled={idx === 0}
-                    className={cn('p-1.5 rounded-lg border transition cursor-pointer disabled:opacity-30', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 hover:bg-white/10')}
+                    className={cn('p-1 rounded-lg border transition cursor-pointer disabled:opacity-30', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 text-mist-300 hover:bg-white/10')}
                     title="Move up"
                   >
-                    <ArrowUp className="h-3.5 w-3.5" />
+                    <ArrowUp className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleMove(idx, 1)}
                     disabled={idx === policies.length - 1}
-                    className={cn('p-1.5 rounded-lg border transition cursor-pointer disabled:opacity-30', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 hover:bg-white/10')}
+                    className={cn('p-1 rounded-lg border transition cursor-pointer disabled:opacity-30', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 text-mist-300 hover:bg-white/10')}
                     title="Move down"
                   >
-                    <ArrowDown className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleTogglePublished(p)}
-                    className={cn('p-1.5 rounded-lg border transition cursor-pointer', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 hover:bg-white/10')}
-                    title={p.published ? 'Hide (set Draft)' : 'Publish'}
-                  >
-                    {p.published ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                    <ArrowDown className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
                     onClick={() => openEditEditor(p)}
-                    className={cn('p-1.5 rounded-lg border transition cursor-pointer', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 hover:bg-white/10')}
+                    className={cn('p-1 rounded-lg border transition cursor-pointer', isLight ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 text-mist-300 hover:bg-white/10')}
                     title="Edit policy"
                   >
-                    <Edit3 className="h-3.5 w-3.5" />
+                    <Edit3 className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setPendingDelete(p)}
-                    className={cn(
-                      'p-1.5 rounded-lg border transition cursor-pointer',
-                      isLight
-                        ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                        : 'border-rose-500/30 text-rose-400 hover:bg-rose-500/15',
-                    )}
+                    className={cn('p-1 rounded-lg border transition cursor-pointer', isLight ? 'border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100' : 'border-rose-500/30 text-rose-400 hover:bg-rose-500/15')}
                     title="Delete policy"
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-3 w-3" />
                   </button>
                 </div>
               </div>
-              <PolicyHtmlRenderer html={p.contentHtml} isLight={isLight} />
-            </article>
+            </div>
           ))}
         </div>
       )}
@@ -564,7 +707,7 @@ export function PolicyMakerView({
               <button
                 type="button"
                 onClick={() => setEditorOpen(false)}
-                className={cn('p-1.5 rounded-lg cursor-pointer', isLight ? 'text-slate-500 hover:bg-slate-100' : 'hover:bg-white/10')}
+                className={cn('p-1.5 rounded-lg cursor-pointer transition', isLight ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-mist-400 hover:bg-white/10 hover:text-white')}
               >
                 <X className="h-4 w-4" />
               </button>
@@ -660,7 +803,7 @@ export function PolicyMakerView({
 
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className={cn('text-[11px] font-bold uppercase', isLight ? 'text-slate-500' : 'text-mist-400')}>
+                  <label className={cn('text-[11px] font-bold uppercase', isLight ? 'text-slate-600' : 'text-mist-300')}>
                     Policy Content
                   </label>
                   <button
@@ -674,17 +817,18 @@ export function PolicyMakerView({
                     {previewMode ? 'Back to Editor' : 'Preview'}
                   </button>
                 </div>
-                {previewMode ? (
+                {previewMode && (
                   <div className={cn('rounded-2xl border p-4 min-h-[200px]', isLight ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]')}>
                     <PolicyHtmlRenderer html={contentHtml} isLight={isLight} />
                   </div>
-                ) : (
+                )}
+                <div hidden={previewMode}>
                   <RichTextPolicyEditor
                     value={contentHtml}
                     onChange={setContentHtml}
                     isLight={isLight}
                   />
-                )}
+                </div>
               </div>
 
               <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
@@ -698,7 +842,18 @@ export function PolicyMakerView({
               </label>
 
               {error && (
-                <p className={cn('text-xs font-semibold', isLight ? 'text-rose-600' : 'text-rose-400')}>{error}</p>
+                <div
+                  role="alert"
+                  className={cn(
+                    'rounded-xl border px-3 py-2 text-xs font-semibold flex items-center gap-2',
+                    isLight
+                      ? 'border-rose-300 bg-rose-50 text-rose-700'
+                      : 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+                  )}
+                >
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
               )}
             </div>
 

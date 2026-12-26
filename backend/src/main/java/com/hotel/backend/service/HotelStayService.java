@@ -1,18 +1,22 @@
 package com.hotel.backend.service;
 
+import com.hotel.backend.dto.FolioPaymentDto;
 import com.hotel.backend.dto.MoveStayRequest;
 import com.hotel.backend.dto.RoomDto;
+import com.hotel.backend.dto.RoomReservationDto;
 import com.hotel.backend.dto.UpdateStayContactRequest;
 import com.hotel.backend.dto.UpsertStayRequest;
 import com.hotel.backend.dto.VerifyStayIdRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Floor;
+import com.hotel.backend.model.FolioPayment;
 import com.hotel.backend.model.GuestOrder;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.MaintenanceIssue;
 import com.hotel.backend.model.Department;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomReservation;
 import com.hotel.backend.model.RoomServiceRequest;
 import com.hotel.backend.model.RoomServiceRequest.Status;
 import com.hotel.backend.model.RoomType;
@@ -20,11 +24,13 @@ import com.hotel.backend.model.User;
 import com.hotel.backend.model.VipGuest;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.FloorRepository;
+import com.hotel.backend.repository.FolioPaymentRepository;
 import com.hotel.backend.repository.GuestOrderRepository;
 import com.hotel.backend.repository.GuestPortalSessionRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
+import com.hotel.backend.repository.RoomReservationRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.UserRepository;
@@ -60,6 +66,8 @@ public class HotelStayService {
 
     private final HotelRepository hotelRepository;
     private final RoomRepository roomRepository;
+    private final RoomReservationRepository roomReservationRepository;
+    private final FolioPaymentRepository folioPaymentRepository;
     private final FloorRepository floorRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final RoomServiceRequestRepository roomServiceRequests;
@@ -77,6 +85,8 @@ public class HotelStayService {
     public HotelStayService(
             HotelRepository hotelRepository,
             RoomRepository roomRepository,
+            RoomReservationRepository roomReservationRepository,
+            FolioPaymentRepository folioPaymentRepository,
             FloorRepository floorRepository,
             RoomTypeRepository roomTypeRepository,
             RoomServiceRequestRepository roomServiceRequests,
@@ -89,6 +99,8 @@ public class HotelStayService {
             FrontDeskRealtimeService realtimeService) {
         this.hotelRepository = hotelRepository;
         this.roomRepository = roomRepository;
+        this.roomReservationRepository = roomReservationRepository;
+        this.folioPaymentRepository = folioPaymentRepository;
         this.floorRepository = floorRepository;
         this.roomTypeRepository = roomTypeRepository;
         this.roomServiceRequests = roomServiceRequests;
@@ -141,18 +153,89 @@ public class HotelStayService {
             // Re-sync of an existing room without a type in the request: use the room's own type price
             roomType = roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag()).orElse(null);
         }
+        if (roomType != null && roomType.getMaxGuests() != null
+                && req.getGuestsCount() != null && req.getGuestsCount() > roomType.getMaxGuests()) {
+            throw new IllegalArgumentException(
+                    "Guest count (" + req.getGuestsCount() + ") exceeds maximum occupancy of "
+                            + roomType.getMaxGuests() + " for room type '" + roomType.getName() + "'.");
+        }
         boolean hasExistingOccupant = (room.isOccupied() || "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()))
                 && room.getGuestName() != null && !room.getGuestName().isBlank();
         String requestedRef = req.getBookingRef() != null ? req.getBookingRef().trim() : "";
         boolean sameExistingStay = hasExistingOccupant
                 && !requestedRef.isEmpty()
                 && requestedRef.equals(room.getBookingRef());
-        if (hasExistingOccupant && !sameExistingStay) {
-            throw new IllegalStateException("Room " + roomNumber + " already has an active stay (" + room.getGuestName() + ").");
-        }
-
         boolean isExpected = "arriving".equalsIgnoreCase(req.getCategory())
                 || "expected".equalsIgnoreCase(req.getCategory());
+
+        String rawCheckInStr = cleanOptional(req.getCheckInDate());
+        String effectiveCheckInStr = (!isExpected && !sameExistingStay)
+                ? LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH))
+                : rawCheckInStr;
+        String effectiveCheckOutStr = cleanOptional(req.getCheckOutDate());
+        LocalDate[] reqRange = resolveDateRange(effectiveCheckInStr, effectiveCheckOutStr, req.getNights());
+        if (reqRange[0] != null && reqRange[1] != null && !reqRange[1].isAfter(reqRange[0])) {
+            throw new IllegalArgumentException("Check-Out date must be after Check-In date (at least 1 night).");
+        }
+
+        // Enforce date-range overlap check across BOTH the room inline stay and room_reservations
+        ensureNoDateOverlap(hotel, room, reqRange[0], reqRange[1], requestedRef.isEmpty() ? null : requestedRef);
+
+        if (hasExistingOccupant && !sameExistingStay) {
+            if (!isExpected && room.isOccupied()) {
+                throw new IllegalStateException("Room " + roomNumber + " is currently occupied by " + room.getGuestName() + ".");
+            }
+            if (isExpected) {
+                // Save as a non-overlapping scheduled reservation without blocking open date gaps
+                int nights = StayDurationHelper.resolveNights(
+                        req.getNights(), req.getDuration(), effectiveCheckInStr, effectiveCheckOutStr);
+                String duration = cleanOptional(req.getDuration());
+                if (duration == null) {
+                    duration = StayDurationHelper.formatDuration(nights, 1);
+                }
+                String stayRef = !requestedRef.isEmpty() ? requestedRef : nextStayRef();
+                String idDocTypeRes = cleanOptional(req.getIdDocType());
+                String idDocNumRes = cleanOptional(req.getIdDocNumber());
+                if (idDocNumRes != null && idDocTypeRes == null) {
+                    throw new IllegalArgumentException("Select an ID type for the entered ID number.");
+                }
+                String folioStr = cleanOptional(req.getFolioBalance());
+                if (roomType != null && roomType.getPrice() != null && roomType.getPrice().signum() > 0) {
+                    folioStr = StayDurationHelper.formatInr(roomType.getPrice().multiply(BigDecimal.valueOf(nights)));
+                }
+                RoomReservation res = roomReservationRepository.findByHotelIdAndBookingRef(hotel.getId(), stayRef)
+                        .orElseGet(RoomReservation::new);
+                res.setHotel(hotel);
+                res.setRoomNumber(roomNumber);
+                res.setBookingRef(stayRef);
+                res.setGuestName(guestName);
+                res.setGuestEmail(contact.email());
+                res.setGuestPhone(contact.phone());
+                res.setTypeTag(req.getTypeTag() != null ? req.getTypeTag().trim() : room.getTypeTag());
+                res.setTypeFull(req.getTypeFull() != null ? req.getTypeFull().trim() : room.getTypeFull());
+                res.setCheckInDate(effectiveCheckInStr != null ? effectiveCheckInStr : LocalDate.now().toString());
+                res.setCheckOutDate(effectiveCheckOutStr != null ? effectiveCheckOutStr : LocalDate.now().plusDays(1).toString());
+                res.setNights(nights);
+                res.setDuration(duration);
+                res.setFolioBalance(folioStr);
+                res.setIdDocType(idDocTypeRes);
+                res.setIdDocNumber(idDocNumRes);
+                res.setIdVerified(idDocTypeRes != null && idDocNumRes != null);
+                res.setVip(req.isVip());
+                res.setVipTier(req.isVip()
+                        ? (cleanOptional(req.getVipTier()) != null ? cleanOptional(req.getVipTier()) : "VIP")
+                        : null);
+                res.setStatus("EXPECTED");
+                roomReservationRepository.save(res);
+                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
+                RoomDto dto = RoomDto.fromEntity(room);
+                dto.setBookingRef(stayRef);
+                return dto;
+            }
+            // Incoming is Arrived (in_house) and the inline stay is a non-overlapping future EXPECTED booking:
+            // preserve that future reservation inside room_reservations before checking in the walk-in guest!
+            demoteInlineExpectedToReservation(hotel, room);
+        }
 
         String idDocType = cleanOptional(req.getIdDocType());
         String idDocNumber = cleanOptional(req.getIdDocNumber());
@@ -199,13 +282,12 @@ public class HotelStayService {
         String previousFolioDigits = (room.getFolioBalance() == null ? "0" : room.getFolioBalance()).replaceAll("[^0-9.]", "");
         BigDecimal previousFolioTotal = previousFolioDigits.isBlank() ? BigDecimal.ZERO : new BigDecimal(previousFolioDigits);
         int previousNights = StayDurationHelper.resolveNights(null, room.getDuration(), room.getCheckInDate(), room.getCheckOutDate());
-        String effectiveCheckInStr = cleanOptional(req.getCheckInDate());
-        if (!isExpected && !sameExistingStay) {
-            effectiveCheckInStr = LocalDate.now().format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH));
-        }
         room.setCheckInDate(effectiveCheckInStr);
         room.setCheckOutDate(cleanOptional(req.getCheckOutDate()));
         // Folio: fixed room-type nightly price * nights from actual check-in date.
+        if (req.getGuestsCount() != null && req.getGuestsCount() > 0) {
+            room.setGuestsCount(req.getGuestsCount());
+        }
         int nights = StayDurationHelper.resolveNights(
                 req.getNights(), req.getDuration(), effectiveCheckInStr, req.getCheckOutDate());
         String duration = cleanOptional(req.getDuration());
@@ -247,10 +329,34 @@ public class HotelStayService {
 
     @Transactional
     public RoomDto checkInStay(String slug, String roomNumber) {
+        return checkInStay(slug, roomNumber, null);
+    }
+
+    @Transactional
+    public RoomDto checkInStay(String slug, String roomNumber, String stayRef) {
         Hotel hotel = findHotelOrThrow(slug);
         String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
         Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo)
                 .orElseThrow(() -> new ResourceNotFoundException("Room " + cleanRoomNo + " not found."));
+
+        // If checking in a reservation stored in room_reservations, promote it to the inline room stay.
+        if (stayRef != null && !stayRef.isBlank()
+                && (room.getBookingRef() == null || !stayRef.trim().equals(room.getBookingRef()))) {
+            RoomReservation res = roomReservationRepository.findByHotelIdAndBookingRef(hotel.getId(), stayRef.trim())
+                    .orElseThrow(() -> new ResourceNotFoundException("Reservation " + stayRef + " not found."));
+            if (room.isOccupied() && room.getGuestName() != null && !room.getGuestName().isBlank()) {
+                throw new IllegalStateException("Room " + cleanRoomNo + " is currently occupied by " + room.getGuestName() + ". Check them out first.");
+            }
+            if ("EXPECTED".equalsIgnoreCase(room.getBadgeStatus()) && room.getGuestName() != null && !room.getGuestName().isBlank()) {
+                demoteInlineExpectedToReservation(hotel, room);
+            }
+            promoteReservationToRoom(hotel, room, res);
+            roomReservationRepository.delete(res);
+            Room saved = roomRepository.save(room);
+            syncActiveVipRecords(hotel, saved, "ACTIVE", saved.getRoomNumber(), saved.getBookingRef());
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
+            return RoomDto.fromEntity(saved);
+        }
 
         if (room.getGuestName() == null || room.getGuestName().isBlank()) {
             throw new IllegalStateException("No expected guest arrival registered for Room " + cleanRoomNo + ".");
@@ -429,6 +535,7 @@ public class HotelStayService {
         }
 
         Long hotelId = hotel.getId();
+        folioPaymentRepository.deleteByHotelIdAndStayRef(hotelId, cleanRef);
         guestPortalSessionRepository.deleteAll(
                 guestPortalSessionRepository.findAllByHotelIdAndRoomNumberAndStayRef(hotelId, cleanRoomNo, cleanRef));
         guestOrderRepository.deleteAll(
@@ -669,6 +776,195 @@ public class HotelStayService {
         return RoomDto.fromEntity(saved);
     }
 
+    @Transactional(readOnly = true)
+    public List<RoomReservationDto> listReservations(String slug) {
+        Hotel hotel = findHotelOrThrow(slug);
+        return roomReservationRepository
+                .findByHotelIdAndStatusOrderByCreatedAtAsc(hotel.getId(), "EXPECTED")
+                .stream()
+                .map(RoomReservationDto::fromEntity)
+                .toList();
+    }
+
+    @Transactional
+    public void deleteReservation(String slug, String bookingRef) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRef = bookingRef != null ? bookingRef.trim() : "";
+        RoomReservation res = roomReservationRepository.findByHotelIdAndBookingRef(hotel.getId(), cleanRef)
+                .orElseThrow(() -> new ResourceNotFoundException("Reservation " + cleanRef + " not found."));
+        roomReservationRepository.delete(res);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAY_UPDATED", null);
+    }
+
+    @Transactional(readOnly = true)
+    public RoomReservationDto.RoomAvailabilityResponse getAvailability(
+            String slug, String checkInStr, String checkOutStr) {
+        Hotel hotel = findHotelOrThrow(slug);
+        LocalDate[] reqRange = resolveDateRange(checkInStr, checkOutStr, null);
+        LocalDate reqStart = reqRange[0];
+        LocalDate reqEnd = reqRange[1];
+        if (reqStart == null || reqEnd == null || !reqEnd.isAfter(reqStart)) {
+            throw new IllegalArgumentException("Valid checkIn and checkOut dates are required (checkOut must be after checkIn).");
+        }
+
+        List<Room> rooms = roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel);
+        List<RoomReservation> reservations =
+                roomReservationRepository.findByHotelIdAndStatusOrderByCreatedAtAsc(hotel.getId(), "EXPECTED");
+        Map<String, List<RoomReservation>> resByRoom = new HashMap<>();
+        for (RoomReservation res : reservations) {
+            resByRoom.computeIfAbsent(res.getRoomNumber(), k -> new java.util.ArrayList<>()).add(res);
+        }
+
+        List<String> availableRooms = new java.util.ArrayList<>();
+        java.util.Set<String> availableTypeTags = new java.util.LinkedHashSet<>();
+        for (Room r : rooms) {
+            if ("out_of_order".equalsIgnoreCase(r.getReadiness())) continue;
+            if (isRoomBlockedForRange(r, resByRoom.getOrDefault(r.getRoomNumber(), List.of()), reqStart, reqEnd, null)) {
+                continue;
+            }
+            availableRooms.add(r.getRoomNumber());
+            if (r.getTypeTag() != null && !r.getTypeTag().isBlank()) {
+                availableTypeTags.add(r.getTypeTag().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+        return new RoomReservationDto.RoomAvailabilityResponse(
+                reqStart.toString(), reqEnd.toString(), availableRooms, new java.util.ArrayList<>(availableTypeTags));
+    }
+
+    private boolean isRoomBlockedForRange(
+            Room room,
+            List<RoomReservation> reservations,
+            LocalDate reqStart,
+            LocalDate reqEnd,
+            String excludeBookingRef) {
+        boolean hasInlineStay = (room.isOccupied() || "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()))
+                && room.getGuestName() != null && !room.getGuestName().isBlank();
+        if (hasInlineStay && (excludeBookingRef == null || !excludeBookingRef.equals(room.getBookingRef()))) {
+            LocalDate[] inlineRange = resolveDateRange(room.getCheckInDate(), room.getCheckOutDate(),
+                    StayDurationHelper.parseNightsFromDuration(room.getDuration()));
+            if (inlineRange[0] == null || inlineRange[1] == null
+                    || StayDurationHelper.datesOverlap(reqStart, reqEnd, inlineRange[0], inlineRange[1])) {
+                return true;
+            }
+        }
+        for (RoomReservation res : reservations) {
+            if (excludeBookingRef != null && excludeBookingRef.equals(res.getBookingRef())) continue;
+            LocalDate[] resRange = resolveDateRange(res.getCheckInDate(), res.getCheckOutDate(), res.getNights());
+            if (resRange[0] == null || resRange[1] == null
+                    || StayDurationHelper.datesOverlap(reqStart, reqEnd, resRange[0], resRange[1])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void ensureNoDateOverlap(
+            Hotel hotel, Room room, LocalDate reqStart, LocalDate reqEnd, String excludeBookingRef) {
+        if (reqStart == null || reqEnd == null) return;
+        List<RoomReservation> reservations = roomReservationRepository
+                .findByHotelIdAndRoomNumberAndStatusOrderByCreatedAtAsc(hotel.getId(), room.getRoomNumber(), "EXPECTED");
+        boolean hasInlineStay = (room.isOccupied() || "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()))
+                && room.getGuestName() != null && !room.getGuestName().isBlank();
+        if (hasInlineStay && (excludeBookingRef == null || !excludeBookingRef.equals(room.getBookingRef()))) {
+            LocalDate[] inlineRange = resolveDateRange(room.getCheckInDate(), room.getCheckOutDate(),
+                    StayDurationHelper.parseNightsFromDuration(room.getDuration()));
+            if (inlineRange[0] == null || inlineRange[1] == null
+                    || StayDurationHelper.datesOverlap(reqStart, reqEnd, inlineRange[0], inlineRange[1])) {
+                throw new IllegalStateException("Room " + room.getRoomNumber() + " is already booked for overlapping dates ("
+                        + room.getCheckInDate() + " to " + room.getCheckOutDate() + ").");
+            }
+        }
+        for (RoomReservation res : reservations) {
+            if (excludeBookingRef != null && excludeBookingRef.equals(res.getBookingRef())) continue;
+            LocalDate[] resRange = resolveDateRange(res.getCheckInDate(), res.getCheckOutDate(), res.getNights());
+            if (resRange[0] == null || resRange[1] == null
+                    || StayDurationHelper.datesOverlap(reqStart, reqEnd, resRange[0], resRange[1])) {
+                throw new IllegalStateException("Room " + room.getRoomNumber() + " is already booked for overlapping dates ("
+                        + res.getCheckInDate() + " to " + res.getCheckOutDate() + ").");
+            }
+        }
+    }
+
+    private void demoteInlineExpectedToReservation(Hotel hotel, Room room) {
+        String ref = (room.getBookingRef() != null && !room.getBookingRef().isBlank())
+                ? room.getBookingRef()
+                : nextStayRef();
+        RoomReservation res = roomReservationRepository.findByHotelIdAndBookingRef(hotel.getId(), ref)
+                .orElseGet(RoomReservation::new);
+        res.setHotel(hotel);
+        res.setRoomNumber(room.getRoomNumber());
+        res.setBookingRef(ref);
+        res.setGuestName(room.getGuestName());
+        res.setGuestEmail(room.getGuestEmail());
+        res.setGuestPhone(room.getGuestPhone());
+        res.setTypeTag(room.getTypeTag());
+        res.setTypeFull(room.getTypeFull());
+        res.setCheckInDate(room.getCheckInDate() != null ? room.getCheckInDate() : LocalDate.now().toString());
+        res.setCheckOutDate(room.getCheckOutDate() != null ? room.getCheckOutDate() : LocalDate.now().plusDays(1).toString());
+        res.setNights(StayDurationHelper.resolveNights(null, room.getDuration(), room.getCheckInDate(), room.getCheckOutDate()));
+        res.setDuration(room.getDuration());
+        res.setFolioBalance(room.getFolioBalance());
+        res.setIdDocType(room.getIdDocType());
+        res.setIdDocNumber(room.getIdDocNumber());
+        res.setIdVerified(room.isIdVerified());
+        res.setVip(room.isVip());
+        res.setVipTier(room.getVipTier());
+        res.setStatus("EXPECTED");
+        roomReservationRepository.save(res);
+    }
+
+    private void promoteReservationToRoom(Hotel hotel, Room room, RoomReservation res) {
+        LocalDate actualCheckIn = LocalDate.now();
+        String formattedCheckIn = actualCheckIn.format(DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH));
+        LocalDate checkOut = StayDurationHelper.parseFlexibleDate(res.getCheckOutDate());
+        int nights = (checkOut != null && checkOut.isAfter(actualCheckIn))
+                ? (int) Math.min(365, ChronoUnit.DAYS.between(actualCheckIn, checkOut))
+                : Math.max(1, res.getNights());
+        room.setOccupied(true);
+        room.setReadiness("ready");
+        room.setBadgeStatus("OCCUPIED");
+        room.setCleaningCategory(null);
+        room.setCleanerAssigned(null);
+        room.setGuestName(res.getGuestName());
+        room.setGuestEmail(res.getGuestEmail());
+        room.setGuestPhone(res.getGuestPhone());
+        room.setBookingRef(res.getBookingRef());
+        room.setRoomServiceStayId(null);
+        room.setCheckInDate(formattedCheckIn);
+        room.setCheckOutDate(res.getCheckOutDate());
+        room.setDuration(StayDurationHelper.formatDuration(nights, room.getGuestsCount()));
+        room.setIdDocType(res.getIdDocType());
+        room.setIdDocNumber(res.getIdDocNumber());
+        room.setIdVerified(res.isIdVerified());
+        room.setVip(res.isVip());
+        room.setVipTier(res.getVipTier());
+        room.setEarlyCheckIn(false);
+        room.setEarlyCheckInFee(BigDecimal.ZERO);
+        if (room.getTypeTag() != null && !room.getTypeTag().isBlank()) {
+            roomTypeRepository.findByHotelAndTagIgnoreCase(hotel, room.getTypeTag().trim())
+                    .filter(rt -> rt.getPrice() != null && rt.getPrice().signum() > 0)
+                    .ifPresent(rt -> room.setFolioBalance(
+                            StayDurationHelper.formatInr(rt.getPrice().multiply(BigDecimal.valueOf(nights)))));
+        } else {
+            room.setFolioBalance(res.getFolioBalance());
+        }
+        if (room.getPin() == null || room.getPin().isBlank()) {
+            room.setPin(generateRandomPin());
+        }
+    }
+
+    private static LocalDate[] resolveDateRange(String checkInStr, String checkOutStr, Integer fallbackNights) {
+        LocalDate in = StayDurationHelper.parseFlexibleDate(checkInStr);
+        LocalDate out = StayDurationHelper.parseFlexibleDate(checkOutStr);
+        if (in != null && out != null && out.isBefore(in) && checkOutStr != null && !checkOutStr.matches(".*\\d{4}.*")) {
+            out = out.plusYears(1);
+        }
+        if (in != null && out == null && fallbackNights != null && fallbackNights > 0) {
+            out = in.plusDays(fallbackNights);
+        }
+        return new LocalDate[]{in, out};
+    }
+
     private void ensureNoContactConflict(Hotel hotel, String targetRoomNumber, GuestContactHelper.ValidatedContact contact) {
         List<Room> existingRooms = roomRepository.findByHotelOrderByFloorAscRoomNumberAsc(hotel);
         for (Room other : existingRooms) {
@@ -686,6 +982,19 @@ public class HotelStayService {
             if (contact.phone() != null && GuestContactHelper.phonesMatch(other.getGuestPhone(), contact.phone())) {
                 throw new IllegalStateException(
                         "Phone number '" + contact.phone() + "' is already registered to Room " + other.getRoomNumber() + ".");
+            }
+        }
+        for (RoomReservation res : roomReservationRepository.findByHotelIdAndStatusOrderByCreatedAtAsc(hotel.getId(), "EXPECTED")) {
+            if (res.getRoomNumber().equalsIgnoreCase(targetRoomNumber)) {
+                continue;
+            }
+            if (contact.email() != null && GuestContactHelper.emailsMatch(res.getGuestEmail(), contact.email())) {
+                throw new IllegalStateException(
+                        "Email '" + contact.email() + "' is already registered to Room " + res.getRoomNumber() + ".");
+            }
+            if (contact.phone() != null && GuestContactHelper.phonesMatch(res.getGuestPhone(), contact.phone())) {
+                throw new IllegalStateException(
+                        "Phone number '" + contact.phone() + "' is already registered to Room " + res.getRoomNumber() + ".");
             }
         }
     }
@@ -729,6 +1038,84 @@ public class HotelStayService {
         syncActiveVipRecords(hotel, saved, null, cleanRoomNo, saved.getBookingRef());
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
         return RoomDto.fromEntity(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<FolioPaymentDto> listFolioPayments(String slug, String roomNumber, String stayRef) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        String cleanRef = stayRef != null ? stayRef.trim() : "";
+        List<FolioPayment> rows = !cleanRef.isEmpty()
+                ? folioPaymentRepository.findByHotelIdAndRoomNumberAndStayRefOrderByCreatedAtAsc(hotel.getId(), cleanRoomNo, cleanRef)
+                : folioPaymentRepository.findByHotelIdAndRoomNumberOrderByCreatedAtAsc(hotel.getId(), cleanRoomNo);
+        return rows.stream().map(FolioPaymentDto::fromEntity).toList();
+    }
+
+    @Transactional
+    public List<FolioPaymentDto> recordFolioPayment(
+            String slug, String roomNumber, FolioPaymentDto.RecordFolioPaymentRequest req) {
+        Hotel hotel = findHotelOrThrow(slug);
+        String cleanRoomNo = roomNumber != null ? roomNumber.trim() : "";
+        if (req == null || req.items() == null || req.items().isEmpty()) {
+            throw new IllegalArgumentException("At least one bill item is required to record payment.");
+        }
+        String method = req.paymentMethod() != null ? req.paymentMethod().trim() : "";
+        if (!"Cash".equals(method) && !"UPI".equals(method) && !"Cash + UPI".equals(method)) {
+            throw new IllegalArgumentException("Payment method must be Cash, UPI, or Cash + UPI.");
+        }
+        String txnId = cleanOptional(req.upiTransactionId());
+        if (("UPI".equals(method) || "Cash + UPI".equals(method)) && txnId == null) {
+            throw new IllegalArgumentException("UPI Transaction ID is required for " + method + " payments.");
+        }
+
+        Room room = roomRepository.findByHotelAndRoomNumber(hotel, cleanRoomNo).orElse(null);
+        String effectiveStayRef = cleanOptional(req.stayRef());
+        if (effectiveStayRef == null && room != null) {
+            effectiveStayRef = cleanOptional(room.getBookingRef());
+        }
+
+        BigDecimal totalAmount = BigDecimal.ZERO;
+        for (FolioPaymentDto.PaymentItem item : req.items()) {
+            if (item.amount() != null && item.amount().signum() > 0) {
+                totalAmount = totalAmount.add(item.amount());
+            }
+        }
+        if ("Cash + UPI".equals(method)) {
+            if (req.cashAmount() == null || req.upiAmount() == null
+                    || req.cashAmount().signum() <= 0 || req.upiAmount().signum() <= 0) {
+                throw new IllegalArgumentException("Both Cash and UPI amounts must be greater than zero for split payments.");
+            }
+            if (req.cashAmount().add(req.upiAmount()).subtract(totalAmount).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                throw new IllegalArgumentException("Cash + UPI amounts must equal the selected payment total.");
+            }
+        }
+
+        List<FolioPayment> saved = new java.util.ArrayList<>();
+        for (FolioPaymentDto.PaymentItem item : req.items()) {
+            if (item.label() == null || item.label().isBlank() || item.amount() == null || item.amount().signum() <= 0) {
+                continue;
+            }
+            FolioPayment p = new FolioPayment();
+            p.setHotel(hotel);
+            p.setRoomNumber(cleanRoomNo);
+            p.setStayRef(effectiveStayRef);
+            p.setItemLabel(item.label().trim());
+            p.setAmount(item.amount().setScale(2, RoundingMode.HALF_UP));
+            p.setPaymentMethod(method);
+            p.setCashAmount(req.cashAmount() != null ? req.cashAmount().setScale(2, RoundingMode.HALF_UP) : null);
+            p.setUpiAmount(req.upiAmount() != null ? req.upiAmount().setScale(2, RoundingMode.HALF_UP) : null);
+            p.setUpiTransactionId(txnId);
+            p.setPaidAtLabel(cleanOptional(req.paidAtLabel()));
+            saved.add(folioPaymentRepository.save(p));
+        }
+
+        if (room != null && req.nextFolioBalance() != null && !req.nextFolioBalance().isBlank()) {
+            room.setFolioBalance(req.nextFolioBalance().trim());
+            roomRepository.save(room);
+            syncActiveVipRecords(hotel, room, null, cleanRoomNo, room.getBookingRef());
+        }
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
+        return saved.stream().map(FolioPaymentDto::fromEntity).toList();
     }
 
     private List<VipGuest> findMatchingVipGuests(Hotel hotel, String stayRef, String roomNumber) {

@@ -13,12 +13,15 @@ import {
   Trash2,
   ChevronDown,
   ChevronRight,
+  Camera,
+  X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
-import { Modal } from '@/components/frontdesk/Modal';
+import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
 import { LostFoundManager } from '@/components/staff/LostFoundManager';
+import { createHotelGuestLostReport } from '@/lib/lostFoundApi';
 import { useDemo } from '@/lib/store';
 import { lostFoundSeed } from '@/lib/mockData';
 import type {
@@ -29,6 +32,31 @@ import type {
 } from '@/types/demo';
 
 export type { LostItemLifecycleStatus };
+
+const REPORT_ITEM_CATEGORIES = [
+  'Electronics & Gadgets',
+  'Wallets, Purses & Bags',
+  'Jewelry & Watches',
+  'Clothing & Accessories',
+  'Keys, Access Cards & IDs',
+  'Travel Documents & Passports',
+  'Eyewear & Sunglasses',
+  'Personal Accessories & Toys',
+  'Other Items',
+];
+
+const REPORT_PRESET_LOCATIONS = [
+  'Hotel Lobby / Reception',
+  'Grand Restaurant & Terrace',
+  'Lapis Lounge & Bar',
+  'Infinity Pool & Cabanas',
+  'Fitness Center & Spa',
+  'Guest Floor Corridors / Elevators',
+  'In-room / Suite',
+  'Valet / Parking Deck',
+  'Conference & Banquet Halls',
+  'Outside / Hotel Perimeter',
+];
 
 const INITIAL_CLAIMS: LostFoundClaim[] = [
   {
@@ -75,6 +103,9 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
     state,
     currentHotelSlug,
     lostFoundBackendConnected,
+    syncLostFound,
+    notify,
+    submitGuestLostItemReport,
     updateLostFoundItemStatus,
     releaseLostFoundClaim,
     deleteLostFoundItem,
@@ -87,6 +118,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
   const [reportView, setReportView] = useState<'active' | 'history'>('active');
   const [itemView, setItemView] = useState<'all' | 'active' | 'completed'>('all');
   const [isPublishModalOpen, setIsPublishModalOpen] = useState(false);
+  const [isReportLostModalOpen, setIsReportLostModalOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [localClaims, setLocalClaims] = useState<LostFoundClaim[]>(() => (isDemoHotel ? INITIAL_CLAIMS : []));
   const [itemStatuses, setItemStatuses] = useState<Record<string, LostItemLifecycleStatus>>(() =>
@@ -197,74 +229,50 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
   return (
     <div className="space-y-4">
       {/* 3 Main Sub-Tabs: Claim Requests | All Items | Publish Item */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-white/[0.04] border border-white/10 text-xs max-w-full">
+      <div className="sticky top-[52px] z-30 space-y-2 rounded-xl bg-ink-850/95 p-2 backdrop-blur-md lg:top-0">
+        <div className="flex items-center justify-between gap-2">
+        <div className="flex w-full items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] p-1 text-xs sm:w-auto sm:gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('claims')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
               activeTab === 'claims'
                 ? 'bg-amber-400 text-ink-950 shadow-sm'
                 : 'text-mist-300 hover:text-white'
             }`}
           >
-            <UserCheck className="h-3.5 w-3.5" />
+            <UserCheck className="hidden h-3.5 w-3.5 sm:block" />
             <span>Claim Requests ({pendingClaimsCount})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('reports')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
               activeTab === 'reports'
                 ? 'bg-amber-400 text-ink-950 shadow-sm'
                 : 'text-mist-300 hover:text-white'
             }`}
           >
-            <HelpCircle className="h-3.5 w-3.5" />
+            <HelpCircle className="hidden h-3.5 w-3.5 sm:block" />
             <span>Missing Reports ({openReportsCount})</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('all_items')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 ${
+            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
               activeTab === 'all_items'
                 ? 'bg-amber-400 text-ink-950 shadow-sm'
                 : 'text-mist-300 hover:text-white'
             }`}
           >
-            <PackageSearch className="h-3.5 w-3.5" />
+            <PackageSearch className="hidden h-3.5 w-3.5 sm:block" />
             <span>All Items ({rawItems.length})</span>
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
-          {activeTab === 'all_items' && (
-            <div className="relative w-48 sm:w-56">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
-              <input
-                type="text"
-                placeholder="Search items, locations..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="field text-xs w-full py-1.5 pl-8"
-              />
-            </div>
-          )}
-
-          <Button
-            size="sm"
-            variant="accent"
-            iconLeft={Plus}
-            onClick={() => setIsPublishModalOpen(true)}
-          >
-            Publish Item
-          </Button>
-        </div>
       </div>
-
-      {/* Sub-tab 1: Claim Requests */}
-      {activeTab === 'claims' && (
-        <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        {activeTab === 'claims' && (
           <div
             role="group"
             aria-label="Filter claim requests by status"
@@ -290,6 +298,102 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
               </button>
             ))}
           </div>
+        )}
+        {activeTab === 'reports' && (
+          <div
+              role="group"
+              aria-label="Filter missing reports by status"
+              className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+            >
+              {(
+                [
+                  { id: 'active', label: 'Active', count: activeReports.length },
+                  { id: 'history', label: 'History', count: historyReports.length },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  aria-pressed={reportView === tab.id}
+                  onClick={() => setReportView(tab.id)}
+                  className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                    reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+        )}
+        {activeTab === 'all_items' && (
+          <div
+            role="group"
+            aria-label="Filter items by status"
+            className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+          >
+            {(
+              [
+                { id: 'all', label: 'All', count: searchFilteredItems.length },
+                { id: 'active', label: 'Active', count: activeItemsCount },
+                { id: 'completed', label: 'Completed', count: completedItemsCount },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                aria-pressed={itemView === tab.id}
+                onClick={() => setItemView(tab.id)}
+                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                  itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                }`}
+              >
+                {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+          {activeTab === 'all_items' && (
+            <div className="relative min-w-0 flex-1 sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
+              <input
+                type="text"
+                placeholder="Search items, locations..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="field text-xs w-full py-1.5 pl-8"
+              />
+            </div>
+          )}
+
+          <Button
+            size="sm"
+            variant="accent"
+            iconLeft={HelpCircle}
+            className="shrink-0"
+            onClick={() => setIsReportLostModalOpen(true)}
+          >
+            Report Lost Item
+          </Button>
+
+          <Button
+            size="sm"
+            variant="accent"
+            iconLeft={Plus}
+            className="shrink-0"
+            onClick={() => setIsPublishModalOpen(true)}
+          >
+            Publish Item
+          </Button>
+        </div>
+      </div>
+
+      </div>
+
+      {/* Sub-tab 1: Claim Requests */}
+      {activeTab === 'claims' && (
+        <div className="space-y-3">
+
 
           <Panel
             icon={UserCheck}
@@ -361,30 +465,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
           icon={HelpCircle}
         >
           <div className="mb-3">
-            <div
-              role="group"
-              aria-label="Filter missing reports by status"
-              className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-            >
-              {(
-                [
-                  { id: 'active', label: 'Active', count: activeReports.length },
-                  { id: 'history', label: 'History', count: historyReports.length },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={reportView === tab.id}
-                  onClick={() => setReportView(tab.id)}
-                  className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                    reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
-                </button>
-              ))}
-            </div>
+
           </div>
 
           {visibleReports.length === 0 ? (
@@ -548,31 +629,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       {/* Sub-tab 2: All Items (visible cards + All / Active / Completed filter, no Turned-In header or category/visibility filters) */}
       {activeTab === 'all_items' && (
         <div className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.02] p-4 sm:p-5">
-          <div
-            role="group"
-            aria-label="Filter items by status"
-            className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-          >
-            {(
-              [
-                { id: 'all', label: 'All', count: searchFilteredItems.length },
-                { id: 'active', label: 'Active', count: activeItemsCount },
-                { id: 'completed', label: 'Completed', count: completedItemsCount },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={itemView === tab.id}
-                onClick={() => setItemView(tab.id)}
-                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                  itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                }`}
-              >
-                {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
-              </button>
-            ))}
-          </div>
+
 
           {filteredItems.length === 0 ? (
             <p className="py-8 text-center text-xs text-mist-400">
@@ -699,6 +756,37 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
         </Modal>
       )}
 
+      {/* Report Lost Item Modal (walk-up guest intake on behalf of booked / in-house guest) */}
+      {isReportLostModalOpen && (
+        <FrontDeskReportLostItemModal
+          stays={(state.frontDesk?.stays ?? []).filter((s) => s.status !== 'checked_out')}
+          onClose={() => setIsReportLostModalOpen(false)}
+          onSubmit={async (payload) => {
+            if (currentHotelSlug && lostFoundBackendConnected) {
+              const saved = await createHotelGuestLostReport(currentHotelSlug, payload);
+              await syncLostFound('staff', currentHotelSlug);
+              notify(`Lost item report logged (${saved.ref}) for Room ${saved.room}.`);
+            } else {
+              const ref = submitGuestLostItemReport({
+                room: payload.roomNumber,
+                guestName: payload.guestName,
+                itemName: payload.itemName,
+                category: payload.category || REPORT_ITEM_CATEGORIES[0],
+                description: payload.description || 'Logged by Front Desk',
+                dateLost: payload.dateLost,
+                timeLost: payload.timeLost,
+                lastLocation: payload.lastLocation,
+                photoUrl: payload.photoUrl,
+              });
+              notify(`Lost item report logged (${ref}) for Room ${payload.roomNumber}.`);
+            }
+            setIsReportLostModalOpen(false);
+            setActiveTab('reports');
+            setReportView('active');
+          }}
+        />
+      )}
+
       {/* Centered Confirmation Modal for Permanent Missing Report Deletion */}
       {pendingDeleteReport && (
         <div
@@ -761,5 +849,338 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
         </div>
       )}
     </div>
+  );
+}
+
+function FrontDeskReportLostItemModal({
+  stays,
+  onClose,
+  onSubmit,
+}: {
+  stays: Array<{
+    id: string;
+    room: string;
+    guest: string;
+    bookingRef?: string;
+    guestPhone?: string;
+    status: string;
+  }>;
+  onClose: () => void;
+  onSubmit: (payload: {
+    roomNumber: string;
+    guestName: string;
+    bookingRef?: string;
+    guestPhone?: string;
+    itemName: string;
+    category: string;
+    description?: string;
+    dateLost: string;
+    timeLost?: string;
+    lastLocation: string;
+    photoUrl?: string;
+  }) => Promise<void>;
+}) {
+  const sortedStays = [...stays].sort((a, b) =>
+    a.room.localeCompare(b.room, undefined, { numeric: true }),
+  );
+  const [selectedStayId, setSelectedStayId] = useState(sortedStays[0]?.id ?? '');
+  const [roomNumber, setRoomNumber] = useState(sortedStays[0]?.room ?? '');
+  const [guestName, setGuestName] = useState(sortedStays[0]?.guest ?? '');
+  const [bookingRef, setBookingRef] = useState(sortedStays[0]?.bookingRef ?? '');
+  const [guestPhone, setGuestPhone] = useState(sortedStays[0]?.guestPhone ?? '');
+  const [itemName, setItemName] = useState('');
+  const [category, setCategory] = useState(REPORT_ITEM_CATEGORIES[0]);
+  const [dateLost, setDateLost] = useState('Today');
+  const [timeLost, setTimeLost] = useState('Afternoon (12:00 - 16:00)');
+  const [lastLocation, setLastLocation] = useState(REPORT_PRESET_LOCATIONS[0]);
+  const [description, setDescription] = useState('');
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const handleSelectStay = (stayId: string) => {
+    setSelectedStayId(stayId);
+    const match = sortedStays.find((s) => s.id === stayId);
+    if (match) {
+      setRoomNumber(match.room);
+      setGuestName(match.guest);
+      setBookingRef(match.bookingRef ?? '');
+      setGuestPhone(match.guestPhone ?? '');
+    } else {
+      setRoomNumber('');
+      setGuestName('');
+      setBookingRef('');
+      setGuestPhone('');
+    }
+    setError(null);
+  };
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      if (file.size <= 350_000 || typeof Image === 'undefined') {
+        setPhotoPreview(dataUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 900;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setPhotoPreview(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        setPhotoPreview(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.onerror = () => setPhotoPreview(dataUrl);
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!roomNumber.trim() || !guestName.trim()) {
+      setError('Select a booked room and guest (or enter Room Number and Guest Name).');
+      return;
+    }
+    if (!itemName.trim()) {
+      setError('Item Name is required.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const formattedDate = timeLost.trim()
+        ? `${dateLost.trim() || 'Today'} · ${timeLost.trim()}`
+        : dateLost.trim() || 'Today';
+      await onSubmit({
+        roomNumber: roomNumber.trim(),
+        guestName: guestName.trim(),
+        bookingRef: bookingRef.trim() || undefined,
+        guestPhone: guestPhone.trim() || undefined,
+        itemName: itemName.trim(),
+        category,
+        description: description.trim() || undefined,
+        dateLost: formattedDate,
+        timeLost: timeLost.trim() || undefined,
+        lastLocation,
+        photoUrl: photoPreview || undefined,
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to save lost item report.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Report Lost Item"
+      description="Log a missing item report on behalf of a booked or in-house guest."
+      onClose={onClose}
+      footer={
+        <>
+          <Button size="sm" variant="subtle" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          <Button
+            size="sm"
+            variant="accent"
+            type="submit"
+            form="fd-report-lost-form"
+            disabled={saving || !itemName.trim() || !roomNumber.trim() || !guestName.trim()}
+          >
+            {saving ? 'Submitting...' : 'Submit Report'}
+          </Button>
+        </>
+      }
+    >
+      <form id="fd-report-lost-form" onSubmit={handleFormSubmit} className="space-y-3.5 text-xs">
+        {/* Top: Room & Booked Guest Selector */}
+        <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3 space-y-2.5">
+          <div>
+            <FieldLabel htmlFor="fd-lf-stay-select">Booked / In-House Room &amp; Guest</FieldLabel>
+            <select
+              id="fd-lf-stay-select"
+              value={selectedStayId}
+              onChange={(e) => handleSelectStay(e.target.value)}
+              className="field w-full"
+            >
+              {sortedStays.length === 0 ? (
+                <option value="">No in-house / booked rooms right now</option>
+              ) : (
+                sortedStays.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    Room {s.room} - {s.guest} ({s.status === 'in_house' ? 'In-House' : 'Arriving'})
+                  </option>
+                ))
+              )}
+              <option value="__manual__">Manual entry (other room / guest)</option>
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <FieldLabel htmlFor="fd-lf-room">Room Number *</FieldLabel>
+              <input
+                id="fd-lf-room"
+                type="text"
+                required
+                value={roomNumber}
+                onChange={(e) => setRoomNumber(e.target.value)}
+                placeholder="e.g. 102"
+                className="field w-full"
+              />
+            </div>
+            <div>
+              <FieldLabel htmlFor="fd-lf-guest">Guest Name *</FieldLabel>
+              <input
+                id="fd-lf-guest"
+                type="text"
+                required
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                placeholder="e.g. Rahul Sharma"
+                className="field w-full"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Item Name (required) */}
+        <div>
+          <FieldLabel htmlFor="fd-lf-name">Item Name / Title *</FieldLabel>
+          <input
+            id="fd-lf-name"
+            type="text"
+            required
+            value={itemName}
+            onChange={(e) => setItemName(e.target.value)}
+            placeholder="e.g. Silver iPad Pro with black folio cover"
+            className="field w-full"
+          />
+        </div>
+
+        {/* Category */}
+        <div>
+          <FieldLabel htmlFor="fd-lf-category">Category *</FieldLabel>
+          <select
+            id="fd-lf-category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+            className="field w-full"
+          >
+            {REPORT_ITEM_CATEGORIES.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Date & Approx. Time Lost */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <FieldLabel htmlFor="fd-lf-date">Date Lost</FieldLabel>
+            <input
+              id="fd-lf-date"
+              type="text"
+              value={dateLost}
+              onChange={(e) => setDateLost(e.target.value)}
+              placeholder="e.g. Today or Dec 24"
+              className="field w-full"
+            />
+          </div>
+          <div>
+            <FieldLabel htmlFor="fd-lf-time">Approximate Time Lost</FieldLabel>
+            <input
+              id="fd-lf-time"
+              type="text"
+              value={timeLost}
+              onChange={(e) => setTimeLost(e.target.value)}
+              placeholder="e.g. 14:00 - 16:00"
+              className="field w-full"
+            />
+          </div>
+        </div>
+
+        {/* Last Known Location */}
+        <div>
+          <FieldLabel htmlFor="fd-lf-location">Last Known Location</FieldLabel>
+          <select
+            id="fd-lf-location"
+            value={lastLocation}
+            onChange={(e) => setLastLocation(e.target.value)}
+            className="field w-full"
+          >
+            {REPORT_PRESET_LOCATIONS.map((loc) => (
+              <option key={loc} value={loc}>
+                {loc}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Detailed Description (Optional) */}
+        <div>
+          <FieldLabel htmlFor="fd-lf-desc">Detailed Description (optional)</FieldLabel>
+          <textarea
+            id="fd-lf-desc"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Include color, model, brand, scratches, case details..."
+            className="field w-full resize-none"
+          />
+        </div>
+
+        {/* Photo Attachment (Optional) */}
+        <div className="space-y-1.5">
+          <FieldLabel>Photo Attachment (optional)</FieldLabel>
+          {photoPreview ? (
+            <div className="relative rounded-xl overflow-hidden border border-white/10 w-fit">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={photoPreview} alt="Lost item preview" className="h-24 w-auto object-cover rounded-xl" />
+              <button
+                type="button"
+                onClick={() => setPhotoPreview(null)}
+                aria-label="Remove photo"
+                className="absolute top-1.5 right-1.5 p-1 rounded-full bg-black/70 text-[#ffffff] hover:bg-black cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ) : (
+            <label className="inline-flex items-center gap-2 rounded-xl border border-dashed border-white/15 bg-white/[0.02] px-3.5 py-2 text-xs font-semibold text-mist-200 hover:bg-white/[0.05] cursor-pointer transition">
+              <Camera className="h-4 w-4 text-amber-400" />
+              <span>Upload Reference Photo</span>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoSelect}
+                className="hidden"
+              />
+            </label>
+          )}
+        </div>
+
+        {error && (
+          <p role="alert" className="text-xs font-semibold text-rose-400">
+            {error}
+          </p>
+        )}
+      </form>
+    </Modal>
   );
 }

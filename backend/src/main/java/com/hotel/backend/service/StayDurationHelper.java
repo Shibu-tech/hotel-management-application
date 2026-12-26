@@ -123,6 +123,14 @@ public final class StayDurationHelper {
         return null;
     }
 
+    public static boolean datesOverlap(LocalDate aStart, LocalDate aEnd, LocalDate bStart, LocalDate bEnd) {
+        if (aStart == null || aEnd == null || bStart == null || bEnd == null) {
+            return true;
+        }
+        // Half-open [start, end): Dec 22-25 and Dec 25-30 do NOT overlap.
+        return aStart.isBefore(bEnd) && bStart.isBefore(aEnd);
+    }
+
     public static String formatDuration(int nights, Integer guestsCount) {
         int safeNights = Math.max(1, nights);
         int safeGuests = (guestsCount != null && guestsCount > 0) ? guestsCount : 1;

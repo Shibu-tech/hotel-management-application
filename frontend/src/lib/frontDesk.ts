@@ -1,5 +1,6 @@
 import type { RoomServiceCharge } from './roomServiceApi';
 import { nextOperationalReference } from './operational-references.ts';
+import { pruneFeedEntries } from '@/lib/activityRetention';
 /**
  * Front Desk workflow logic (FRONTEND ONLY).
  *
@@ -59,7 +60,11 @@ export const inr = (n: number) =>
   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 function feedWith(s: DemoState, role: string, text: string): DemoState['feed'] {
-  return [{ id: uid('fd'), at: nowLabel(), role, text }, ...s.feed].slice(0, 30);
+  const nowMs = Date.now();
+  return pruneFeedEntries(
+    [{ id: uid('fd'), at: nowLabel(), createdAtMs: nowMs, role, text }, ...s.feed],
+    nowMs,
+  ).slice(0, 120);
 }
 
 function patchRoom(rooms: RoomRecord[], no: string, patch: Partial<RoomRecord>): RoomRecord[] {
@@ -368,12 +373,20 @@ export function resolveStayFolioLines(
   return [];
 }
 
+export interface FolioPaymentDetails {
+  method: 'Cash' | 'UPI' | 'Cash + UPI';
+  cashAmount?: number;
+  upiAmount?: number;
+  upiTransactionId?: string;
+}
+
 export function confirmFolioLinesPayment(
   s: DemoState,
   roomNo: string,
   baseLines: FolioLine[],
   selectedIds: string[],
   paidAtLabel = nowLabel(),
+  paymentDetails?: FolioPaymentDetails,
 ): { result: FdResult; selectedAmount: number; nextBalanceLabel: string } {
   const paidSet = new Set(selectedIds);
   const selectedLines = baseLines.filter((l) => paidSet.has(l.id) && !l.paid);
@@ -386,7 +399,21 @@ export function confirmFolioLinesPayment(
   }
 
   const nextLines = baseLines.map((l) =>
-    paidSet.has(l.id) && !l.paid ? { ...l, paid: true, paidAt: paidAtLabel } : l,
+    paidSet.has(l.id) && !l.paid
+      ? {
+          ...l,
+          paid: true,
+          paidAt: paidAtLabel,
+          ...(paymentDetails
+            ? {
+                paymentMethod: paymentDetails.method,
+                cashAmount: paymentDetails.cashAmount,
+                upiAmount: paymentDetails.upiAmount,
+                upiTransactionId: paymentDetails.upiTransactionId,
+              }
+            : {}),
+        }
+      : l,
   );
   const totalCharges = round(nextLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0));
   const selectedAmount = round(selectedLines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0));
@@ -402,6 +429,13 @@ export function confirmFolioLinesPayment(
   const formattedInr = (n: number) =>
     `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const nextBalanceLabel = nextOutstanding > 0 ? formattedInr(nextOutstanding) : '₹0.00 (Settled)';
+  const methodSummary = paymentDetails
+    ? paymentDetails.method === 'Cash + UPI'
+      ? ` · Cash ${formattedInr(paymentDetails.cashAmount ?? 0)} + UPI ${formattedInr(paymentDetails.upiAmount ?? 0)}${paymentDetails.upiTransactionId ? ` (TXN: ${paymentDetails.upiTransactionId})` : ''}`
+      : paymentDetails.method === 'UPI'
+        ? ` · UPI${paymentDetails.upiTransactionId ? ` (TXN: ${paymentDetails.upiTransactionId})` : ''}`
+        : ' · Cash'
+    : '';
 
   return {
     selectedAmount,
@@ -422,10 +456,10 @@ export function confirmFolioLinesPayment(
         feed: feedWith(
           s,
           'Front Desk',
-          `Folio payment confirmed · Room ${roomNo} · ${formattedInr(selectedAmount)} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
+          `Folio payment confirmed · Room ${roomNo} · ${formattedInr(selectedAmount)}${methodSummary} (${selectedLines.length} item${selectedLines.length === 1 ? '' : 's'})`,
         ),
       },
-      message: `Confirmed ${formattedInr(selectedAmount)} payment for Room ${roomNo}.`,
+      message: `Confirmed ${formattedInr(selectedAmount)} payment${methodSummary} for Room ${roomNo}.`,
     },
   };
 }
@@ -436,7 +470,14 @@ export function markCheckedOut(fd: FrontDeskState, room: string): FrontDeskState
     ...fd,
     stays: fd.stays.map((st) =>
       st.room === room && st.status === 'in_house'
-        ? { ...st, status: 'checked_out' as const, guestEmail: undefined, guestPhone: undefined, accessPin: undefined }
+        ? {
+            ...st,
+            status: 'checked_out' as const,
+            checkedOutAtMs: Date.now(),
+            guestEmail: undefined,
+            guestPhone: undefined,
+            accessPin: undefined,
+          }
         : st,
     ),
     rooms: patchRoom(fd.rooms, room, { occupied: false, readiness: 'dirty', dnd: false }),
@@ -813,6 +854,7 @@ export interface AddStayInput {
   arrivalDate?: string;
   departureDate?: string;
   nights?: number;
+  guestsCount?: number;
   idDocType?: string;
   idDocNumber?: string;
   earlyCheckIn: boolean;
@@ -827,6 +869,62 @@ export interface AddStayInput {
 }
 
 /** Frontend test helper: creates a stay in the shared store so every Front Desk view updates at once. */
+const MONTH_INDEX: Record<string, number> = {
+  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+  jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+};
+
+/** Parses ISO (YYYY-MM-DD) or display date labels ("25 Dec", "Dec 25, 2026") to YYYY-MM-DD. */
+export function parseStayDateIso(raw?: string | null): string | null {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  const isoMatch = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const todayYear = new Date().getFullYear();
+  const dm = s.match(/(?:^|\s)(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+(\d{4}))?/i);
+  if (dm) {
+    const day = Number(dm[1]);
+    const month = MONTH_INDEX[dm[2].toLowerCase()];
+    const year = dm[3] ? Number(dm[3]) : todayYear;
+    if (Number.isFinite(day) && month !== undefined) {
+      return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  const mdy = s.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})(?:,\s*(\d{4}))?/i);
+  if (mdy) {
+    const month = MONTH_INDEX[mdy[1].toLowerCase()];
+    const day = Number(mdy[2]);
+    const year = mdy[3] ? Number(mdy[3]) : todayYear;
+    if (Number.isFinite(day) && month !== undefined) {
+      return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+/** Half-open interval [start, end): Dec 22-25 and Dec 25-30 do NOT overlap. */
+export function stayDateRangesOverlap(
+  aStart: string | null | undefined,
+  aEnd: string | null | undefined,
+  bStart: string | null | undefined,
+  bEnd: string | null | undefined,
+): boolean {
+  if (!aStart || !aEnd || !bStart || !bEnd) return true;
+  return aStart < bEnd && bStart < aEnd;
+}
+
+export function resolveStayBoundsIso(st: Pick<StayRecord, 'arrivalDate' | 'departureDate' | 'arrival' | 'departure' | 'nights'>): { start: string | null; end: string | null } {
+  const start = parseStayDateIso(st.arrivalDate) || parseStayDateIso(st.arrival);
+  let end = parseStayDateIso(st.departureDate) || parseStayDateIso(st.departure);
+  if (start && end && end < start) {
+    const [y, m, d] = end.split('-').map(Number);
+    end = `${y + 1}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  } else if (start && !end && st.nights > 0) {
+    end = addDays(start, st.nights);
+  }
+  return { start, end };
+}
+
 export function addStay(s: DemoState, input: AddStayInput): FdResult {
   const guest = input.guest.trim();
   if (guest.length < 2) return { error: 'Enter the guest name.' };
@@ -836,13 +934,30 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
   const rec = s.frontDesk.rooms.find((r) => r.no === input.room);
   if (!rec) return { error: 'Choose a room from the inventory.' };
   if (rec.readiness === 'out_of_order') return { error: `Room ${rec.no} is out of order and cannot be assigned.` };
-  const clash = s.frontDesk.stays.find((st) => st.room === rec.no && st.status !== 'checked_out');
-  if (clash) return { error: `Room ${rec.no} already has ${clash.guest} (${clash.status === 'in_house' ? 'in house' : 'arriving'}).` };
-  if (rec.occupied) return { error: `Room ${rec.no} is occupied. Choose a vacant room.` };
+
+  const arriving = input.category === 'arriving';
+  const departing = input.category === 'departing';
+  const todayIso = realTodayIso();
+  const arrivalIso = input.arrivalDate || (arriving ? todayIso : addDays(todayIso, departing ? -2 : -1));
+  const departureIso = input.departureDate || (departing ? todayIso : addDays(arrivalIso, 2));
+
+  const clash = s.frontDesk.stays.find((st) => {
+    if (st.room !== rec.no || st.status === 'checked_out') return false;
+    if (input.bookingRef && st.bookingRef === input.bookingRef) return false;
+    const bounds = resolveStayBoundsIso(st);
+    return stayDateRangesOverlap(arrivalIso, departureIso, bounds.start, bounds.end);
+  });
+  if (clash) {
+    return {
+      error: `Room ${rec.no} is already booked for overlapping dates (${clash.guest}: ${clash.arrival} to ${clash.departure}).`,
+    };
+  }
+  if (!arriving && rec.occupied) return { error: `Room ${rec.no} is occupied right now. Choose a vacant room.` };
 
   const contactClash = s.frontDesk.stays.find(
     (st) =>
       st.status !== 'checked_out' &&
+      (!input.bookingRef || st.bookingRef !== input.bookingRef) &&
       ((contact.email && stayEmailsMatch(st.guestEmail, contact.email)) ||
         (contact.phone && stayPhonesMatch(st.guestPhone, contact.phone))),
   );
@@ -852,11 +967,6 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
 
   if (!Number.isFinite(input.folioBalance) || input.folioBalance < 0) return { error: 'Folio balance must be 0 or more.' };
 
-  const arriving = input.category === 'arriving';
-  const departing = input.category === 'departing';
-  const todayIso = realTodayIso();
-  const arrivalIso = input.arrivalDate || (arriving ? todayIso : addDays(todayIso, departing ? -2 : -1));
-  const departureIso = input.departureDate || (departing ? todayIso : addDays(arrivalIso, 2));
   const computedNights = nightsBetween(arrivalIso, departureIso);
   const nights =
     input.nights && input.nights > 0
@@ -900,6 +1010,7 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
     arrival: `${fmtDay(arrivalIso)} · 14:00`,
     departure: `${fmtDay(departureIso)} · 11:00`,
     nights,
+    guests: input.guestsCount && input.guestsCount > 0 ? input.guestsCount : 1,
     status: arriving ? 'expected' : 'in_house',
     departsToday: departing || undefined,
     preCheckIn: verified ? 'verified' : 'none',
@@ -915,8 +1026,12 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
     charges: arriving && chargeItems.length > 0 ? chargeItems : undefined,
   };
 
+  const hasOtherActiveStay = s.frontDesk.stays.some(
+    (st) => st.room === rec.no && st.status !== 'checked_out',
+  );
+  const preserveInlineRoom = arriving && hasOtherActiveStay;
   const folioLines: FolioLine[] = !arriving ? chargeItems.map((c) => ({ id: uid('fo'), label: c.label, amount: c.amount, date: nowLabel() })) : [];
-  const needsInspection = arriving && input.roomStatus === 'inspection_pending';
+  const needsInspection = arriving && !preserveInlineRoom && input.roomStatus === 'inspection_pending';
   const queued = (s.items.department_supervisor ?? []).some((i) => i.room === rec.no && i.status === 'Awaiting inspection');
   const inspection: WorkItem = {
     id: uid('insp'),
@@ -929,35 +1044,39 @@ export function addStay(s: DemoState, input: AddStayInput): FdResult {
   return {
     next: {
       ...s,
-      folios: { ...s.folios, [rec.no]: folioLines },
+      folios: preserveInlineRoom ? s.folios : { ...s.folios, [rec.no]: folioLines },
       items: needsInspection && !queued ? { ...s.items, department_supervisor: [inspection, ...(s.items.department_supervisor ?? [])] } : s.items,
       frontDesk: {
         ...s.frontDesk,
         stays: [...s.frontDesk.stays, stay],
-        rooms: patchRoom(s.frontDesk.rooms, rec.no, arriving ? { readiness: input.roomStatus, occupied: false, note: undefined } : { occupied: true }),
+        rooms: preserveInlineRoom
+          ? s.frontDesk.rooms
+          : patchRoom(s.frontDesk.rooms, rec.no, arriving ? { readiness: input.roomStatus, occupied: false, note: undefined } : { occupied: true }),
       },
-      customRooms: patchCustomRoom(s.customRooms, rec.no, {
-        occupied: !arriving,
-        readiness: arriving ? input.roomStatus : 'ready',
-        badgeStatus: arriving
-          ? (input.roomStatus === 'inspection_pending' ? 'INSPECTION PENDING' : 'READY')
-          : 'OCCUPIED',
-        typeFull: input.roomType.trim(),
-        folioBalance: totalBalance > 0
-          ? `₹${totalBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-          : undefined,
-        guestName: guest,
-        guestPhone: contact.phone,
-        guestEmail: contact.email,
-        bookingRef: stay.bookingRef,
-        checkInDate: stay.arrival,
-        checkOutDate: stay.departure,
-        duration: `${nights} Night${nights === 1 ? '' : 's'} · ${stay.guests ?? 1} Guest${(stay.guests ?? 1) === 1 ? '' : 's'}`,
-        guestsCount: stay.guests ?? 1,
-        vip: Boolean(input.vip),
-        vipTier: input.vip ? (input.vipTier?.trim() || 'VIP') : undefined,
-        ...(input.roomPreferences?.trim() ? { preferences: input.roomPreferences.trim() } : {}),
-      }),
+      customRooms: preserveInlineRoom
+        ? s.customRooms
+        : patchCustomRoom(s.customRooms, rec.no, {
+            occupied: !arriving,
+            readiness: arriving ? input.roomStatus : 'ready',
+            badgeStatus: arriving
+              ? (input.roomStatus === 'inspection_pending' ? 'INSPECTION PENDING' : 'READY')
+              : 'OCCUPIED',
+            typeFull: input.roomType.trim(),
+            folioBalance: totalBalance > 0
+              ? `₹${totalBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+              : undefined,
+            guestName: guest,
+            guestPhone: contact.phone,
+            guestEmail: contact.email,
+            bookingRef: stay.bookingRef,
+            checkInDate: stay.arrival,
+            checkOutDate: stay.departure,
+            duration: `${nights} Night${nights === 1 ? '' : 's'} · ${stay.guests ?? 1} Guest${(stay.guests ?? 1) === 1 ? '' : 's'}`,
+            guestsCount: stay.guests ?? 1,
+            vip: Boolean(input.vip),
+            vipTier: input.vip ? (input.vipTier?.trim() || 'VIP') : undefined,
+            ...(input.roomPreferences?.trim() ? { preferences: input.roomPreferences.trim() } : {}),
+          }),
       ...(input.vip
         ? {
             vipGuests: [

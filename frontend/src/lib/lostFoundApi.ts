@@ -36,6 +36,20 @@ export interface CreateGuestLostReportPayload {
   guestPhone?: string;
 }
 
+export interface CreateHotelLostReportPayload {
+  roomNumber: string;
+  guestName: string;
+  bookingRef?: string;
+  guestPhone?: string;
+  itemName: string;
+  category?: string;
+  description?: string;
+  dateLost?: string;
+  timeLost?: string;
+  lastLocation?: string;
+  photoUrl?: string;
+}
+
 export interface UpdateGuestLostReportPayload {
   status?: LostItemStatus;
   staffNotes?: string;
@@ -146,6 +160,17 @@ export async function releaseHotelLostFoundClaim(
     },
   );
   return parseApiJson<LostFoundClaim>(res);
+}
+
+export async function createHotelGuestLostReport(
+  slug: string,
+  payload: CreateHotelLostReportPayload,
+): Promise<GuestLostItemRecord> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/lost-found/reports`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return parseApiJson<GuestLostItemRecord>(res);
 }
 
 export async function updateHotelGuestLostReport(

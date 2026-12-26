@@ -99,6 +99,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                             role VARCHAR(32) NOT NULL,
                             employee_code VARCHAR(40),
                             active BOOLEAN NOT NULL DEFAULT TRUE,
+                            gender VARCHAR(20),
+                            duty_status VARCHAR(24) NOT NULL DEFAULT 'ON_DUTY',
                             must_change_password BOOLEAN NOT NULL DEFAULT FALSE,
                             failed_login_attempts INTEGER NOT NULL DEFAULT 0,
                             locked_until TIMESTAMP WITHOUT TIME ZONE,
@@ -177,6 +179,8 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
 
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_code VARCHAR(40)");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS department_id BIGINT");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(20)");
+                st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS duty_status VARCHAR(24) NOT NULL DEFAULT 'ON_DUTY'");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0");
                 st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITHOUT TIME ZONE");
@@ -201,6 +205,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                             tag VARCHAR(20) NOT NULL,
                             name VARCHAR(100) NOT NULL,
                             price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                            max_guests INTEGER,
                             created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                             updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                             CONSTRAINT fk_room_types_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
@@ -208,6 +213,7 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         )
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_room_type_hotel ON room_types (hotel_id)");
+                st.execute("ALTER TABLE room_types ADD COLUMN IF NOT EXISTS max_guests INTEGER");
 
                 st.execute("""
                         INSERT INTO room_types (hotel_id, tag, name, price)
@@ -280,6 +286,55 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON user_device_tokens (user_id)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_device_tokens_hotel ON user_device_tokens (hotel_id)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS room_reservations (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+                            room_number VARCHAR(40) NOT NULL,
+                            booking_ref VARCHAR(80) NOT NULL,
+                            guest_name VARCHAR(120) NOT NULL,
+                            guest_email VARCHAR(160),
+                            guest_phone VARCHAR(60),
+                            type_tag VARCHAR(40),
+                            type_full VARCHAR(100),
+                            check_in_date VARCHAR(60) NOT NULL,
+                            check_out_date VARCHAR(60) NOT NULL,
+                            nights INTEGER NOT NULL DEFAULT 1,
+                            duration VARCHAR(60),
+                            folio_balance VARCHAR(60),
+                            id_doc_type VARCHAR(80),
+                            id_doc_number VARCHAR(100),
+                            id_verified BOOLEAN NOT NULL DEFAULT FALSE,
+                            vip BOOLEAN NOT NULL DEFAULT FALSE,
+                            vip_tier VARCHAR(60),
+                            status VARCHAR(32) NOT NULL DEFAULT 'EXPECTED',
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT uk_room_reservations_hotel_ref UNIQUE (hotel_id, booking_ref)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_reservations_hotel_room ON room_reservations (hotel_id, room_number, status)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_room_reservations_hotel_status ON room_reservations (hotel_id, status)");
+
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS folio_payments (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL REFERENCES hotels(id) ON DELETE CASCADE,
+                            room_number VARCHAR(40) NOT NULL,
+                            stay_ref VARCHAR(80),
+                            item_label VARCHAR(255) NOT NULL,
+                            amount NUMERIC(12, 2) NOT NULL,
+                            payment_method VARCHAR(32) NOT NULL,
+                            cash_amount NUMERIC(12, 2),
+                            upi_amount NUMERIC(12, 2),
+                            upi_transaction_id VARCHAR(120),
+                            paid_at_label VARCHAR(60),
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_folio_payments_hotel_room ON folio_payments (hotel_id, room_number)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_folio_payments_stay_ref ON folio_payments (hotel_id, stay_ref)");
 
                 // V10 hierarchical multi-tenant service visibility tables
                 st.execute("""

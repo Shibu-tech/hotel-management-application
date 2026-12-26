@@ -3,6 +3,7 @@ package com.hotel.backend.security;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.UserRepository;
+import com.hotel.backend.service.ServiceVisibilityService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -31,14 +32,17 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
     private final UserRepository userRepository;
+    private final ServiceVisibilityService serviceVisibilityService;
     private final String cookieName;
 
     public JwtAuthenticationFilter(
             JwtUtil jwtUtil,
             UserRepository userRepository,
+            ServiceVisibilityService serviceVisibilityService,
             @Value("${app.cookie.name:hotel_auth_token}") String cookieName) {
         this.jwtUtil = jwtUtil;
         this.userRepository = userRepository;
+        this.serviceVisibilityService = serviceVisibilityService;
         this.cookieName = cookieName;
     }
 
@@ -69,8 +73,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                 && user.getRole() != Role.GUEST;
                         boolean validHotel = user.getRole() == Role.ADMIN
                                 || (user.getHotel() != null && user.getHotel().isActive());
+                        boolean servicePermitted = user.getRole() == Role.ADMIN
+                                || user.getHotel() == null
+                                || serviceVisibilityService.isStaffRolePermitted(
+                                        user.getHotel().getId(),
+                                        user.getRole(),
+                                        user.getDepartment() != null ? user.getDepartment().getName() : null);
 
-                        if (validUser && validHotel) {
+                        if (validUser && validHotel && servicePermitted) {
                             AuthenticatedUserPrincipal principal = AuthenticatedUserPrincipal.fromUser(user);
                             UsernamePasswordAuthenticationToken authentication =
                                     new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());

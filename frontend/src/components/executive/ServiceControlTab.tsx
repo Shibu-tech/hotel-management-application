@@ -4,6 +4,7 @@ import { useGmPopup } from '@/components/executive/GmNavigation';
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Layers,
   Lock,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sliders,
+  X,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
@@ -20,6 +22,7 @@ import {
   toggleGmHotelService,
 } from '@/lib/serviceVisibilityApi';
 import {
+  formatRoleName,
   ServiceDependencyChips,
   ServiceToggleSwitch,
 } from '@/components/shared/ServiceDependencyChips';
@@ -30,12 +33,16 @@ export function ServiceControlTab() {
   const { currentHotelSlug, notify, state, setGuestThemeOption } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
   const guestThemeOption = state.guestThemeOption || 'classic';
+  const isLight = state.theme === 'light';
   const [themeSelectorOpen, setThemeSelectorOpen] = useGmPopup('themeSelectorOpen', false);
 
   const [services, setServices] = useState<HotelServiceControlDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingDisable, setPendingDisable] = useState<HotelServiceControlDto | null>(null);
+  const [checkedDeps, setCheckedDeps] = useState<Record<string, boolean>>({});
+  const [fallbackAck, setFallbackAck] = useState(false);
 
   const loadServices = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -58,7 +65,7 @@ export function ServiceControlTab() {
     });
   }, [slug, loadServices]);
 
-  const handleToggle = async (svc: HotelServiceControlDto, nextEnabled: boolean) => {
+  const applyToggle = async (svc: HotelServiceControlDto, nextEnabled: boolean) => {
     setBusyKey(svc.serviceKey);
     try {
       const updated = await toggleGmHotelService(slug, svc.serviceKey, nextEnabled);
@@ -75,6 +82,34 @@ export function ServiceControlTab() {
     } finally {
       setBusyKey(null);
     }
+  };
+
+  const handleToggle = (svc: HotelServiceControlDto, nextEnabled: boolean) => {
+    if (nextEnabled) {
+      void applyToggle(svc, true);
+      return;
+    }
+    setCheckedDeps({});
+    setFallbackAck(false);
+    setPendingDisable(svc);
+  };
+
+  const getDepId = (dep: HotelServiceControlDto['dependencies'][number]) =>
+    `${dep.roleName}:${dep.departmentScope || ''}:${dep.moduleKey}`;
+
+  const allPendingDepsChecked = pendingDisable
+    ? pendingDisable.dependencies.length > 0
+      ? pendingDisable.dependencies.every((dep) => Boolean(checkedDeps[getDepId(dep)]))
+      : fallbackAck
+    : false;
+
+  const confirmDisableService = async () => {
+    if (!pendingDisable || !allPendingDepsChecked) return;
+    const target = pendingDisable;
+    setPendingDisable(null);
+    setCheckedDeps({});
+    setFallbackAck(false);
+    await applyToggle(target, false);
   };
 
   const activeCount = services.filter((s) => s.effectiveEnabled).length;
@@ -229,6 +264,192 @@ export function ServiceControlTab() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {pendingDisable && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Disable ${pendingDisable.displayName}`}
+          onClick={() => setPendingDisable(null)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-lg max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
+              isLight
+                ? 'border-rose-200 bg-[#ffffff] text-slate-900'
+                : 'border-rose-500/30 bg-[#0b1322] text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div
+              className={cn(
+                'flex items-start justify-between gap-3 px-5 py-4 border-b shrink-0',
+                isLight ? 'border-slate-200 bg-rose-50/70' : 'border-white/10 bg-rose-500/10',
+              )}
+            >
+              <div className="flex items-start gap-3 min-w-0">
+                <span
+                  className={cn(
+                    'grid h-10 w-10 place-items-center rounded-2xl border shrink-0',
+                    isLight
+                      ? 'bg-rose-100 border-rose-300 text-rose-600'
+                      : 'bg-rose-500/20 border-rose-500/40 text-rose-300',
+                  )}
+                >
+                  <AlertTriangle className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className={cn('text-base font-black', isLight ? 'text-slate-900' : 'text-[#ffffff]')}>
+                    Disable {pendingDisable.displayName}?
+                  </h3>
+                  <p className={cn('text-xs mt-0.5', isLight ? 'text-slate-600' : 'text-slate-300')}>
+                    {['ROOM_SERVICE', 'DINING', 'MAINTENANCE', 'SPA'].includes(pendingDisable.serviceKey)
+                      ? 'Warning: turning this department service off will automatically disable its linked staff roles across Staff & RBAC, block their portal access, and hide all linked modules below until re-enabled. Tick every item to confirm.'
+                      : 'Warning: turning this feature off will hide its linked modules below from the Guest Portal and Front Desk portal without disabling the Front Desk role itself. Tick every item to confirm.'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingDisable(null)}
+                aria-label="Close warning modal"
+                className={cn(
+                  'p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  isLight
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/70'
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
+                )}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Linked Module Checkboxes */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className={cn('text-[11px] font-bold uppercase tracking-wider', isLight ? 'text-slate-500' : 'text-slate-400')}>
+                  Affected Roles &amp; Linked Modules ({pendingDisable.dependencies.length})
+                </span>
+                {pendingDisable.dependencies.length > 0 && (
+                  <span className={cn('text-[11px] font-semibold', allPendingDepsChecked ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400')}>
+                    {pendingDisable.dependencies.filter((d) => checkedDeps[getDepId(d)]).length}/{pendingDisable.dependencies.length} ticked
+                  </span>
+                )}
+              </div>
+
+              {pendingDisable.dependencies.length > 0 ? (
+                pendingDisable.dependencies.map((dep) => {
+                  const id = getDepId(dep);
+                  const checked = Boolean(checkedDeps[id]);
+                  return (
+                    <label
+                      key={id}
+                      className={cn(
+                        'flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition select-none',
+                        checked
+                          ? isLight
+                            ? 'border-rose-300 bg-rose-50/70'
+                            : 'border-rose-500/40 bg-rose-500/10'
+                          : isLight
+                            ? 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                            : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]',
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setCheckedDeps((prev) => ({ ...prev, [id]: e.target.checked }))
+                        }
+                        className="mt-0.5 h-4 w-4 accent-rose-600 rounded cursor-pointer shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={cn('text-xs font-bold', isLight ? 'text-slate-900' : 'text-[#ffffff]')}>
+                            {formatRoleName(dep.roleName)}
+                          </span>
+                          {dep.departmentScope && (
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.5 rounded-md text-[10px] font-semibold border',
+                                isLight
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+                              )}
+                            >
+                              {dep.departmentScope}
+                            </span>
+                          )}
+                        </div>
+                        <p className={cn('text-xs mt-0.5', isLight ? 'text-slate-600' : 'text-slate-300')}>
+                          Will be removed: <strong className={isLight ? 'text-slate-900' : 'text-[#ffffff]'}>{dep.moduleLabel}</strong>
+                        </p>
+                      </div>
+                    </label>
+                  );
+                })
+              ) : (
+                <label
+                  className={cn(
+                    'flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition select-none',
+                    isLight
+                      ? 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                      : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]',
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={fallbackAck}
+                    onChange={(e) => setFallbackAck(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-rose-600 rounded cursor-pointer shrink-0"
+                  />
+                  <span className={cn('text-xs', isLight ? 'text-slate-700' : 'text-slate-200')}>
+                    I understand that disabling <strong>{pendingDisable.displayName}</strong> will hide it from this hotel&apos;s portals.
+                  </span>
+                </label>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div
+              className={cn(
+                'flex items-center justify-end gap-2.5 px-5 py-3.5 border-t shrink-0',
+                isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/10 bg-white/[0.02]',
+              )}
+            >
+              <button
+                type="button"
+                onClick={() => setPendingDisable(null)}
+                className={cn(
+                  'px-4 py-2 rounded-xl border text-xs font-bold transition cursor-pointer',
+                  isLight
+                    ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                    : 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10',
+                )}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!allPendingDepsChecked || busyKey === pendingDisable.serviceKey}
+                onClick={() => void confirmDisableService()}
+                className={cn(
+                  'px-4 py-2 rounded-xl text-xs font-bold transition',
+                  allPendingDepsChecked
+                    ? 'bg-rose-600 hover:bg-rose-500 text-[#ffffff] cursor-pointer shadow-sm'
+                    : isLight
+                      ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      : 'bg-white/10 text-slate-500 cursor-not-allowed',
+                )}
+              >
+                Accept &amp; Disable
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

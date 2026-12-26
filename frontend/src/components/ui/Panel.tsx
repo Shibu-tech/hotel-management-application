@@ -11,6 +11,7 @@ interface PanelProps {
   bodyClassName?: string;
   /** Keep the header (and `subHeader`) pinned to the top of the scroll area while the body scrolls. */
   sticky?: boolean;
+  stickyClassName?: string;
   /** Extra row shown under the header (e.g. filter chips). Pinned together with the header when `sticky`. */
   subHeader?: ReactNode;
   /** Replaces the title/icon block on the left of the header (e.g. filter chips). */
@@ -18,7 +19,7 @@ interface PanelProps {
   children: ReactNode;
 }
 
-export function Panel({ title, hint, icon: Icon, action, className, bodyClassName, sticky = false, subHeader, headerLeft, children }: PanelProps) {
+export function Panel({ title, hint, icon: Icon, action, className, bodyClassName, sticky = false, stickyClassName, subHeader, headerLeft, children }: PanelProps) {
   const header =
     title || action || headerLeft ? (
       <header className="flex flex-col sm:flex-row sm:items-center items-start justify-between gap-3 border-b border-white/[0.06] px-4 sm:px-5 py-3.5 sm:py-4">
@@ -48,7 +49,7 @@ export function Panel({ title, hint, icon: Icon, action, className, bodyClassNam
   return (
     <section className={cn('panel', className)}>
       {sticky ? (
-        <div className="sticky top-0 z-30 rounded-t-2xl bg-ink-850/95 backdrop-blur-md">
+        <div className={cn("sticky top-0 z-30 rounded-t-2xl bg-ink-850/95 backdrop-blur-md", stickyClassName)}>
           {header}
           {subHeaderRow}
         </div>

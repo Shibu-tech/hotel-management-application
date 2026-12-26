@@ -300,6 +300,14 @@ export async function markAllHotelNotificationsRead(slug: string): Promise<void>
   await parseApiJson<unknown>(res);
 }
 
+export async function markHotelSectionNotificationsRead(slug: string, tab: string): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/notifications/read-section?tab=${encodeURIComponent(tab)}`,
+    { method: 'POST' },
+  );
+  await parseApiJson<unknown>(res);
+}
+
 export interface RealtimeEvent {
   type?: string;
   hotelId?: number;
@@ -326,39 +334,97 @@ function requestKeyPrefixesForEvent(type?: string): string[] | undefined {
 }
 
 // One stream per endpoint keeps parallel dashboard widgets from exhausting HTTP/1.1 connections.
-const streams = new Map<string, { source: EventSource; users: number }>();
+const streams = new Map<
+  string,
+  {
+    source: EventSource;
+    users: number;
+    listeners: Set<(ev: Event) => void>;
+    reconnectTimer?: ReturnType<typeof setTimeout>;
+    closedByClient?: boolean;
+  }
+>();
 
 function subscribe(url: string, onUpdate: (event?: RealtimeEvent) => void): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') return () => {};
   let stream = streams.get(url);
   if (!stream) {
-    try {
-      stream = { source: new EventSource(url, { withCredentials: true }), users: 0 };
-      const source = stream.source;
-      let connected = false;
-      // Invalidate only the affected resource keys before notifying subscribers.
-      // Reconnects dispatch an untyped event so all keys refresh cleanly.
-      source.addEventListener('front-desk-update', (ev: Event) => {
-        let type: string | undefined;
-        try {
-          const data = (ev as MessageEvent).data;
-          if (typeof data === 'string' && data.trim()) {
-            const parsed = JSON.parse(data) as RealtimeEvent;
-            type = parsed?.type;
+    const entry: {
+      source: EventSource;
+      users: number;
+      listeners: Set<(ev: Event) => void>;
+      reconnectTimer?: ReturnType<typeof setTimeout>;
+      closedByClient?: boolean;
+    } = {
+      source: null as unknown as EventSource,
+      users: 0,
+      listeners: new Set(),
+      closedByClient: false,
+    };
+
+    let errorCount = 0;
+    let lastOpenSyncAt = 0;
+
+    const connect = () => {
+      if (entry.closedByClient) return;
+      try {
+        const source = new EventSource(url, { withCredentials: true });
+        entry.source = source;
+
+        const handleUpdate = (ev: Event) => {
+          let type: string | undefined;
+          try {
+            const data = (ev as MessageEvent).data;
+            if (typeof data === 'string' && data.trim()) {
+              const parsed = JSON.parse(data) as RealtimeEvent;
+              type = parsed?.type;
+            }
+          } catch {
+            type = undefined;
           }
-        } catch {
-          type = undefined;
-        }
-        invalidatePendingDataRequests(requestKeyPrefixesForEvent(type));
-      });
-      source.addEventListener('open', () => {
-        if (connected) source.dispatchEvent(new Event('front-desk-update'));
-        connected = true;
-      });
-      streams.set(url, stream);
-    } catch {
-      return () => {}; // Visibility/focus resume remains active.
-    }
+          invalidatePendingDataRequests(requestKeyPrefixesForEvent(type));
+          entry.listeners.forEach((fn) => fn(ev));
+        };
+
+        source.addEventListener('front-desk-update', handleUpdate);
+        source.addEventListener('open', () => {
+          errorCount = 0;
+          const now = Date.now();
+          if (lastOpenSyncAt > 0 && now - lastOpenSyncAt > 30_000) {
+            handleUpdate(new Event('front-desk-update'));
+          }
+          lastOpenSyncAt = now;
+        });
+        source.onerror = () => {
+          source.close();
+          if (entry.closedByClient || entry.users <= 0) return;
+          if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+          const backoffMs = Math.min(60_000, 15_000 * Math.pow(2, Math.min(errorCount, 2)));
+          errorCount++;
+          entry.reconnectTimer = setTimeout(() => {
+            if (!entry.closedByClient && entry.users > 0) {
+              if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+                connect();
+              } else {
+                const onVisible = () => {
+                  if (document.visibilityState === 'visible') {
+                    document.removeEventListener('visibilitychange', onVisible);
+                    connect();
+                  }
+                };
+                document.addEventListener('visibilitychange', onVisible);
+              }
+            }
+          }, backoffMs);
+        };
+      } catch {
+        // Visibility/focus resume remains active.
+      }
+    };
+
+    connect();
+    stream = entry;
+    streams.set(url, stream);
   }
   const listener = (ev: Event) => {
     let parsed: RealtimeEvent | undefined;
@@ -373,11 +439,13 @@ function subscribe(url: string, onUpdate: (event?: RealtimeEvent) => void): () =
     onUpdate(parsed);
   };
   stream.users++;
-  stream.source.addEventListener('front-desk-update', listener);
+  stream.listeners.add(listener);
   return () => {
-    stream.source.removeEventListener('front-desk-update', listener);
-    if (--stream.users === 0) {
-      stream.source.close();
+    stream!.listeners.delete(listener);
+    if (--stream!.users === 0) {
+      stream!.closedByClient = true;
+      if (stream!.reconnectTimer) clearTimeout(stream!.reconnectTimer);
+      stream!.source?.close();
       streams.delete(url);
     }
   };
@@ -393,9 +461,30 @@ export function subscribeHotelFrontDeskStream(
   slug: string,
   onUpdate: (event?: RealtimeEvent) => void,
 ) {
-  return subscribe(`${getApiBaseUrl()}/hotels/${encodeURIComponent(slug)}/front-desk-stream`, onUpdate);
+  const base = getApiBaseUrl();
+  // Avoid opening long-lived SSE streams through Vercel's short-lived /api serverless proxy
+  if (base === '/api') {
+    return subscribeViaPolling(onUpdate);
+  }
+  return subscribe(`${base}/hotels/${encodeURIComponent(slug)}/front-desk-stream`, onUpdate);
 }
 
 export function subscribeGuestFrontDeskStream(onUpdate: (event?: RealtimeEvent) => void) {
-  return subscribe(`${getApiBaseUrl()}/guest-auth/front-desk-stream`, onUpdate);
+  const base = getApiBaseUrl();
+  if (base === '/api') {
+    return subscribeViaPolling(onUpdate);
+  }
+  return subscribe(`${base}/guest-auth/front-desk-stream`, onUpdate);
+}
+
+function subscribeViaPolling(onUpdate: (event?: RealtimeEvent) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      onUpdate(undefined);
+    }
+  }, 25_000);
+  return () => {
+    window.clearInterval(timer);
+  };
 }

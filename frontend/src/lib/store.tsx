@@ -22,6 +22,7 @@ import {
   addHotelFloor,
   deleteHotelFloor,
 } from '@/lib/hotelRoomsApi';
+import { fetchHotelReservations, type RoomReservationDto } from '@/lib/hotelStaysApi';
 import {
   fetchHotelDishes,
   createHotelDish,
@@ -98,6 +99,12 @@ import {
   MANAGER_COMPENSATION_THRESHOLD,
 } from '@/lib/mockData';
 import { afterAdvance, markCheckedOut, type FdResult } from '@/lib/frontDesk';
+import {
+  CHECKED_OUT_STAY_TTL_MS,
+  parseActivityTimestamp,
+  pruneExpiredCheckedOutStays,
+  pruneFeedEntries,
+} from '@/lib/activityRetention';
 import { inferStayNights } from '@/lib/bookings';
 import { seedFrontDeskClaims } from '@/lib/financialClaims';
 import { roleById } from '@/lib/roles';
@@ -834,6 +841,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             ? {
                 ...base.frontDesk,
                 ...saved.frontDesk,
+                stays: pruneExpiredCheckedOutStays(saved.frontDesk.stays ?? base.frontDesk.stays),
                 complaints: [
                   ...(saved.frontDesk.complaints ?? []),
                   ...(base.frontDesk?.complaints ?? []).filter(
@@ -842,7 +850,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 ],
               }
             : base.frontDesk,
-          feed: saved.feed ?? base.feed,
+          feed: pruneFeedEntries(saved.feed ?? base.feed),
           integrations: { ...base.integrations, ...saved.integrations },
           revokedRooms: saved.revokedRooms ?? [],
           folios: { ...base.folios, ...saved.folios },
@@ -961,7 +969,10 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let active = true;
     const syncInventory = () => {
-      fetchHotelInventory(currentHotelSlug).then((inv) => {
+      Promise.all([
+        fetchHotelInventory(currentHotelSlug),
+        fetchHotelReservations(currentHotelSlug).catch((): RoomReservationDto[] => []),
+      ]).then(([inv, backendReservations]) => {
         if (!active || !inv) return;
         setState((prev) => {
         const backendRooms: CustomRoomSpec[] = (inv.allRooms || []).map((r) => {
@@ -1044,13 +1055,22 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             : (existingFd?.stays ?? []).filter((s) => !seedStayIds.has(s.id));
 
           const staysCopy = [...baseStays];
+          const reservationRefs = new Set((backendReservations || []).map((r) => r.bookingRef));
+          const inlineBookingRefsByRoom = new Map<string, string>();
+          for (const br of backendRooms) {
+            if (br.bookingRef) inlineBookingRefsByRoom.set(br.no, br.bookingRef);
+          }
+
           for (const br of backendRooms) {
             const badge = String(br.badgeStatus || '');
             const hasActiveBackendStay =
               Boolean(br.occupied) ||
               ((badge === 'EXPECTED' || badge === 'BOOKED') && Boolean(br.guestName));
             const activeIdx = staysCopy.findIndex(
-              (s) => s.room === br.no && s.status !== 'checked_out',
+              (s) =>
+                s.room === br.no &&
+                s.status !== 'checked_out' &&
+                (!s.bookingRef || !reservationRefs.has(s.bookingRef)),
             );
 
             if (hasActiveBackendStay) {
@@ -1118,6 +1138,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
               staysCopy[activeIdx] = {
                 ...prevStay,
                 status: 'checked_out',
+                checkedOutAtMs: prevStay.checkedOutAtMs ?? Date.now(),
                 guestEmail: undefined,
                 guestPhone: undefined,
                 accessPin: undefined,
@@ -1125,6 +1146,45 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   ? { folioHistory: existingFolio.map((l) => ({ ...l, paid: true })) }
                   : {}),
               };
+            }
+          }
+
+          // Merge non-overlapping future EXPECTED reservations from room_reservations
+          for (const res of backendReservations || []) {
+            if (res.status !== 'EXPECTED') continue;
+            if (inlineBookingRefsByRoom.get(res.roomNumber) === res.bookingRef) continue;
+            const resIdx = staysCopy.findIndex(
+              (s) => s.bookingRef && s.bookingRef === res.bookingRef,
+            );
+            const mappedStay: StayRecord = {
+              id: `be-res-${res.bookingRef}`,
+              room: res.roomNumber,
+              guest: res.guestName,
+              guestPhone: res.guestPhone || undefined,
+              guestEmail: res.guestEmail || undefined,
+              bookingRef: res.bookingRef,
+              roomType: res.typeFull || res.typeTag || 'Deluxe King',
+              arrival: res.checkInDate,
+              departure: res.checkOutDate,
+              arrivalDate: undefined,
+              departureDate: undefined,
+              departsToday: isScheduledForToday(res.checkOutDate),
+              nights: res.nights || inferStayNights(res.duration ?? undefined, res.checkInDate, res.checkOutDate, 1),
+              status: 'expected',
+              vip: Boolean(res.vip),
+              vipTier: res.vipTier || undefined,
+              guests: 1,
+              preCheckIn: res.idVerified ? 'verified' : 'none',
+              idChecked: Boolean(res.idVerified),
+              idDocType: res.idDocType || undefined,
+              idDocNumber: res.idDocNumber || undefined,
+              paid: 0,
+              cardMask: '****',
+            };
+            if (resIdx >= 0) {
+              staysCopy[resIdx] = { ...staysCopy[resIdx], ...mappedStay, id: staysCopy[resIdx].id };
+            } else {
+              staysCopy.unshift(mappedStay);
             }
           }
 
@@ -1159,7 +1219,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           const keepPartialPaid =
             existingLines.some((l) => l.paid) &&
             Number.isFinite(numericBalance) &&
-            Math.abs(existingUnpaidSum - numericBalance) <= 0.01;
+            (Math.abs(existingUnpaidSum - numericBalance) <= 0.01 || numericBalance === 0);
 
           if (keepPartialPaid) {
             nextFolios[br.no] = existingLines;
@@ -1310,6 +1370,13 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                 verifiedBy: v.verifiedBy || cur.verifiedBy,
               };
             } else if (v.status === 'CHECKED_OUT' && v.roomNumber) {
+              const rawCheckoutStamp =
+                parseActivityTimestamp(v.updatedAt) ||
+                parseActivityTimestamp(v.createdAt) ||
+                parseActivityTimestamp(v.checkOutDate);
+              if (rawCheckoutStamp > 0 && Date.now() - rawCheckoutStamp > CHECKED_OUT_STAY_TTL_MS) {
+                continue;
+              }
               const alreadyHistory = stays.some(
                 (st) =>
                   st.status === 'checked_out' &&
@@ -1331,6 +1398,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
                   departure: v.checkOutDate || 'Checked Out',
                   nights: parsedNights,
                   status: 'checked_out',
+                  ...(rawCheckoutStamp > 0 ? { checkedOutAtMs: rawCheckoutStamp } : {}),
                   vip: true,
                   vipTier: v.vipTag || 'VIP',
                   memberCode: v.memberCode,
@@ -1365,7 +1433,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
             vipGuests: vips,
             frontDesk: {
               ...prev.frontDesk,
-              stays,
+              stays: pruneExpiredCheckedOutStays(stays),
             },
           };
         });

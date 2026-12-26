@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   CheckCircle2,
@@ -115,6 +116,7 @@ export function RequestsPanel({
   const [query, setQuery] = useState('');
   const [selectedCase, setSelectedCase] = useState<FrontDeskRequestDto | null>(null);
   const [messageCase, setMessageCase] = useState<FrontDeskRequestDto | null>(null);
+  const [postRoutingDept, setPostRoutingDept] = useState<string | null>(null);
   const [lightboxAttachments, setLightboxAttachments] = useState<FrontDeskAttachment[] | null>(null);
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
@@ -150,6 +152,11 @@ export function RequestsPanel({
     },
     [slug, onRequestsCountChange],
   );
+
+  useEffect(() => {
+    if (loading) return;
+    onRequestsCountChange?.(requests.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
+  }, [requests, loading, onRequestsCountChange]);
 
   useEffect(() => {
     void syncRequests(true, true);
@@ -207,11 +214,9 @@ export function RequestsPanel({
   ): Promise<FrontDeskRequestDto | null> {
     try {
       const updated = await actOnFrontDeskRequest(slug, item.id, payload);
-      setRequests((prev) => {
-        const next = sortFrontDeskRequests(prev.map((r) => (r.id === updated.id ? updated : r)));
-        onRequestsCountChange?.(next.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
-        return next;
-      });
+      setRequests((prev) =>
+        sortFrontDeskRequests(prev.map((r) => (r.id === updated.id ? updated : r))),
+      );
       if (closeDrawer) {
         setSelectedCase(null);
       } else {
@@ -249,11 +254,11 @@ export function RequestsPanel({
   return (
     <div className="space-y-3 sm:space-y-4">
       {/* Single Minimal Toolbar: Left = Status Pills, Right = + New Case, Request Categories, Search */}
-      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+      <div className="sticky top-[52px] z-30 flex flex-col gap-2 rounded-xl bg-ink-850/95 p-2 backdrop-blur-md lg:top-0 lg:flex-row lg:items-center lg:justify-between">
         <div
           role="group"
           aria-label="Filter by status"
-          className="flex rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar shrink-0"
+          className="order-2 flex w-fit max-w-full shrink-0 overflow-x-auto rounded-xl border border-white/10 bg-black/20 p-0.5 no-scrollbar lg:order-1"
         >
           {(
             [
@@ -277,13 +282,13 @@ export function RequestsPanel({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end">
+        <div className="order-1 flex w-full flex-wrap items-center gap-1.5 lg:order-2 lg:w-auto lg:justify-end">
           <Button
             size="sm"
             variant="accent"
             iconLeft={ClipboardPlus}
             onClick={() => setNewCaseOpen(true)}
-            className="shrink-0"
+            className="h-8 shrink-0 px-2 text-[11px] sm:h-auto sm:px-3 sm:text-xs"
           >
             + New Case
           </Button>
@@ -292,7 +297,7 @@ export function RequestsPanel({
             variant="subtle"
             iconLeft={Tag}
             onClick={() => setManageCategoriesOpen(true)}
-            className="shrink-0"
+            className="h-8 shrink-0 px-2 text-[11px] sm:h-auto sm:px-3 sm:text-xs"
           >
             Request Categories
           </Button>
@@ -387,11 +392,15 @@ export function RequestsPanel({
         />
       )}
 
-      {/* Compact Messages Modal */}
+      {/* Compact Messages Modal (also reused as mandatory post-routing message flow) */}
       {messageCase && (
         <MessageModal
           item={messageCase}
-          onClose={() => setMessageCase(null)}
+          postRoutingDept={postRoutingDept}
+          onClose={() => {
+            if (postRoutingDept) return;
+            setMessageCase(null);
+          }}
           onSendReply={async (replyText) => {
             const res = await runAction(
               messageCase,
@@ -399,6 +408,19 @@ export function RequestsPanel({
               `Message sent to ${messageCase.guestName}.`,
             );
             return Boolean(res);
+          }}
+          onFinishDone={async () => {
+            const target = messageCase;
+            const res = await runAction(
+              target,
+              { action: 'COMPLETE' },
+              `Request routed & moved to Done.`,
+            );
+            if (res) {
+              setPostRoutingDept(null);
+              setMessageCase(null);
+              setSelectedCase((prev) => (prev && prev.id === target.id ? null : prev));
+            }
           }}
         />
       )}
@@ -418,13 +440,20 @@ export function RequestsPanel({
         <RouteModal
           item={routeModalItem}
           slug={slug}
-          onConfirmRoute={(payload) =>
-            void runAction(
-              routeModalItem,
+          onConfirmRoute={async (payload) => {
+            const target = routeModalItem;
+            const updated = await runAction(
+              target,
               payload,
               `Request forwarded to ${payload.routedTo}.`,
-            )
-          }
+            );
+            setRouteModalItem(null);
+            // Immediately open the existing MessageModal in mandatory post-routing mode
+            if (updated) {
+              setPostRoutingDept(payload.routedTo);
+              setMessageCase(updated);
+            }
+          }}
           onClose={() => setRouteModalItem(null)}
         />
       )}
@@ -435,11 +464,9 @@ export function RequestsPanel({
           slug={slug}
           categories={categories}
           onCreated={(created) => {
-            setRequests((prev) => {
-              const next = sortFrontDeskRequests([created, ...prev.filter((r) => r.id !== created.id)]);
-              onRequestsCountChange?.(next.filter((r) => r.seen === false || Boolean(r.fdUnread)).length);
-              return next;
-            });
+            setRequests((prev) =>
+              sortFrontDeskRequests([created, ...prev.filter((r) => r.id !== created.id)]),
+            );
             notify(`Case created.`);
           }}
           onClose={() => setNewCaseOpen(false)}
@@ -633,8 +660,13 @@ function CaseDetailDrawer({
   const history = item.history ?? [];
   const hasUnreadGuestMsg = Boolean(item.fdUnread && item.lastReplySender === 'guest');
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/50 backdrop-blur-sm animate-fade-in">
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[1100] flex items-center justify-center p-2 sm:p-5 animate-fade-in"
+      style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+    >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <aside
         role="dialog"
@@ -856,7 +888,8 @@ function CaseDetailDrawer({
           </div>
         </div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -866,16 +899,39 @@ function CaseDetailDrawer({
 
 function MessageModal({
   item,
+  postRoutingDept,
   onClose,
   onSendReply,
+  onFinishDone,
 }: {
   item: FrontDeskRequestDto;
+  postRoutingDept?: string | null;
   onClose: () => void;
   onSendReply: (text: string) => Promise<boolean>;
+  onFinishDone?: () => Promise<void>;
 }) {
-  const [replyInput, setReplyInput] = useState('');
+  const isPostRouting = Boolean(postRoutingDept);
+  const [replyInput, setReplyInput] = useState(
+    postRoutingDept ? `Your request has been routed to ${postRoutingDept}.` : '',
+  );
   const [sending, setSending] = useState(false);
+  const [finishing, setFinishing] = useState(false);
+  const [postRoutePhase, setPostRoutePhase] = useState<'compose' | 'done'>('compose');
+  const [postRouteOutcome, setPostRouteOutcome] = useState<'sent' | 'skipped' | null>(null);
   const replies = item.replies ?? [];
+
+  // Block browser Back navigation until staff clicks Done in the mandatory post-routing flow
+  useEffect(() => {
+    if (!isPostRouting || typeof window === 'undefined') return;
+    window.history.pushState({ fdPostRouteLock: true }, '');
+    const handlePopState = () => {
+      window.history.pushState({ fdPostRouteLock: true }, '');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [isPostRouting]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -884,19 +940,70 @@ function MessageModal({
     setSending(true);
     try {
       const ok = await onSendReply(text);
-      if (ok) setReplyInput('');
+      if (ok) {
+        setReplyInput('');
+        if (isPostRouting) {
+          setPostRouteOutcome('sent');
+          setPostRoutePhase('done');
+        }
+      }
     } finally {
       setSending(false);
+    }
+  }
+
+  function handleSkip() {
+    setPostRouteOutcome('skipped');
+    setPostRoutePhase('done');
+  }
+
+  async function handleDone() {
+    if (!onFinishDone || finishing) return;
+    setFinishing(true);
+    try {
+      await onFinishDone();
+    } finally {
+      setFinishing(false);
     }
   }
 
   return (
     <Modal
       title={`${item.roomNumber ? `Room ${item.roomNumber} · ` : ''}${item.guestName}`}
-      description={item.category}
+      description={isPostRouting ? `Routed to ${postRoutingDept}` : item.category}
       onClose={onClose}
+      dismissible={!isPostRouting}
+      footer={
+        isPostRouting && postRoutePhase === 'done' ? (
+          <div className="flex w-full items-center justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="accent"
+              iconLeft={CheckCircle2}
+              disabled={finishing}
+              onClick={handleDone}
+            >
+              {finishing ? 'Completing...' : 'Done'}
+            </Button>
+          </div>
+        ) : undefined
+      }
     >
       <div className="space-y-3 text-xs">
+        {isPostRouting && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[11px] font-medium text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {postRoutePhase === 'done'
+                ? postRouteOutcome === 'sent'
+                  ? `Message sent to ${item.guestName}. Click Done to complete this request.`
+                  : `Skipped guest message. Click Done to complete this request.`
+                : `Request routed to ${postRoutingDept}. Send an optional update message or click Skip / Cancel.`}
+            </span>
+          </div>
+        )}
+
         <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
           {replies.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-8 text-center text-mist-400">
@@ -925,25 +1032,40 @@ function MessageModal({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="flex items-center gap-2 pt-1 border-t border-white/10">
-          <input
-            type="text"
-            value={replyInput}
-            onChange={(e) => setReplyInput(e.target.value)}
-            placeholder="Write a message..."
-            className="field flex-1 text-xs"
-            disabled={sending}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            variant="accent"
-            iconLeft={Send}
-            disabled={!replyInput.trim() || sending}
-          >
-            {sending ? 'Sending...' : 'Send'}
-          </Button>
-        </form>
+        {!(isPostRouting && postRoutePhase === 'done') && (
+          <form onSubmit={handleSubmit} className="space-y-2.5 pt-2 border-t border-white/10">
+            <input
+              type="text"
+              value={replyInput}
+              onChange={(e) => setReplyInput(e.target.value)}
+              placeholder="Write a message..."
+              className="field w-full text-xs"
+              disabled={sending}
+            />
+            <div className={cn('flex items-center gap-2', isPostRouting ? 'justify-between' : 'justify-end')}>
+              {isPostRouting && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="subtle"
+                  disabled={sending}
+                  onClick={handleSkip}
+                >
+                  Skip / Cancel
+                </Button>
+              )}
+              <Button
+                type="submit"
+                size="sm"
+                variant="accent"
+                iconLeft={Send}
+                disabled={!replyInput.trim() || sending}
+              >
+                {sending ? 'Sending...' : isPostRouting ? 'Send Message' : 'Send'}
+              </Button>
+            </div>
+          </form>
+        )}
       </div>
     </Modal>
   );

@@ -280,13 +280,7 @@ public class HotelRoomService {
                     "Invalid room status '" + req.getReadiness() + "'. Allowed: ready, cleaning, dirty, inspection_pending, inspection_failed, out_of_order.");
         }
 
-        if (room.isOccupied()) {
-            boolean activatingDnd = Boolean.TRUE.equals(req.getDnd());
-            if (!activatingDnd && ("inspection_pending".equals(readiness) || "inspection_failed".equals(readiness) || "out_of_order".equals(readiness))) {
-                throw new IllegalStateException("Room " + cleanRoomNo
-                        + " is occupied. Only Occupied, DND, or Dirty / Cleaning statuses are allowed while a guest is in-house.");
-            }
-        } else {
+        if (!room.isOccupied()) {
             if (Boolean.TRUE.equals(req.getDnd())) {
                 throw new IllegalStateException("DND can only be activated for an occupied room.");
             }
@@ -326,27 +320,43 @@ public class HotelRoomService {
             }
         }
 
+        // Independent operational flags: updating one flag never overwrites unrelated active flags.
+        if (req.getMaintenanceReadiness() != null) {
+            String nextMaint = req.getMaintenanceReadiness().trim().toLowerCase(Locale.ROOT);
+            if (Set.of("ready", "need_to_repair", "repairing").contains(nextMaint)) {
+                room.setMaintenanceReadiness(nextMaint);
+            }
+        }
+
+        if (req.getCleaningCategory() != null) {
+            String nextCat = req.getCleaningCategory().trim().toLowerCase(Locale.ROOT);
+            if (nextCat.isEmpty()) {
+                room.setCleaningCategory(null);
+            } else if (Set.of("guest_request", "checkout", "cycle").contains(nextCat)) {
+                room.setCleaningCategory(nextCat);
+            }
+        }
+
         if (!rawReadiness.isEmpty()) {
             room.setReadiness(readiness);
-            if ("out_of_order".equals(readiness)) {
+            if ("out_of_order".equals(readiness) && req.getMaintenanceReadiness() == null) {
                 room.setMaintenanceReadiness("need_to_repair");
-            } else if ("dirty".equals(readiness) || "cleaning".equals(readiness)) {
-                room.setMaintenanceReadiness("ready");
             }
-            if (req.getDnd() == null && room.isDnd()) {
-                room.setDnd(false);
-                room.setDndUntil(null);
-                dndChanged = true;
+            // Only clear cleaningCategory automatically when explicitly marking the room Ready
+            // and the caller did not specify a cleaningCategory override.
+            if ("ready".equals(readiness) && req.getCleaningCategory() == null) {
+                room.setCleanerAssigned(null);
+                room.setCleaningCategory(null);
             }
         }
 
         boolean expectedArrival = "EXPECTED".equalsIgnoreCase(room.getBadgeStatus()) && !room.isOccupied();
-        if (room.isDnd()) {
+        if (room.isOccupied()) {
+            room.setBadgeStatus("OCCUPIED");
+        } else if (room.isDnd()) {
             room.setBadgeStatus("DND");
         } else if ("cleaning".equals(readiness) || "dirty".equals(readiness)) {
             room.setBadgeStatus("CLEANING");
-        } else if (room.isOccupied()) {
-            room.setBadgeStatus("OCCUPIED");
         } else if (!expectedArrival) {
             room.setBadgeStatus(badgeForReadiness(readiness));
         }
@@ -355,11 +365,7 @@ public class HotelRoomService {
             room.setCleaningCategory(null);
         }
 
-        if (("ready".equals(readiness) || "inspection_pending".equals(readiness) || "out_of_order".equals(readiness))
-                && !room.isDnd()) {
-            room.setCleanerAssigned(null);
-            room.setCleaningCategory(null);
-        } else if (req.getCleanerAssigned() != null && !req.getCleanerAssigned().isBlank()) {
+        if (req.getCleanerAssigned() != null && !req.getCleanerAssigned().isBlank()) {
             String cleaner = req.getCleanerAssigned().trim();
             room.setCleanerAssigned(cleaner.length() > 120 ? cleaner.substring(0, 120) : cleaner);
         }
@@ -415,13 +421,12 @@ public class HotelRoomService {
         }
 
         String name = req.getName() != null && !req.getName().trim().isEmpty() ? req.getName().trim() : "FLOOR " + req.getFloor();
-        String wing = req.getWing() != null && !req.getWing().trim().isEmpty() ? req.getWing().trim() : "Floor " + req.getFloor() + " Wing";
 
         Floor floor = Floor.builder()
                 .hotel(hotel)
                 .floorNumber(req.getFloor())
                 .name(name)
-                .wing(wing)
+                .wing(null)
                 .build();
 
         Floor saved = floorRepository.save(floor);

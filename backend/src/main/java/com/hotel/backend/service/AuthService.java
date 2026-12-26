@@ -35,6 +35,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtUtil jwtUtil;
     private final LoginRateLimiter rateLimiter;
+    private final ServiceVisibilityService serviceVisibilityService;
     private final int maxFailedAttempts;
     private final long lockoutMinutes;
     private FrontDeskRealtimeService realtimeService;
@@ -49,12 +50,14 @@ public class AuthService {
             PasswordEncoder passwordEncoder,
             JwtUtil jwtUtil,
             LoginRateLimiter rateLimiter,
+            ServiceVisibilityService serviceVisibilityService,
             @Value("${app.auth.max-failed-attempts:5}") int maxFailedAttempts,
             @Value("${app.auth.lockout-minutes:15}") long lockoutMinutes) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
         this.rateLimiter = rateLimiter;
+        this.serviceVisibilityService = serviceVisibilityService;
         this.maxFailedAttempts = Math.max(1, maxFailedAttempts);
         this.lockoutMinutes = Math.max(1, lockoutMinutes);
     }
@@ -104,9 +107,17 @@ public class AuthService {
             if (!user.getHotel().isActive()) {
                 throw new AccessDeniedException("Your hotel property is currently suspended. Access is blocked.");
             }
+            String deptName = user.getDepartment() != null ? user.getDepartment().getName() : null;
+            serviceVisibilityService.getDisabledServiceForRole(user.getHotel().getId(), user.getRole(), deptName)
+                    .ifPresent(svc -> {
+                        throw new AccessDeniedException(
+                                "Access blocked: the '" + svc.getDisplayName() + "' service is currently disabled for your hotel.");
+                    });
         }
 
-        // Successful authentication: reset lockout counters
+        // Successful authentication: reset lockout and rate-limit counters
+        rateLimiter.clear(ipKey);
+        rateLimiter.clear(emailKey);
         if (user.getFailedLoginAttempts() > 0 || user.getLockedUntil() != null) {
             user.setFailedLoginAttempts(0);
             user.setLockedUntil(null);

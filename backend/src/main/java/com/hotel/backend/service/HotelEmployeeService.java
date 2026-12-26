@@ -49,11 +49,32 @@ public class HotelEmployeeService {
             HotelRepository hotelRepository,
             UserRepository userRepository,
             DepartmentRepository departmentRepository,
-            PasswordEncoder passwordEncoder) {
+            PasswordEncoder passwordEncoder,
+            ServiceVisibilityService serviceVisibilityService) {
         this.hotelRepository = hotelRepository;
         this.userRepository = userRepository;
         this.departmentRepository = departmentRepository;
         this.passwordEncoder = passwordEncoder;
+        this.serviceVisibilityService = serviceVisibilityService;
+    }
+
+    private EmployeeDto toEnrichedDto(User u) {
+        EmployeeDto dto = EmployeeDto.fromEntity(u);
+        if (u.getHotel() != null) {
+            String deptName = u.getDepartment() != null ? u.getDepartment().getName() : null;
+            serviceVisibilityService.getDisabledServiceForRole(u.getHotel().getId(), u.getRole(), deptName)
+                    .ifPresent(svc -> dto.withServiceStatus(true, svc.getDisplayName()));
+        }
+        return dto;
+    }
+
+    private void assertRoleServiceEnabled(Hotel hotel, Role role, Department department) {
+        String deptName = department != null ? department.getName() : null;
+        serviceVisibilityService.getDisabledServiceForRole(hotel.getId(), role, deptName)
+                .ifPresent(svc -> {
+                    throw new AccessDeniedException(
+                            "This role is disabled because the '" + svc.getDisplayName() + "' service is turned off for this hotel.");
+                });
     }
 
     @Transactional(readOnly = true)
@@ -61,7 +82,7 @@ public class HotelEmployeeService {
         Hotel hotel = resolveHotel(slug);
         return userRepository.findByHotelIdWithDepartment(hotel.getId()).stream()
                 .filter(u -> u.getRole() != Role.ADMIN && u.getRole() != Role.GUEST)
-                .map(EmployeeDto::fromEntity)
+                .map(this::toEnrichedDto)
                 .collect(Collectors.toList());
     }
 
@@ -70,7 +91,7 @@ public class HotelEmployeeService {
         Hotel hotel = resolveHotel(slug);
         User user = userRepository.findByIdAndHotelIdWithDepartment(employeeId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found in this hotel."));
-        return EmployeeDto.fromEntity(user);
+        return toEnrichedDto(user);
     }
 
     @Transactional
@@ -84,6 +105,7 @@ public class HotelEmployeeService {
         }
 
         Department department = resolveAndValidateDepartment(hotel, request.getRole(), request.getDepartmentId());
+        assertRoleServiceEnabled(hotel, request.getRole(), department);
 
         String employeeCode = (request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank())
                 ? request.getEmployeeCode().trim().toUpperCase()
@@ -112,7 +134,7 @@ public class HotelEmployeeService {
                 .build();
 
         User saved = userRepository.save(employee);
-        return new EmployeeCredentialResponse(EmployeeDto.fromEntity(saved), rawTempPassword);
+        return new EmployeeCredentialResponse(toEnrichedDto(saved), rawTempPassword);
     }
 
     @Transactional
@@ -130,9 +152,32 @@ public class HotelEmployeeService {
 
         validateAssignableRole(request.getRole());
         Department department = resolveAndValidateDepartment(hotel, request.getRole(), request.getDepartmentId());
+        assertRoleServiceEnabled(hotel, request.getRole(), department);
 
         boolean roleOrDeptChanged = target.getRole() != request.getRole()
                 || !sameDepartment(target.getDepartment(), department);
+        boolean emailChanged = false;
+
+        if (request.getEmail() != null && !request.getEmail().isBlank()) {
+            String cleanEmail = request.getEmail().trim().toLowerCase(java.util.Locale.ROOT);
+            if (!cleanEmail.equalsIgnoreCase(target.getEmail())) {
+                if (userRepository.existsByEmailIgnoreCase(cleanEmail)) {
+                    throw new IllegalArgumentException("An account with email '" + cleanEmail + "' already exists.");
+                }
+                target.setEmail(cleanEmail);
+                emailChanged = true;
+            }
+        }
+
+        if (request.getEmployeeCode() != null && !request.getEmployeeCode().isBlank()) {
+            String cleanCode = request.getEmployeeCode().trim().toUpperCase(java.util.Locale.ROOT);
+            if (!cleanCode.equalsIgnoreCase(target.getEmployeeCode())) {
+                if (userRepository.existsByHotelIdAndEmployeeCode(hotel.getId(), cleanCode)) {
+                    throw new IllegalArgumentException("Employee code '" + cleanCode + "' already exists in this hotel.");
+                }
+                target.setEmployeeCode(cleanCode);
+            }
+        }
 
         target.setFullName(request.getFullName().trim());
         target.setRole(request.getRole());
@@ -141,11 +186,11 @@ public class HotelEmployeeService {
             target.setGender(normalizeGender(request.getGender()));
         }
 
-        if (roleOrDeptChanged) {
+        if (roleOrDeptChanged || emailChanged) {
             target.incrementTokenVersion();
         }
 
-        return EmployeeDto.fromEntity(userRepository.save(target));
+        return toEnrichedDto(userRepository.save(target));
     }
 
     @Transactional
@@ -159,6 +204,10 @@ public class HotelEmployeeService {
         }
         if (actorUserId != null && actorUserId.equals(target.getId())) {
             throw new AccessDeniedException("You cannot deactivate your own account.");
+        }
+
+        if (!target.isActive()) {
+            assertRoleServiceEnabled(hotel, target.getRole(), target.getDepartment());
         }
 
         target.setActive(!target.isActive());
@@ -231,7 +280,7 @@ public class HotelEmployeeService {
         target.incrementTokenVersion();
 
         User saved = userRepository.save(target);
-        return new EmployeeCredentialResponse(EmployeeDto.fromEntity(saved), rawTempPassword);
+        return new EmployeeCredentialResponse(toEnrichedDto(saved), rawTempPassword);
     }
 
     private void validateAssignableRole(Role role) {

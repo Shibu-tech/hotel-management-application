@@ -41,6 +41,7 @@ public class MaintenanceIssueService {
     private final FrontDeskNotificationService notificationService;
     private GridFsImageService gridFsImageService;
     private FrontDeskRealtimeService realtimeService;
+    private PushNotificationService pushNotificationService;
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -67,6 +68,11 @@ public class MaintenanceIssueService {
     @Autowired(required = false)
     public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
         this.realtimeService = realtimeService;
+    }
+
+    @Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
     }
 
     @Transactional
@@ -219,6 +225,17 @@ public class MaintenanceIssueService {
         boolean roomChanged = roomRepository.findByHotelAndRoomNumber(hotel, issue.getRoomNumber())
                 .map(room -> syncRoomMaintenanceReadiness(hotel, room, null, "Assigned")).orElse(false);
         publishMaintenanceUpdate(hotel.getId(), roomChanged);
+        if (pushNotificationService != null) {
+            pushNotificationService.notifyUser(
+                    assignee.getId(),
+                    "New Maintenance Task · Room " + saved.getRoomNumber(),
+                    saved.getCategory() + ": " + saved.getTitle(),
+                    Map.of(
+                            "type", "maintenance_task",
+                            "department", "maintenance",
+                            "roomNumber", saved.getRoomNumber(),
+                            "taskId", "db-maint-" + saved.getId()));
+        }
         return MaintenanceIssueDto.fromEntity(saved);
     }
 
@@ -323,15 +340,13 @@ public class MaintenanceIssueService {
         }
 
         // Stage 3: Repair completed -> enter Front Desk / Supervisor "Require
-        // Inspection"
-        // Applies to both occupied and vacant rooms so every completed repair is
-        // inspected.
+        // Inspection" while preserving occupancy, DND, and active cleaning flags.
         if (anyAwaitingInspection
                 && !"inspection_pending".equalsIgnoreCase(room.getReadiness())
                 && !"inspection_failed".equalsIgnoreCase(room.getReadiness())
                 && !"out_of_order".equalsIgnoreCase(room.getReadiness())) {
             room.setReadiness("inspection_pending");
-            if (!room.isDnd()) {
+            if (!room.isOccupied() && !room.isDnd()) {
                 room.setBadgeStatus("REQUIRED INSPECTION");
             }
             changed = true;
@@ -340,15 +355,15 @@ public class MaintenanceIssueService {
                 && "Completed".equalsIgnoreCase(nextStatus)
                 && ("inspection_pending".equalsIgnoreCase(room.getReadiness())
                         || "inspection_failed".equalsIgnoreCase(room.getReadiness()))) {
-            // Stage 4: Inspection Passed -> route to Booked (if occupied/expected) or Ready
-            // (if vacant)
-            room.setReadiness("ready");
-            if (!room.isDnd()) {
-                if (room.isOccupied()) {
-                    room.setBadgeStatus("OCCUPIED");
-                } else if (!"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
-                    room.setBadgeStatus("READY");
-                }
+            // Stage 4: Inspection Passed -> keep Cleaning if a guest cleaning request is still active,
+            // otherwise mark ready (Booked stays Booked via occupied=true).
+            boolean cleaningStillActive = room.isOccupied()
+                    && "guest_request".equalsIgnoreCase(room.getCleaningCategory());
+            room.setReadiness(cleaningStillActive ? "cleaning" : "ready");
+            if (room.isOccupied()) {
+                room.setBadgeStatus("OCCUPIED");
+            } else if (!room.isDnd() && !"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
+                room.setBadgeStatus(cleaningStillActive ? "CLEANING" : "READY");
             }
             changed = true;
         }
