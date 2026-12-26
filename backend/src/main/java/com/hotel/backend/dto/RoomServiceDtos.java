@@ -33,7 +33,63 @@ public final class RoomServiceDtos {
             @NotBlank @Size(max = 100) String requestedFor,
             @Size(max = 30) String therapistPreference,
             boolean chargeToFolio,
-            @Size(max = 500) String note
+            @Size(max = 500) String note,
+            @Min(0) @Max(20) Integer femaleTherapists,
+            @Min(0) @Max(20) Integer maleTherapists,
+            @Size(max = 20) String appointmentDate,
+            @Min(0) @Max(1440) Integer slotStartMins,
+            @Min(0) @Max(1440) Integer slotEndMins
+    ) {
+        public CreateSpaBookingRequest(
+                UUID requestId,
+                String spaServiceId,
+                String sessionType,
+                int peopleCount,
+                String requestedFor,
+                String therapistPreference,
+                boolean chargeToFolio,
+                String note) {
+            this(requestId, spaServiceId, sessionType, peopleCount, requestedFor,
+                    therapistPreference, chargeToFolio, note, null, null, null, null, null);
+        }
+
+        public CreateSpaBookingRequest(
+                UUID requestId,
+                String spaServiceId,
+                String sessionType,
+                int peopleCount,
+                String requestedFor,
+                String therapistPreference,
+                boolean chargeToFolio,
+                String note,
+                Integer femaleTherapists,
+                Integer maleTherapists) {
+            this(requestId, spaServiceId, sessionType, peopleCount, requestedFor,
+                    therapistPreference, chargeToFolio, note, femaleTherapists, maleTherapists,
+                    null, null, null);
+        }
+    }
+
+    public record SpaSlotStatus(
+            String time,
+            String startTime,
+            String endTime,
+            int startMins,
+            int endMins,
+            int availableFemale,
+            int availableMale,
+            boolean available,
+            boolean past,
+            String unavailableReason
+    ) {}
+
+    public record SpaSlotAvailabilityResponse(
+            String date,
+            String resolvedDate,
+            int durationMins,
+            int activeFemaleTherapists,
+            int activeMaleTherapists,
+            List<SpaSlotStatus> slots
     ) {}
 
     public record ActionRequest(@NotNull Action action, @NotNull @PositiveOrZero Long version,

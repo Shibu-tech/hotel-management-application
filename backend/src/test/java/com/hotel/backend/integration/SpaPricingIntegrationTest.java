@@ -10,6 +10,7 @@ import com.hotel.backend.model.Department;
 import com.hotel.backend.model.Hotel;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
+import com.hotel.backend.model.RoomType;
 import com.hotel.backend.model.SpaPricingMode;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
@@ -18,6 +19,7 @@ import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.HotelSpaConfigRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomServiceRequestRepository;
+import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.SpaServiceRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.security.LoginRateLimiter;
@@ -55,6 +57,7 @@ class SpaPricingIntegrationTest {
     @Autowired private HotelRepository hotelRepository;
     @Autowired private DepartmentRepository departmentRepository;
     @Autowired private RoomRepository roomRepository;
+    @Autowired private RoomTypeRepository roomTypeRepository;
     @Autowired private FloorRepository floorRepository;
     @Autowired private SpaServiceRepository spaServiceRepository;
     @Autowired private HotelSpaConfigRepository hotelSpaConfigRepository;
@@ -74,6 +77,7 @@ class SpaPricingIntegrationTest {
         spaServiceRepository.deleteAll();
         hotelSpaConfigRepository.deleteAll();
         roomRepository.deleteAll();
+        roomTypeRepository.deleteAll();
         floorRepository.deleteAll();
         userRepository.deleteAll();
         departmentRepository.deleteAll();
@@ -128,6 +132,11 @@ class SpaPricingIntegrationTest {
                 .hotel(hotelB)
                 .active(true)
                 .build());
+
+        roomTypeRepository.save(new RoomType(hotelA, "STD", "Standard", BigDecimal.valueOf(5000)));
+        roomTypeRepository.save(new RoomType(hotelA, "DLX", "Deluxe", BigDecimal.valueOf(7500)));
+        roomTypeRepository.save(new RoomType(hotelA, "SUT", "Suite", BigDecimal.valueOf(12000)));
+        roomTypeRepository.save(new RoomType(hotelA, "STE", "Executive Suite", BigDecimal.valueOf(15000)));
 
         roomRepository.save(Room.builder()
                 .hotel(hotelA)
@@ -620,5 +629,288 @@ class SpaPricingIntegrationTest {
                         .content(objectMapper.writeValueAsString(maleWhileBreakReq)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("QUEUED"));
+    }
+
+    @Test
+    @DisplayName("New hotel starts with zero default Spa services and Guest Portal shows only what GM adds")
+    void newHotelStartsWithZeroDefaultSpaServicesAndSyncsGmAdditionsToGuest() throws Exception {
+        roomTypeRepository.save(new RoomType(hotelB, "LV", "Lagoon Villa", BigDecimal.valueOf(18000)));
+        roomTypeRepository.save(new RoomType(hotelB, "DLX", "Deluxe", BigDecimal.valueOf(9500)));
+        roomRepository.save(Room.builder()
+                .hotel(hotelB)
+                .roomNumber("201")
+                .floor(2)
+                .typeTag("DLX")
+                .typeFull("Deluxe")
+                .occupied(true)
+                .badgeStatus("OCCUPIED")
+                .guestName("Aarav Sen")
+                .guestEmail("aarav.itown@example.com")
+                .bookingRef("STAY-ITOWN-201")
+                .build());
+        // Legacy/unregistered Room row whose type was removed from Room Types must NOT pollute availableRoomTypes
+        roomRepository.save(Room.builder()
+                .hotel(hotelB)
+                .roomNumber("202")
+                .floor(2)
+                .typeTag("OLD")
+                .typeFull("Retired Legacy Room")
+                .occupied(false)
+                .badgeStatus("READY")
+                .build());
+
+        AuthPair newHotelGm = signInStaff("gm@itown.test");
+        Cookie newHotelGuestCookie = signInGuest(hotelB.getId(), "aarav.itown@example.com");
+
+        // 1. Both GM portal and Guest Portal start completely empty (0 default services)
+        // and availableRoomTypes reflects ONLY this hotel's current Room Types in Hotel-Wide Room Matrix
+        mockMvc.perform(get("/api/hotels/i-town/spa/services")
+                        .cookie(newHotelGm.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", hasSize(0)))
+                .andExpect(jsonPath("$.availableRoomTypes", containsInAnyOrder("Lagoon Villa", "Deluxe")));
+
+        mockMvc.perform(get("/api/hotels/i-town/public-spa"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", hasSize(0)));
+
+        mockMvc.perform(get("/api/guest-auth/spa-services")
+                        .cookie(newHotelGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", hasSize(0)));
+
+        // 2. GM adds one custom Spa service -> appears strictly for both GM and Guest Portal
+        UpsertSpaServiceRequest addReq = new UpsertSpaServiceRequest();
+        addReq.setName("Ocean Breeze Signature Therapy");
+        addReq.setCategory("Essential Spa");
+        addReq.setDuration("60 min");
+        addReq.setDurationMins(60);
+        addReq.setDesc("Custom coastal spa ritual.");
+        addReq.setPricingMode(SpaPricingMode.UNIFORM);
+        addReq.setUniformPrice(BigDecimal.valueOf(4200));
+        addReq.setUniformCouplePrice(BigDecimal.valueOf(7800));
+        addReq.setSupportsCouple(true);
+        addReq.setAvailable(true);
+
+        mockMvc.perform(post("/api/hotels/i-town/spa/services")
+                        .cookie(newHotelGm.authCookie(), newHotelGm.xsrfCookie())
+                        .header("X-XSRF-TOKEN", newHotelGm.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(addReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.name").value("Ocean Breeze Signature Therapy"));
+
+        mockMvc.perform(get("/api/hotels/i-town/spa/services")
+                        .cookie(newHotelGm.authCookie()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", hasSize(1)))
+                .andExpect(jsonPath("$.services[0].name").value("Ocean Breeze Signature Therapy"));
+
+        mockMvc.perform(get("/api/hotels/i-town/public-spa"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", hasSize(1)))
+                .andExpect(jsonPath("$.services[0].name").value("Ocean Breeze Signature Therapy"))
+                .andExpect(jsonPath("$.services[0].effectivePrice").value(4200.0));
+
+        mockMvc.perform(get("/api/guest-auth/spa-services")
+                        .cookie(newHotelGuestCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.services", hasSize(1)))
+                .andExpect(jsonPath("$.services[0].name").value("Ocean Breeze Signature Therapy"))
+                .andExpect(jsonPath("$.services[0].effectivePrice").value(4200.0));
+    }
+
+    @Test
+    @DisplayName("Time slots reflect active On-Duty therapist availability and block overlapping bookings until completed")
+    void spaSlotsReflectFulfillerDutyAndPreventBookingConflicts() throws Exception {
+        var spaDept = departmentRepository.findByHotelIdAndNameIgnoreCase(hotelA.getId(), "Spa").orElseThrow();
+        userRepository.save(User.builder()
+                .fullName("Rohan Mehta")
+                .email("male.slot@grandadp.test")
+                .password(passwordEncoder.encode("GmPass#2026"))
+                .role(Role.FULFILLER)
+                .employeeCode("EMP-SL2")
+                .hotel(hotelA)
+                .department(spaDept)
+                .active(true)
+                .gender("MALE")
+                .dutyStatus("ON_DUTY")
+                .build());
+        userRepository.save(User.builder()
+                .fullName("Priya Verma")
+                .email("female2.slot@grandadp.test")
+                .password(passwordEncoder.encode("GmPass#2026"))
+                .role(Role.FULFILLER)
+                .employeeCode("EMP-SL3")
+                .hotel(hotelA)
+                .department(spaDept)
+                .active(true)
+                .gender("FEMALE")
+                .dutyStatus("ON_DUTY")
+                .build());
+
+        AuthPair rohan = signInStaff("male.slot@grandadp.test");
+        AuthPair elena = signInStaff("spa.fulfiller@grandadp.test");
+        AuthPair suiteGuest = signInGuestAuth(hotelA.getId(), "elena.rostova@example.com");
+        AuthPair stdGuest = signInGuestAuth(hotelA.getId(), "std.guest@example.com");
+
+        MvcResult catalogRes = mockMvc.perform(get("/api/guest-auth/spa-services").cookie(suiteGuest.authCookie()))
+                .andExpect(status().isOk())
+                .andReturn();
+        String serviceId = objectMapper.readTree(catalogRes.getResponse().getContentAsString())
+                .get("services").get(0).get("id").asText();
+
+        // 1. Both 1 Female + 1 Male active ON_DUTY -> Tomorrow 08:30 AM - 10:00 AM (510..600) is available
+        mockMvc.perform(get("/api/guest-auth/spa-slots")
+                        .cookie(suiteGuest.authCookie())
+                        .param("date", "tomorrow")
+                        .param("durationMins", "90")
+                        .param("femaleTherapists", "1")
+                        .param("maleTherapists", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeFemaleTherapists").value(2))
+                .andExpect(jsonPath("$.activeMaleTherapists").value(1))
+                .andExpect(jsonPath("$.slots[0].startMins").value(510))
+                .andExpect(jsonPath("$.slots[0].endMins").value(600))
+                .andExpect(jsonPath("$.slots[0].available").value(true));
+
+        // 2. When Rohan goes ON_BREAK, 1 Female + 1 Male slots become unavailable ("Male off-duty"),
+        //    while Female-only slots remain available.
+        mockMvc.perform(patch("/api/auth/duty-status")
+                        .cookie(rohan.authCookie(), rohan.xsrfCookie())
+                        .header("X-XSRF-TOKEN", rohan.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dutyStatus\":\"ON_BREAK\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/guest-auth/spa-slots")
+                        .cookie(suiteGuest.authCookie())
+                        .param("date", "tomorrow")
+                        .param("durationMins", "90")
+                        .param("femaleTherapists", "1")
+                        .param("maleTherapists", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.activeMaleTherapists").value(0))
+                .andExpect(jsonPath("$.slots[0].available").value(false))
+                .andExpect(jsonPath("$.slots[0].unavailableReason").value("Male off-duty"));
+
+        mockMvc.perform(get("/api/guest-auth/spa-slots")
+                        .cookie(suiteGuest.authCookie())
+                        .param("date", "tomorrow")
+                        .param("durationMins", "90")
+                        .param("femaleTherapists", "1")
+                        .param("maleTherapists", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[0].available").value(true));
+
+        // 3. Rohan returns ON_DUTY; Guest 1 books 08:30 AM - 10:00 AM with 1 Female + 1 Male
+        mockMvc.perform(patch("/api/auth/duty-status")
+                        .cookie(rohan.authCookie(), rohan.xsrfCookie())
+                        .header("X-XSRF-TOKEN", rohan.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"dutyStatus\":\"ON_DUTY\"}"))
+                .andExpect(status().isOk());
+
+        RoomServiceDtos.CreateSpaBookingRequest mixedBooking = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(),
+                serviceId,
+                "group",
+                2,
+                "Tomorrow at 08:30 AM – 10:00 AM",
+                "mixed",
+                true,
+                "Couples ritual with 1 male and 1 female",
+                1,
+                1,
+                "tomorrow",
+                510,
+                600);
+        MvcResult firstRes = mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(suiteGuest.authCookie(), suiteGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", suiteGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(mixedBooking)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("ASSIGNED"))
+                .andReturn();
+        var firstNode = objectMapper.readTree(firstRes.getResponse().getContentAsString());
+        String firstBookingId = firstNode.get("id").asText();
+        long firstVersion = firstNode.get("version").asLong();
+
+        // 4. Immediately: Tomorrow 08:30 AM - 10:00 AM is blocked for (1F + 1M) because Male is busy,
+        //    adjacent 10:20 AM - 11:50 AM (slots[1]) remains available,
+        //    and Second Female (Priya) is still free at 08:30 AM for Female-only requests.
+        mockMvc.perform(get("/api/guest-auth/spa-slots")
+                        .cookie(stdGuest.authCookie())
+                        .param("date", "tomorrow")
+                        .param("durationMins", "90")
+                        .param("femaleTherapists", "1")
+                        .param("maleTherapists", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[0].available").value(false))
+                .andExpect(jsonPath("$.slots[0].unavailableReason").value("Male busy"))
+                .andExpect(jsonPath("$.slots[1].startMins").value(620))
+                .andExpect(jsonPath("$.slots[1].available").value(true));
+
+        mockMvc.perform(get("/api/guest-auth/spa-slots")
+                        .cookie(stdGuest.authCookie())
+                        .param("date", "tomorrow")
+                        .param("durationMins", "90")
+                        .param("femaleTherapists", "1")
+                        .param("maleTherapists", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[0].available").value(true));
+
+        // 5. Conflicting booking attempt in the occupied slot must be rejected (no double booking)
+        RoomServiceDtos.CreateSpaBookingRequest conflictBooking = new RoomServiceDtos.CreateSpaBookingRequest(
+                UUID.randomUUID(),
+                serviceId,
+                "single",
+                1,
+                "Tomorrow at 08:30 AM – 10:00 AM",
+                "male",
+                true,
+                "Trying same male therapist slot",
+                0,
+                1,
+                "tomorrow",
+                510,
+                600);
+        mockMvc.perform(post("/api/guest-auth/spa-bookings")
+                        .cookie(stdGuest.authCookie(), stdGuest.xsrfCookie())
+                        .header("X-XSRF-TOKEN", stdGuest.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(conflictBooking)))
+                .andExpect(status().is4xxClientError());
+
+        // 6. When fulfiller starts & completes the booking, Tomorrow 08:30 AM - 10:00 AM opens back up!
+        AuthPair assignedStaff = firstNode.get("assignee").asText().contains("Rohan") ? rohan : elena;
+        MvcResult startRes = mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + firstBookingId + "/actions")
+                        .cookie(assignedStaff.authCookie(), assignedStaff.xsrfCookie())
+                        .header("X-XSRF-TOKEN", assignedStaff.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.START, firstVersion, "Started", null))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long startedVersion = objectMapper.readTree(startRes.getResponse().getContentAsString()).get("version").asLong();
+
+        mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + firstBookingId + "/actions")
+                        .cookie(assignedStaff.authCookie(), assignedStaff.xsrfCookie())
+                        .header("X-XSRF-TOKEN", assignedStaff.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.COMPLETE, startedVersion, "Completed", null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"));
+
+        mockMvc.perform(get("/api/guest-auth/spa-slots")
+                        .cookie(stdGuest.authCookie())
+                        .param("date", "tomorrow")
+                        .param("durationMins", "90")
+                        .param("femaleTherapists", "1")
+                        .param("maleTherapists", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slots[0].available").value(true));
     }
 }

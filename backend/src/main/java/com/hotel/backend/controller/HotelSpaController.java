@@ -1,12 +1,15 @@
 package com.hotel.backend.controller;
 
 import com.hotel.backend.dto.ManageSpaCategoryRequest;
+import com.hotel.backend.dto.RoomServiceDtos.SpaSlotAvailabilityResponse;
 import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.dto.SpaServiceDto;
 import com.hotel.backend.dto.UpdateSpaAvailabilityRequest;
 import com.hotel.backend.dto.UpsertSpaServiceRequest;
 import com.hotel.backend.service.HotelSpaService;
+import com.hotel.backend.service.RoomServiceWorkflow;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -17,9 +20,15 @@ import org.springframework.web.bind.annotation.*;
 public class HotelSpaController {
 
     private final HotelSpaService hotelSpaService;
+    private RoomServiceWorkflow roomServiceWorkflow;
 
     public HotelSpaController(HotelSpaService hotelSpaService) {
         this.hotelSpaService = hotelSpaService;
+    }
+
+    @Autowired(required = false)
+    public void setRoomServiceWorkflow(RoomServiceWorkflow roomServiceWorkflow) {
+        this.roomServiceWorkflow = roomServiceWorkflow;
     }
 
     @GetMapping("/spa/services")
@@ -92,5 +101,19 @@ public class HotelSpaController {
             @RequestParam(required = false) String roomNumber,
             @RequestParam(required = false) String roomType) {
         return ResponseEntity.ok(hotelSpaService.getGuestCatalog(slug, roomNumber, roomType));
+    }
+
+    @GetMapping("/public-spa/slots")
+    public ResponseEntity<SpaSlotAvailabilityResponse> getPublicSpaSlots(
+            @PathVariable String slug,
+            @RequestParam(defaultValue = "today") String date,
+            @RequestParam(defaultValue = "60") int durationMins,
+            @RequestParam(defaultValue = "0") int femaleTherapists,
+            @RequestParam(defaultValue = "0") int maleTherapists) {
+        if (roomServiceWorkflow == null) {
+            throw new IllegalStateException("Spa availability service is unavailable.");
+        }
+        return ResponseEntity.ok(roomServiceWorkflow.getPublicSpaSlotAvailability(
+                slug, date, durationMins, femaleTherapists, maleTherapists));
     }
 }

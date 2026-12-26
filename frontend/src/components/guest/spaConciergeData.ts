@@ -748,15 +748,62 @@ export const RECREATION_ACTIVITIES: RecreationActivity[] = [
   },
 ];
 
-export const SPA_TIME_SLOTS = [
-  { time: '09:00 AM', hour24: 9 },
-  { time: '10:30 AM', hour24: 10 },
-  { time: '12:00 PM', hour24: 12 },
-  { time: '01:30 PM', hour24: 13 },
-  { time: '03:00 PM', hour24: 15 },
-  { time: '04:30 PM', hour24: 16 },
-  { time: '06:00 PM', hour24: 18 },
-  { time: '07:30 PM', hour24: 19 },
-  { time: '08:30 PM', hour24: 20 },
-];
+export interface SpaTimeSlotOption {
+  time: string;
+  startTime: string;
+  endTime: string;
+  startMins: number;
+  endMins: number;
+}
+
+export const SPA_OPERATING_START_MINS = 8 * 60 + 30; // 08:30 AM
+export const SPA_OPERATING_END_MINS = 21 * 60; // 09:00 PM
+export const SPA_SLOT_BUFFER_MINS = 20;
+
+function formatMinutesAs12Hour(totalMins: number): string {
+  const hour24 = Math.floor(totalMins / 60) % 24;
+  const mins = totalMins % 60;
+  const period = hour24 >= 12 ? 'PM' : 'AM';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${String(hour12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${period}`;
+}
+
+/**
+ * Divides Spa operating hours (08:30 AM - 09:00 PM) into service-duration
+ * time slots separated by a fixed buffer gap (default 20 minutes).
+ */
+export function generateSpaTimeSlots(
+  rawDurationMins?: number,
+  gapMins: number = SPA_SLOT_BUFFER_MINS,
+): SpaTimeSlotOption[] {
+  const parsed = Number(rawDurationMins);
+  const durationMins =
+    Number.isFinite(parsed) && parsed > 0
+      ? Math.max(15, Math.min(360, Math.round(parsed)))
+      : 60;
+  const safeGap =
+    Number.isFinite(gapMins) && gapMins >= 0 ? Math.round(gapMins) : SPA_SLOT_BUFFER_MINS;
+  const step = durationMins + safeGap;
+
+  const slots: SpaTimeSlotOption[] = [];
+  for (
+    let start = SPA_OPERATING_START_MINS;
+    start + durationMins <= SPA_OPERATING_END_MINS;
+    start += step
+  ) {
+    const end = start + durationMins;
+    const startTime = formatMinutesAs12Hour(start);
+    const endTime = formatMinutesAs12Hour(end);
+    slots.push({
+      time: `${startTime} – ${endTime}`,
+      startTime,
+      endTime,
+      startMins: start,
+      endMins: end,
+    });
+  }
+  return slots;
+}
+
+export const SPA_TIME_SLOTS = generateSpaTimeSlots(60);
 

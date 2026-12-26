@@ -14,6 +14,7 @@ import com.hotel.backend.security.JwtUtil;
 import com.hotel.backend.security.LoginRateLimiter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -36,6 +37,12 @@ public class AuthService {
     private final LoginRateLimiter rateLimiter;
     private final int maxFailedAttempts;
     private final long lockoutMinutes;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
 
     public AuthService(
             UserRepository userRepository,
@@ -172,6 +179,9 @@ public class AuthService {
                 .orElseThrow(() -> new BadCredentialsException("Authenticated user not found."));
         user.setDutyStatus(HotelEmployeeService.normalizeDutyStatus(rawDutyStatus));
         User saved = userRepository.save(user);
+        if (realtimeService != null && saved.getHotel() != null && saved.getHotel().getId() != null) {
+            realtimeService.publishHotelEventAfterCommit(saved.getHotel().getId(), "STAFF_DUTY_UPDATED", null);
+        }
         return toAuthResponse(saved);
     }
 

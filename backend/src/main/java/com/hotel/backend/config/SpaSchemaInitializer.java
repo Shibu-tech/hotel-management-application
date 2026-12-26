@@ -61,6 +61,13 @@ public class SpaSchemaInitializer implements BeanFactoryPostProcessor {
                         st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gender VARCHAR(20)");
                         st.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS duty_status VARCHAR(24) NOT NULL DEFAULT 'ON_DUTY'");
                     }
+                    if (tableExists(conn, "room_service_requests")) {
+                        st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS appointment_date DATE");
+                        st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS slot_start_mins INTEGER");
+                        st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS slot_end_mins INTEGER");
+                        st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS female_therapists_requested INTEGER");
+                        st.execute("ALTER TABLE room_service_requests ADD COLUMN IF NOT EXISTS male_therapists_requested INTEGER");
+                    }
                     st.execute("""
                         CREATE TABLE IF NOT EXISTS hotel_spa_configs (
                             id BIGSERIAL PRIMARY KEY,
@@ -83,7 +90,7 @@ public class SpaSchemaInitializer implements BeanFactoryPostProcessor {
                             duration_label VARCHAR(40) NOT NULL,
                             duration_mins INTEGER NOT NULL DEFAULT 60,
                             description VARCHAR(1000),
-                            image_url VARCHAR(500),
+                            image_url TEXT,
                             pricing_mode VARCHAR(32) NOT NULL DEFAULT 'UNIFORM',
                             uniform_price NUMERIC(12, 2) NOT NULL,
                             uniform_couple_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
@@ -98,6 +105,7 @@ public class SpaSchemaInitializer implements BeanFactoryPostProcessor {
                         """);
                     st.execute("CREATE INDEX IF NOT EXISTS idx_spa_services_hotel ON spa_services (hotel_id)");
                     st.execute("CREATE INDEX IF NOT EXISTS idx_spa_services_hotel_avail ON spa_services (hotel_id, available)");
+                    st.execute("ALTER TABLE spa_services ALTER COLUMN image_url TYPE TEXT");
                     st.execute("""
                         CREATE TABLE IF NOT EXISTS spa_service_room_prices (
                             id BIGSERIAL PRIMARY KEY,

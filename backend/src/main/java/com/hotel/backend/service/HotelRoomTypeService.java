@@ -10,6 +10,7 @@ import com.hotel.backend.model.RoomType;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.RoomTypeRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,6 +33,18 @@ public class HotelRoomTypeService {
     private final HotelRepository hotelRepository;
     private final RoomTypeRepository roomTypeRepository;
     private final RoomRepository roomRepository;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
+
+    private void publishRoomTypeUpdate(Hotel hotel) {
+        if (realtimeService != null && hotel != null && hotel.getId() != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_TYPE_UPDATED", null);
+        }
+    }
 
     public HotelRoomTypeService(
             HotelRepository hotelRepository,
@@ -73,6 +86,7 @@ public class HotelRoomTypeService {
         }
 
         RoomType saved = roomTypeRepository.save(new RoomType(hotel, tag, name, price));
+        publishRoomTypeUpdate(hotel);
         return RoomTypeDto.fromEntity(saved, 0);
     }
 
@@ -83,6 +97,7 @@ public class HotelRoomTypeService {
                 .orElseThrow(() -> new ResourceNotFoundException("Room type '" + tag + "' not found."));
         type.setPrice(normalizePrice(req.getPrice()));
         RoomType saved = roomTypeRepository.save(type);
+        publishRoomTypeUpdate(hotel);
         int count = (int) roomRepository.countByHotelAndTypeTagIgnoreCase(hotel, saved.getTag());
         return RoomTypeDto.fromEntity(saved, count);
     }
@@ -100,6 +115,7 @@ public class HotelRoomTypeService {
                             + " still use this type. Delete those rooms first.");
         }
         roomTypeRepository.delete(type);
+        publishRoomTypeUpdate(hotel);
     }
 
     private static BigDecimal normalizePrice(BigDecimal price) {
