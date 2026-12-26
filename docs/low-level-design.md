@@ -1,8 +1,60 @@
 # Low-Level Design
 
+
+The preview integrates main through `c1ec7bf`.
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview 2eb65c8 integrates main through 75c7e06 in this update.
+Release snapshot [`b0a03ae`](https://github.com/Shibu-tech/hotel-management-application/commit/b0a03aee406050bfb05acfa5f09fd5ac7305302f) on `main`. [Compare the five commits with the previous main](https://github.com/Shibu-tech/hotel-management-application/compare/75c7e06...b0a03ae) or open the [16-page visual guide](Room-Services-Visual-Guide.pdf). The screenshots use an isolated test hotel and sample stays.
+
+## Catalogue quantity and queue access
+
+A guest request enters the department pool in `QUEUED`. The staff response advertises the `CLAIM` action to eligible fulfillers. The existing request lock and version check prevent competing claims. The fulfiller submits `SUBMIT_INSPECTION`, which persists `AWAITING_INSPECTION` and its event. Only the department supervisor can approve with `COMPLETE` or send it back with `RETURN_FOR_REWORK`, which preserves the assignee. Approved work follows the existing completion and folio logic. V20 stores validated inspection photos on the submission event. Work queues carry a photo count for supervisors. A separate endpoint serves each image to a supervisor in the same hotel and department.
+
+The catalogue offer includes the current stay’s normalized check-in date and checkout instant. The guest calendar highlights the stay and uses the existing IST scheduling window to enable dates. The workflow still validates the full timestamp against checkout on submission.
+
+[V19](../backend/src/main/resources/db/migration/V19__room_service_quantity.sql) adds `quantifiable` to catalogue items with a false default, and `quantity` to requests with a default of one and a 1–20 constraint. Older clients can omit quantity. The workflow validates the submitted quantity against the current catalogue item while processing the order. The server persists it on the request and includes it in the guest and staff responses. Price and quota apply once per request.
+
+The operational list returns an empty result for the GM and uses department IDs for supervisors and fulfillers. Its action endpoint also excludes the GM. Cleaning goes to Housekeeping. Other catalogue requests go to Room Service when active and otherwise fall back to Housekeeping. The GM catalogue has no operational request feed.
+
+## RDS service preview
+
+The guest room service form opens [ServiceClock](../frontend/src/components/guest/ServiceClock.tsx) in a modal dialog. Its [scoped styles](../frontend/src/components/guest/ServiceClock.module.css) use the guest theme colors. The dial displays 12-hour time and returns a 24-hour local value to the form. The form supplies the current minute rounded up and the stay checkout in IST. The clock rejects selections outside those bounds and leaves the saved time unchanged on dismissal.
+
+See the [runbook and browser report](service-rds-runbook.md). The main release evidence below predates this preview.
+
+[V21](../backend/src/main/resources/db/migration/V21__service_categories.sql) stores scoped category codes, names, normalized unique names and routing kinds. SERVICE and CLEANING exist as built-ins with hotel-local label overrides. The API validates the category and locks custom rows during writes. Unused custom categories can be removed. Legacy specifications are preserved with an empty default. New services are active in SQL and the application. New requests snapshot the guest name for staff. Guest views exclude staff notes, actor identities in history and employee IDs.
+
+The guest catalogue returns checkout as an instant, calculated by the existing reminder parser using the occupied room. Date-only stays default to 11:00 hotel time. The picker uses IST and sends an ISO offset timestamp or the literal “As soon as possible”. The server rechecks the stay, current time, checkout and price before posting. Invalid times return 400. Requests retain an IST display timestamp. Stream updates have visible-tab polling fallbacks of 10 seconds for tasks and 15 seconds for offers. Guest activity refreshes after submission.
+
+## Release verification
+
+The [visual guide](Room-Services-Visual-Guide.pdf#page=16) combines captures from the catalogue build, the blocker and GM navigation retests, and the merged guest workflow. The earlier captures document the feature tests at those stages. The merged smoke test covered the guest scan, maintenance request, GM editor history, complimentary publication and combined activity view.
+
+| Evidence | Result | Scope |
+| --- | --- | --- |
+| Merged frontend | 60 tests passed, TypeScript and production build passed | Local build and test suite |
+| Merged backend | 67 tests passed | Spring tests with H2 |
+| Schema migration | V13 ran twice on PostgreSQL-compatible PGlite using synthetic balances | Manual posting remains a risk. See the table below. |
+| [Vercel deployment](https://vercel.com/solariseodisha/hotel-management-application/zJQReX4brv9asfWKbKwMN2LnDNYD) | GitHub reported success for `b0a03ae` | Backend deployment, production schema and live balances remain unverified. |
+
+### Supervisor handoff evidence
+
+The fulfiller previously changed only local state. In the retest, **Confirm Blocker** saved the reason against request `RS-7237CDEB-16C`. The Housekeeping supervisor saw the same reference in **Escalations → For Me** with the reason “Room locked / no answer”. Acknowledge keeps it open. Returning it to the queue or resolving it removes the active escalation. [Pages 11–12](Room-Services-Visual-Guide.pdf#page=11) pair the submission and supervisor views with guest results.
+
+![Housekeeping queue showing the escalated blanket request, its reason and supervisor actions](evidence/b0a03ae/supervisor-queue.jpg)
+
+### Historical folio reconciliation
+
+[PostgresSchemaBootstrap](../backend/src/main/java/com/hotel/backend/config/PostgresSchemaBootstrap.java#L721-L729) runs [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) at startup and logs a warning on failure. The migration initializes `folio_posted` to false for historical requests. It matches the hotel and billing stay, marks eligible requests and adds their summed minor units divided by 100 to the stored balance. A manual adjustment has no request flag.
+
+| Synthetic case | Before | Expected after two runs | Observed after two runs |
+| --- | ---: | ---: | ---: |
+| ₹125.50 outstanding | ₹2,000.00 | ₹2,125.50 | ₹2,125.50 |
+| ₹125.50 already included manually | ₹2,125.50 | ₹2,125.50 | **₹2,251.00** |
+| Cancelled request | ₹2,000.00 | ₹2,000.00 | ₹2,000.00 |
+| Settled stay | Settled | Settled | Settled |
+
+The first run can duplicate a manual charge. Repeating the migration skips rows already marked as posted. For a live reconciliation, compare the pre-migration balance and adjustments with each open stay’s service references and check the backend bootstrap logs. The test did not change production data.
 
 ## Architecture and entry points
 
@@ -133,11 +185,11 @@ Code references. backend service/{HotelStayService,GuestAuthService,GuestContact
 
 ## Room service workflow
 
-The Room Service catalogue submits cleaning and amenity requests to the backend. The API verifies the guest session and uses its hotel, occupied room and stay reference. It routes the request to the hotel's active Housekeeping department. Reusing the same submission UUID from the same stay returns the original request. A booking reference belongs to one room session and a subsequent occupant only sees their own requests.
+The Room Service catalogue submits cleaning and amenity requests to the backend. The API verifies the guest session and uses its hotel, occupied room and stay reference. Cleaning uses Housekeeping. Standard requests prefer an active Room Service department and fall back to Housekeeping. Reusing the same submission UUID from the same stay returns the original request. A booking reference belongs to one room session and a subsequent occupant only sees their own requests.
 
 | Actor | Transition | Result |
 | --- | --- | --- |
-| Guest | Submit → queued. Queued → cancelled. | Housekeeping can see and claim queued work. A guest can cancel before a claim. |
+| Guest | Submit → queued. Queued → cancelled. | The routed department can see and claim queued work. A guest can cancel before a claim. |
 | Fulfiller | Queued → assigned → in progress → completed. Assigned or in progress → escalated. | The assignee is the only fulfiller who can start, complete or escalate their work. An escalation requires a reason. |
 | Supervisor | Escalated → under review → queued or completed. Direct resolution is also allowed. | Acknowledge keeps the issue open. Requeue requires instructions and clears the assignee. Resolve requires a note. Assignment uses the Task tab. |
 | Stay lifecycle | Checkout or move → cancel outstanding room requests. | Open requests for the old room session end. The staff timeline records the closure. |
@@ -154,11 +206,15 @@ Code references. [RoomServiceWorkflow](../backend/src/main/java/com/hotel/backen
 
 ### Catalogue and access
 
+The Housekeeping supervisor console mounts the shared catalogue in its **Room Services & Cleaning** sidebar section when room service is enabled. The **Task** section renders the department queue.
+
 `RoomServiceCatalogTab` uses one add/edit dialog, a visibility switch and a removal confirmation. The browser accepts up to four JPEG, PNG or WebP files of up to 10 MB each and resizes them to WebP for storage. The API validates the ordered photos and pricing settings. The GM and guest views use the same `ROOM_SERVICE` permission as the backend. Widgets in each tab share a front desk event stream per URL and close it when the final listener leaves.
 
 | Method and path | Contract |
 | --- | --- |
-| GET and POST `/api/hotels/{slug}/room-service/catalog` | List or create items for the authenticated GM’s hotel. Settings include category, name, description, specs, photos, active status, mode, price in minor units, free uses and reset cycle. |
+| GET and POST `/api/hotels/{slug}/room-service/categories` | GM or Housekeeping supervisor reads the list. GM creates a name and routing kind. |
+| PUT and DELETE `/api/hotels/{slug}/room-service/categories/{code}` | GM renames a category or removes an unused custom category within the hotel. |
+| GET and POST `/api/hotels/{slug}/room-service/catalog` | The hotel GM or Housekeeping supervisor can list and create items. Creation always sets active. The GM alone can edit visibility. |
 | PUT and DELETE `/api/hotels/{slug}/room-service/catalog/{id}` | Update settings or archive a hotel-owned item while retaining its request history. |
 | GET `/api/guest-auth/room-service/catalog` | Use the verified guest’s current hotel and stay to return active services with the remaining allowance and next price. |
 | POST `/api/guest-auth/room-service` | Submit a request UUID, service ID, expected price, preferred time and note. The server checks availability and rejects stale prices before creating work. |
@@ -171,7 +227,7 @@ Migration V11 stores hotel-owned catalogue settings, the billing stay UUID, serv
 
 `RoomServiceWorkflow` locks the room, rechecks the guest session and checks for a duplicate request UUID before pricing under the catalogue lock. Posting the request and adjusting the stored room balance share one transaction. Cancellation reverses the charge and restores eligibility. During a move the billing stay UUID follows the guest, room credentials rotate and cancelled open work is deducted from the transferred balance. Guest Profile, the Front Desk room drawer and the Stays checkout dialog separate catalogue charges from the tariff when itemizing the total. If the staff breakdown is unavailable, checkout retains the inventory balance.
 
-The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) adds `folio_posted` and posts previously unrecorded positive, non-cancelled charges once for matching occupied stays. It skips balances marked settled or house account. Review any manual adjustments to existing stays before rollout because the previous version displayed charges without increasing the stored balance.
+The PostgreSQL bootstrap runs V11 and V13 before schema validation. [V13](../backend/src/main/resources/db/migration/V13__room_service_folio.sql) adds `folio_posted` and posts unflagged positive, non-cancelled charges once for matching occupied stays. It skips balances marked settled or house account. Review any manual adjustments to existing stays before rollout because the previous version displayed charges without increasing the stored balance.
 
 ## Browser state and operational workflows
 
@@ -214,6 +270,6 @@ Code references. frontend/src/lib/{store,frontDesk,frontDeskRooms,financialClaim
 
 ### Implementation constraints
 
-The source contains credential and signing defaults in backend configuration. Production safety depends on environment-managed values. Guest login uses contact matching against an occupied room and rate limits. There is no proof-of-possession step such as OTP. Public booking, simulated payment and PMS, browser-local folios and local operational audit entries have no corresponding persistence in the reviewed REST API.
+The source contains credential and signing defaults in backend configuration. Production safety depends on environment-managed values. Guest login uses contact matching against an occupied room and rate limits. There is no proof-of-possession step such as OTP. Public booking, simulated payment and PMS, browser-local booking folio simulations and local operational audit entries have no corresponding persistence in the reviewed REST API.
 
 Code references. frontend components/hotel/{BookingWizardModal,ManageBookingModal}.tsx, lib/bookings.ts and next.config.mjs. backend application.properties, pom.xml and test resources. frontend/tests/auth-and-accounts.test.mjs.

@@ -1,8 +1,56 @@
 # Implemented Features
 
+
+The preview integrates main through `c1ec7bf`.
 Hotel Management Application
 
-Baseline reviewed at `1d6a09c` on 13 December 2026. Room service catalogue and billing updated against `3f45ac9` for this preview. Blocker routing updated against `158d752` and GM navigation against `2ce7c33` on 19 December 2026. Preview 2eb65c8 integrates main through 75c7e06 in this update.
+Release snapshot [`b0a03ae`](https://github.com/Shibu-tech/hotel-management-application/commit/b0a03aee406050bfb05acfa5f09fd5ac7305302f) on `main`. [Compare the five commits with the previous main](https://github.com/Shibu-tech/hotel-management-application/compare/75c7e06...b0a03ae) or open the [16-page visual guide](Room-Services-Visual-Guide.pdf). The screenshots use an isolated test hotel and sample stays.
+
+## Room service quantity and routing
+
+The GM uses the plus button to add categories and the category row menu to rename or remove custom categories. Housekeeping supervisors can select categories and create services. Both editors can enable quantities. Compact guest cards place photos and carousel arrows on the left, with details and ordering controls on the right. Guests can request 1–20 items when quantity is enabled. Pricing and allowances apply per request.
+
+Guest room-service requests appear under **Open to Claim** for eligible department fulfillers. A fulfiller can claim a request or receive a supervisor assignment. **Submit for inspection** keeps the request open. A supervisor can approve it from **Task → Room service inspections** or return it to the same fulfiller with instructions. Guest activity shows **Awaiting inspection** until approval. Fulfillers can attach up to three optional photos. The department supervisor can see and open the proof images while reviewing the request. The custom timing calendar highlights the stay from check-in through checkout and disables elapsed dates.
+
+The department supervisor and fulfillers see the requested quantity, room and time. GM retains catalogue controls and receives no operational room service tasks. See the [local runbook and browser report](service-rds-runbook.md#quantity-and-routing-preview).
+
+## Service updates on the local RDS preview
+
+The [RDS runbook and verification report](service-rds-runbook.md) supersedes the older PDF for the service editor, department routing and guest timing. The PDF captures the earlier release.
+
+- **GM** can add, rename or remove unused custom categories from the editor. Choose the routing group when creating a category. Renaming preserves the group and all service links. The GM manages the catalogue. Assigned supervisors and fulfillers handle department requests.
+- **Housekeeping supervisor** can open **Room Services & Cleaning** from the sidebar and create a service under an existing category. The **Task** section holds the operational queue. Category administration, editing, archiving and visibility changes stay with the GM. New services start active. The editor omits specifications and visibility.
+- **Guest** can request immediate service or choose an IST time through checkout. **Preferred time** defaults to **ASAP**. Select **Custom timing** to pick a date and use the clock. Tap, drag or use the arrow keys on the focused dial. **OK** applies the selection and **Cancel** preserves the previous time. Only **Confirm request** sends the order. My Activity shows the assigned staff name, time and status. Staff notes remain private.
+- **Department staff** receive their own requests. Supervisors assign or reassign registered staff. The assigned fulfiller accepts, starts and completes work, with an optional staff note.
+
+## Room services release
+
+| Change | What staff and guests can do | Visual evidence |
+| --- | --- | --- |
+| Catalogue and pricing (`158d752`) | Manage room services and cleaning together. Upload photos, set visibility and choose unlimited free use, a daily or stay allowance, or a price from the first request. Guests must review a changed quote before ordering. | [Pages 2–7](Room-Services-Visual-Guide.pdf#page=2) |
+| Room bill (`158d752`) | Compare the same ₹125.50 linen charge in Guest Profile and Front Desk after one complimentary use. Selecting a bill previews the amount to collect. | [Pages 8–9](Room-Services-Visual-Guide.pdf#page=8) |
+| Staff handoff (`2ce7c33`) | Claim and accept work, report a blocker, then acknowledge, return or resolve it as a supervisor. The guest sees progress while the reason stays with staff. | [Pages 10–12](Room-Services-Visual-Guide.pdf#page=10) |
+| GM dialogs (`f7e6c13`) | Click outside or press Escape to dismiss. Back hides the top dialog. Forward restores a draft hidden with Back in the same session. | [Page 13](Room-Services-Visual-Guide.pdf#page=13) |
+| Integrated updates (`2eb65c8`, `b0a03ae`) | Retain staff policies, hotel service controls and Wellness task filtering. Retry hotel lookup, submit a maintenance ticket and track it alongside a room service request. | [Page 14 shows the combined activity view](Room-Services-Visual-Guide.pdf#page=14) |
+
+**Billing caution.** A historical service charge already added manually can be added again by the migration. [Page 15](Room-Services-Visual-Guide.pdf#page=15) shows a synthetic example. Live balances were not inspected.
+
+### Guest and GM screenshots
+
+**Guest → My Activity.** Room 101 shows an unassigned AC issue and Preview towels waiting for room service. These two rows confirm submission. The navigation badge reads 3 while the list counts 2, so use the individual references to identify these requests.
+
+![Guest My Activity showing separate maintenance and room service references](evidence/b0a03ae/guest-activity.jpg)
+
+<details>
+<summary>GM → Add service after Back and Forward</summary>
+
+The restored name is “Forward test draft”. Saving or explicitly dismissing the editor clears the forward copy. The draft is held in memory.
+
+![Restored GM service editor with the draft name and visibility switch](evidence/b0a03ae/gm-draft.jpg)
+
+</details>
+
+[See the supervisor queue and migration test results in the design document](low-level-design.md#release-verification).
 
 ## Platform administration and staff accounts
 
@@ -72,13 +120,13 @@ Code references. frontend/src/components/shared/GuestPortalPreview.tsx, componen
 
 In **Escalations → For Me**, the Housekeeping supervisor can search by reference, room, service, assignee or note. Room service appears under All Priorities and Normal. **Acknowledge escalation** keeps the request counted while the supervisor reviews it. **Return to the queue** makes it claimable again after instructions are entered. **Resolve request** records the resolution and completes the request. Both outcomes clear the active escalation. [Pages 11–12 of the visual guide](Room-Services-Visual-Guide.pdf#page=11) show the browser checks for an archived blanket service and an active cleaning service.
 
-Room service goes to the hotel’s server-backed Housekeeping queue. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. Browser-local workflows share the state of the current browser profile.
+Cleaning goes to Housekeeping. Other catalogue work goes to the active Room Service department, falling back to Housekeeping. Other categorized guest requests feed the dispatcher/supervisor open pool. Concierge and uncategorized requests go to Front Desk for routing. Assignment depends on available staff capacity and department, with floor-aware ranking. Browser-local workflows share the state of the current browser profile.
 
 Code references. frontend/src/components/dispatcher-supervisor, components/dispatcher, components/supervisor, components/staff/fulfiller and lib/{store,department-insights,policies}.
 
 ## GM room services catalogue and guest billing
 
-**General Manager** — Open **Room Services & Cleaning** when the hotel has Room Service enabled. Add or edit an amenity or cleaning service in the same dialog. Enter a name, description and specifications, attach up to four photos, and choose a pricing rule. The visibility switch hides an item immediately from new orders. Removing a service requires confirmation and preserves order history. Each hotel starts with its own empty catalogue.
+**General Manager** — Open **Room Services & Cleaning** when the hotel has Room Service enabled. Add or edit an amenity or cleaning service in the same dialog. Choose a category and enter a name and description, attach up to four photos, and choose a pricing rule. The visibility switch hides an item immediately from new orders. Removing a service requires confirmation and preserves order history. Each hotel starts with its own empty catalogue.
 
 | Pricing rule | What the guest sees |
 | --- | --- |

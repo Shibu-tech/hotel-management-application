@@ -1,6 +1,7 @@
 'use client';
 
-import { useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+import { RoomServiceCatalogTab } from '@/components/executive/RoomServiceCatalogTab';
+import { RequestCard, useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 
 import { useState, useMemo, useEffect } from 'react';
 import {
@@ -83,6 +84,7 @@ import { CreateTaskModal } from '@/components/dispatcher/CreateTaskModal';
 export type DispatcherSupervisorTab =
   | 'overview'
   | 'queue'
+  | 'room_service_catalog'
   | 'workload'
   | 'blockers'
   | 'rooms'
@@ -146,7 +148,7 @@ export function DispatcherSupervisorConsole({
     if (dbDept.includes('well') || dbDept.includes('spa')) return 'Wellness';
     if (dbDept.includes('maint') || dbDept.includes('eng')) return 'Maintenance & Engineering';
     if (dbDept.includes('food') || dbDept.includes('bev') || dbDept.includes('f&b') || dbDept.includes('dining')) return 'Food & Beverages';
-    if (dbDept.includes('house')) return 'Housekeeping';
+    if (dbDept.includes('house') || dbDept === 'room service') return 'Housekeeping';
     return null;
   })();
   const currentDept: DispatcherDepartment = dbAssignedDept || state.activeDispatcherDept || 'Housekeeping';
@@ -243,7 +245,7 @@ export function DispatcherSupervisorConsole({
   // Department-specific staff filter
   const isStaffInActiveDept = (s: StaffAccount) => {
     const d = s.department.toLowerCase();
-    if (currentDept === 'Housekeeping') return d.includes('house');
+    if (currentDept === 'Housekeeping') return d === user?.departmentName?.toLowerCase();
     if (currentDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
     if (currentDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng');
     if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
@@ -255,7 +257,9 @@ export function DispatcherSupervisorConsole({
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
   const [taskEscalations, setTaskEscalations] = useState<TaskEscalationDto[]>([]);
   const showRoomService = currentDept === 'Housekeeping' && roomServiceOn && Boolean(currentHotelSlug);
-  const roomService = useRoomServiceRequests(currentHotelSlug ?? undefined, showRoomService);
+  const canManageServiceCatalogue = showRoomService && user?.role === 'SUPERVISOR' &&
+    user.departmentName?.toLowerCase() === 'housekeeping';
+  const roomService = useRoomServiceRequests(currentHotelSlug ?? undefined, showRoomService || (currentDept === 'Wellness' && spaServiceOn));
   const dbHousekeepingRequests = useMemo(() => roomService.requests ?? [], [roomService.requests]);
   const escalations = dbHousekeepingRequests.filter(r =>
     r.status === 'ESCALATED' || r.status === 'UNDER_REVIEW',
@@ -353,6 +357,8 @@ export function DispatcherSupervisorConsole({
             return 'Assigned';
           case 'IN_PROGRESS':
             return 'In progress';
+          case 'AWAITING_INSPECTION':
+            return 'Awaiting inspection';
           case 'UNDER_REVIEW':
             return 'Supervisor reviewing';
           case 'ESCALATED':
@@ -377,7 +383,7 @@ export function DispatcherSupervisorConsole({
         return {
           id: req.id,
           title: req.title,
-          meta: `Housekeeping · Room ${req.roomNumber}`,
+          meta: `${req.departmentName} · Room ${req.roomNumber} · ${req.requestedFor}${req.quantity > 1 ? ` · Quantity: ${req.quantity}` : ''}`,
           status: mappedStatus,
           chip: mappedStatus,
           tone:
@@ -391,8 +397,8 @@ export function DispatcherSupervisorConsole({
           room: req.roomNumber,
           guest: true,
           category: 'housekeeping',
-          department: 'Housekeeping',
-          description: req.description,
+          department: req.departmentName || 'Housekeeping',
+          description: [req.guestName, req.requestedFor, req.quantity > 1 && `Quantity: ${req.quantity}`, req.description].filter(Boolean).join(' · '),
           ref: req.reference,
           assignee: req.assignee || undefined,
           assigneeId: req.assigneeId ? String(req.assigneeId) : undefined,
@@ -526,7 +532,7 @@ export function DispatcherSupervisorConsole({
       else if (norm === 'completed') action = hkReq.status === 'UNDER_REVIEW' || hkReq.status === 'ESCALATED' ? 'RESOLVE' : 'COMPLETE';
       else if (norm === 'unassigned') action = 'REQUEUE';
       else if (norm === 'awaiting inspection') action = 'ACKNOWLEDGE';
-      if (!action) return false;
+      if (!action || !hkReq.availableActions.includes(action)) return true;
       const actionNote = note || (action === 'REQUEUE' || action === 'RESOLVE' ? `Updated to ${nextStatus} by Supervisor` : '');
       await roomService.submit(hkReq, action, actionNote);
       return true;
@@ -638,7 +644,7 @@ export function DispatcherSupervisorConsole({
         availability: 'on_duty',
       }))
       .filter(isStaffInActiveDept);
-  }, [dbEmployees, currentDept, isRegisteredOnlyDept]);
+  }, [dbEmployees, currentDept, isRegisteredOnlyDept, user?.departmentName]);
 
   useEffect(() => {
     if (isRegisteredOnlyDept && registeredStaffList) {
@@ -659,7 +665,7 @@ export function DispatcherSupervisorConsole({
         .filter((inc) => !(currentDept === 'Food & Beverages' && seedIncidentIds.has(inc.id)))
         .filter((inc) => {
           const d = (inc.department || inc.title || '').toLowerCase();
-          if (currentDept === 'Housekeeping') return d.includes('house');
+          if (currentDept === 'Housekeeping') return d === user?.departmentName?.toLowerCase();
           if (currentDept === 'Wellness') return d.includes('spa') || d.includes('wellness');
           if (currentDept === 'Maintenance & Engineering') return d.includes('maint') || d.includes('eng') || d.includes('safety');
           if (currentDept === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining');
@@ -783,7 +789,9 @@ export function DispatcherSupervisorConsole({
     }
   };
 
-  const unassignedCount = allTasks.filter((t) => t.status === 'Unassigned' || t.status === 'Received').length;
+  const pendingInspections = (roomService.requests ?? []).filter(request => request.status === 'AWAITING_INSPECTION');
+  const taskBadgeCount = allTasks.filter(t => t.status === 'Unassigned' || t.status === 'Received').length +
+    pendingInspections.length;
   const overdueCount = allTasks.filter(
     (t) =>
       t.ackStatus === 'overdue' ||
@@ -885,10 +893,18 @@ export function DispatcherSupervisorConsole({
           label: 'Task',
           shortLabel: 'Task',
           icon: Layers,
-          badge: unassignedCount > 0 ? unassignedCount : undefined,
+          badge: taskBadgeCount || undefined,
           badgeTone: 'warning' as const,
         },
       ]
+      : []),
+    ...(canManageServiceCatalogue
+      ? [{
+          id: 'room_service_catalog' as const,
+          label: 'Room Services & Cleaning',
+          shortLabel: 'Room Services',
+          icon: Sparkles,
+        }]
       : []),
     {
       id: 'workload',
@@ -965,14 +981,15 @@ export function DispatcherSupervisorConsole({
   ];
 
   useEffect(() => {
-    if (!deptPrimaryServiceOn && activeTab === 'queue') {
+    if ((!deptPrimaryServiceOn && activeTab === 'queue') ||
+        (!canManageServiceCatalogue && activeTab === 'room_service_catalog')) {
       setActiveTab('overview');
     } else if ((!spaServiceOn || currentDept !== 'Wellness') && activeTab === 'medical_therapy') {
       setActiveTab('overview');
     } else if ((!diningServiceOn || currentDept !== 'Food & Beverages') && activeTab === 'menu_orders') {
       setActiveTab('overview');
     }
-  }, [activeTab, deptPrimaryServiceOn, spaServiceOn, diningServiceOn, currentDept]);
+  }, [activeTab, deptPrimaryServiceOn, canManageServiceCatalogue, spaServiceOn, diningServiceOn, currentDept]);
 
   return (
     <div className="w-full pb-16">
@@ -1045,6 +1062,7 @@ export function DispatcherSupervisorConsole({
                   <button
                     key={item.id}
                     type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       setActiveTab(item.id);
                       onCloseMobileSidebar?.();
@@ -1108,6 +1126,16 @@ export function DispatcherSupervisorConsole({
             />
           )}
 
+          {activeTab === 'room_service_catalog' && canManageServiceCatalogue && <RoomServiceCatalogTab />}
+          {activeTab === 'queue' && showRoomService && roomService.error && <p role="alert">{roomService.error}</p>}
+          {activeTab === 'queue' && pendingInspections.length > 0 && (
+            <section aria-label="Room service inspections" className="space-y-3">
+              <h2 className="text-lg font-semibold">Room service inspections</h2>
+              {pendingInspections.map(request => (
+                <RequestCard key={request.id} request={request} submit={roomService.submit} />
+              ))}
+            </section>
+          )}
           {activeTab === 'queue' && deptPrimaryServiceOn && (
             <DispatcherQueueTab
               tasks={allTasks}

@@ -58,7 +58,7 @@ async function proxyRequest(
       headers: forwardHeaders,
       body: body && body.byteLength > 0 ? body : undefined,
       redirect: 'manual',
-      signal: AbortSignal.timeout(30_000),
+      signal: targetPath.endsWith('/front-desk-stream') ? req.signal : AbortSignal.timeout(30_000),
     });
   } catch (err) {
     return NextResponse.json(

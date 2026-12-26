@@ -7,10 +7,14 @@ import com.hotel.backend.security.AuthenticatedUserPrincipal;
 import com.hotel.backend.service.RoomServiceWorkflow;
 import com.hotel.backend.service.RoomServiceCatalog;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -26,6 +30,32 @@ public class RoomServiceController {
     public RoomServiceController(RoomServiceWorkflow workflow, RoomServiceCatalog catalog) {
         this.workflow = workflow;
         this.catalog = catalog;
+    }
+
+    @GetMapping("/hotels/{slug}/room-service/categories")
+    public List<RoomServiceCatalog.Category> categories(@PathVariable String slug,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
+        return catalog.categories(slug, staff);
+    }
+
+    @PostMapping("/hotels/{slug}/room-service/categories")
+    @ResponseStatus(HttpStatus.CREATED)
+    public RoomServiceCatalog.Category createCategory(@PathVariable String slug,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff, @Valid @RequestBody RoomServiceCatalog.CategoryInput input) {
+        return catalog.saveCategory(slug, staff, null, input);
+    }
+
+    @PutMapping("/hotels/{slug}/room-service/categories/{code}")
+    public RoomServiceCatalog.Category renameCategory(@PathVariable String slug, @PathVariable String code,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff, @Valid @RequestBody RoomServiceCatalog.CategoryInput input) {
+        return catalog.saveCategory(slug, staff, code, input);
+    }
+
+    @DeleteMapping("/hotels/{slug}/room-service/categories/{code}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteCategory(@PathVariable String slug, @PathVariable String code,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
+        catalog.removeCategory(slug, staff, code);
     }
 
     @GetMapping("/hotels/{slug}/room-service/catalog")
@@ -95,6 +125,17 @@ public class RoomServiceController {
     public List<RequestView> staffRequests(@PathVariable String slug,
             @AuthenticationPrincipal AuthenticatedUserPrincipal staff) {
         return workflow.staffRequests(slug, staff);
+    }
+
+    @GetMapping("/hotels/{slug}/room-service/{id}/inspection-photos/{eventIndex}/{photoIndex}")
+    public ResponseEntity<byte[]> inspectionPhoto(@PathVariable String slug,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal staff, @PathVariable UUID id,
+            @PathVariable int eventIndex, @PathVariable int photoIndex) {
+        String photo = workflow.inspectionPhoto(slug, staff, id, eventIndex, photoIndex);
+        int separator = photo.indexOf(',');
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .contentType(MediaType.parseMediaType(photo.substring(5, photo.indexOf(';'))))
+                .body(Base64.getDecoder().decode(photo.substring(separator + 1)));
     }
 
     @PostMapping("/hotels/{slug}/room-service/{id}/actions")

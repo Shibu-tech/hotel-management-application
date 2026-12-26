@@ -16,14 +16,15 @@ public final class RoomServiceDtos {
     private RoomServiceDtos() {}
 
     public enum Action {
-        CLAIM, ASSIGN, START, SUBMIT_REVIEW, COMPLETE, ESCALATE, ACKNOWLEDGE, REQUEUE, RESOLVE, CANCEL
+        CLAIM, ASSIGN, START, SUBMIT_REVIEW, SUBMIT_INSPECTION, COMPLETE, RETURN_FOR_REWORK, ESCALATE, ACKNOWLEDGE, REQUEUE, RESOLVE, CANCEL
     }
 
     public record CreateRequest(@NotNull UUID requestId,
                                 @NotNull UUID serviceId,
                                 @NotNull @PositiveOrZero Integer expectedPriceMinor,
                                 @Size(max = 500) String note,
-                                @NotBlank @Size(max = 100) String requestedFor) {}
+                                @NotBlank @Size(max = 100) String requestedFor,
+                                @Min(1) @Max(20) Integer quantity) {}
 
     public record CreateSpaBookingRequest(
             @NotNull UUID requestId,
@@ -93,12 +94,17 @@ public final class RoomServiceDtos {
     ) {}
 
     public record ActionRequest(@NotNull Action action, @NotNull @PositiveOrZero Long version,
-                                @Size(max = 500) String note, Long assigneeId) {}
+                                @Size(max = 500) String note, Long assigneeId,
+                                @Size(max = 3) List<@NotBlank @Size(max = 466700) String> inspectionPhotos) {
+        public ActionRequest(Action action, Long version, String note, Long assigneeId) {
+            this(action, version, note, assigneeId, null);
+        }
+    }
 
-    public record Event(Status status, Instant at, String actor, String note) {}
+    public record Event(Status status, Instant at, String actor, String note, int inspectionPhotoCount) {}
 
     public record RequestView(UUID id, String reference, String roomNumber, String title, String description,
                               String requestedFor, Status status, String assignee, Instant createdAt, long version,
                               List<Event> history, List<Action> availableActions,
-                              String departmentName, Long assigneeId, int chargeMinor) {}
+                              String departmentName, Long assigneeId, int chargeMinor, String guestName, int quantity) {}
 }

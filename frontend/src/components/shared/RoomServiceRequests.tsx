@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { useAuth } from '@/lib/authContext';
 import {
   actOnRoomService,
+  inspectionPhotoUrl,
   listRoomService,
   submitRoomService,
   type RoomServiceAction,
@@ -21,6 +23,7 @@ export const roomServiceStatusLabels: Record<RoomServiceStatus, string> = {
   IN_PROGRESS: 'In progress',
   ESCALATED: 'Escalated to supervisor',
   UNDER_REVIEW: 'Supervisor reviewing',
+  AWAITING_INSPECTION: 'Awaiting inspection',
   COMPLETED: 'Completed',
   CANCELLED: 'Cancelled',
 };
@@ -30,7 +33,9 @@ const actions: Record<RoomServiceAction, { label: string; note?: string }> = {
   ASSIGN: { label: 'Assign to staff' },
   START: { label: 'Start work' },
   SUBMIT_REVIEW: { label: 'Submit for review', note: 'Completion message' },
-  COMPLETE: { label: 'Complete request' },
+  SUBMIT_INSPECTION: { label: 'Submit for inspection' },
+  COMPLETE: { label: 'Approve inspection' },
+  RETURN_FOR_REWORK: { label: 'Return for rework', note: 'Rework instructions' },
   ESCALATE: { label: 'Escalate to supervisor', note: 'Reason for escalation' },
   ACKNOWLEDGE: { label: 'Acknowledge escalation' },
   REQUEUE: { label: 'Return to the queue', note: 'Instructions for the next fulfiller' },
@@ -38,7 +43,7 @@ const actions: Record<RoomServiceAction, { label: string; note?: string }> = {
   CANCEL: { label: 'Cancel request' },
 };
 
-function RequestCard({
+export function RequestCard({
   request, submit,
 }: {
   request: RoomServiceRequest;
@@ -49,6 +54,9 @@ function RequestCard({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const noteId = useId();
+  const hotelSlug = useAuth().user?.hotelSlug;
+  const inspectionIndex = request.history.map(event => event.status).lastIndexOf('AWAITING_INSPECTION');
+  const photoCount = request.history[inspectionIndex]?.inspectionPhotoCount ?? 0;
   const blocker = request.history.filter(event => event.status === 'ESCALATED').at(-1)?.note;
   const currentAction = selected && request.availableActions.includes(selected) ? selected : null;
 
@@ -71,13 +79,25 @@ function RequestCard({
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 className="font-semibold">{request.title}</h3>
-          <p className="text-xs opacity-80">{request.reference} · Room {request.roomNumber} · {request.requestedFor}</p>
+          <p className="text-xs opacity-80">{request.reference} · Room {request.roomNumber} · {request.requestedFor}{request.quantity > 1 && ` · Quantity: ${request.quantity}`} · {request.departmentName} {request.guestName && '· ' + request.guestName}</p>
           {request.assignee && <p className="text-xs opacity-80">Assigned to {request.assignee}</p>}
         </div>
         <span className="rounded-full border border-current/20 px-2 py-1 text-xs font-semibold" role="status">
           {roomServiceStatusLabels[request.status]}
         </span>
       </div>
+      {hotelSlug && photoCount > 0 && <div className="space-y-2">
+        <h4 className="text-sm font-semibold">Proof of work</h4>
+        <div className="flex flex-wrap gap-2">
+          {Array.from({ length: photoCount }, (_, index) => {
+            const url = inspectionPhotoUrl(hotelSlug, request.id, inspectionIndex, index);
+            return <a key={index} href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open inspection photo ${index + 1} in a new tab`}
+              className="grid h-24 w-32 place-items-center overflow-hidden rounded-xl border border-current/20">
+              <img src={url} alt={`Inspection photo ${index + 1}`} className="h-full w-full object-contain" />
+            </a>;
+          })}
+        </div>
+      </div>}
       {blocker && <p className="break-words text-sm"><strong>Blocker</strong> {blocker}</p>}
       <details className="text-sm">
         <summary className="cursor-pointer font-medium">Request details and history</summary>
@@ -150,6 +170,10 @@ export function useRoomServiceSubmission() {
   async function send(input: Omit<Parameters<typeof submitRoomService>[0], 'requestId'>) {
     if (attempt.current?.pending) return;
     const fingerprint = JSON.stringify(input);
+    if (!crypto.randomUUID) {
+      setError('Open the guest portal over HTTPS or localhost to submit a request securely.');
+      return;
+    }
     const id = attempt.current?.fingerprint === fingerprint ? attempt.current.id : crypto.randomUUID();
     attempt.current = { id, fingerprint, pending: true };
     setSubmitting(true);
@@ -178,10 +202,12 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
     setError('');
     if (!enabled) return;
     const controller = new AbortController();
+    let revision = 0;
     async function refresh() {
+      const current = ++revision;
       try {
         const latest = await listRoomService(hotelSlug, controller.signal);
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || current !== revision) return;
         setRequests((previous) => {
           const byId = new Map(previous?.map((request) => [request.id, request]));
           return latest.map((request) => {
@@ -191,18 +217,22 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
         });
         setError('');
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && current === revision) {
           setError(error instanceof Error ? error.message : 'Room service requests are unavailable.');
         }
       }
     }
     void refresh();
+    const poll = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 10000);
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
         void refresh();
       }
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('guest-folio-updated', onVisible);
     window.addEventListener('focus', onVisible);
     window.addEventListener('online', onVisible);
     const handleEvent = (ev?: { type?: string }) => {
@@ -214,16 +244,18 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
       ? subscribeHotelFrontDeskStream(hotelSlug, handleEvent)
       : subscribeGuestFrontDeskStream(handleEvent);
     return () => {
+      window.clearInterval(poll);
       controller.abort();
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('guest-folio-updated', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);
       unsubscribe();
     };
   }, [enabled, hotelSlug, stayRef]);
 
-  async function submit(request: RoomServiceRequest, action: RoomServiceAction, note: string, assigneeId?: number) {
-    const updated = await actOnRoomService(request, action, note, hotelSlug, assigneeId);
+  async function submit(request: RoomServiceRequest, action: RoomServiceAction, note: string, assigneeId?: number, inspectionPhotos?: string[]) {
+    const updated = await actOnRoomService(request, action, note, hotelSlug, assigneeId, inspectionPhotos);
     setRequests((previous) => previous?.map((item) =>
       item.id === updated.id && item.version <= updated.version ? updated : item) ?? [updated]);
   }

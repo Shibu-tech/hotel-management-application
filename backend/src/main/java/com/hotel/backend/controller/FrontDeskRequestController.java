@@ -86,6 +86,14 @@ public class FrontDeskRequestController {
         return ResponseEntity.ok(frontDeskRequestService.markGuestRead(token, id));
     }
 
+    @org.springframework.web.bind.annotation.ExceptionHandler(java.io.IOException.class)
+    public void handleStreamDisconnect(java.io.IOException error, jakarta.servlet.http.HttpServletResponse response)
+            throws java.io.IOException {
+        // A disconnected stream already sent its headers and cannot accept a JSON error body.
+        if (!response.isCommitted() || response.getContentType() == null
+                || !response.getContentType().startsWith(MediaType.TEXT_EVENT_STREAM_VALUE)) throw error;
+    }
+
     @GetMapping(value = "/guest-auth/front-desk-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamGuestUpdates(
             @CookieValue(name = GUEST_COOKIE_NAME, required = false) String token) {

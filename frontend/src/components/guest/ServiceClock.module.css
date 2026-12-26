@@ -1,0 +1,145 @@
+.root {
+  --accent: rgb(var(--a));
+  --ink: var(--gs-text);
+  --surface: var(--gs-surface);
+  --contrast: var(--on-a);
+  --wash: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  --selected: color-mix(in srgb, var(--accent) 24%, var(--surface));
+  color-scheme: light;
+}
+:global([data-theme="dark"]) .root { color-scheme: dark; }
+:global([data-guest-theme-option="emerald"]) .root {
+  --accent: #11634d; --ink: #302e29; --surface: #fffaf1; --contrast: white;
+}
+:global([data-guest-theme-option="burgundy"]) .root {
+  --accent: #802c41; --ink: #332d2a; --surface: #fff8ef; --contrast: white;
+}
+:global([data-theme="dark"] [data-guest-theme-option="emerald"]) .root {
+  --accent: #92dfbd; --ink: #f2f6ee; --surface: #102b25; --contrast: #07271e;
+}
+:global([data-theme="dark"] [data-guest-theme-option="burgundy"]) .root {
+  --accent: #ffb3c1; --ink: #fff1ef; --surface: #321922; --contrast: #3e0918;
+}
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  width: 100%;
+  min-height: 46px;
+  padding: .5rem .85rem;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+  color: var(--ink);
+  background: var(--wash);
+  font-size: .93rem;
+}
+.trigger svg { color: var(--accent); }
+.panel {
+  margin: auto;
+  padding: 0;
+  border: none;
+  border-radius: 28px;
+  width: min(336px, 94vw);
+  max-height: 96dvh;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 16px 56px #0003;
+}
+.panel::backdrop { background: rgb(5 9 17 / 55%); }
+.body { display: grid; gap: 14px; padding: 22px 24px 12px; }
+.display {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr 56px;
+  align-items: center;
+  gap: 6px;
+  font: 400 clamp(2rem, 11vw, 3.25rem)/1 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.display button {
+  border-radius: 14px;
+  height: 76px;
+  background: var(--wash);
+  color: var(--ink);
+  font: inherit;
+}
+.display button[aria-pressed="true"] { background: var(--selected); color: var(--accent); }
+.period {
+  display: grid;
+  border-radius: 14px;
+  border: 1px solid var(--gs-border);
+  overflow: hidden;
+  font: 600 14px system-ui;
+  margin-left: 4px;
+}
+.period button { height: 37px; border-radius: 0; }
+.period button[aria-pressed="true"] { color: var(--contrast); background: var(--accent); }
+.dial {
+  position: relative;
+  width: min(100%, 264px, max(200px, 40dvh));
+  aspect-ratio: 1;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--wash);
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+.dial > * { pointer-events: none; }
+.number {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font: 500 16px/1 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.number[data-selected="true"] { color: var(--contrast); }
+.hand {
+  position: absolute;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 39%;
+  top: 11%;
+  background: var(--accent);
+  transform-origin: center bottom;
+}
+.hand::before, .hand::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent);
+  width: 8px;
+  height: 8px;
+  top: 100%;
+}
+.hand::before { top: 0; width: 40px; height: 40px; }
+.actions { display: flex; justify-content: flex-end; }
+.actions button { min-height: 44px; padding: 0 14px; font-weight: 600; color: var(--accent); border-radius: 22px; }
+.actions button:hover { background: var(--wash); }
+.root button:disabled { opacity: .45; cursor: not-allowed; }
+.root :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.period button:focus-visible { outline-offset: -4px; }
+@media (max-height: 610px) {
+  .body { gap: 8px; padding: 14px 18px 8px; }
+}
+
+.hand[data-between="true"] { height: 30%; top: 20%; }
+.hand[data-between="true"]::before { width: 14px; height: 14px; }
+@media (max-width: 355px) {
+  .body { padding-inline: 14px; gap: 10px; }
+  .actions button { padding-inline: 10px; }
+}
+
+.calendar { overflow: hidden; border: 1px solid var(--gs-border); border-radius: 14px; }
+.calendarHeader { display: flex; align-items: center; gap: 4px; padding: 8px; background: var(--wash); }
+.calendarHeader span { display: flex; align-items: center; gap: 6px; margin-right: auto; font-size: .8rem; font-weight: 650; }
+.calendarHeader button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--selected); }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); padding: 5px; gap: 2px; text-align: center; font-size: .7rem; }
+.days span { padding: 5px 0; }
+.days button { min-height: 34px; border-radius: 7px; font-size: .8rem; }
+.days button[data-stay="true"] { background: var(--selected); }
+.days button[aria-pressed="true"] { background: var(--accent); color: var(--contrast); }
+.days button[data-stay="true"]:disabled { opacity: 1; color: var(--gs-muted); }
+.calendar p { display: flex; align-items: center; gap: 7px; padding: 7px 9px; font-size: .75rem; }
+.calendar p span { width: 12px; height: 12px; border-radius: 4px; background: var(--selected); }

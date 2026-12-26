@@ -20,26 +20,28 @@ import java.util.*;
 
 @Service
 public class RoomServiceCatalog {
-    public enum Category { SERVICE, CLEANING }
+    public enum Kind { SERVICE, CLEANING }
+    public record Category(String code, String name, Kind kind) {}
+    public record CategoryInput(@NotBlank @Size(max = 80) String name, @NotNull Kind kind) {}
     public enum Mode { FREE, QUOTA, PAID }
     public enum Cycle { STAY, DAY }
 
-    public record Settings(@NotNull Category category, @NotBlank @Size(max = 120) String name,
-                           @NotBlank @Size(max = 2000) String description, @NotNull @Size(max = 1000) String specs,
+    public record Settings(@NotBlank @Size(max = 16) String category, @NotBlank @Size(max = 120) String name,
+                           @NotBlank @Size(max = 2000) String description,
                            @NotNull @Size(max = 4) List<@NotBlank @Size(max = 480000) String> photos,
                            @NotNull Mode mode, @Min(0) @Max(100000000) int priceMinor,
-                           @Min(0) @Max(1000) int freeUses, @NotNull Cycle cycle, boolean active) {}
+                           @Min(0) @Max(1000) int freeUses, @NotNull Cycle cycle, Boolean active, Boolean quantifiable) {}
     public record Item(UUID id, Settings settings) {}
-    public record Offer(Item item, int freeRemaining, int nextPriceMinor) {}
+    public record Offer(Item item, int freeRemaining, int nextPriceMinor, Category category, Instant checkoutAt, LocalDate checkInDate) {}
     public record FolioLine(UUID id, String title, int amountMinor, Instant date) {}
     private record Usage(UUID serviceId, int total, int today) {}
 
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Kolkata");
     private static final RowMapper<Item> ITEM = (row, index) -> new Item(row.getObject("id", UUID.class),
-            new Settings(Category.valueOf(row.getString("category")), row.getString("name"),
-                    row.getString("description"), row.getString("specs"), row.getString("photos").lines().toList(),
+            new Settings(row.getString("category"), row.getString("name"),
+                    row.getString("description"), row.getString("photos").lines().toList(),
                     Mode.valueOf(row.getString("mode")), row.getInt("price_minor"), row.getInt("free_uses"),
-                    Cycle.valueOf(row.getString("cycle")), row.getBoolean("active")));
+                    Cycle.valueOf(row.getString("cycle")), row.getBoolean("active"), row.getBoolean("quantifiable")));
 
     private final JdbcClient db;
     private final GuestAuthService guests;
@@ -57,19 +59,95 @@ public class RoomServiceCatalog {
         }
     }
 
-    public RoomServiceCatalog(JdbcClient db, GuestAuthService guests, RoomRepository rooms) {
+    private final GuestReminderService reminders;
+
+    public RoomServiceCatalog(JdbcClient db, GuestAuthService guests, RoomRepository rooms, GuestReminderService reminders) {
+        this.reminders = reminders;
         this.db = db;
         this.guests = guests;
         this.rooms = rooms;
     }
 
+    public List<Category> categories(String slug, AuthenticatedUserPrincipal staff) {
+        return categories(editorHotel(slug, staff));
+    }
+
+    private List<Category> categories(Long hotel) {
+        Map<String, Category> result = new LinkedHashMap<>();
+        result.put("SERVICE", new Category("SERVICE", "Room Service", Kind.SERVICE));
+        result.put("CLEANING", new Category("CLEANING", "Room Cleaning Service", Kind.CLEANING));
+        db.sql("SELECT code, name, kind FROM room_service_categories WHERE hotel_id=:hotel ORDER BY name")
+                .param("hotel", hotel).query((r, i) -> new Category(r.getString(1), r.getString(2), Kind.valueOf(r.getString(3))))
+                .list().forEach(c -> result.put(c.code(), c));
+        return List.copyOf(result.values());
+    }
+
+    private static Category category(List<Category> categories, String code) {
+        return categories.stream().filter(c -> c.code().equals(code)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Choose an existing category."));
+    }
+
+    @Transactional
+    public Category saveCategory(String slug, AuthenticatedUserPrincipal staff, String code, CategoryInput input) {
+        Long hotel = managerHotel(slug, staff);
+        if (code != null) lockCategory(hotel, code);
+        var current = categories(hotel);
+        String name = input.name().strip().replaceAll("\\s+", " ");
+        if (current.stream().anyMatch(c -> !c.code().equals(code) && c.name().equalsIgnoreCase(name))) {
+            throw new IllegalArgumentException("A category with this name already exists.");
+        }
+        String key = code == null ? UUID.randomUUID().toString().substring(0, 16) : category(current, code).code();
+        Kind kind = code == null ? input.kind() : category(current, code).kind();
+        try {
+            int updated = db.sql("UPDATE room_service_categories SET name=:name, normalized_name=:norm WHERE hotel_id=:hotel AND code=:code")
+                    .param("name", name).param("norm", name.toLowerCase(Locale.ROOT)).param("hotel", hotel).param("code", key).update();
+            if (updated == 0) db.sql("INSERT INTO room_service_categories (hotel_id,code,name,normalized_name,kind) VALUES (:hotel,:code,:name,:norm,:kind)")
+                    .param("hotel", hotel).param("code", key).param("name", name).param("norm", name.toLowerCase(Locale.ROOT))
+                    .param("kind", kind.name()).update();
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            throw new IllegalArgumentException("A category with this name already exists.");
+        }
+        publishCatalogUpdate(hotel);
+        return new Category(key, name, kind);
+    }
+
+    @Transactional
+    public void removeCategory(String slug, AuthenticatedUserPrincipal staff, String code) {
+        Long hotel = managerHotel(slug, staff);
+        if (code.equals("SERVICE") || code.equals("CLEANING")) {
+            throw new IllegalArgumentException("Default categories cannot be removed.");
+        }
+        lockCategory(hotel, code);
+        boolean used = db.sql("SELECT COUNT(*) FROM room_service_catalog WHERE hotel_id=:hotel AND category=:code AND archived=FALSE")
+                .param("hotel", hotel).param("code", code).query(Long.class).single() > 0;
+        if (used) throw new IllegalArgumentException("Move or archive the services in this category first.");
+        requireChanged(db.sql("DELETE FROM room_service_categories WHERE hotel_id=:hotel AND code=:code")
+                .param("hotel", hotel).param("code", code).update());
+        publishCatalogUpdate(hotel);
+    }
+
+    private void lockCategory(Long hotel, String code) {
+        if (code.equals("SERVICE") || code.equals("CLEANING")) return;
+        db.sql("SELECT code FROM room_service_categories WHERE hotel_id=:hotel AND code=:code FOR UPDATE")
+                .param("hotel", hotel).param("code", code).query(String.class).optional()
+                .orElseThrow(() -> new IllegalArgumentException("Choose an existing category."));
+    }
+
+    private static Long editorHotel(String slug, AuthenticatedUserPrincipal staff) {
+        if (staff != null && staff.isActive() && !staff.isMustChangePassword() && staff.getHotelId() != null
+                && slug.equalsIgnoreCase(staff.getHotelSlug()) && staff.getRole() == Role.SUPERVISOR
+                && "Housekeeping".equalsIgnoreCase(staff.getDepartmentName())) return staff.getHotelId();
+        return managerHotel(slug, staff);
+    }
+
     public List<Item> manage(String slug, AuthenticatedUserPrincipal staff) {
-        return items(managerHotel(slug, staff), false);
+        return items(editorHotel(slug, staff), false);
     }
 
     @Transactional
     public UUID save(String slug, AuthenticatedUserPrincipal staff, UUID id, Settings settings) {
-        Long hotel = managerHotel(slug, staff);
+        Long hotel = id == null ? editorHotel(slug, staff) : managerHotel(slug, staff);
+        lockCategory(hotel, settings.category());
         if (settings.mode() != Mode.FREE && settings.priceMinor() == 0
                 || settings.mode() == Mode.QUOTA && settings.freeUses() == 0) {
             throw new IllegalArgumentException("Paid services need a positive price and quota services need a positive allowance.");
@@ -79,21 +157,22 @@ public class RoomServiceCatalog {
         String sql = id == null
                 ? """
                   INSERT INTO room_service_catalog
-                  (id, hotel_id, category, name, description, specs, photos, mode, price_minor, free_uses, cycle, active)
-                  VALUES (:id, :hotel, :category, :name, :description, :specs, :photos, :mode, :price, :uses, :cycle, :active)
+                  (id, hotel_id, category, name, description, photos, mode, price_minor, free_uses, cycle, active, quantifiable)
+                  VALUES (:id, :hotel, :category, :name, :description, :photos, :mode, :price, :uses, :cycle, :active, COALESCE(:quantifiable, FALSE))
                   """
                 : """
                   UPDATE room_service_catalog SET category=:category, name=:name, description=:description,
-                      specs=:specs, photos=:photos, mode=:mode, price_minor=:price, free_uses=:uses, cycle=:cycle, active=:active
+                      photos=:photos, mode=:mode, price_minor=:price, free_uses=:uses, cycle=:cycle, active=:active, quantifiable=COALESCE(:quantifiable, quantifiable)
                   WHERE id=:id AND hotel_id=:hotel AND archived=FALSE
                   """;
         requireChanged(db.sql(sql).param("id", target).param("hotel", hotel)
-                .param("category", settings.category().name()).param("name", settings.name().strip())
-                .param("description", settings.description().strip()).param("specs", settings.specs().strip())
+                .param("category", settings.category()).param("name", settings.name().strip())
+                .param("description", settings.description().strip())
                 .param("photos", String.join("\n", settings.photos())).param("mode", settings.mode().name())
                 .param("price", settings.mode() == Mode.FREE ? 0 : settings.priceMinor())
                 .param("uses", settings.mode() == Mode.QUOTA ? settings.freeUses() : 0)
-                .param("cycle", settings.cycle().name()).param("active", settings.active()).update());
+                .param("quantifiable", settings.quantifiable(), java.sql.Types.BOOLEAN)
+                .param("cycle", settings.cycle().name()).param("active", id == null || !Boolean.FALSE.equals(settings.active())).update());
         publishCatalogUpdate(hotel);
         return target;
     }
@@ -110,7 +189,11 @@ public class RoomServiceCatalog {
         GuestSessionResponse guest = guests.verifyGuestSession(token);
         Room room = room(guest);
         var usage = usage(guest.getHotelId(), room.getRoomServiceStayId(), businessDay(Instant.now()));
-        return items(guest.getHotelId(), true).stream().map(item -> offer(item, usage.get(item.id()))).toList();
+        var categories = categories(guest.getHotelId());
+        Instant checkout = reminders.parseCheckoutAt(room);
+        LocalDate checkIn = StayDurationHelper.parseFlexibleDate(room.getCheckInDate());
+        return items(guest.getHotelId(), true).stream()
+                .map(item -> offer(item, usage.get(item.id()), categories, checkout, checkIn)).toList();
     }
 
     @Transactional(readOnly = true)
@@ -156,7 +239,7 @@ public class RoomServiceCatalog {
                 SELECT * FROM room_service_catalog WHERE id=:id AND hotel_id=:hotel AND active=TRUE AND archived=FALSE FOR UPDATE
                 """).param("id", id).param("hotel", hotel).query(ITEM).optional()
                 .orElseThrow(() -> new ResourceNotFoundException("This service is no longer available."));
-        return offer(item, usage(hotel, stay, day).get(id));
+        return offer(item, usage(hotel, stay, day).get(id), categories(hotel), null, null);
     }
 
     static LocalDate businessDay(Instant instant) {
@@ -178,11 +261,11 @@ public class RoomServiceCatalog {
         return counts;
     }
 
-    private static Offer offer(Item item, Usage usage) {
+    private static Offer offer(Item item, Usage usage, List<Category> categories, Instant checkout, LocalDate checkIn) {
         Settings settings = item.settings();
         int used = usage == null ? 0 : settings.cycle() == Cycle.DAY ? usage.today() : usage.total();
         int remaining = settings.mode() == Mode.QUOTA ? Math.max(0, settings.freeUses() - used) : 0;
-        return new Offer(item, remaining, remaining > 0 ? 0 : settings.priceMinor());
+        return new Offer(item, remaining, remaining > 0 ? 0 : settings.priceMinor(), category(categories, settings.category()), checkout, checkIn);
     }
 
     private List<Item> items(Long hotel, boolean activeOnly) {
@@ -210,7 +293,7 @@ public class RoomServiceCatalog {
         if (count == 0) throw new ResourceNotFoundException("Room service item not found.");
     }
 
-    private static void validatePhoto(String photo) {
+    static void validatePhoto(String photo) {
         int divider = photo.indexOf(',');
         String type = divider < 0 ? "" : photo.substring(0, divider);
         if (Set.of("data:image/jpeg;base64", "data:image/png;base64", "data:image/webp;base64").contains(type)) {

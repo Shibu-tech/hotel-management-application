@@ -124,6 +124,17 @@ class SpaPricingIntegrationTest {
                 .build());
 
         userRepository.save(User.builder()
+                .fullName("Spa Supervisor")
+                .email("spa.supervisor@grandadp.test")
+                .password(passwordEncoder.encode("GmPass#2026"))
+                .role(Role.SUPERVISOR)
+                .employeeCode("EMP-SP2")
+                .hotel(hotelA)
+                .department(spaDept)
+                .active(true)
+                .build());
+
+        userRepository.save(User.builder()
                 .fullName("I Town GM")
                 .email("gm@itown.test")
                 .password(passwordEncoder.encode("GmPass#2026"))
@@ -478,15 +489,27 @@ class SpaPricingIntegrationTest {
         assertNotEquals(expectedRoomFolio,
                 roomRepository.findByHotelAndRoomNumber(hotelA, "402").orElseThrow().getFolioBalance());
 
-        // 4. Spa Task Fulfiller completes the booking -> charge posts once to Room 402 folio
-        mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + requestId + "/actions")
+        // 4. The fulfiller requests inspection and the supervisor approves it.
+        MvcResult inspection = mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + requestId + "/actions")
                         .cookie(fulfiller.authCookie(), fulfiller.xsrfCookie())
                         .header("X-XSRF-TOKEN", fulfiller.xsrfCookie().getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.COMPLETE, v3, "All 3 guests serviced", null))))
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.SUBMIT_INSPECTION, v3, "All 3 guests serviced", null))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("COMPLETED"));
+                .andExpect(jsonPath("$.status").value("AWAITING_INSPECTION"))
+                .andReturn();
+        mockMvc.perform(get("/api/guest-auth/room-service/folio").cookie(suiteGuestCookie))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        long inspectionVersion = objectMapper.readTree(inspection.getResponse().getContentAsString()).get("version").asLong();
+        AuthPair spaSupervisor = signInStaff("spa.supervisor@grandadp.test");
+        mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + requestId + "/actions")
+                        .cookie(spaSupervisor.authCookie(), spaSupervisor.xsrfCookie())
+                        .header("X-XSRF-TOKEN", spaSupervisor.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.COMPLETE, inspectionVersion, null, null))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
 
         mockMvc.perform(get("/api/guest-auth/room-service/folio").cookie(suiteGuestCookie))
                 .andExpect(status().isOk())
@@ -604,7 +627,8 @@ class SpaPricingIntegrationTest {
                 .andReturn();
         String femaleWhenElenaOffId = objectMapper.readTree(femaleWhenElenaOffRes.getResponse().getContentAsString()).get("id").asText();
 
-        mockMvc.perform(get("/api/hotels/grand-adp/room-service").cookie(gm.authCookie()))
+        AuthPair spaSupervisor = signInStaff("spa.supervisor@grandadp.test");
+        mockMvc.perform(get("/api/hotels/grand-adp/room-service").cookie(spaSupervisor.authCookie()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id == '" + femaleWhenElenaOffId + "')].assigneeId")
                         .value(hasItem(secondFemaleFulfiller.getId().intValue())))
@@ -883,7 +907,7 @@ class SpaPricingIntegrationTest {
                         .content(objectMapper.writeValueAsString(conflictBooking)))
                 .andExpect(status().is4xxClientError());
 
-        // 6. When fulfiller starts & completes the booking, Tomorrow 08:30 AM - 10:00 AM opens back up!
+        // 6. Supervisor approval of the completed work opens the booking slot again.
         AuthPair assignedStaff = firstNode.get("assignee").asText().contains("Rohan") ? rohan : elena;
         MvcResult startRes = mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + firstBookingId + "/actions")
                         .cookie(assignedStaff.authCookie(), assignedStaff.xsrfCookie())
@@ -895,12 +919,24 @@ class SpaPricingIntegrationTest {
                 .andReturn();
         long startedVersion = objectMapper.readTree(startRes.getResponse().getContentAsString()).get("version").asLong();
 
-        mockMvc.perform(post("/api/hotels/grand-adp/room-service/" + firstBookingId + "/actions")
+        String actionsPath = "/api/hotels/grand-adp/room-service/" + firstBookingId + "/actions";
+        MvcResult inspection = mockMvc.perform(post(actionsPath)
                         .cookie(assignedStaff.authCookie(), assignedStaff.xsrfCookie())
                         .header("X-XSRF-TOKEN", assignedStaff.xsrfCookie().getValue())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.COMPLETE, startedVersion, "Completed", null))))
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.SUBMIT_INSPECTION, startedVersion, "Treatment finished", null))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AWAITING_INSPECTION"))
+                .andReturn();
+        long inspectionVersion = objectMapper.readTree(inspection.getResponse().getContentAsString()).get("version").asLong();
+        AuthPair supervisor = signInStaff("spa.supervisor@grandadp.test");
+        mockMvc.perform(post(actionsPath)
+                        .cookie(supervisor.authCookie(), supervisor.xsrfCookie())
+                        .header("X-XSRF-TOKEN", supervisor.xsrfCookie().getValue())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new RoomServiceDtos.ActionRequest(RoomServiceDtos.Action.COMPLETE, inspectionVersion, "Approved", null))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 

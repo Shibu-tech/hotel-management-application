@@ -67,6 +67,7 @@ public class RoomServiceWorkflow {
     private final FrontDeskNotificationService notificationService;
     private final FrontDeskRealtimeService realtimeService;
     private final EntityManager entityManager;
+    private final GuestReminderService reminders;
     private final RoomServiceCatalog catalog;
     private final HotelSpaService hotelSpaService;
     private final VipGuestRepository vipGuestRepository;
@@ -88,7 +89,8 @@ public class RoomServiceWorkflow {
                                UserRepository users, FrontDeskNotificationService notificationService,
                                FrontDeskRealtimeService realtimeService, EntityManager entityManager,
                                RoomServiceCatalog catalog, HotelSpaService hotelSpaService,
-                               VipGuestRepository vipGuestRepository) {
+                               VipGuestRepository vipGuestRepository, GuestReminderService reminders) {
+        this.reminders = reminders;
         this.requests = requests;
         this.departments = departments;
         this.guestAuth = guestAuth;
@@ -120,9 +122,24 @@ public class RoomServiceWorkflow {
             requireGuestStay(existing, guest);
             return view(existing, null);
         }
-        Department department = departments.findByHotelIdAndNameIgnoreCase(guest.getHotelId(), "Housekeeping")
-                .filter(Department::isActive)
-                .orElseThrow(() -> new IllegalStateException("Room service is unavailable. Please contact Front Desk."));
+        String requestedFor = input.requestedFor().strip();
+        Instant checkout = reminders.parseCheckoutAt(room);
+        Instant now = Instant.now();
+        if (checkout == null || !checkout.isAfter(now)) {
+            throw new IllegalArgumentException("Please confirm your active checkout time with Front Desk.");
+        }
+        if (!requestedFor.equals("As soon as possible")) {
+            Instant scheduled;
+            try {
+                scheduled = java.time.OffsetDateTime.parse(requestedFor).toInstant();
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new IllegalArgumentException("Choose a valid date and time with a time zone.");
+            }
+            if (scheduled.isBefore(now)) throw new IllegalArgumentException("Choose a time in the future.");
+            if (scheduled.isAfter(checkout)) throw new IllegalArgumentException("Choose a time no later than checkout.");
+            requestedFor = scheduled.atZone(java.time.ZoneId.of("Asia/Kolkata"))
+                    .format(java.time.format.DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'IST'"));
+        }
         if (room.getRoomServiceStayId() == null) room.setRoomServiceStayId(UUID.randomUUID());
         var day = RoomServiceCatalog.businessDay(Instant.now());
         var quote = catalog.quoteForSubmission(guest.getHotelId(), room.getRoomServiceStayId(), input.serviceId(), day);
@@ -130,10 +147,20 @@ public class RoomServiceWorkflow {
             throw new IllegalStateException("The price or free allowance changed. Review the updated price before ordering.");
         }
         var item = quote.item().settings();
-        String description = (item.category() == RoomServiceCatalog.Category.CLEANING ? "Cleaning Services:\n" : "") + item.description() + (item.specs().isBlank() ? "" : "\n\n" + item.specs());
+        int quantity = input.quantity() == null ? 1 : input.quantity();
+        if (quantity != 1 && !Boolean.TRUE.equals(item.quantifiable())) {
+            throw new IllegalArgumentException("This service can only be requested one at a time.");
+        }
+        boolean cleaning = quote.category().kind() == RoomServiceCatalog.Kind.CLEANING;
+        Department department = departments.findByHotelIdAndActiveTrueOrderByNameAsc(guest.getHotelId()).stream()
+                .filter(d -> !cleaning && "Room Service".equalsIgnoreCase(d.getName()))
+                .findFirst().orElseGet(() -> resolveDepartment(guest.getHotelId(), "Housekeeping"));
+        String description = (cleaning ? "Cleaning Services:\n" : "") + item.description();
         if (input.note() != null && !input.note().isBlank()) description += "\n\nGuest instructions: " + input.note().strip();
         RoomServiceRequest request = new RoomServiceRequest(input.requestId(), guest.getHotelId(), department.getId(),
-                room.getRoomNumber(), room.getBookingRef(), item.name(), description, input.requestedFor().strip());
+                room.getRoomNumber(), room.getBookingRef(), item.name(), description, requestedFor);
+        request.setServiceGuestName(room.getGuestName());
+        request.setQuantity(quantity);
         request.recordBilling(input.serviceId(), room.getRoomServiceStayId(), day, quote.nextPriceMinor());
         RoomServiceCatalog.adjustBalance(room, request.getChargeMinor());
         RoomServiceRequest saved = requests.saveAndFlush(request);
@@ -870,6 +897,7 @@ public class RoomServiceWorkflow {
         List<RoomServiceRequest> visible = switch (staff.getRole()) {
             case FULFILLER, SUPERVISOR -> requests.findByHotelIdAndDepartmentIdOrderByCreatedAtDesc(
                     staff.getHotelId(), staff.getDepartmentId());
+            case GENERAL_MANAGER -> List.of();
             default -> requests.findByHotelIdOrderByCreatedAtDesc(staff.getHotelId());
         };
         return visible.stream()
@@ -887,11 +915,16 @@ public class RoomServiceWorkflow {
         requireAction(request, staff, input);
         String actor = staff.getFullName();
         String note = input.note() == null ? null : input.note().strip();
-        if (List.of(Action.ESCALATE, Action.REQUEUE, Action.RESOLVE).contains(input.action())
+        if (List.of(Action.ESCALATE, Action.REQUEUE, Action.RESOLVE, Action.RETURN_FOR_REWORK).contains(input.action())
                 && (note == null || note.isEmpty())) {
             throw new IllegalArgumentException("A reason is required for this action.");
         }
         Instant actionTime = Instant.now();
+        List<String> photos = input.inspectionPhotos() == null ? List.of() : input.inspectionPhotos();
+        if (!photos.isEmpty() && input.action() != Action.SUBMIT_INSPECTION) {
+            throw new IllegalArgumentException("Photos can only be attached to an inspection submission.");
+        }
+        photos.forEach(RoomServiceCatalog::validatePhoto);
         switch (input.action()) {
             case CLAIM -> {
                 request.assign(staff.getUserId(), actor);
@@ -955,6 +988,11 @@ public class RoomServiceWorkflow {
                 request.markAcknowledged(actionTime);
                 request.transition(Status.UNDER_REVIEW, actor, note);
             }
+            case SUBMIT_INSPECTION -> {
+                request.markAcknowledged(actionTime);
+                request.submitInspection(actor, note, photos);
+            }
+            case RETURN_FOR_REWORK -> request.transition(Status.IN_PROGRESS, actor, note);
             case REQUEUE -> request.requeue(actor, note);
             case RESOLVE -> {
                 request.markAcknowledged(actionTime);
@@ -1102,7 +1140,7 @@ public class RoomServiceWorkflow {
 
     private static boolean staffCanSee(RoomServiceRequest request, AuthenticatedUserPrincipal staff) {
         return switch (staff.getRole()) {
-            case GENERAL_MANAGER, FRONT_DESK -> true;
+            case FRONT_DESK -> true;
             case SUPERVISOR, FULFILLER -> Objects.equals(request.getDepartmentId(), staff.getDepartmentId());
             default -> false;
         };
@@ -1124,9 +1162,10 @@ public class RoomServiceWorkflow {
         }
         if (staff.getRole() == Role.SUPERVISOR) {
             return switch (status) {
-                case QUEUED -> List.of(Action.ASSIGN, Action.START, Action.COMPLETE);
-                case ASSIGNED -> List.of(Action.ASSIGN, Action.START, Action.COMPLETE, Action.REQUEUE);
-                case IN_PROGRESS -> List.of(Action.ASSIGN, Action.COMPLETE, Action.ACKNOWLEDGE);
+                case QUEUED -> List.of(Action.ASSIGN);
+                case ASSIGNED -> List.of(Action.ASSIGN, Action.START, Action.REQUEUE);
+                case IN_PROGRESS -> List.of(Action.ASSIGN);
+                case AWAITING_INSPECTION -> List.of(Action.COMPLETE, Action.RETURN_FOR_REWORK);
                 case ESCALATED -> List.of(Action.ACKNOWLEDGE, Action.ASSIGN, Action.RESOLVE);
                 case UNDER_REVIEW -> List.of(Action.REQUEUE, Action.RESOLVE, Action.ASSIGN);
                 default -> List.of();
@@ -1142,8 +1181,8 @@ public class RoomServiceWorkflow {
             return List.of();
         }
         return switch (status) {
-            case ASSIGNED -> List.of(Action.START, Action.SUBMIT_REVIEW, Action.COMPLETE, Action.ESCALATE);
-            case IN_PROGRESS -> List.of(Action.SUBMIT_REVIEW, Action.COMPLETE, Action.ESCALATE);
+            case ASSIGNED -> List.of(Action.START, Action.SUBMIT_INSPECTION, Action.SUBMIT_REVIEW, Action.ESCALATE);
+            case IN_PROGRESS -> List.of(Action.SUBMIT_INSPECTION, Action.SUBMIT_REVIEW, Action.ESCALATE);
             default -> List.of();
         };
     }
@@ -1177,6 +1216,20 @@ public class RoomServiceWorkflow {
                 .orElseThrow(() -> new IllegalStateException("Requested service department is unavailable. Please contact Front Desk."));
     }
 
+    @Transactional(readOnly = true)
+    public String inspectionPhoto(String slug, AuthenticatedUserPrincipal staff, UUID id, int eventIndex, int photoIndex) {
+        requireStaff(slug, staff);
+        if (staff.getRole() != Role.SUPERVISOR) throw new AccessDeniedException("Only department supervisors can view inspection photos.");
+        RoomServiceRequest request = requests.findByIdAndHotelIdAndDepartmentId(id, staff.getHotelId(), staff.getDepartmentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Inspection photo not found."));
+        var events = request.getEvents();
+        if (eventIndex >= 0 && eventIndex < events.size()) {
+            var photos = events.get(eventIndex).getInspectionPhotos();
+            if (photoIndex >= 0 && photoIndex < photos.size()) return photos.get(photoIndex);
+        }
+        throw new ResourceNotFoundException("Inspection photo not found.");
+    }
+
     private RequestView view(RoomServiceRequest request, AuthenticatedUserPrincipal staff) {
         boolean guest = staff == null;
         String reference = "RS-" + request.getId().toString().substring(0, 12).toUpperCase(Locale.ROOT);
@@ -1185,13 +1238,14 @@ public class RoomServiceWorkflow {
                 .orElse(null);
         return new RequestView(request.getId(), reference, request.getRoomNumber(), request.getTitle(),
                 request.getDescription(), request.getRequestedFor(), request.getStatus(),
-                guest ? null : request.getAssigneeName(), request.getCreatedAt(), request.getVersion(),
+                request.getAssigneeName(), request.getCreatedAt(), request.getVersion(),
                 request.getEvents().stream()
                         .map(event -> new Event(event.getStatus(), event.getAt(), guest ? null : event.getActor(),
-                                guest ? null : event.getNote()))
+                                guest ? null : event.getNote(),
+                                !guest && staff.getRole() == Role.SUPERVISOR ? event.getInspectionPhotos().size() : 0))
                         .toList(),
                 availableActions(request, staff),
                 deptName,
-                guest ? null : request.getAssigneeId(), request.getChargeMinor());
+                guest ? null : request.getAssigneeId(), request.getChargeMinor(), guest ? null : request.getServiceGuestName(), request.getQuantity());
     }
 }

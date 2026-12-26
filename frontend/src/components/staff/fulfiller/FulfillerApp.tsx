@@ -252,7 +252,7 @@ function FulfillerAppContent() {
     if (dbDept.includes('well') || dbDept.includes('spa')) return 'wellness';
     if (dbDept.includes('maint') || dbDept.includes('eng')) return 'maintenance';
     if (dbDept.includes('fnb') || dbDept.includes('food') || dbDept.includes('bev') || dbDept.includes('dining')) return 'fnb';
-    if (dbDept.includes('house')) return 'housekeeping';
+    if (dbDept.includes('house') || dbDept === 'room service') return 'housekeeping';
     return null;
   })();
   const activeDeptKey: FulfillerDeptKey = dbDeptKey || fallbackDeptKey;
@@ -267,7 +267,7 @@ function FulfillerAppContent() {
     const matchesDept = (deptName: string | null | undefined, key: FulfillerDeptKey) => {
       const d = (deptName || '').toLowerCase();
       if (key === 'maintenance') return d.includes('maint') || d.includes('eng');
-      if (key === 'housekeeping') return d.includes('house');
+      if (key === 'housekeeping') return d === user.departmentName?.toLowerCase();
       if (key === 'fnb') return d.includes('fnb') || d.includes('food') || d.includes('bev') || d.includes('dining');
       if (key === 'wellness') return d.includes('well') || d.includes('spa');
       return false;
@@ -293,7 +293,7 @@ function FulfillerAppContent() {
     return () => {
       active = false;
     };
-  }, [user?.hotelSlug, activeDeptKey]);
+  }, [user?.hotelSlug, user?.departmentName, activeDeptKey]);
 
   useEffect(() => {
     if (dbDeptKey) {

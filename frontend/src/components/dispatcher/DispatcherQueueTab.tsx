@@ -394,7 +394,22 @@ export function DispatcherQueueTab({
     selectedStatus !== 'all' ||
     selectedFloor !== 'all';
 
+  async function autoAssignRoomService(task: WorkItem) {
+    const candidate = staffList?.find(staff =>
+      staff.roleId === 'task_fulfiller' && staff.status === 'active' && staff.department === task.department
+    );
+    if (!candidate || !onAssignDbTask) { setAssignModalTask(task); return; }
+    try {
+      if (!await onAssignDbTask(task.id, candidate)) setAssignModalTask(task);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not assign task.');
+    }
+  }
+
   const renderPrimaryAction = (task: WorkItem) => {
+    if (task.ref?.startsWith('RS-') && task.status === 'Awaiting inspection') {
+      return <span className="text-xs text-slate-400">Review in Room service inspections</span>;
+    }
     if (isTaskAwaitingReview(task)) {
       return (
         <button
@@ -434,6 +449,7 @@ export function DispatcherQueueTab({
     }
 
     return (
+      <div className="flex flex-wrap gap-1">
       <button
         type="button"
         onClick={(e) => {
@@ -445,10 +461,15 @@ export function DispatcherQueueTab({
         <UserCheck className="h-3.5 w-3.5" />
         <span>Assign</span>
       </button>
+      {task.ref?.startsWith('RS-') && task.status === 'Unassigned' && (
+        <button type="button" onClick={event => { event.stopPropagation(); void autoAssignRoomService(task); }}
+          className="rounded-xl border border-current/20 px-2 py-1 text-xs font-semibold">Auto assign</button>
+      )}
+      </div>
     );
   };
 
-  const renderMarkCompleteAction = (task: WorkItem) => (
+  const renderMarkCompleteAction = (task: WorkItem) => task.ref?.startsWith('RS-') ? null : (
     <button
       type="button"
       onClick={(e) => {
@@ -782,6 +803,7 @@ export function DispatcherQueueTab({
 
                           <td className="py-4 px-3 max-w-xs">
                             <p className="font-semibold text-white truncate">{task.title}</p>
+                            {task.ref?.startsWith('RS-') && <p className="text-xs opacity-75">{task.meta}</p>}
                             {blocked && task.blockerReason && (
                               <p className="text-[10px] text-rose-400 truncate mt-0.5">
                                 Blocker: {task.blockerReason}
@@ -879,6 +901,7 @@ export function DispatcherQueueTab({
                       </div>
 
                       <h3 className="font-bold text-sm text-white line-clamp-1">{task.title}</h3>
+                            {task.ref?.startsWith('RS-') && <p className="text-xs opacity-75">{task.meta}</p>}
 
                       {blocked && task.blockerReason && (
                         <p className="text-[11px] text-rose-300 line-clamp-2">Blocker: {task.blockerReason}</p>
@@ -921,7 +944,7 @@ export function DispatcherQueueTab({
       {assignModalTask && (
         <AssignTaskModal
           task={assignModalTask}
-          department={effectiveDept}
+          department={assignModalTask.department === 'Room Service' ? assignModalTask.department : effectiveDept}
           staffList={staffList}
           onAssignDbTask={onAssignDbTask}
           lockDepartment={true}

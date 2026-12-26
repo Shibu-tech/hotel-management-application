@@ -42,7 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@Sql(scripts = "/db/migration/V11__room_service_catalog.sql", executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
+@Sql(scripts = {"/db/migration/V11__room_service_catalog.sql", "/db/migration/V21__service_categories.sql", "/db/migration/V19__room_service_quantity.sql"}, executionPhase = Sql.ExecutionPhase.BEFORE_TEST_CLASS)
 class RoomServiceWorkflowIntegrationTest {
     private static final String STAFF_PATH = "/api/hotels/room-service-test/room-service";
     private static final String GUEST_PATH = "/api/guest-auth/room-service";
@@ -140,8 +140,16 @@ class RoomServiceWorkflowIntegrationTest {
         assertEveryView("QUEUED", 6);
         JsonNode reassigned = action(STAFF_PATH, otherFulfiller, returned, "CLAIM", "", "ASSIGNED");
         JsonNode restarted = action(STAFF_PATH, otherFulfiller, reassigned, "START", "", "IN_PROGRESS");
-        action(STAFF_PATH, otherFulfiller, restarted, "COMPLETE", "", "COMPLETED");
-        assertEveryView("COMPLETED", 9);
+        mvc.perform(change(STAFF_PATH, otherFulfiller, restarted, "COMPLETE", ""))
+                .andExpect(status().isForbidden());
+        JsonNode inspection = action(STAFF_PATH, otherFulfiller, restarted, "SUBMIT_INSPECTION", "", "AWAITING_INSPECTION");
+        assertEveryView("AWAITING_INSPECTION", 9);
+        mvc.perform(change(STAFF_PATH, otherFulfiller, inspection, "COMPLETE", ""))
+                .andExpect(status().isForbidden());
+        JsonNode rework = action(STAFF_PATH, supervisor, inspection, "RETURN_FOR_REWORK", "Bring fresh towels", "IN_PROGRESS");
+        JsonNode resubmitted = action(STAFF_PATH, otherFulfiller, rework, "SUBMIT_INSPECTION", "", "AWAITING_INSPECTION");
+        action(STAFF_PATH, supervisor, resubmitted, "COMPLETE", "", "COMPLETED");
+        assertEveryView("COMPLETED", 12);
     }
 
     @Test
@@ -175,11 +183,12 @@ class RoomServiceWorkflowIntegrationTest {
         Room duringClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
         assertEquals("guest_request", duringClean.getCleaningCategory());
         assertEquals("cleaning", duringClean.getReadiness());
-        assertEquals("CLEANING", duringClean.getBadgeStatus());
+        assertEquals("OCCUPIED", duringClean.getBadgeStatus());
 
         JsonNode assigned = action(STAFF_PATH, fulfiller, cleaning, "CLAIM", "", "ASSIGNED");
         JsonNode started = action(STAFF_PATH, fulfiller, assigned, "START", "", "IN_PROGRESS");
-        action(STAFF_PATH, fulfiller, started, "COMPLETE", "", "COMPLETED");
+        JsonNode inspection = action(STAFF_PATH, fulfiller, started, "SUBMIT_INSPECTION", "", "AWAITING_INSPECTION");
+        action(STAFF_PATH, supervisor, inspection, "COMPLETE", "", "COMPLETED");
 
         Room afterClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
         assertEquals("ready", afterClean.getReadiness());
@@ -206,7 +215,8 @@ class RoomServiceWorkflowIntegrationTest {
         assertEquals("QUEUED", deepClean.get("status").asText());
         JsonNode deepCleanClaimed = action(STAFF_PATH, fulfiller, deepClean, "CLAIM", "", "ASSIGNED");
         JsonNode deepCleanStarted = action(STAFF_PATH, fulfiller, deepCleanClaimed, "START", "", "IN_PROGRESS");
-        action(STAFF_PATH, fulfiller, deepCleanStarted, "COMPLETE", "", "COMPLETED");
+        JsonNode deepCleanInspection = action(STAFF_PATH, fulfiller, deepCleanStarted, "SUBMIT_INSPECTION", "", "AWAITING_INSPECTION");
+        action(STAFF_PATH, supervisor, deepCleanInspection, "COMPLETE", "", "COMPLETED");
 
         Room readyAfterDeepClean = rooms.findByHotelAndRoomNumber(hotel, "101").orElseThrow();
         assertEquals("ready", readyAfterDeepClean.getReadiness());
@@ -312,10 +322,107 @@ class RoomServiceWorkflowIntegrationTest {
         return UUID.fromString(json.readTree(response).asText());
     }
 
+    @Test
+    void roomServiceRoutesSeparatelyAndProtectsStaffNotes() throws Exception {
+        var department = departments.save(Department.builder().hotel(hotel).name("Room Service").build());
+        var agent = staff("Room Agent", Role.FULFILLER, department, hotel);
+        var dispatcher = staff("Room Supervisor", Role.SUPERVISOR, department, hotel);
+        JsonNode queued = submit(UUID.randomUUID());
+        mvc.perform(get(STAFF_PATH).cookie(supervisor.session())).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(STAFF_PATH).cookie(dispatcher.session())).andExpect(jsonPath("$[0].guestName").value("Test Guest"));
+        JsonNode assigned = action(STAFF_PATH, agent, queued, "CLAIM", "", "ASSIGNED");
+        JsonNode working = action(STAFF_PATH, agent, assigned, "START", "", "IN_PROGRESS");
+        String photo = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1J0AAAAASUVORK5CYII=";
+        String actionPath = STAFF_PATH + "/" + working.path("id").asText() + "/actions";
+        var inspection = new com.hotel.backend.dto.RoomServiceDtos.ActionRequest(
+                com.hotel.backend.dto.RoomServiceDtos.Action.SUBMIT_INSPECTION, working.path("version").asLong(),
+                "Staff only", null, List.of("data:image/svg+xml;base64,PHN2Zz4="));
+        mvc.perform(authenticated(post(actionPath), agent).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(inspection))).andExpect(status().isBadRequest());
+        var validInspection = new com.hotel.backend.dto.RoomServiceDtos.ActionRequest(
+                inspection.action(), inspection.version(), inspection.note(), null, List.of(photo));
+        JsonNode pending = body(mvc.perform(authenticated(post(actionPath), agent).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(validInspection))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AWAITING_INSPECTION")).andReturn());
+        String photoPath = STAFF_PATH + "/" + pending.path("id").asText() + "/inspection-photos/3/0";
+        mvc.perform(get(photoPath).cookie(dispatcher.session())).andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.IMAGE_PNG))
+                .andExpect(content().bytes(java.util.Base64.getDecoder().decode(photo.substring(photo.indexOf(',') + 1))));
+        mvc.perform(get(photoPath).cookie(agent.session())).andExpect(status().isForbidden());
+        mvc.perform(get(photoPath).cookie(supervisor.session())).andExpect(status().isNotFound());
+        mvc.perform(get(photoPath).cookie(guest.session())).andExpect(status().isUnauthorized());
+        action(STAFF_PATH, dispatcher, pending, "COMPLETE", "", "COMPLETED");
+        mvc.perform(get(GUEST_PATH).cookie(guest.session())).andExpect(jsonPath("$[0].assignee").value("Room Agent"))
+                .andExpect(jsonPath("$[0].history[3].note").isEmpty());
+        mvc.perform(get(STAFF_PATH).cookie(manager.session())).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(STAFF_PATH).cookie(dispatcher.session()))
+                .andExpect(jsonPath("$[0].history[3].note").value("Staff only"))
+                .andExpect(jsonPath("$[0].history[3].inspectionPhotoCount").value(1));
+        mvc.perform(get(GUEST_PATH).cookie(guest.session()))
+                .andExpect(jsonPath("$[0].history[3].inspectionPhotoCount").value(0));
+    }
+
+    @Test
+    void categoriesAndScheduleAreScopedAndValidated() throws Exception {
+        String path = STAFF_PATH + "/categories";
+        String category = json.writeValueAsString(Map.of("name", "Laundry", "kind", "CLEANING"));
+        String code = body(mvc.perform(authenticated(post(path), manager).contentType(MediaType.APPLICATION_JSON)
+                .content(category)).andExpect(status().isCreated()).andReturn()).path("code").asText();
+        mvc.perform(authenticated(post(path), manager).contentType(MediaType.APPLICATION_JSON)
+                .content(category.replace("Laundry", " laundry "))).andExpect(status().isBadRequest());
+        mvc.perform(authenticated(post(path), manager).contentType(MediaType.APPLICATION_JSON)
+                .content(category.replace("Laundry", " "))).andExpect(status().isBadRequest());
+        mvc.perform(authenticated(post(path), supervisor).contentType(MediaType.APPLICATION_JSON)
+                .content(category)).andExpect(status().isForbidden());
+        mvc.perform(authenticated(put(path + "/" + code), manager).contentType(MediaType.APPLICATION_JSON)
+                .content(category.replace("Laundry", "Linen"))).andExpect(status().isOk());
+        var item = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(serviceSettings("FREE", 0, 0, "STAY", false));
+        item.remove("specs");
+        item.put("category", code);
+        mvc.perform(authenticated(post(CATALOG), supervisor).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(item))).andExpect(status().isCreated());
+        mvc.perform(get(GUEST_PATH + "/catalog").cookie(guest.session()))
+                .andExpect(jsonPath("$[?(@.category.name == 'Linen')]").isNotEmpty());
+        mvc.perform(authenticated(delete(path + "/" + code), manager)).andExpect(status().isBadRequest());
+        for (String time : List.of("invalid", "2000-01-01T00:00:00Z", "2099-01-01T00:00:00Z")) {
+            mvc.perform(order(UUID.randomUUID(), serviceId, 0, time)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(order(UUID.randomUUID(), serviceId, 0, java.time.Instant.now().plusSeconds(600).toString()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("QUEUED"));
+    }
+
+    @Test
+    void quantityIsValidatedAndVisibleToDepartmentStaffButNotGm() throws Exception {
+        var settings = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(serviceSettings("FREE", 0, 0, "STAY", true));
+        settings.put("quantifiable", true);
+        var created = mvc.perform(authenticated(post(CATALOG), manager).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(settings))).andExpect(status().isCreated()).andReturn();
+        UUID item = json.readValue(created.getResponse().getContentAsString(), UUID.class);
+        for (int quantity : List.of(0, 21)) {
+            mvc.perform(orderQuantity(item, quantity)).andExpect(status().isBadRequest());
+        }
+        mvc.perform(orderQuantity(serviceId, 3)).andExpect(status().isBadRequest());
+        mvc.perform(orderQuantity(item, 3)).andExpect(status().isCreated()).andExpect(jsonPath("$.quantity").value(3));
+        for (Sessions staff : List.of(supervisor, fulfiller)) {
+            mvc.perform(get(STAFF_PATH).cookie(staff.session())).andExpect(jsonPath("$[0].quantity").value(3));
+        }
+        mvc.perform(get(STAFF_PATH).cookie(manager.session())).andExpect(jsonPath("$.length()").value(0));
+    }
+
+    private MockHttpServletRequestBuilder orderQuantity(UUID item, int quantity) throws Exception {
+        return authenticated(post(GUEST_PATH), guest).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("requestId", UUID.randomUUID(), "serviceId", item,
+                        "expectedPriceMinor", 0, "requestedFor", "As soon as possible", "quantity", quantity)));
+    }
+
     private MockHttpServletRequestBuilder order(UUID id, UUID item, int price) throws Exception {
+        return order(id, item, price, "As soon as possible");
+    }
+
+    private MockHttpServletRequestBuilder order(UUID id, UUID item, int price, String time) throws Exception {
         return authenticated(post(GUEST_PATH), guest).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("requestId", id, "serviceId", item,
-                        "expectedPriceMinor", price, "requestedFor", "As soon as possible")));
+                        "expectedPriceMinor", price, "requestedFor", time)));
     }
 
     private JsonNode submit(UUID id) throws Exception {
@@ -338,7 +445,7 @@ class RoomServiceWorkflowIntegrationTest {
 
     private void createRoom(String room, String contact) {
         rooms.save(Room.builder().hotel(hotel).roomNumber(room).floor(1).occupied(true)
-                .guestName("Test Guest").guestEmail(contact).bookingRef("STAY-" + room).build());
+                .checkOutDate(java.time.LocalDate.now().plusDays(3).toString()).guestName("Test Guest").guestEmail(contact).bookingRef("STAY-" + room).build());
     }
 
     private Sessions staff(String name, Role role, Department department, Hotel tenant) throws Exception {
