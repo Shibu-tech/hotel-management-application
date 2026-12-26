@@ -38,6 +38,7 @@ public class HotelEmployeeService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ServiceVisibilityService serviceVisibilityService;
     private FrontDeskRealtimeService realtimeService;
 
     @Autowired(required = false)
