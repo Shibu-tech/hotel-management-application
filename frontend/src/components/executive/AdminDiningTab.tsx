@@ -58,6 +58,8 @@ export function AdminDiningTab() {
   const [deleting, setDeleting] = useGmPopup<DiningMenuItem | null>('dishDelete', null);
   const [editingDish, setEditingDish] = useGmPopup<DiningMenuItem | null>('editingDish', null);
   const [newCatInput, setNewCatInput] = useState('');
+  const [showModalAddCategory, setShowModalAddCategory] = useState(false);
+  const [modalNewCategoryInput, setModalNewCategoryInput] = useState('');
 
   // Form states for Add / Edit
   const [formName, setFormName] = useState('');
@@ -143,8 +145,27 @@ export function AdminDiningTab() {
     setFormSpiceLevel(false);
     setFormPortionSize(false);
     setFormAddons([]);
+    setShowModalAddCategory(false);
+    setModalNewCategoryInput('');
     setIsAddModalOpen(true);
   }
+
+  const handleAddCategoryInModal = () => {
+    const trimmed = modalNewCategoryInput.trim();
+    if (!trimmed) return;
+    addDiningCategory(trimmed);
+    setFormCategory(trimmed);
+    setModalNewCategoryInput('');
+    setShowModalAddCategory(false);
+  };
+
+  const handleRemoveCategoryInModal = (catToRemove: string) => {
+    removeDiningCategory(catToRemove);
+    const remaining = categories.filter((c) => c !== catToRemove);
+    if (formCategory === catToRemove) {
+      setFormCategory(remaining[0] || '');
+    }
+  };
 
   // Save Add / Edit
   function handleSaveForm(e: React.FormEvent) {
@@ -517,7 +538,17 @@ export function AdminDiningTab() {
 
                 {/* Category */}
                 <div className="space-y-1">
-                  <label className="font-bold text-mist-300">Category *</label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="font-bold text-mist-300">Category *</label>
+                    <button
+                      type="button"
+                      onClick={() => setShowModalAddCategory((v) => !v)}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>{showModalAddCategory ? 'Close' : 'Add'}</span>
+                    </button>
+                  </div>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
@@ -529,6 +560,50 @@ export function AdminDiningTab() {
                       </option>
                     ))}
                   </select>
+                  {showModalAddCategory && (
+                    <div className="mt-2 rounded-xl border border-white/10 bg-ink-950/90 p-2.5 space-y-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={modalNewCategoryInput}
+                          onChange={(e) => setModalNewCategoryInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCategoryInModal();
+                            }
+                          }}
+                          placeholder="New category name..."
+                          className="flex-1 min-w-0 rounded-lg bg-ink-900 border border-white/10 px-2.5 py-1.5 text-[11px] text-white focus:outline-none focus:border-amber-400/50"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCategoryInModal}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-ink-950 text-[11px] font-bold hover:bg-amber-300 cursor-pointer shrink-0"
+                        >
+                          Add
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                        {categories.map((c) => (
+                          <span
+                            key={c}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] text-mist-200"
+                          >
+                            <span>{c}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCategoryInModal(c)}
+                              title={`Remove ${c}`}
+                              className="text-mist-400 hover:text-rose-400 cursor-pointer"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Price */}
