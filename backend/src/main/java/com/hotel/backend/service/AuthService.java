@@ -108,7 +108,9 @@ public class AuthService {
                     });
         }
 
-        // Successful authentication: reset lockout counters
+        // Successful authentication: reset lockout and rate-limit counters
+        rateLimiter.clear(ipKey);
+        rateLimiter.clear(emailKey);
         if (user.getFailedLoginAttempts() > 0 || user.getLockedUntil() != null) {
             user.setFailedLoginAttempts(0);
             user.setLockedUntil(null);

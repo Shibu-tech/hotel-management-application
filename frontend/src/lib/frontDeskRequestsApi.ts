@@ -461,9 +461,30 @@ export function subscribeHotelFrontDeskStream(
   slug: string,
   onUpdate: (event?: RealtimeEvent) => void,
 ) {
-  return subscribe(`${getApiBaseUrl()}/hotels/${encodeURIComponent(slug)}/front-desk-stream`, onUpdate);
+  const base = getApiBaseUrl();
+  // Avoid opening long-lived SSE streams through Vercel's short-lived /api serverless proxy
+  if (base === '/api') {
+    return subscribeViaPolling(onUpdate);
+  }
+  return subscribe(`${base}/hotels/${encodeURIComponent(slug)}/front-desk-stream`, onUpdate);
 }
 
 export function subscribeGuestFrontDeskStream(onUpdate: (event?: RealtimeEvent) => void) {
-  return subscribe(`${getApiBaseUrl()}/guest-auth/front-desk-stream`, onUpdate);
+  const base = getApiBaseUrl();
+  if (base === '/api') {
+    return subscribeViaPolling(onUpdate);
+  }
+  return subscribe(`${base}/guest-auth/front-desk-stream`, onUpdate);
+}
+
+function subscribeViaPolling(onUpdate: (event?: RealtimeEvent) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      onUpdate(undefined);
+    }
+  }, 25_000);
+  return () => {
+    window.clearInterval(timer);
+  };
 }

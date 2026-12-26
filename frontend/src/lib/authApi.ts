@@ -142,6 +142,18 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     cache: init.cache ?? 'no-store',
   });
 
+  // Back off briefly and retry once on transient HTTP 429 for idempotent GET requests
+  if (response.status === 429 && method === 'GET' && typeof window !== 'undefined') {
+    await new Promise((r) => setTimeout(r, 2500));
+    return fetch(url, {
+      ...init,
+      method,
+      headers,
+      credentials: 'include',
+      cache: init.cache ?? 'no-store',
+    });
+  }
+
   // If a browser tab holds a stale XSRF-TOKEN cookie, refresh it once and retry
   if (response.status === 403 && MUTATING_METHODS.has(method) && typeof window !== 'undefined') {
     try {
