@@ -390,7 +390,7 @@ export function TaskDetailsDrawer({
                 </button>
               )}
 
-              {task.status !== 'Unassigned' && (
+              {task.status !== 'Unassigned' && task.status !== 'Awaiting inspection' && (
                 <button
                   type="button"
                   onClick={onOpenAssign}

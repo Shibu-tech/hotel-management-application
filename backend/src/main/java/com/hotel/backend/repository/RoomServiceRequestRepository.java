@@ -22,6 +22,8 @@ public interface RoomServiceRequestRepository extends JpaRepository<RoomServiceR
     List<RoomServiceRequest> findByHotelIdAndRoomNumberAndStayRefAndStatusNotIn(
             Long hotelId, String roomNumber, String stayRef, Collection<RoomServiceRequest.Status> terminalStatuses);
 
+    Optional<RoomServiceRequest> findByIdAndHotelIdAndDepartmentId(UUID id, Long hotelId, Long departmentId);
+
     void deleteByHotelId(Long hotelId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

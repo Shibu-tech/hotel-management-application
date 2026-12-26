@@ -27,10 +27,6 @@ import {
 import { useDemo } from '@/lib/store';
 import type { DiningMenuItem, DietaryType, AllergenType, MenuItemAddon } from '@/types/demo';
 import { INITIAL_DINING_CATEGORIES, COMMON_ALLERGENS } from '@/components/guest/diningData';
-import { uploadImageToGridFs } from '@/lib/imageUploadApi';
-
-const DEFAULT_DISH_IMAGE =
-  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
 
 // Preset sample dish images for quick addition
 const PRESET_DISH_IMAGES = [

@@ -12,7 +12,7 @@ import java.util.UUID;
 @Table(name = "room_service_requests")
 public class RoomServiceRequest {
     public enum Status {
-        QUEUED, ASSIGNED, IN_PROGRESS, ESCALATED, UNDER_REVIEW, COMPLETED, CANCELLED
+        QUEUED, ASSIGNED, IN_PROGRESS, ESCALATED, UNDER_REVIEW, AWAITING_INSPECTION, COMPLETED, CANCELLED
     }
 
     @Id
@@ -38,6 +38,16 @@ public class RoomServiceRequest {
 
     @Column(nullable = false, length = 100)
     private String requestedFor;
+
+    @Column(nullable = false)
+    private int quantity = 1;
+
+    public int getQuantity() { return quantity; }
+    public void setQuantity(int quantity) { this.quantity = quantity; }
+
+    private String serviceGuestName;
+    public String getServiceGuestName() { return serviceGuestName; }
+    public void setServiceGuestName(String name) { serviceGuestName = name; }
 
     private UUID catalogServiceId;
     private UUID billingStayId;
@@ -176,6 +186,11 @@ public class RoomServiceRequest {
         events.add(new Event(next, Instant.now(), actor, note));
     }
 
+    public void submitInspection(String actor, String note, List<String> photos) {
+        transition(Status.AWAITING_INSPECTION, actor, note);
+        if (!photos.isEmpty()) events.get(events.size() - 1).inspectionPhotos = String.join("\n", photos);
+    }
+
     public UUID getId() { return id; }
     public Long getHotelId() { return hotelId; }
     public Long getDepartmentId() { return departmentId; }
@@ -212,6 +227,13 @@ public class RoomServiceRequest {
 
         @Column(length = 500)
         private String note;
+
+        @Column(name = "inspection_photos", columnDefinition = "text")
+        private String inspectionPhotos;
+
+        public List<String> getInspectionPhotos() {
+            return inspectionPhotos == null ? List.of() : inspectionPhotos.lines().toList();
+        }
 
         protected Event() {}
 

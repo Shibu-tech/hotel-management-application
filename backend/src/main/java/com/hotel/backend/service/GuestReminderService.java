@@ -554,7 +554,7 @@ public class GuestReminderService {
         return LocalTime.of(hour, minute);
     }
 
-    private Instant parseCheckoutAt(Room room) {
+    Instant parseCheckoutAt(Room room) {
         String raw = room.getCheckOutDate();
         if (raw == null || raw.isBlank()) return null;
         String value = raw.trim();

@@ -962,14 +962,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     }
   }, [state, hydrated, currentHotelSlug]);
 
-  // Synchronize rooms and floors from Neon PostgreSQL backend for current hotel tenant
+  // Synchronize rooms and floors from PostgreSQL backend for current hotel tenant
   useEffect(() => {
     if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let active = true;
     const syncInventory = () => {
       Promise.all([
         fetchHotelInventory(currentHotelSlug),
-        fetchHotelReservations(currentHotelSlug).catch((): RoomReservationDto[] => []),
+        /\/(gm|front-desk)\/?$/.test(pathname)
+          ? fetchHotelReservations(currentHotelSlug).catch((): RoomReservationDto[] => [])
+          : [],
       ]).then(([inv, backendReservations]) => {
         if (!active || !inv) return;
         setState((prev) => {
@@ -1316,7 +1318,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('online', onVisible);
       unsubStream();
     };
-  }, [hydrated, currentHotelSlug, skipTenantBackendSync, setState]);
+  }, [hydrated, currentHotelSlug, skipTenantBackendSync, pathname, setState]);
 
   // Synchronize dining dishes from PostgreSQL backend for current hotel tenant
   useEffect(() => {

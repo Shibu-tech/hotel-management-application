@@ -7,45 +7,26 @@ import { createPortal } from 'react-dom';
 import { BellRing, Camera, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
-import { manageRoomServices, changeRoomService, type RoomServiceItem, type RoomServiceSettings } from '@/lib/roomServiceApi';
+import { listCategories, saveCategory, removeCategory, type ServiceCategory, manageRoomServices, changeRoomService, type RoomServiceItem, type RoomServiceSettings } from '@/lib/roomServiceApi';
+import { readPhoto } from '@/lib/roomServicePhoto';
 import { money } from '@/lib/utils';
 
 const empty: RoomServiceSettings = {
-  category: 'SERVICE', name: '', description: '', specs: '', photos: [],
+  category: 'SERVICE', name: '', description: '', photos: [],
   mode: 'FREE', freeUses: 1, priceMinor: 0, cycle: 'STAY', active: true,
 };
 const input = 'mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-amber-500 dark:border-white/15 dark:bg-ink-900 dark:text-white';
 const button = 'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-500/10 disabled:opacity-50 dark:border-white/15';
 const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50';
 
-async function readPhoto(file: File) {
-  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 10000000) {
-    throw new Error('Choose JPEG, PNG or WebP photos up to 10 MB each.');
-  }
-  const bitmap = await createImageBitmap(file).catch(() => {
-    throw new Error('Cannot read this photo. Choose a valid JPEG, PNG or WebP file.');
-  });
-  try {
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Could not resize this photo.');
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    for (const quality of [0.85, 0.7, 0.5]) {
-      const photo = canvas.toDataURL('image/webp', quality);
-      if (photo.length < 466660) return photo;
-    }
-    throw new Error('Choose a smaller photo.');
-  } finally {
-    bitmap.close();
-  }
-}
-
 export function RoomServiceCatalogTab() {
   const { user } = useAuth();
   const slug = user?.hotelSlug;
+  const manager = user?.role === 'GENERAL_MANAGER';
+  const [categories, setCategories] = useState<ServiceCategory[]>([]);
+  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [actionsFor, setActionsFor] = useState('');
+  const [draft, setDraft] = useState<ServiceCategory | null>(null);
   const [items, setItems] = useState<RoomServiceItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -60,8 +41,8 @@ export function RoomServiceCatalogTab() {
     let revision = 0;
     const refresh = () => {
       const current = ++revision;
-      manageRoomServices(slug, controller.signal).then((data) => {
-        if (!controller.signal.aborted && current === revision) setItems(data);
+      Promise.all([manageRoomServices(slug, controller.signal), listCategories(slug, controller.signal)]).then(([data, rows]) => {
+        if (!controller.signal.aborted && current === revision) { setItems(data); setCategories(rows); }
       }).catch((error) => {
         if (!controller.signal.aborted && current === revision) setError(error.message);
       });
@@ -77,6 +58,8 @@ export function RoomServiceCatalogTab() {
     if (!editing && !removing) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !busy && !uploading) {
+        if (draft) { setDraft(null); return; }
+        if (categoryOpen) { setCategoryOpen(false); setActionsFor(''); return; }
         setEditing(null);
         setRemoving(null);
         setError('');
@@ -84,7 +67,7 @@ export function RoomServiceCatalogTab() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editing, removing, busy, uploading, setEditing, setRemoving]);
+  }, [editing, removing, busy, uploading, draft, categoryOpen, setEditing, setRemoving]);
 
   function close() {
     if (busy || uploading) return;
@@ -131,7 +114,42 @@ export function RoomServiceCatalogTab() {
     }
   }
 
+  async function deleteCategory(category: ServiceCategory) {
+    if (!slug || !window.confirm(`Remove ${category.name}?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await removeCategory(slug, category.code);
+      setCategories(rows => rows.filter(c => c.code !== category.code));
+      if (editing?.settings.category === category.code) update({ category: 'SERVICE' });
+      setDraft(null);
+      setActionsFor('');
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not remove category.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDraft() {
+    if (!slug || !draft) return;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await saveCategory(slug, draft);
+      setCategories(rows => [...rows.filter(c => c.code !== saved.code), saved]);
+      if (!draft.code) update({ category: saved.code });
+      setDraft(null);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Could not save category.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => { if (!editing) { setDraft(null); setCategoryOpen(false); setActionsFor(''); } }, [editing]);
   const settings = editing?.settings;
+  const current = categories.find(c => c.code === settings?.category);
   const title = removing ? 'Remove service' : editing?.id ? 'Edit service' : 'Add service';
   return <section className="space-y-5 text-slate-900 dark:text-white">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -151,14 +169,15 @@ export function RoomServiceCatalogTab() {
     <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
       {items?.map((item) => {
         const { name, active, category, mode, freeUses, cycle, priceMinor, photos, description } = item.settings;
-        const cleaning = category === 'CLEANING';
+        const group = categories.find(c => c.code === category);
+        const cleaning = group?.kind === 'CLEANING';
         const Icon = cleaning ? Sparkles : BellRing;
         return <article key={item.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-ink-900">
           <div className="flex gap-3">
             {photos.length ? <img src={photos[0]} alt="" className="h-20 w-20 shrink-0 rounded-xl object-cover" /> :
               <div className="grid h-20 w-20 shrink-0 place-items-center rounded-xl bg-amber-400/10 text-amber-600 dark:text-amber-300"><Icon /></div>}
             <div className="min-w-0">
-              <p className="text-xs font-medium opacity-70">{cleaning ? 'Room Cleaning Service' : 'Room Service'}</p>
+              <p className="text-xs font-medium opacity-70">{group?.name}</p>
               <h3 className="mt-1 break-words font-bold">{name}</h3>
               <p className="mt-1 line-clamp-2 break-words text-sm opacity-75">{description}</p>
             </div>
@@ -166,7 +185,7 @@ export function RoomServiceCatalogTab() {
           <p className="mt-auto text-sm font-semibold">{mode === 'FREE' ? 'Complimentary' :
             mode === 'PAID' ? money(priceMinor / 100) + ' per request' :
               `${freeUses} free per ${cycle.toLowerCase()}, then ${money(priceMinor / 100)} per request`}</p>
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-400/20 pt-3">
+          {manager && <div className="flex flex-wrap items-center gap-2 border-t border-slate-400/20 pt-3">
             <button type="button" role="switch" aria-checked={active} aria-label={`Show ${name} to guests`}
               className="mr-auto flex items-center gap-2 py-2 text-sm font-medium" disabled={busy}
               onClick={() => void save({ ...item, settings: { ...item.settings, active: !active } })}>
@@ -176,7 +195,7 @@ export function RoomServiceCatalogTab() {
             </button>
             <button className={button} disabled={busy} aria-label={`Edit ${name}`} onClick={() => { setError(''); setEditing(item); }}><Pencil size={14} />Edit</button>
             <button className={button} disabled={busy} aria-label={`Remove ${name}`} onClick={() => { setError(''); setRemoving(item); }}><Trash2 size={16} className="text-rose-500" /></button>
-          </div>
+          </div>}
         </article>;
       })}
     </div>
@@ -197,6 +216,7 @@ export function RoomServiceCatalogTab() {
             event.preventDefault();
             if (busy || uploading) return;
             if (removing) void save(removing, true);
+            if (draft) return;
             if (editing && settings) {
               const price = new FormData(event.currentTarget).get('price');
               void save({ ...editing, settings: { ...settings, priceMinor: Math.round(Number(price) * 100) } });
@@ -204,12 +224,62 @@ export function RoomServiceCatalogTab() {
           }}>
             {removing && <p className="break-words p-5">Remove {removing.settings.name} from the catalogue?</p>}
             {settings && <fieldset disabled={busy} className="grid min-w-0 gap-4 p-5">
-                <label className="block">Category<select className={input} value={settings.category} onChange={(event) => update({ category: event.target.value as RoomServiceSettings['category'] })}>
-                  <option value="SERVICE">Room Service</option><option value="CLEANING">Room Cleaning Service</option>
-                </select></label>
+                <div>
+                  <div className="flex items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div id="service-category-label">Category</div>
+                      <button type="button" aria-labelledby="service-category-label service-category-value"
+                        aria-expanded={categoryOpen} aria-controls="service-category-options"
+                        className={input + ' flex justify-between gap-2 text-left'}
+                        onClick={() => { setCategoryOpen(!categoryOpen); setActionsFor(''); }}>
+                        <span id="service-category-value">{current?.name ?? 'Choose category'}</span>
+                        <span aria-hidden>▾</span>
+                      </button>
+                    </div>
+                    {manager && <button type="button" className={button + ' min-h-10'} aria-label="Add category" title="Add category"
+                      onClick={() => { setActionsFor(''); setCategoryOpen(true); setDraft({ code: '', name: '', kind: current?.kind ?? 'SERVICE' }); }}>
+                      <Plus size={18} />
+                    </button>}
+                  </div>
+                  <ul id="service-category-options" hidden={!categoryOpen}
+                    className="mt-1 max-h-48 overflow-y-auto rounded-xl border border-slate-400/30 p-1">
+                    {categories.map(c => <li key={c.code} className="group rounded-lg hover:bg-slate-500/10 focus-within:bg-slate-500/10">
+                      <div className="flex items-center">
+                        <button type="button" className="min-w-0 flex-1 break-words px-3 py-2 text-left"
+                          aria-pressed={settings.category === c.code}
+                          onClick={() => { update({ category: c.code }); setCategoryOpen(false); setActionsFor(''); }}>
+                          {c.name}{settings.category === c.code && <span aria-hidden> ✓</span>}
+                        </button>
+                        {manager && <button type="button" aria-label={`Actions for ${c.name}`} aria-expanded={actionsFor === c.code}
+                          className="min-h-10 min-w-10 rounded-full text-xl [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
+                          onClick={() => setActionsFor(actionsFor === c.code ? '' : c.code)}>⋮</button>}
+                      </div>
+                      {actionsFor === c.code && <div className="mb-1 ml-2 flex gap-2">
+                        <button type="button" className={button} onClick={() => setDraft(c)}>Edit</button>
+                        {!['SERVICE', 'CLEANING'].includes(c.code) &&
+                          <button type="button" className={button} onClick={() => void deleteCategory(c)}>Remove</button>}
+                      </div>}
+                    </li>)}
+                  </ul>
+                </div>
+                {draft && <div className="grid gap-3 rounded-xl border border-slate-400/40 p-3">
+                  <label>Category name<input autoFocus maxLength={80} className={input} value={draft.name}
+                    onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
+                  {!draft.code && <label>Route to<select className={input} value={draft.kind}
+                    onChange={event => setDraft({ ...draft, kind: event.target.value as ServiceCategory['kind'] })}>
+                    <option value="SERVICE">Room Service</option><option value="CLEANING">Housekeeping (cleaning)</option>
+                  </select></label>}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={primary} disabled={!draft.name.trim()} onClick={saveDraft}>Save category</button>
+                    <button type="button" className={button} onClick={() => { setDraft(null); setError(''); }}>Cancel category</button>
+                  </div>
+                </div>}
                 <label className="block">Service name<input autoFocus required maxLength={120} className={input} value={settings.name} onChange={(event) => update({ name: event.target.value })} /></label>
                 <label className="block">Description<textarea required maxLength={2000} className={input} value={settings.description} onChange={(event) => update({ description: event.target.value })} /></label>
-                <label className="block">Service specs<textarea maxLength={1000} className={input} value={settings.specs} onChange={(event) => update({ specs: event.target.value })} /></label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={settings.quantifiable ?? false}
+                    onChange={event => update({ quantifiable: event.target.checked })} /> Allow guests to select quantity
+                </label>
                 <div className="flex flex-wrap items-center gap-3">
                   {settings.photos.map((photo, index) => <div key={index} className="relative">
                     <img src={photo} alt={`Service photo ${index + 1}`} className="h-20 w-20 rounded-xl object-cover" />
@@ -237,12 +307,11 @@ export function RoomServiceCatalogTab() {
                     <option value="STAY">Per stay</option><option value="DAY">Per day</option>
                   </select></label>
                 </div>}
-                <label className="flex items-center gap-2"><input type="checkbox" checked={settings.active} onChange={(event) => update({ active: event.target.checked })} />Show to guests</label>
             </fieldset>}
             {error && <p role="alert" className="px-5 pb-3 text-rose-600 dark:text-rose-300">{error}</p>}
             <div className="sticky bottom-0 flex justify-end gap-3 border-t border-slate-400/20 bg-white px-5 py-3 dark:bg-ink-950">
               <button type="button" className={button} disabled={busy || uploading} onClick={close}>Cancel</button>
-              <button type="submit" className={removing ? button + ' text-rose-500' : primary} disabled={busy || uploading}>
+              <button type="submit" className={removing ? button + ' text-rose-500' : primary} disabled={busy || uploading || !!draft}>
                 {busy ? 'Saving…' : removing ? 'Confirm removal' : 'Save service'}
               </button>
             </div>

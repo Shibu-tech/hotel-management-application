@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useMemo, useEffect, type ChangeEvent } from 'react';
+import { readPhoto } from '@/lib/roomServicePhoto';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -256,6 +257,8 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
 
   // Helper to determine if a task is truly an unassigned queue item waiting to be claimed
   const isQueueTaskUnassigned = (task: WorkItem): boolean => {
+    const request = dbHousekeepingById.get(task.id);
+    if (request) return request.availableActions.includes('CLAIM');
     const isUnassignedStatus = task.status === 'Unassigned' || task.status === 'Received';
     const hasNoAssignee = !task.assignee || task.assignee.trim() === '' || task.assignee.toLowerCase() === 'unassigned';
     const notActiveOrDone =
@@ -288,6 +291,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       if (st === 'QUEUED') return 'Unassigned';
       if (st === 'ASSIGNED') return 'Assigned';
       if (st === 'IN_PROGRESS') return 'In progress';
+      if (st === 'AWAITING_INSPECTION') return 'Awaiting inspection';
       if (st === 'UNDER_REVIEW') return 'Supervisor reviewing';
       if (st === 'ESCALATED') return 'Escalated';
       if (st === 'COMPLETED') return 'Completed';
@@ -302,7 +306,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               (req) =>
                 req.status === 'QUEUED' ||
                 (user?.userId && req.assigneeId === user.userId) ||
-                (user?.fullName &&
+                (!req.assigneeId && user?.fullName &&
                   req.assignee &&
                   req.assignee.toLowerCase() === user.fullName.toLowerCase()),
             )
@@ -317,7 +321,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               guest: true,
               category: activeProfile.deptKey === 'wellness' ? 'spa' : 'housekeeping',
               department: activeProfile.deptKey === 'wellness' ? 'Spa & Wellness' : 'Housekeeping',
-              description: req.description,
+              description: [req.guestName, req.requestedFor, req.quantity > 1 && `Quantity: ${req.quantity}`, req.description].filter(Boolean).join(' · '),
               ref: req.reference,
               assignee: req.assignee || undefined,
               assigneeId:
@@ -375,12 +379,12 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         t.status !== 'Unassigned' &&
         taskMatchesFulfillerAssignee(t, activeProfile),
     );
-  }, [allDepartmentTasks, activeProfile]);
+  }, [allDepartmentTasks, activeProfile, dbHousekeepingById]);
 
   // Unassigned Open Pool tasks that can be claimed (strictly unassigned queue tasks only)
   const unassignedPool = useMemo(() => {
     return allDepartmentTasks.filter((t) => isQueueTaskUnassigned(t));
-  }, [allDepartmentTasks]);
+  }, [allDepartmentTasks, dbHousekeepingById]);
 
   // Filtered tasks for My Tasks view
   const filteredMyTasks = useMemo(() => {
@@ -468,8 +472,36 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     reader.readAsDataURL(file);
   }
 
+  const [inspectionPhotos, setInspectionPhotos] = useState<string[]>([]);
+  const [preparingPhotos, setPreparingPhotos] = useState(false);
+  const [submittingInspection, setSubmittingInspection] = useState(false);
+  const inspectionBusy = preparingPhotos || submittingInspection;
+
+  async function addInspectionPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (!files.length || inspectionBusy) return;
+    setPhotoModalError(null);
+    if (inspectionPhotos.length + files.length > 3) {
+      setPhotoModalError('Attach up to 3 inspection photos.');
+      return;
+    }
+    setPreparingPhotos(true);
+    try {
+      const photos = await Promise.all(files.map(readPhoto));
+      setInspectionPhotos(current => [...current, ...photos]);
+    } catch (error) {
+      setPhotoModalError(error instanceof Error ? error.message : 'Could not prepare these photos.');
+    } finally {
+      setPreparingPhotos(false);
+    }
+  }
+  const completingService = photoModalTask && dbHousekeepingById.has(photoModalTask.id);
+
   function handleComplete(task: WorkItem) {
     // Open photo upload confirmation dialog to attach proof before submitting to supervisor
+    setCompletionNote('');
+    setInspectionPhotos([]);
     setPhotoModalTask(task);
     setPhotoModalPreview(task.photoUrl || null);
     setPhotoModalError(null);
@@ -588,30 +620,19 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     }
     const dbHk = dbHousekeepingById.get(photoModalTask.id);
     if (dbHk && user?.hotelSlug) {
-      const completesDirectly = activeProfile.deptKey === 'wellness';
-      const actionToSend =
-        !completesDirectly && dbHk.availableActions.includes('SUBMIT_REVIEW')
-          ? 'SUBMIT_REVIEW'
-          : 'COMPLETE';
-      const note = messageText || `Completed by ${activeProfile.employeeName}`;
-      roomService.submit(dbHk, actionToSend, note)
-        .then(() => {
-          notify(
-            actionToSend === 'SUBMIT_REVIEW'
-              ? `${photoModalTask.ref || photoModalTask.title} submitted for Supervisor review.`
-              : `${photoModalTask.ref || photoModalTask.title} marked Completed.`,
-          );
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('guest-folio-updated'));
-          }
-        })
-        .catch(() => {
-          notify('Unable to complete task right now. Refresh and try again.');
-        });
-      setPhotoModalTask(null);
-      setPhotoModalPreview(null);
+      if (inspectionBusy) return;
+      setSubmittingInspection(true);
       setPhotoModalError(null);
-      setCompletionNote('');
+      roomService.submit(dbHk, 'SUBMIT_INSPECTION', completionNote.trim(), undefined, inspectionPhotos)
+        .then(() => {
+          notify(`${photoModalTask.ref || photoModalTask.title} sent for supervisor inspection.`);
+          setSelectedTask(task => task?.id === dbHk.id ? { ...task, status: 'Awaiting inspection' } : task);
+          setPhotoModalTask(null);
+        })
+        .catch(error => {
+          setPhotoModalError(error instanceof Error ? error.message : 'Unable to submit for inspection. Try again.');
+        })
+        .finally(() => setSubmittingInspection(false));
       return;
     }
     const finalPhoto =
@@ -2272,7 +2293,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 >
                   {tr('close')}
                 </button>
-                {selectedTask.status !== 'Completed' && (!isDbOnlyHk || dbHousekeepingById.get(selectedTask.id)?.availableActions.includes('COMPLETE')) && isTaskAssignedToProfile(selectedTask, activeProfile) && (
+                {selectedTask.status !== 'Completed' && (!isDbOnlyHk || dbHousekeepingById.get(selectedTask.id)?.availableActions.includes('SUBMIT_INSPECTION')) && isTaskAssignedToProfile(selectedTask, activeProfile) && (
                   selectedTask.status === 'Awaiting inspection' ? (
                     <div
                       className={cn(
@@ -2573,7 +2594,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150">
             <div
               className={cn(
-                'w-full max-w-sm rounded-3xl border p-4 shadow-2xl transition-colors',
+                'max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border p-4 shadow-2xl transition-colors',
                 isLight
                   ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229]'
                   : 'border-amber-400/40 bg-ink-950 text-white',
@@ -2681,7 +2702,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150">
             <div
               className={cn(
-                'w-full max-w-sm rounded-3xl border p-4 shadow-2xl transition-colors',
+                'max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-3xl border p-4 shadow-2xl transition-colors',
                 isLight
                   ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229]'
                   : 'border-[rgba(165,130,95,0.3)] bg-[#161513] text-[#f7f4ed]',
@@ -2695,10 +2716,11 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               >
                 <div className="flex items-center gap-2">
                   <Camera className={cn('h-5 w-5', isLight ? 'text-[#353229]' : 'text-[#dfc187]')} />
-                  <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{tr('completeTaskUploadPhoto')}</h3>
+                  <h3 className={cn('font-bold text-sm', isLight ? 'text-[#353229]' : 'text-[#f7f4ed]')}>{completingService ? 'Request supervisor inspection' : tr('completeTaskUploadPhoto')}</h3>
                 </div>
                 <button
                   type="button"
+                  disabled={inspectionBusy}
                   onClick={() => {
                     setPhotoModalTask(null);
                     setPhotoModalPreview(null);
@@ -2715,7 +2737,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
 
               <div className="mt-3">
                 <p className={cn('text-xs leading-relaxed', isLight ? 'text-[#686252]' : 'text-[#ded6c9]')}>
-                  {tr('completePhotoHelp')}
+                  {completingService ? 'The request stays open until the supervisor approves the inspection.' : tr('completePhotoHelp')}
                 </p>
                 <div
                   className={cn(
@@ -2733,9 +2755,24 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 </div>
               </div>
 
-              {/* Photo Preview / Upload Controls */}
+              {completingService && <div className="mt-3 space-y-2">
+                <label className="block text-sm">Proof-of-work photos (optional)
+                  <span className="block text-xs opacity-75">Up to 3 JPEG, PNG or WebP photos, 10 MB each.</span>
+                  <input type="file" className="mt-1 block w-full text-xs" accept="image/jpeg,image/png,image/webp"
+                    multiple disabled={inspectionBusy || inspectionPhotos.length >= 3} onChange={event => void addInspectionPhotos(event)} />
+                </label>
+                {preparingPhotos && <p role="status" className="text-xs">Preparing photos…</p>}
+                {inspectionPhotos.length > 0 && <div className="grid grid-cols-3 gap-2">
+                  {inspectionPhotos.map((photo, index) => <div key={index} className="relative">
+                    <img src={photo} alt={`Proof photo ${index + 1}`} className="aspect-square w-full rounded-lg object-cover" />
+                    <button type="button" aria-label={`Remove proof photo ${index + 1}`} disabled={inspectionBusy}
+                      className="absolute right-1 top-1 rounded-full bg-black/80 p-1 text-white"
+                      onClick={() => setInspectionPhotos(photos => photos.filter((_, i) => i !== index))}><X size={14} /></button>
+                  </div>)}
+                </div>}
+              </div>}
               <div className="mt-3">
-                {photoModalPreview ? (
+                {!completingService && (photoModalPreview ? (
                   <div
                     className={cn(
                       'relative rounded-2xl overflow-hidden border bg-black/50',
@@ -2835,21 +2872,22 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       </button>
                     </div>
                   </div>
-                )}
+                ))}
                 {photoModalError && (
-                  <p className="mt-1 text-[11px] font-medium text-rose-500">{photoModalError}</p>
+                  <p role="alert" className="mt-1 text-[11px] font-medium text-rose-500">{photoModalError}</p>
                 )}
               </div>
 
               {/* Optional Completion Message */}
               <div className="mt-3 space-y-1">
                 <label className={cn('text-[11px] font-semibold uppercase tracking-wide block', isLight ? 'text-[#686252]' : 'text-[#d4b896]')}>
-                  Completion Message
+                  {completingService ? 'Staff note (optional)' : 'Completion Message'}
                 </label>
                 <textarea
                   rows={2}
                   maxLength={500}
                   value={completionNote}
+                  disabled={submittingInspection}
                   onChange={(e) => setCompletionNote(e.target.value)}
                   placeholder="Share brief notes about the completed task for the supervisor..."
                   className={cn(
@@ -2870,6 +2908,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
               >
                 <button
                   type="button"
+                  disabled={inspectionBusy}
                   onClick={() => {
                     setPhotoModalTask(null);
                     setPhotoModalPreview(null);
@@ -2887,6 +2926,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 <button
                   type="button"
                   style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
+                  disabled={inspectionBusy}
                   onClick={handleSubmitCompletionWithPhoto}
                   className={cn(
                     'flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all shadow-md active:scale-95 cursor-pointer btn-dark',
@@ -2896,7 +2936,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                   )}
                 >
                   <Check className="h-3.5 w-3.5" />
-                  {tr('submitForInspection')}
+                  {submittingInspection ? 'Submitting…' : tr('submitForInspection')}
                 </button>
               </div>
             </div>

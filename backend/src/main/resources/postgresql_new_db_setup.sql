@@ -1,6 +1,6 @@
 -- ==============================================================================
--- COMPLETE NEW NEON POSTGRESQL DATABASE SETUP SCRIPT
--- Paste and run this entire script ONCE inside Neon SQL Editor on your new DB.
+-- COMPLETE NEW POSTGRESQL DATABASE SETUP SCRIPT
+-- Legacy setup for an empty database only. Never run on an existing hotel database.
 -- Includes:
 --   1. All tables, columns, foreign keys, and indexes matching the Spring Boot JPA models
 --   2. Starter Hotels, Departments, Admin & Staff accounts (BCrypt via pgcrypto)

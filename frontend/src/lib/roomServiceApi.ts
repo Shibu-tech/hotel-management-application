@@ -1,9 +1,9 @@
-import { apiFetch, parseApiJson } from './authApi';
+import { apiFetch, getApiBaseUrl, parseApiJson } from './authApi';
 
 export type RoomServiceStatus =
-  | 'QUEUED' | 'ASSIGNED' | 'IN_PROGRESS' | 'ESCALATED' | 'UNDER_REVIEW' | 'COMPLETED' | 'CANCELLED';
+  | 'QUEUED' | 'ASSIGNED' | 'IN_PROGRESS' | 'ESCALATED' | 'UNDER_REVIEW' | 'AWAITING_INSPECTION' | 'COMPLETED' | 'CANCELLED';
 export type RoomServiceAction =
-  | 'CLAIM' | 'ASSIGN' | 'START' | 'SUBMIT_REVIEW' | 'COMPLETE' | 'ESCALATE' | 'ACKNOWLEDGE' | 'REQUEUE' | 'RESOLVE' | 'CANCEL';
+  | 'CLAIM' | 'ASSIGN' | 'START' | 'SUBMIT_REVIEW' | 'SUBMIT_INSPECTION' | 'COMPLETE' | 'RETURN_FOR_REWORK' | 'ESCALATE' | 'ACKNOWLEDGE' | 'REQUEUE' | 'RESOLVE' | 'CANCEL';
 
 export interface RoomServiceRequest {
   id: string;
@@ -12,11 +12,13 @@ export interface RoomServiceRequest {
   title: string;
   description: string;
   requestedFor: string;
+  quantity: number;
   status: RoomServiceStatus;
   assignee: string | null;
+  guestName?: string | null;
   createdAt: string;
   version: number;
-  history: { status: RoomServiceStatus; at: string; actor: string | null; note: string | null }[];
+  history: { status: RoomServiceStatus; at: string; actor: string | null; note: string | null; inspectionPhotoCount?: number }[];
   availableActions: RoomServiceAction[];
   chargeMinor: number;
   departmentName?: string | null;
@@ -29,6 +31,7 @@ interface RoomServiceInput {
   expectedPriceMinor: number;
   note?: string;
   requestedFor: string;
+  quantity?: number;
   department?: string;
 }
 
@@ -50,6 +53,7 @@ export async function actOnRoomService(
   note: string,
   hotelSlug?: string,
   assigneeId?: number,
+  inspectionPhotos?: string[],
 ): Promise<RoomServiceRequest> {
   return parseApiJson(await apiFetch(`${requestPath(hotelSlug)}/${request.id}/actions`, {
     method: 'POST',
@@ -58,25 +62,31 @@ export async function actOnRoomService(
       version: request.version,
       note: note || undefined,
       assigneeId: assigneeId ?? undefined,
+      inspectionPhotos,
     }),
   }));
 }
 
+export function inspectionPhotoUrl(hotelSlug: string, requestId: string, event: number, photo: number) {
+  return `${getApiBaseUrl()}${requestPath(hotelSlug)}/${requestId}/inspection-photos/${event}/${photo}`;
+}
+
 export interface RoomServiceSettings {
-  category: 'SERVICE' | 'CLEANING';
+  category: string;
   name: string;
   description: string;
-  specs: string;
   photos: string[];
   mode: 'FREE' | 'QUOTA' | 'PAID';
   cycle: 'STAY' | 'DAY';
   priceMinor: number;
   freeUses: number;
   active: boolean;
+  quantifiable?: boolean;
 }
 
 export interface RoomServiceItem { id: string; settings: RoomServiceSettings }
-export interface RoomServiceOffer { item: RoomServiceItem; freeRemaining: number; nextPriceMinor: number }
+export interface ServiceCategory { code: string; name: string; kind: 'SERVICE' | 'CLEANING' }
+export interface RoomServiceOffer { category: ServiceCategory; checkoutAt: string | null; checkInDate: string | null; item: RoomServiceItem; freeRemaining: number; nextPriceMinor: number }
 export interface RoomServiceCharge { id: string; title: string; amountMinor: number; date: string }
 
 export async function manageRoomServices(slug: string, signal?: AbortSignal): Promise<RoomServiceItem[]> {
@@ -103,4 +113,19 @@ export async function hotelRoomServiceFolio(slug: string, room: string): Promise
 
 export async function guestRoomServiceFolio(signal: AbortSignal): Promise<RoomServiceCharge[]> {
   return parseApiJson(await apiFetch(requestPath() + '/folio', { signal }));
+}
+
+export async function listCategories(slug: string, signal?: AbortSignal): Promise<ServiceCategory[]> {
+  return parseApiJson(await apiFetch(requestPath(slug) + '/categories', { signal, cache: 'no-store' }));
+}
+
+export async function saveCategory(slug: string, { code, name, kind }: ServiceCategory): Promise<ServiceCategory> {
+  return parseApiJson(await apiFetch(requestPath(slug) + '/categories' + (code ? '/' + code : ''), {
+    method: code ? 'PUT' : 'POST', body: JSON.stringify({ name, kind }),
+  }));
+}
+
+export async function removeCategory(slug: string, code: string) {
+  const response = await apiFetch(requestPath(slug) + '/categories/' + code, { method: 'DELETE' });
+  if (!response.ok) await parseApiJson(response);
 }

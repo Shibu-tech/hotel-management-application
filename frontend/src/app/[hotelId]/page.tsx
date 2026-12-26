@@ -179,7 +179,7 @@ export default function HotelGuestScanPage() {
             Verifying Hotel Property...
           </h2>
           <p className="text-xs text-slate-400">
-            Validating Hotel ID #{rawHotelId} with Neon database records.
+            Validating Hotel ID #{rawHotelId} against hotel records.
           </p>
           <div className="flex items-center justify-center gap-2 text-xs text-amber-500">
             <RefreshCw className="w-4 h-4 animate-spin" />

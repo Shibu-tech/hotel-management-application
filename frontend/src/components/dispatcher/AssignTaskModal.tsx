@@ -51,6 +51,7 @@ export function AssignTaskModal({
     if (s.includes('food') || s.includes('bev') || s.includes('dining') || s.includes('f&b')) {
       return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     }
+    if (s === 'room service') return d === s;
     if (s.includes('house')) return d.includes('house');
     return true;
   };

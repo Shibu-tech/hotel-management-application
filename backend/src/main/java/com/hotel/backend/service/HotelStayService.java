@@ -80,7 +80,7 @@ public class HotelStayService {
     private final FrontDeskRealtimeService realtimeService;
 
     private static final Set<Status> OPEN_ROOM_SERVICE_STATUSES = EnumSet.of(
-            Status.QUEUED, Status.ASSIGNED, Status.IN_PROGRESS, Status.ESCALATED, Status.UNDER_REVIEW);
+            Status.QUEUED, Status.ASSIGNED, Status.IN_PROGRESS, Status.ESCALATED, Status.UNDER_REVIEW, Status.AWAITING_INSPECTION);
 
     public HotelStayService(
             HotelRepository hotelRepository,

@@ -1058,7 +1058,7 @@ export function ActivitySection({
       return {
         id: `rs-${req.id}`,
         title: req.title,
-        meta: `${isSpaReq ? 'Spa & Wellness' : 'Room Service'} · ${req.requestedFor} · Room ${req.roomNumber}`,
+        meta: `${isSpaReq ? 'Spa & Wellness' : 'Room Service'} · ${req.requestedFor} · Room ${req.roomNumber}${req.quantity > 1 ? ` · Quantity: ${req.quantity}` : ''}${req.assignee ? " · " + req.assignee : ""}`,
         status: labelStatus,
         chip: labelStatus,
         tone:
@@ -1858,6 +1858,7 @@ export function ActivitySection({
                         <p className="text-xs font-bold text-white truncate">{item.title}</p>
                         <p className="text-[10px] text-mist-400 font-mono">
                           {item.ref || 'Ref: REQ-' + item.id.slice(-4)} · {item.createdAt || 'Today'}
+                          {item.id.startsWith('rs-') && <span className="block break-words">{item.meta}</span>}
                         </p>
                       </div>
                     </div>

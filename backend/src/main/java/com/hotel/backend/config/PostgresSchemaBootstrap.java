@@ -852,6 +852,12 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
             }
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
                     new org.springframework.core.io.ClassPathResource("db/migration/V11__room_service_catalog.sql"));
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V21__service_categories.sql"));
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V19__room_service_quantity.sql"));
+            org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
+                    new org.springframework.core.io.ClassPathResource("db/migration/V20__inspection_photos.sql"));
             backfillActiveStayDurationsAndFolios(conn);
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
                     new org.springframework.core.io.ClassPathResource("db/migration/V13__room_service_folio.sql"));
