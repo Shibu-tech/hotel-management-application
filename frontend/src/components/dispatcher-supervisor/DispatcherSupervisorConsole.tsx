@@ -32,7 +32,11 @@ import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { fetchHotelEmployees, type EmployeeRecord } from '@/lib/hotelEmployeesApi';
-import { fetchAllHotelOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import {
+  fetchAllHotelOrders,
+  updateHotelOrderStatus,
+  type BackendGuestOrderDto,
+} from '@/lib/guestOrdersApi';
 import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
@@ -426,28 +430,40 @@ export function DispatcherSupervisorConsole({
       return localTasks;
     }
 
-    const dbOrderTasks: WorkItem[] = dbOrders.map((ord) => ({
-      id: `db-order-${ord.id}`,
-      title: `Dining order ${ord.orderRef}`,
-      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
-      status: ord.status || 'Order Placed',
-      chip: ord.status || 'Order Placed',
-      tone:
-        ord.status === 'Rejected' || ord.status === 'Cancelled'
-          ? 'danger'
-          : ord.status === 'Delivered'
-            ? 'success'
-            : 'info',
-      room: ord.roomNumber,
-      guest: true,
-      category: 'room_service',
-      department: 'Food & Beverages',
-      description: ord.notes || undefined,
-      ref: ord.orderRef,
-      createdAt: ord.createdAt,
-      orderedAt: ord.createdAt,
-      amount: Number(ord.finalAmount) || 0,
-    }));
+    const dbOrderTasks: WorkItem[] = dbOrders.map((ord) => {
+      let parsedLines: { itemId: string; name: string; qty: number; price: number; lineTotal?: number }[] = [];
+      if (ord.itemsJson) {
+        try {
+          const parsed = JSON.parse(ord.itemsJson);
+          if (Array.isArray(parsed)) parsedLines = parsed;
+        } catch {
+          parsedLines = [];
+        }
+      }
+      return {
+        id: `db-order-${ord.id}`,
+        title: `Dining order ${ord.orderRef}`,
+        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}${ord.guestName ? ` · ${ord.guestName}` : ''}`,
+        status: ord.status || 'Order Placed',
+        chip: ord.status || 'Order Placed',
+        tone:
+          ord.status === 'Rejected' || ord.status === 'Cancelled'
+            ? 'danger'
+            : ord.status === 'Delivered'
+              ? 'success'
+              : 'info',
+        room: ord.roomNumber,
+        guest: true,
+        category: 'room_service',
+        department: 'Food & Beverages',
+        description: ord.notes || ord.itemsSummary || undefined,
+        ref: ord.orderRef,
+        createdAt: ord.createdAt,
+        orderedAt: ord.createdAt,
+        amount: Number(ord.finalAmount) || 0,
+        orderLines: parsedLines.length > 0 ? parsedLines : undefined,
+      };
+    });
 
     const dbRefs = new Set(dbOrders.map((o) => o.orderRef));
     return [...dbOrderTasks, ...localTasks.filter((t) => !(t.ref && dbRefs.has(t.ref)))];
@@ -521,6 +537,22 @@ export function DispatcherSupervisorConsole({
       fetchHotelInventory(currentHotelSlug).then((inv) => {
         if (inv?.allRooms) setDbRooms(inv.allRooms);
       });
+      return true;
+    }
+
+    if (taskId.startsWith('db-order-')) {
+      const orderId = Number(taskId.replace('db-order-', ''));
+      if (!Number.isFinite(orderId)) return false;
+      const norm = nextStatus.toLowerCase();
+      const mappedStatus =
+        norm === 'in progress'
+          ? 'Preparing in Kitchen'
+          : norm === 'completed'
+            ? 'Delivered'
+            : nextStatus;
+      const updated = await updateHotelOrderStatus(currentHotelSlug, orderId, mappedStatus);
+      if (!updated) return false;
+      setDbOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
       return true;
     }
 
@@ -790,8 +822,10 @@ export function DispatcherSupervisorConsole({
   };
 
   const pendingInspections = (roomService.requests ?? []).filter(request => request.status === 'AWAITING_INSPECTION');
-  const taskBadgeCount = allTasks.filter(t => t.status === 'Unassigned' || t.status === 'Received').length +
-    pendingInspections.length;
+  const unassignedCount = allTasks.filter(
+    (t) => t.status === 'Unassigned' || t.status === 'Received' || t.status === 'Order Placed',
+  ).length;
+  const taskBadgeCount = unassignedCount + pendingInspections.length;
   const overdueCount = allTasks.filter(
     (t) =>
       t.ackStatus === 'overdue' ||
@@ -948,11 +982,9 @@ export function DispatcherSupervisorConsole({
       ? [
         {
           id: 'menu_orders' as DispatcherSupervisorTab,
-          label: 'Menu & Orders',
-          shortLabel: 'Menu & Orders',
+          label: 'Menu',
+          shortLabel: 'Menu',
           icon: UtensilsCrossed,
-          badge: fnbActiveOrdersCount > 0 ? fnbActiveOrdersCount : undefined,
-          badgeTone: 'warning' as const,
         },
       ]
       : []),

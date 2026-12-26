@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   UtensilsCrossed,
-  ShoppingBag,
   Plus,
   Trash2,
   CheckCircle2,
@@ -14,28 +13,18 @@ import {
   Check,
   X,
   AlertCircle,
-  ChefHat,
-  Truck,
   Sparkles,
-  ChevronRight,
   Flame,
   Leaf,
   DollarSign,
   Coffee,
   Eye,
-  Info,
   Layers,
   ArrowUpDown,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import type { DiningMenuItem, DietaryType, WorkItem, AllergenType, MenuItemAddon } from '@/types/demo';
+import type { DiningMenuItem, DietaryType, AllergenType, MenuItemAddon } from '@/types/demo';
 import { INITIAL_DINING_CATEGORIES, COMMON_ALLERGENS } from '@/components/guest/diningData';
-import { attachRealtimeListeners } from '@/lib/realtimeSync';
-import {
-  fetchAllHotelOrders,
-  updateHotelOrderStatus,
-  type BackendGuestOrderDto,
-} from '@/lib/guestOrdersApi';
 
 // Preset sample dish images for quick addition
 const PRESET_DISH_IMAGES = [
@@ -51,18 +40,12 @@ const PRESET_DISH_IMAGES = [
 export function DispatcherMenuOrdersTab() {
   const {
     state,
-    currentHotelSlug,
     addDiningMenuItem,
     deleteDiningMenuItem,
     toggleDiningMenuItemAvailability,
     addDiningCategory,
     removeDiningCategory,
-    updateOrderStatus,
-    notify,
   } = useDemo();
-
-  // Active sub-section: 'menu' (Existing Menu) vs 'orders' (Guest Orders)
-  const [activeSubTab, setActiveSubTab] = useState<'menu' | 'orders'>('menu');
 
   // -------------------------------------------------------------
   // MENU STATE & FILTERING
@@ -120,145 +103,6 @@ export function DispatcherMenuOrdersTab() {
       return matchesSearch && matchesCategory && matchesDietary;
     });
   }, [state.diningMenu, menuSearch, selectedCategory, selectedDietary]);
-
-  // -------------------------------------------------------------
-  // ORDERS STATE & FILTERING (Backed strictly by PostgreSQL guest_orders)
-  // -------------------------------------------------------------
-  const [orderSearch, setOrderSearch] = useState('');
-  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('All');
-  const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
-
-  const loadDbOrders = useCallback(async () => {
-    if (!currentHotelSlug) return;
-    const rows = await fetchAllHotelOrders(currentHotelSlug);
-    setDbOrders(rows);
-  }, [currentHotelSlug]);
-
-  useEffect(() => {
-    void loadDbOrders();
-    const detach = attachRealtimeListeners({
-      scope: 'hotel',
-      hotelSlug: currentHotelSlug,
-      eventPrefixes: ['ORDER_'],
-      onSync: () => {
-        void loadDbOrders();
-      },
-    });
-    return () => detach();
-  }, [loadDbOrders, currentHotelSlug]);
-
-  const handleDbOrderStatusChange = async (orderId: string, nextStatus: string, tone?: 'info' | 'warning' | 'success' | 'danger') => {
-    const numericId = Number(orderId.replace('db-order-', ''));
-    if (!Number.isFinite(numericId) || !currentHotelSlug) {
-      updateOrderStatus(orderId, nextStatus, tone);
-      return;
-    }
-    setDbOrders((prev) =>
-      prev.map((o) => (o.id === numericId ? { ...o, status: nextStatus } : o)),
-    );
-    const updated = await updateHotelOrderStatus(currentHotelSlug, numericId, nextStatus);
-    if (updated) {
-      setDbOrders((prev) => prev.map((o) => (o.id === numericId ? updated : o)));
-      notify(`Order #${updated.orderRef} updated to ${updated.status}`);
-    } else {
-      void loadDbOrders();
-    }
-  };
-
-  // Strictly show only guest orders stored in the database (no frontend mock/seeded orders)
-  const allOrders = useMemo(() => {
-    return dbOrders.map((ord): WorkItem => {
-      let parsedLines: { itemId: string; name: string; qty: number; price: number; lineTotal?: number }[] = [];
-      if (ord.itemsJson) {
-        try {
-          const raw = JSON.parse(ord.itemsJson);
-          if (Array.isArray(raw)) {
-            parsedLines = raw.map((it: any, idx: number) => ({
-              itemId: String(it.dishId || `item-${idx}`),
-              name: String(it.name || 'Dish'),
-              qty: Number(it.qty) || 1,
-              price: Number(it.price) || 0,
-              lineTotal: (Number(it.qty) || 1) * (Number(it.price) || 0),
-            }));
-          }
-        } catch {
-          parsedLines = [];
-        }
-      }
-
-      return {
-        id: `db-order-${ord.id}`,
-        title: `Dining order ${ord.orderRef}`,
-        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
-        status: ord.status || 'Order Placed',
-        chip: ord.status || 'Order Placed',
-        tone: 'info',
-        room: ord.roomNumber,
-        guest: true,
-        category: 'room_service',
-        description: ord.notes || undefined,
-        ref: ord.orderRef,
-        createdAt: ord.createdAt,
-        orderedAt: ord.createdAt,
-        requestedServiceAt: ord.requestedServiceAt || undefined,
-        orderLines: parsedLines,
-        amount: Number(ord.finalAmount) || 0,
-      };
-    });
-  }, [dbOrders]);
-
-  // Filtered Orders
-  const filteredOrders = useMemo(() => {
-    return allOrders.filter((order) => {
-      const matchesSearch =
-        !orderSearch ||
-        order.ref?.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        order.room?.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        order.title?.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        order.description?.toLowerCase().includes(orderSearch.toLowerCase()) ||
-        order.orderLines?.some((l) => l.name.toLowerCase().includes(orderSearch.toLowerCase()));
-
-      if (!matchesSearch) return false;
-
-      if (orderStatusFilter === 'All') return true;
-      if (orderStatusFilter === 'active') {
-        return (
-          order.status !== 'Delivered' &&
-          order.status !== 'Completed' &&
-          order.status !== 'verified' &&
-          order.status !== 'Cancelled'
-        );
-      }
-      if (orderStatusFilter === 'placed') {
-        return order.status === 'Order Placed' || order.status === 'pending' || order.status === 'Accepted';
-      }
-      if (orderStatusFilter === 'preparing') {
-        return (
-          order.status === 'Preparing' ||
-          order.status === 'Preparing in Kitchen' ||
-          order.status === 'in_progress'
-        );
-      }
-      if (orderStatusFilter === 'out_for_delivery') {
-        return order.status === 'Out for Delivery' || order.status === 'Ready';
-      }
-      if (orderStatusFilter === 'delivered') {
-        return order.status === 'Delivered' || order.status === 'Completed' || order.status === 'verified';
-      }
-      return order.status === orderStatusFilter;
-    });
-  }, [allOrders, orderSearch, orderStatusFilter]);
-
-  // Active orders count for badge
-  const activeOrdersCount = useMemo(() => {
-    return allOrders.filter(
-      (o) =>
-        o.status !== 'Delivered' &&
-        o.status !== 'Completed' &&
-        o.status !== 'verified' &&
-        o.status !== 'Cancelled',
-    ).length;
-  }, [allOrders]);
 
   const handleAddAddon = () => {
     if (!newAddonName.trim()) return;
@@ -340,83 +184,6 @@ export function DispatcherMenuOrdersTab() {
     }
   };
 
-  // Helper to get status color and badge
-  const getOrderStatusConfig = (status: string) => {
-    switch (status) {
-      case 'Order Placed':
-      case 'pending':
-        return {
-          label: 'Order Placed',
-          tone: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-          dot: 'bg-blue-500',
-          icon: Clock,
-          nextStatus: 'Accepted',
-          nextLabel: 'Accept Order',
-        };
-      case 'Accepted':
-        return {
-          label: 'Accepted',
-          tone: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20',
-          dot: 'bg-indigo-500',
-          icon: CheckCircle2,
-          nextStatus: 'Preparing in Kitchen',
-          nextLabel: 'Start Preparing',
-        };
-      case 'Preparing in Kitchen':
-      case 'Preparing':
-      case 'in_progress':
-        return {
-          label: 'Preparing in Kitchen',
-          tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-          dot: 'bg-amber-500 animate-pulse',
-          icon: ChefHat,
-          nextStatus: 'Out for Delivery',
-          nextLabel: 'Dispatch for Delivery',
-        };
-      case 'Out for Delivery':
-      case 'Ready':
-        return {
-          label: 'Out for Delivery',
-          tone: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20',
-          dot: 'bg-purple-500 animate-pulse',
-          icon: Truck,
-          nextStatus: 'Delivered',
-          nextLabel: 'Mark Delivered',
-        };
-      case 'Delivered':
-      case 'Completed':
-      case 'verified':
-        return {
-          label: 'Delivered',
-          tone: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-          dot: 'bg-emerald-500',
-          icon: CheckCircle2,
-          nextStatus: null,
-          nextLabel: null,
-        };
-      case 'Cancelled':
-      case 'Rejected':
-      case 'rejected':
-        return {
-          label: status === 'Rejected' || status === 'rejected' ? 'Rejected' : 'Cancelled',
-          tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-          dot: 'bg-rose-500',
-          icon: X,
-          nextStatus: null,
-          nextLabel: null,
-        };
-      default:
-        return {
-          label: status,
-          tone: 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20',
-          dot: 'bg-slate-400',
-          icon: Info,
-          nextStatus: 'Preparing in Kitchen',
-          nextLabel: 'Move to Kitchen',
-        };
-    }
-  };
-
   return (
     <div className="space-y-6">
       {/* Header Banner */}
@@ -429,83 +196,33 @@ export function DispatcherMenuOrdersTab() {
               </div>
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2.5">
-                  Menu & Guest Orders
+                  Dining Menu
                   <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                     Food & Beverages
                   </span>
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Manage the hotel dining catalog and monitor real-time guest food orders
+                  Manage the hotel dining catalog — add, update availability, or remove menu items
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Action button based on sub tab */}
-          {activeSubTab === 'menu' && (
-            <button
-              onClick={() => setIsAddDishModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Item to Menu</span>
-            </button>
-          )}
-        </div>
-
-        {/* Sub-tab Navigation */}
-        <div className="mt-5 pt-4 border-t border-slate-200 dark:border-white/10 flex items-center gap-2">
           <button
-            onClick={() => setActiveSubTab('menu')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === 'menu'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
-                : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
-            }`}
+            type="button"
+            onClick={() => setIsAddDishModalOpen(true)}
+            className="px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
-            <UtensilsCrossed className="w-4 h-4" />
-            <span>Existing Menu</span>
-            <span
-              className={`text-[11px] px-2 py-0.5 rounded-full font-mono ${
-                activeSubTab === 'menu'
-                  ? 'bg-slate-950/20 text-slate-950'
-                  : 'bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {state.diningMenu?.length ?? 0}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('orders')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === 'orders'
-                ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
-                : 'bg-slate-100 dark:bg-white/5 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
-            }`}
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>Guest Orders</span>
-            {activeOrdersCount > 0 && (
-              <span
-                className={`text-[11px] px-2 py-0.5 rounded-full font-mono font-bold animate-pulse ${
-                  activeSubTab === 'orders'
-                    ? 'bg-rose-500 text-white'
-                    : 'bg-rose-500/20 text-rose-600 dark:text-rose-400'
-                }`}
-              >
-                {activeOrdersCount} Active
-              </span>
-            )}
+            <Plus className="w-4 h-4" />
+            <span>Add Item to Menu</span>
           </button>
         </div>
       </div>
 
       {/* ========================================================= */}
-      {/* SECTION 1: EXISTING MENU                                   */}
+      {/* EXISTING MENU                                             */}
       {/* ========================================================= */}
-      {activeSubTab === 'menu' && (
-        <div className="space-y-6">
+      <div className="space-y-6">
           {/* Controls: Search, Category pills, Dietary toggle */}
           <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0c1424] p-4 space-y-4 shadow-xs">
             <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
@@ -769,266 +486,6 @@ export function DispatcherMenuOrdersTab() {
             </div>
           )}
         </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* SECTION 2: GUEST ORDERS                                   */}
-      {/* ========================================================= */}
-      {activeSubTab === 'orders' && (
-        <div className="space-y-6">
-          {/* Controls: Search & Order Status Filters */}
-          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0c1424] p-4 space-y-4 shadow-xs">
-            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-              {/* Search */}
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Search by room, guest, order ref (e.g. RS-402), or dish name..."
-                  value={orderSearch}
-                  onChange={(e) => setOrderSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 rounded-xl text-xs sm:text-sm bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
-                />
-                {orderSearch && (
-                  <button
-                    onClick={() => setOrderSearch('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Quick Status Filters */}
-              <div className="flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 shrink-0 overflow-x-auto">
-                {[
-                  { id: 'All', label: 'All Orders' },
-                  { id: 'active', label: 'Active Orders' },
-                  { id: 'placed', label: 'Order Placed' },
-                  { id: 'preparing', label: 'Preparing' },
-                  { id: 'out_for_delivery', label: 'Out for Delivery' },
-                  { id: 'delivered', label: 'Delivered' },
-                ].map((tab) => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setOrderStatusFilter(tab.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
-                      orderStatusFilter === tab.id
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs font-bold'
-                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Orders Counter Summary */}
-          <div className="flex items-center justify-between text-xs text-slate-500 px-1">
-            <span>
-              Showing <strong className="text-slate-900 dark:text-white">{filteredOrders.length}</strong> of{' '}
-              {allOrders.length} guest orders
-            </span>
-            <span>
-              Active Kitchen Orders:{' '}
-              <strong className="text-amber-500">{activeOrdersCount}</strong>
-            </span>
-          </div>
-
-          {/* Orders List / Cards */}
-          {filteredOrders.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/10 p-12 text-center">
-              <ShoppingBag className="w-12 h-12 text-slate-400 mx-auto mb-3 opacity-60" />
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">No guest orders found</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
-                No food orders match your current filter criteria. Check back when guests place dining requests.
-              </p>
-              <button
-                onClick={() => {
-                  setOrderSearch('');
-                  setOrderStatusFilter('All');
-                }}
-                className="mt-4 px-4 py-2 rounded-xl text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 transition-all cursor-pointer"
-              >
-                Reset Order Filters
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filteredOrders.map((order) => {
-                const statusConfig = getOrderStatusConfig(order.status);
-                const StatusIcon = statusConfig.icon;
-
-                return (
-                  <div
-                    key={order.id}
-                    className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0c1424] p-5 shadow-xs hover:border-amber-400/40 transition-all space-y-4"
-                  >
-                    {/* Top Row: Ref, Room, Placed Time, Status Badge */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-white/5">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <span className="font-mono font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
-                          #{order.ref || order.id.slice(-7)}
-                        </span>
-
-                        {order.room && (
-                          <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            Room {order.room} {order.floor ? `· Floor ${order.floor}` : ''}
-                          </span>
-                        )}
-
-                        {order.priority && (
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${
-                              order.priority === 'urgent'
-                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20'
-                                : order.priority === 'vip'
-                                ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20'
-                                : 'bg-slate-100 dark:bg-white/5 text-slate-500'
-                            }`}
-                          >
-                            {order.priority}
-                          </span>
-                        )}
-
-                        <span className="text-xs text-slate-400 flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{order.createdAt || 'Recent'}</span>
-                        </span>
-                      </div>
-
-                      {/* Status Badge */}
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={`px-3 py-1 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${statusConfig.tone}`}
-                        >
-                          <span className={`w-2 h-2 rounded-full ${statusConfig.dot}`} />
-                          <StatusIcon className="w-3.5 h-3.5" />
-                          <span>{statusConfig.label}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Middle: Order Items List & Details */}
-                    <div className="space-y-2">
-                      <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
-                        Order Details:
-                      </div>
-
-                      {order.orderLines && order.orderLines.length > 0 ? (
-                        <div className="divide-y divide-slate-100 dark:divide-white/5 bg-slate-50 dark:bg-white/[0.02] rounded-xl p-3 border border-slate-100 dark:border-white/5">
-                          {(order.orderLines as any[]).map((line: any, idx: number) => (
-                            <div
-                              key={idx}
-                              className="py-2 first:pt-0 last:pb-0 flex items-center justify-between text-xs sm:text-sm"
-                            >
-                              <div className="flex items-center gap-2.5">
-                                <span className="font-bold text-amber-600 dark:text-amber-400 font-mono">
-                                  {line.qty}×
-                                </span>
-                                <span className="font-medium text-slate-800 dark:text-slate-200">
-                                  {line.name}
-                                </span>
-                                {line.dietary && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-200 dark:bg-white/10 text-slate-600 dark:text-slate-400 capitalize">
-                                    {line.dietary}
-                                  </span>
-                                )}
-                                {line.spiceLevel && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                                    {line.spiceLevel}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
-                                ₹{line.lineTotal || (line.price ? line.price * line.qty : 0)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="bg-slate-50 dark:bg-white/[0.02] rounded-xl p-3 border border-slate-100 dark:border-white/5 text-xs sm:text-sm">
-                          <p className="font-semibold text-slate-800 dark:text-slate-200">
-                            {order.title || 'Room Service Dining Order'}
-                          </p>
-                          {order.meta && (
-                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                              {order.meta}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Guest Notes */}
-                      {order.description && (
-                        <div className="p-2.5 rounded-xl bg-amber-50/50 dark:bg-amber-500/5 border border-amber-200/50 dark:border-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2">
-                          <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                          <div>
-                            <strong className="font-semibold">Guest Note: </strong>
-                            {order.description}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Bottom Row: Total & Status Actions */}
-                    <div className="pt-3 border-t border-slate-100 dark:border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-400 uppercase font-semibold">Total Amount:</span>
-                        <span className="text-lg font-bold font-mono text-slate-900 dark:text-white">
-                          ₹{order.amount || 0}
-                        </span>
-                      </div>
-
-                      {/* Status Progression Controls */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        {statusConfig.nextStatus && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDbOrderStatusChange(order.id, statusConfig.nextStatus!)}
-                            className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-xs active:scale-[0.98] transition-all flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <span>{statusConfig.nextLabel}</span>
-                            <ChevronRight className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-
-                        {order.status !== 'Delivered' && order.status !== 'Cancelled' && order.status !== 'Rejected' && (
-                          <button
-                            type="button"
-                            onClick={() => void handleDbOrderStatusChange(order.id, 'Rejected', 'danger')}
-                            className="px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 border border-rose-500/20 transition-all cursor-pointer"
-                          >
-                            Reject Order
-                          </button>
-                        )}
-
-                        {/* Direct Status Selector Dropdown */}
-                        <select
-                          aria-label="Direct Status Selector"
-                          value={order.status}
-                          onChange={(e) => void handleDbOrderStatusChange(order.id, e.target.value)}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                        >
-                          <option value="Order Placed">Order Placed</option>
-                          <option value="Accepted">Accepted</option>
-                          <option value="Preparing in Kitchen">Preparing in Kitchen</option>
-                          <option value="Out for Delivery">Out for Delivery</option>
-                          <option value="Delivered">Delivered</option>
-                          <option value="Rejected">Rejected</option>
-                          <option value="Cancelled">Cancelled</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* ========================================================= */}
       {/* MODAL 1: ADD NEW DINING DISH (MATCHING GM PORTAL)          */}
