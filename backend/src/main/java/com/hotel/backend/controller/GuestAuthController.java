@@ -8,6 +8,7 @@ import com.hotel.backend.dto.RoomDndDtos.DndStateResponse;
 import com.hotel.backend.dto.RoomDndDtos.UpdateGuestDndRequest;
 import com.hotel.backend.dto.RoomServiceDtos.CreateSpaBookingRequest;
 import com.hotel.backend.dto.RoomServiceDtos.RequestView;
+import com.hotel.backend.dto.RoomServiceDtos.SpaSlotAvailabilityResponse;
 import com.hotel.backend.dto.ServiceVisibilityDtos.EffectiveServicesResponse;
 import com.hotel.backend.dto.SpaCatalogResponse;
 import com.hotel.backend.service.GuestAuthService;
@@ -123,6 +124,26 @@ public class GuestAuthController {
                     session.getHotelSlug(), session.getRoomNumber(), session.getRoomType()));
         } catch (RuntimeException ex) {
             clearGuestCookie(httpResponse, httpRequest);
+            throw ex;
+        }
+    }
+
+    @GetMapping("/spa-slots")
+    public ResponseEntity<SpaSlotAvailabilityResponse> getAuthenticatedGuestSpaSlots(
+            HttpServletRequest httpRequest,
+            HttpServletResponse httpResponse,
+            @RequestParam(defaultValue = "today") String date,
+            @RequestParam(defaultValue = "60") int durationMins,
+            @RequestParam(defaultValue = "0") int femaleTherapists,
+            @RequestParam(defaultValue = "0") int maleTherapists) {
+        String token = extractGuestCookie(httpRequest);
+        try {
+            return ResponseEntity.ok(roomServiceWorkflow.getGuestSpaSlotAvailability(
+                    token, date, durationMins, femaleTherapists, maleTherapists));
+        } catch (RuntimeException ex) {
+            if (token == null || token.isBlank()) {
+                clearGuestCookie(httpResponse, httpRequest);
+            }
             throw ex;
         }
     }

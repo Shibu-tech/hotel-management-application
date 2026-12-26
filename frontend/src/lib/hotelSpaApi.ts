@@ -315,13 +315,91 @@ export async function fetchPublicHotelSpaCatalog(
   }
 }
 
+export interface SpaSlotStatus {
+  time: string;
+  startTime: string;
+  endTime: string;
+  startMins: number;
+  endMins: number;
+  availableFemale: number;
+  availableMale: number;
+  available: boolean;
+  past: boolean;
+  unavailableReason?: string | null;
+}
+
+export interface SpaSlotAvailabilityResponse {
+  date: string;
+  resolvedDate: string;
+  durationMins: number;
+  activeFemaleTherapists: number;
+  activeMaleTherapists: number;
+  slots: SpaSlotStatus[];
+}
+
+export async function fetchGuestSpaSlotAvailability(params: {
+  date: 'today' | 'tomorrow' | 'day_after';
+  durationMins: number;
+  femaleTherapists: number;
+  maleTherapists: number;
+}): Promise<SpaSlotAvailabilityResponse | null> {
+  try {
+    const query = new URLSearchParams({
+      date: params.date,
+      durationMins: String(params.durationMins),
+      femaleTherapists: String(params.femaleTherapists),
+      maleTherapists: String(params.maleTherapists),
+    });
+    const res = await apiFetch(`/guest-auth/spa-slots?${query.toString()}`, { method: 'GET' });
+    if (!res.ok) return null;
+    return await parseApiJson<SpaSlotAvailabilityResponse>(res);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchPublicSpaSlotAvailability(
+  slug: string,
+  params: {
+    date: 'today' | 'tomorrow' | 'day_after';
+    durationMins: number;
+    femaleTherapists: number;
+    maleTherapists: number;
+  },
+): Promise<SpaSlotAvailabilityResponse | null> {
+  try {
+    const query = new URLSearchParams({
+      date: params.date,
+      durationMins: String(params.durationMins),
+      femaleTherapists: String(params.femaleTherapists),
+      maleTherapists: String(params.maleTherapists),
+    });
+    const res = await fetch(
+      `${getApiBaseUrl()}/hotels/${encodeURIComponent(slug)}/public-spa/slots?${query.toString()}`,
+      {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      },
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as SpaSlotAvailabilityResponse;
+  } catch {
+    return null;
+  }
+}
+
 export interface GuestSpaBookingPayload {
   requestId: string;
   spaServiceId: string;
-  sessionType: 'single' | 'couple' | 'group';
+  sessionType: 'single' | 'group';
   peopleCount: number;
   requestedFor: string;
-  therapistPreference?: 'none' | 'female' | 'male';
+  appointmentDate?: 'today' | 'tomorrow' | 'day_after';
+  slotStartMins?: number;
+  slotEndMins?: number;
+  therapistPreference?: 'female' | 'male' | 'mixed';
+  femaleTherapists?: number;
+  maleTherapists?: number;
   chargeToFolio: boolean;
   note?: string;
 }

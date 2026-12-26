@@ -14,19 +14,25 @@ import {
   Eye,
   EyeOff,
   Flower2,
+  Image as ImageIcon,
   Layers,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Tag,
   Trash2,
+  Upload,
   Users,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
 import { ApiError } from '@/lib/authApi';
+import { fetchHotelRoomTypes } from '@/lib/hotelRoomTypesApi';
+import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
+import { invalidatePendingDataRequests } from '@/lib/sharedDataRequest';
 import { useDemo } from '@/lib/store';
 import {
   addSpaCategory,
@@ -46,6 +52,21 @@ import { cn } from '@/lib/utils';
 
 const PRESET_CATEGORIES = ['Essential Spa', 'Exotic & Luxury Experiences', 'Wellness'];
 
+function mergeUniqueRoomTypes(...lists: Array<Array<string | null | undefined> | undefined>): string[] {
+  const byNorm = new Map<string, string>();
+  lists.forEach((list) => {
+    list?.forEach((raw) => {
+      const clean = (raw || '').trim().replace(/\s+/g, ' ');
+      if (!clean) return;
+      const norm = clean.toLowerCase();
+      if (!byNorm.has(norm)) {
+        byNorm.set(norm, clean);
+      }
+    });
+  });
+  return Array.from(byNorm.values());
+}
+
 const DEFAULT_SPA_IMAGE =
   'https://images.unsplash.com/photo-1544161515-4ab6ce6db874?auto=format&fit=crop&w=600&q=80';
 
@@ -59,13 +80,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
   const [services, setServices] = useState<SpaServiceRecord[]>([]);
   const [categories, setCategories] = useState<string[]>(PRESET_CATEGORIES);
-  const [availableRoomTypes, setAvailableRoomTypes] = useState<string[]>([
-    'Standard',
-    'Deluxe',
-    'Suite',
-    'Executive Suite',
-    'Presidential Suite',
-  ]);
+  const [availableRoomTypes, setAvailableRoomTypes] = useState<string[]>([]);
   const [catalogVersion, setCatalogVersion] = useState<number>(1);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -87,7 +102,8 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
   const [reassignCategoryTarget, setReassignCategoryTarget] = useState<string>('');
 
   // Modal Form State
-  const [modalOpen, setModalOpen] = useGmPopup('modalOpen', false, saving);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [modalOpen, setModalOpen] = useGmPopup('modalOpen', false, saving || uploadingImage);
   const [deleting, setDeleting] = useGmPopup<SpaServiceRecord | null>('spaServiceDelete', null);
   const [editingService, setEditingService] = useState<SpaServiceRecord | null>(null);
   const [formName, setFormName] = useState('');
@@ -97,11 +113,8 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
   const [formImage, setFormImage] = useState(DEFAULT_SPA_IMAGE);
   const [formPricingMode, setFormPricingMode] = useState<SpaPricingMode>('UNIFORM');
   const [formUniformPrice, setFormUniformPrice] = useState<number>(2800);
-  const [formUniformCouplePrice, setFormUniformCouplePrice] = useState<number>(5200);
-  const [formSupportsCouple, setFormSupportsCouple] = useState(true);
   const [formAvailable, setFormAvailable] = useState(true);
   const [formRoomPrices, setFormRoomPrices] = useState<SpaRoomTypePriceRecord[]>([]);
-  const [newRoomTypeInput, setNewRoomTypeInput] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -111,42 +124,77 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     }, 4000);
   }, []);
 
-  const applyCatalogSnapshot = useCallback((res: SpaCatalogResponse) => {
-    const nextServices = res.services ?? [];
-    setServices(nextServices);
+  const applyCatalogSnapshot = useCallback(
+    (
+      res: SpaCatalogResponse,
+      matrixResult?: { ok: boolean; roomTypes: string[] },
+    ) => {
+      const nextServices = res.services ?? [];
+      setServices(nextServices);
 
-    const nextCategories = Array.isArray(res.categories)
-      ? res.categories.filter((c) => Boolean(c && c.trim()))
-      : Array.from(
-          new Set([
-            ...PRESET_CATEGORIES,
-            ...nextServices.map((s) => s.category?.trim()).filter(Boolean) as string[],
-          ]),
-        );
-    setCategories(nextCategories);
-    setCategoryFilter((prev) =>
-      prev === 'all' || nextCategories.some((c) => c === prev) ? prev : 'all',
-    );
-    setFormCategory((prev) =>
-      nextCategories.includes(prev) ? prev : nextCategories[0] || '',
-    );
+      const nextCategories = Array.isArray(res.categories)
+        ? res.categories.filter((c) => Boolean(c && c.trim()))
+        : Array.from(
+            new Set([
+              ...PRESET_CATEGORIES,
+              ...nextServices.map((s) => s.category?.trim()).filter(Boolean) as string[],
+            ]),
+          );
+      setCategories(nextCategories);
+      setCategoryFilter((prev) =>
+        prev === 'all' || nextCategories.some((c) => c === prev) ? prev : 'all',
+      );
+      setFormCategory((prev) =>
+        nextCategories.includes(prev) ? prev : nextCategories[0] || '',
+      );
 
-    if (Array.isArray(res.availableRoomTypes) && res.availableRoomTypes.length > 0) {
-      setAvailableRoomTypes(res.availableRoomTypes);
+      const nextRoomTypes = matrixResult?.ok
+        ? matrixResult.roomTypes
+        : mergeUniqueRoomTypes(
+            Array.isArray(res.availableRoomTypes) ? res.availableRoomTypes : [],
+          );
+      setAvailableRoomTypes(nextRoomTypes);
+      setPreviewRoomType((prev) =>
+        prev && nextRoomTypes.some((rt) => rt.toLowerCase() === prev.trim().toLowerCase())
+          ? prev
+          : '',
+      );
+      setCatalogVersion(res.catalogVersion ?? 1);
+    },
+    [],
+  );
+
+  const fetchHotelMatrixRoomTypes = useCallback(async (slug: string) => {
+    if (!slug) return { ok: false, roomTypes: [] as string[] };
+    try {
+      const roomTypesRes = await fetchHotelRoomTypes(slug);
+      return {
+        ok: true,
+        roomTypes: mergeUniqueRoomTypes(roomTypesRes.map((rt) => rt.name || rt.tag)),
+      };
+    } catch {
+      return { ok: false, roomTypes: [] as string[] };
     }
-    setCatalogVersion(res.catalogVersion ?? 1);
   }, []);
 
   const loadCatalog = useCallback(
     async (silent = false) => {
       if (!hotelSlug) return;
-      if (silent) setRefreshing(true);
-      else setLoading(true);
+      if (silent) {
+        setRefreshing(true);
+        invalidatePendingDataRequests([`manager-spa-catalog:${hotelSlug}`]);
+      } else {
+        setLoading(true);
+        setAvailableRoomTypes([]);
+      }
       setError(null);
 
       try {
-        const res = await fetchManagerSpaCatalog(hotelSlug);
-        applyCatalogSnapshot(res);
+        const [res, matrixResult] = await Promise.all([
+          fetchManagerSpaCatalog(hotelSlug),
+          fetchHotelMatrixRoomTypes(hotelSlug),
+        ]);
+        applyCatalogSnapshot(res, matrixResult);
       } catch (err) {
         const msg =
           err instanceof ApiError
@@ -158,7 +206,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
         setRefreshing(false);
       }
     },
-    [hotelSlug, applyCatalogSnapshot],
+    [hotelSlug, applyCatalogSnapshot, fetchHotelMatrixRoomTypes],
   );
 
   useEffect(() => {
@@ -166,7 +214,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     return attachRealtimeListeners({
       scope: 'hotel',
       hotelSlug,
-      eventPrefixes: ['SPA_'],
+      eventPrefixes: ['SPA_', 'ROOM_'],
       onSync: () => { void loadCatalog(true); },
     });
   }, [hotelSlug, loadCatalog]);
@@ -204,52 +252,59 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     return { total, active, uniformCount, roomSpecificCount };
   }, [services]);
 
-  function buildInitialRoomRows(
-    existingRows: SpaRoomTypePriceRecord[],
-    fallbackSingle: number,
-    fallbackCouple: number,
-  ): SpaRoomTypePriceRecord[] {
-    const byNorm = new Map<string, SpaRoomTypePriceRecord>();
-    existingRows.forEach((r) => {
-      byNorm.set(r.roomType.trim().toLowerCase(), { ...r });
-    });
+  const buildInitialRoomRows = useCallback(
+    (
+      existingRows: SpaRoomTypePriceRecord[],
+      fallbackSingle: number,
+      roomTypesList: string[] = availableRoomTypes,
+    ): SpaRoomTypePriceRecord[] => {
+      const byNorm = new Map<string, SpaRoomTypePriceRecord>();
+      existingRows.forEach((r) => {
+        byNorm.set(r.roomType.trim().toLowerCase(), { ...r });
+      });
 
-    const rows: SpaRoomTypePriceRecord[] = [];
-    const seen = new Set<string>();
+      const rows: SpaRoomTypePriceRecord[] = [];
+      const seen = new Set<string>();
 
-    availableRoomTypes.forEach((rt, idx) => {
-      const norm = rt.trim().toLowerCase();
-      if (!norm || seen.has(norm)) return;
-      seen.add(norm);
-
-      const saved = byNorm.get(norm);
-      if (saved) {
-        rows.push(saved);
-      } else {
-        // Suggest clean stepped pricing for unconfigured room tiers until customized by GM
-        const multiplier = idx === 0 ? 1 : idx === 1 ? 1.15 : idx === 2 ? 1.3 : 1.45;
-        const suggestedSingle = Math.round((fallbackSingle * multiplier) / 50) * 50;
-        const suggestedCouple = Math.round((fallbackCouple * multiplier) / 50) * 50;
-        rows.push({
-          roomType: rt,
-          singlePrice: suggestedSingle,
-          couplePrice: suggestedCouple,
-          active: existingRows.length === 0,
-        });
-      }
-    });
-
-    // Preserve any custom room types configured on the service that aren't in availableRoomTypes
-    existingRows.forEach((r) => {
-      const norm = r.roomType.trim().toLowerCase();
-      if (!seen.has(norm)) {
+      roomTypesList.forEach((rt, idx) => {
+        const norm = rt.trim().toLowerCase();
+        if (!norm || seen.has(norm)) return;
         seen.add(norm);
-        rows.push({ ...r });
-      }
-    });
 
-    return rows;
-  }
+        const saved = byNorm.get(norm);
+        if (saved) {
+          rows.push(saved);
+        } else {
+          // Suggest clean stepped pricing for unconfigured room tiers until customized by GM
+          const multiplier = idx === 0 ? 1 : idx === 1 ? 1.15 : idx === 2 ? 1.3 : 1.45;
+          const suggestedSingle = Math.round((fallbackSingle * multiplier) / 50) * 50;
+          rows.push({
+            roomType: rt,
+            singlePrice: suggestedSingle,
+            couplePrice: suggestedSingle,
+            active: existingRows.length === 0,
+          });
+        }
+      });
+
+      return rows;
+    },
+    [availableRoomTypes],
+  );
+
+  // Keep modal room-type price rows synced strictly with the current hotel room types
+  useEffect(() => {
+    if (!modalOpen) return;
+    setFormRoomPrices((prev) => {
+      const targetNorms = availableRoomTypes.map((rt) => rt.trim().toLowerCase());
+      const prevNorms = prev.map((r) => r.roomType.trim().toLowerCase());
+      const exactMatch =
+        targetNorms.length === prevNorms.length &&
+        targetNorms.every((norm, idx) => prevNorms[idx] === norm);
+      if (exactMatch) return prev;
+      return buildInitialRoomRows(prev, Number(formUniformPrice) || 2800, availableRoomTypes);
+    });
+  }, [modalOpen, availableRoomTypes, formUniformPrice, buildInitialRoomRows]);
 
   function handleOpenCategoryModal() {
     if (isReadOnly) return;
@@ -319,6 +374,15 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     setReassignCategoryTarget(remaining[0] || '');
   }
 
+  function syncHotelRoomTypesNow() {
+    if (!hotelSlug) return;
+    void fetchHotelMatrixRoomTypes(hotelSlug).then((matrixResult) => {
+      if (matrixResult.ok) {
+        setAvailableRoomTypes(matrixResult.roomTypes);
+      }
+    });
+  }
+
   function handleOpenCreate() {
     if (isReadOnly) return;
     setEditingService(null);
@@ -329,13 +393,11 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     setFormImage(DEFAULT_SPA_IMAGE);
     setFormPricingMode('UNIFORM');
     setFormUniformPrice(2800);
-    setFormUniformCouplePrice(5200);
-    setFormSupportsCouple(true);
     setFormAvailable(true);
-    setFormRoomPrices(buildInitialRoomRows([], 2800, 5200));
-    setNewRoomTypeInput('');
+    setFormRoomPrices(buildInitialRoomRows([], 2800));
     setFormError(null);
     setModalOpen(true);
+    syncHotelRoomTypesNow();
   }
 
   function handleOpenEdit(svc: SpaServiceRecord) {
@@ -347,45 +409,44 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     setFormImage(svc.image || DEFAULT_SPA_IMAGE);
     setFormPricingMode(svc.pricingMode || 'UNIFORM');
     setFormUniformPrice(Number(svc.uniformPrice) || 0);
-    setFormUniformCouplePrice(Number(svc.uniformCouplePrice) || 0);
-    setFormSupportsCouple(Boolean(svc.supportsCouple));
     setFormAvailable(Boolean(svc.available));
     setFormRoomPrices(
       buildInitialRoomRows(
         svc.roomTypePrices ?? [],
         Number(svc.uniformPrice) || 0,
-        Number(svc.uniformCouplePrice) || 0,
       ),
     );
-    setNewRoomTypeInput('');
     setFormError(null);
     setModalOpen(true);
-  }
-
-  function handleAddCustomRoomTypeRow() {
-    const clean = newRoomTypeInput.trim();
-    if (!clean) return;
-    if (formRoomPrices.some((r) => r.roomType.trim().toLowerCase() === clean.toLowerCase())) {
-      setFormError(`Room type "${clean}" is already listed.`);
-      return;
-    }
-    setFormError(null);
-    setFormRoomPrices((prev) => [
-      ...prev,
-      {
-        roomType: clean,
-        singlePrice: formUniformPrice,
-        couplePrice: formSupportsCouple ? formUniformCouplePrice : formUniformPrice,
-        active: true,
-      },
-    ]);
-    setNewRoomTypeInput('');
+    syncHotelRoomTypesNow();
   }
 
   function updateRoomPriceRow(index: number, patch: Partial<SpaRoomTypePriceRecord>) {
     setFormRoomPrices((prev) =>
       prev.map((row, i) => (i === index ? { ...row, ...patch } : row)),
     );
+  }
+
+  async function handleImageFileChange(file: File | undefined) {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFormError('Please select a valid image file (JPEG, PNG, WebP, or GIF).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setFormError('Spa service picture must be 10 MB or smaller.');
+      return;
+    }
+    setUploadingImage(true);
+    setFormError(null);
+    try {
+      const uploadedUrl = await uploadImageWithDataUrlFallback(file, 'spa-services');
+      setFormImage(uploadedUrl);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to process selected image.');
+    } finally {
+      setUploadingImage(false);
+    }
   }
 
   async function handleQuickSwitchMode(svc: SpaServiceRecord, nextMode: SpaPricingMode) {
@@ -459,7 +520,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
   async function handleSaveService(e: React.FormEvent) {
     e.preventDefault();
-    if (isReadOnly || saving) return;
+    if (isReadOnly || saving || uploadingImage) return;
 
     const cleanName = formName.trim();
     const cleanCategory = formCategory.trim();
@@ -475,10 +536,6 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
       setFormError('Standard price must be zero or greater.');
       return;
     }
-    if (formSupportsCouple && (!Number.isFinite(formUniformCouplePrice) || formUniformCouplePrice < 0)) {
-      setFormError('Couple price must be zero or greater.');
-      return;
-    }
 
     const activeCustomRows = formRoomPrices.filter((r) => r.active);
     if (formPricingMode === 'ROOM_TYPE_SPECIFIC' && activeCustomRows.length === 0) {
@@ -487,8 +544,8 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
     }
 
     for (const row of formRoomPrices) {
-      if (row.active && (!Number.isFinite(row.singlePrice) || row.singlePrice < 0 || !Number.isFinite(row.couplePrice) || row.couplePrice < 0)) {
-        setFormError(`Enter valid non-negative prices for room type "${row.roomType}".`);
+      if (row.active && (!Number.isFinite(row.singlePrice) || row.singlePrice < 0)) {
+        setFormError(`Enter a valid non-negative price for room type "${row.roomType}".`);
         return;
       }
     }
@@ -506,15 +563,15 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
       image: formImage.trim() || DEFAULT_SPA_IMAGE,
       pricingMode: formPricingMode,
       uniformPrice: Number(formUniformPrice),
-      uniformCouplePrice: formSupportsCouple ? Number(formUniformCouplePrice) : Number(formUniformPrice),
-      supportsCouple: formSupportsCouple,
+      uniformCouplePrice: Number(formUniformPrice),
+      supportsCouple: false,
       available: formAvailable,
       roomTypePrices:
         editingService || formPricingMode === 'ROOM_TYPE_SPECIFIC'
           ? formRoomPrices.map((r) => ({
               roomType: r.roomType,
               singlePrice: Number(r.singlePrice) || 0,
-              couplePrice: formSupportsCouple ? Number(r.couplePrice) || 0 : Number(r.singlePrice) || 0,
+              couplePrice: Number(r.singlePrice) || 0,
               active: Boolean(r.active),
             }))
           : undefined,
@@ -1089,7 +1146,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
 
       {/* Create / Configure Pricing Modal */}
       {modalOpen && typeof document !== 'undefined' && createPortal(
-        <div onClick={dismissOutside(() => !saving && setModalOpen(false))} className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150">
+        <div onClick={dismissOutside(() => !(saving || uploadingImage) && setModalOpen(false))} className="fixed inset-0 z-[1100] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-xs animate-in fade-in duration-150">
           <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-900 p-5 sm:p-6 shadow-2xl space-y-5">
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-white/10 pb-3">
               <div>
@@ -1103,7 +1160,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
               </div>
               <button
                 type="button"
-                disabled={saving} onClick={() => setModalOpen(false)}
+                disabled={saving || uploadingImage} onClick={() => setModalOpen(false)}
                 className="p-1.5 rounded-xl bg-slate-100 dark:bg-white/10 text-slate-500 dark:text-mist-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -1175,16 +1232,63 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                   />
                 </div>
 
-                <div className="sm:col-span-2 flex flex-wrap items-center gap-4">
-                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-mist-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={formSupportsCouple}
-                      onChange={(e) => setFormSupportsCouple(e.target.checked)}
-                      className="rounded accent-purple-500"
-                    />
-                    <span>Supports Couple Session Pricing</span>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-mist-200 mb-1.5 flex items-center gap-1.5">
+                    <ImageIcon className="h-3.5 w-3.5 text-purple-500" />
+                    <span>Spa Service Picture</span>
                   </label>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 p-3">
+                    <div className="h-16 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-ink-900">
+                      <img
+                        src={formImage.trim() || DEFAULT_SPA_IMAGE}
+                        alt="Spa service preview"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = DEFAULT_SPA_IMAGE;
+                        }}
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 space-y-1.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          className={cn(
+                            'inline-flex items-center gap-1.5 rounded-xl border border-purple-400/50 bg-purple-50 dark:bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-700 dark:text-purple-200 hover:bg-purple-100 dark:hover:bg-purple-500/25 transition-colors cursor-pointer',
+                            (uploadingImage || saving) && 'opacity-60 pointer-events-none',
+                          )}
+                        >
+                          <Upload className="h-3.5 w-3.5" />
+                          <span>{uploadingImage ? 'Uploading...' : 'Upload Image'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            disabled={uploadingImage || saving}
+                            onChange={(e) => {
+                              void handleImageFileChange(e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                        {formImage.trim() && formImage.trim() !== DEFAULT_SPA_IMAGE && (
+                          <button
+                            type="button"
+                            disabled={uploadingImage || saving}
+                            onClick={() => setFormImage(DEFAULT_SPA_IMAGE)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-[#ffffff] px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:border-white/15 dark:bg-white/10 dark:text-mist-200 dark:hover:bg-white/15 dark:hover:text-[#ffffff] transition-colors cursor-pointer"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            <span>Reset</span>
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-mist-400">
+                        Upload a picture (JPEG, PNG, WebP or GIF, up to 10 MB).
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-4">
                   <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-mist-200 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1218,9 +1322,6 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                     <p className="text-xs font-bold text-slate-900 dark:text-white">
                       Case 1: Uniform Pricing
                     </p>
-                    <p className="mt-1 text-[11px] text-slate-500 dark:text-mist-400 leading-relaxed">
-                      Single standard price applies uniformly across every room and room type in the hotel.
-                    </p>
                   </button>
 
                   <button
@@ -1236,9 +1337,6 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                     <p className="text-xs font-bold text-slate-900 dark:text-white">
                       Case 2: Room-Type-Specific Pricing
                     </p>
-                    <p className="mt-1 text-[11px] text-slate-500 dark:text-mist-400 leading-relaxed">
-                      Configure custom add-on rates per room type (Standard, Deluxe, Suite, etc.).
-                    </p>
                   </button>
                 </div>
 
@@ -1249,10 +1347,10 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                       ? 'Uniform Rate (Applied to All Room Types)'
                       : 'Base / Fallback Rate (Used if a Room Type Has No Custom Override)'}
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 gap-3">
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-mist-300 mb-1">
-                        Single Session Price (₹) *
+                        Price (₹) *
                       </label>
                       <input
                         type="number"
@@ -1263,21 +1361,6 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                         className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-amber-300 focus:outline-none focus:border-purple-400"
                       />
                     </div>
-                    {formSupportsCouple && (
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-600 dark:text-mist-300 mb-1">
-                          Couple Session Price (₹)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          step="1"
-                          value={formUniformCouplePrice}
-                          onChange={(e) => setFormUniformCouplePrice(Math.max(0, Number(e.target.value) || 0))}
-                          className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900 px-3 py-2 text-xs font-mono font-bold text-slate-900 dark:text-amber-300 focus:outline-none focus:border-purple-400"
-                        />
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -1296,11 +1379,17 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                     </div>
 
                     <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                      {formRoomPrices.map((row, idx) => (
+                      {formRoomPrices.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-purple-300 dark:border-purple-400/30 p-4 text-center text-xs text-slate-600 dark:text-mist-300">
+                          No room types configured in Hotel-Wide Room Matrix yet. Add room types via{' '}
+                          <strong>Hotel-Wide Room Matrix &rarr; Manage Room</strong> first.
+                        </div>
+                      ) : (
+                        formRoomPrices.map((row, idx) => (
                         <div
                           key={row.roomType}
                           className={cn(
-                            'grid grid-cols-1 sm:grid-cols-[1.4fr_1fr_1fr] items-center gap-2 rounded-xl border p-2.5 text-xs',
+                            'grid grid-cols-1 sm:grid-cols-[1.5fr_1fr] items-center gap-2 rounded-xl border p-2.5 text-xs',
                             row.active
                               ? 'border-purple-300 dark:border-purple-400/35 bg-white dark:bg-ink-950/90'
                               : 'border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-white/[0.02] opacity-65',
@@ -1317,7 +1406,7 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                           </label>
 
                           <div>
-                            <span className="block text-[10px] text-slate-400 mb-0.5">Single (₹)</span>
+                            <span className="block text-[10px] text-slate-400 mb-0.5">Price (₹)</span>
                             <input
                               type="number"
                               min={0}
@@ -1330,43 +1419,9 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
                               className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-900 px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-amber-300 disabled:opacity-50"
                             />
                           </div>
-
-                          {formSupportsCouple && (
-                            <div>
-                              <span className="block text-[10px] text-slate-400 mb-0.5">Couple (₹)</span>
-                              <input
-                                type="number"
-                                min={0}
-                                step="1"
-                                disabled={!row.active}
-                                value={row.couplePrice}
-                                onChange={(e) =>
-                                  updateRoomPriceRow(idx, { couplePrice: Math.max(0, Number(e.target.value) || 0) })
-                                }
-                                className="w-full rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-900 px-2.5 py-1.5 text-xs font-mono font-bold text-slate-900 dark:text-amber-300 disabled:opacity-50"
-                              />
-                            </div>
-                          )}
                         </div>
-                      ))}
-                    </div>
-
-                    {/* Add another custom room type */}
-                    <div className="flex items-center gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={newRoomTypeInput}
-                        onChange={(e) => setNewRoomTypeInput(e.target.value)}
-                        placeholder="Add custom room type (e.g. Royal Villa)..."
-                        className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-950 px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-purple-400"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddCustomRoomTypeRow}
-                        className="rounded-xl border border-purple-400/40 bg-purple-600/15 hover:bg-purple-600/25 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-200 cursor-pointer"
-                      >
-                        + Add Type
-                      </button>
+                      ))
+                      )}
                     </div>
                   </div>
                 )}
@@ -1375,17 +1430,17 @@ export function AdminSpaTab({ permissionMode = 'approver' }: { permissionMode?: 
               <div className="flex items-center justify-end gap-2 border-t border-slate-200 dark:border-white/10 pt-4">
                 <button
                   type="button"
-                  disabled={saving} onClick={() => setModalOpen(false)}
+                  disabled={saving || uploadingImage} onClick={() => setModalOpen(false)}
                   className="rounded-xl border border-slate-200 dark:border-white/10 px-4 py-2 text-xs font-semibold text-slate-600 dark:text-mist-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || uploadingImage}
                   className="rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-50 px-5 py-2 text-xs font-bold text-white shadow-md cursor-pointer"
                 >
-                  {saving ? 'Saving...' : editingService ? 'Save & Sync Guest Portal' : 'Create & Sync Guest Portal'}
+                  {saving ? 'Saving...' : uploadingImage ? 'Uploading Image...' : editingService ? 'Save & Sync Guest Portal' : 'Create & Sync Guest Portal'}
                 </button>
               </div>
             </form>

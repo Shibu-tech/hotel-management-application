@@ -7,6 +7,8 @@ import com.hotel.backend.dto.RoomServiceDtos.CreateRequest;
 import com.hotel.backend.dto.RoomServiceDtos.CreateSpaBookingRequest;
 import com.hotel.backend.dto.RoomServiceDtos.Event;
 import com.hotel.backend.dto.RoomServiceDtos.RequestView;
+import com.hotel.backend.dto.RoomServiceDtos.SpaSlotAvailabilityResponse;
+import com.hotel.backend.dto.RoomServiceDtos.SpaSlotStatus;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Department;
 import com.hotel.backend.model.Hotel;
@@ -31,16 +33,31 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class RoomServiceWorkflow {
+    private static final int SPA_OPEN_MINS = 8 * 60 + 30;
+    private static final int SPA_CLOSE_MINS = 21 * 60;
+    private static final int SPA_BUFFER_MINS = 20;
+    private static final Pattern CLOCK_12H_PATTERN =
+            Pattern.compile("(\\d{1,2}):(\\d{2})\\s*(AM|PM)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern CLOCK_24H_PATTERN =
+            Pattern.compile("\\b(\\d{1,2}):(\\d{2})\\b");
     private final RoomServiceRequestRepository requests;
     private final DepartmentRepository departments;
     private final GuestAuthService guestAuth;
@@ -163,6 +180,7 @@ public class RoomServiceWorkflow {
         Hotel hotel = hotels.findById(guest.getHotelId())
                 .orElseThrow(() -> new ResourceNotFoundException("Hotel not found."));
         Department spaDepartment = resolveOrCreateSpaDepartment(hotel);
+        departments.findByIdForUpdate(spaDepartment.getId());
 
         String roomType = room.getTypeFull() != null && !room.getTypeFull().isBlank()
                 ? room.getTypeFull()
@@ -179,30 +197,108 @@ public class RoomServiceWorkflow {
             rooms.save(room);
         }
         var day = RoomServiceCatalog.businessDay(Instant.now());
-        int chargeMinor = input.chargeToFolio()
-                ? quote.totalAmountInr().multiply(BigDecimal.valueOf(100))
-                        .setScale(0, RoundingMode.HALF_UP).intValueExact()
-                : 0;
+        int chargeMinor = quote.totalAmountInr().multiply(BigDecimal.valueOf(100))
+                .setScale(0, RoundingMode.HALF_UP).intValueExact();
 
-        String sessionLabel = switch (quote.sessionType()) {
-            case "couple" -> "Couple Session (Dual Therapists · 2 People)";
-            case "group" -> "Group Session (" + quote.peopleCount() + " People)";
-            default -> "Individual Session (1 Person)";
-        };
+        String sessionLabel = quote.peopleCount() == 1
+                ? "1 Person"
+                : quote.peopleCount() + " People";
         String title = "Spa · " + quote.serviceName() + " (" + sessionLabel + ")";
         if (title.length() > 240) {
             title = title.substring(0, 240);
         }
 
-        String therapistLabel = switch (input.therapistPreference() == null ? "none"
-                : input.therapistPreference().trim().toLowerCase(Locale.ROOT)) {
-            case "female" -> "Female Therapist";
-            case "male" -> "Male Therapist";
-            default -> "No Preference";
-        };
-        String billingSummary = input.chargeToFolio()
-                ? "Billed to Room " + room.getRoomNumber() + " folio upon completion (₹" + quote.totalAmountInr().stripTrailingZeros().toPlainString() + ")"
-                : "Pay at Spa Reception (₹" + quote.totalAmountInr().stripTrailingZeros().toPlainString() + ")";
+        int femaleCount = input.femaleTherapists() != null ? Math.max(0, input.femaleTherapists()) : 0;
+        int maleCount = input.maleTherapists() != null ? Math.max(0, input.maleTherapists()) : 0;
+        String rawPref = input.therapistPreference() == null
+                ? "none"
+                : input.therapistPreference().trim().toLowerCase(Locale.ROOT);
+
+        String normTherapistPref;
+        String therapistLabel;
+        int neededFemale;
+        int neededMale;
+        if (femaleCount + maleCount > 0) {
+            neededFemale = femaleCount;
+            neededMale = maleCount;
+            if (femaleCount > 0 && maleCount > 0) {
+                normTherapistPref = "mixed";
+                therapistLabel = femaleCount + " Female, " + maleCount + " Male "
+                        + (femaleCount + maleCount == 1 ? "Therapist" : "Therapists");
+            } else if (femaleCount > 0) {
+                normTherapistPref = "female";
+                therapistLabel = femaleCount == 1 ? "Female Therapist" : femaleCount + " Female Therapists";
+            } else {
+                normTherapistPref = "male";
+                therapistLabel = maleCount == 1 ? "Male Therapist" : maleCount + " Male Therapists";
+            }
+        } else {
+            normTherapistPref = rawPref;
+            if ("female".equals(rawPref)) {
+                neededFemale = quote.peopleCount();
+                neededMale = 0;
+                therapistLabel = "Female Therapist";
+            } else if ("male".equals(rawPref)) {
+                neededFemale = 0;
+                neededMale = quote.peopleCount();
+                therapistLabel = "Male Therapist";
+            } else if ("mixed".equals(rawPref)) {
+                neededFemale = 0;
+                neededMale = 0;
+                therapistLabel = "Mixed Therapists";
+            } else {
+                neededFemale = 0;
+                neededMale = 0;
+                therapistLabel = "No Preference";
+            }
+        }
+
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        LocalTime nowTime = LocalTime.now(zone);
+        int nowMins = nowTime.getHour() * 60 + nowTime.getMinute();
+
+        String rawDateInput = input.appointmentDate() != null && !input.appointmentDate().isBlank()
+                ? input.appointmentDate()
+                : extractDateHintFromRequestedFor(input.requestedFor());
+        LocalDate resolvedAppointmentDate = resolveAppointmentDate(rawDateInput, today).date();
+
+        Integer slotStart = input.slotStartMins();
+        Integer slotEnd = input.slotEndMins();
+        Set<Long> busyAssigneeIds = Set.of();
+
+        if (slotStart != null && slotEnd != null) {
+            if (slotStart < 0 || slotEnd <= slotStart || slotEnd > 1440) {
+                throw new IllegalArgumentException("Invalid spa booking time slot window.");
+            }
+            if (resolvedAppointmentDate.isBefore(today)
+                    || (resolvedAppointmentDate.equals(today) && slotStart <= nowMins)) {
+                throw new IllegalStateException(
+                        "This time slot has already passed. Please choose an upcoming time slot.");
+            }
+
+            SlotCapacitySnapshot snapshot = computeSlotCapacity(
+                    guest.getHotelId(),
+                    spaDepartment.getId(),
+                    resolvedAppointmentDate,
+                    slotStart,
+                    slotEnd,
+                    today);
+            busyAssigneeIds = snapshot.busyAssigneeIds();
+
+            boolean hasEnoughFemale = snapshot.availableFemale() >= neededFemale;
+            boolean hasEnoughMale = snapshot.availableMale() >= neededMale;
+            boolean hasEnoughGeneric = neededFemale + neededMale > 0
+                    || snapshot.availableTotal() >= Math.max(1, quote.peopleCount());
+
+            if (!hasEnoughFemale || !hasEnoughMale || !hasEnoughGeneric) {
+                throw new IllegalStateException(
+                        "Selected time slot is unavailable because requested therapists are off-duty or already booked during this slot. Please select another slot.");
+            }
+        }
+
+        String billingSummary = "Billed to Room " + room.getRoomNumber()
+                + " folio upon completion (₹" + quote.totalAmountInr().stripTrailingZeros().toPlainString() + ")";
 
         StringBuilder desc = new StringBuilder();
         desc.append("Treatment: ").append(quote.serviceName()).append(" (").append(sessionLabel).append(")\n");
@@ -225,18 +321,28 @@ public class RoomServiceWorkflow {
                 desc.toString(),
                 input.requestedFor().strip());
         request.recordDeferredBilling(room.getRoomServiceStayId(), day, chargeMinor);
+        if (slotStart != null && slotEnd != null) {
+            request.recordSpaSchedule(resolvedAppointmentDate, slotStart, slotEnd, neededFemale, neededMale);
+        } else if (neededFemale + neededMale > 0) {
+            int[] parsedWindow = parseTimeWindow(input.requestedFor(), 60);
+            request.recordSpaSchedule(
+                    resolvedAppointmentDate,
+                    parsedWindow != null ? parsedWindow[0] : null,
+                    parsedWindow != null ? parsedWindow[1] : null,
+                    neededFemale,
+                    neededMale);
+        }
 
-        String normTherapistPref = input.therapistPreference() == null
-                ? "none"
-                : input.therapistPreference().trim().toLowerCase(Locale.ROOT);
         User assignedTherapist = resolveEligibleSpaFulfiller(
                 guest.getHotelId(),
                 spaDepartment.getId(),
-                normTherapistPref);
+                normTherapistPref,
+                busyAssigneeIds);
         if (assignedTherapist != null) {
             String routingNote = switch (normTherapistPref) {
                 case "male" -> "Directed to active On-Duty Male Spa Task Fulfiller: " + assignedTherapist.getFullName();
                 case "female" -> "Directed to active On-Duty Female Spa Task Fulfiller: " + assignedTherapist.getFullName();
+                case "mixed" -> "Directed to active On-Duty Spa Task Fulfiller (" + therapistLabel + "): " + assignedTherapist.getFullName();
                 default -> "Directed to active On-Duty Spa Task Fulfiller: " + assignedTherapist.getFullName();
             };
             request.assign(
@@ -262,7 +368,396 @@ public class RoomServiceWorkflow {
         return view(saved, null);
     }
 
-    private User resolveEligibleSpaFulfiller(Long hotelId, Long spaDepartmentId, String therapistPref) {
+    @Transactional(readOnly = true)
+    public SpaSlotAvailabilityResponse getGuestSpaSlotAvailability(
+            String token,
+            String rawDate,
+            int durationMins,
+            int femaleRequested,
+            int maleRequested) {
+        GuestSessionResponse guest = guestAuth.verifyGuestSession(token);
+        return buildSpaSlotAvailability(
+                guest.getHotelId(), rawDate, durationMins, femaleRequested, maleRequested);
+    }
+
+    @Transactional(readOnly = true)
+    public SpaSlotAvailabilityResponse getPublicSpaSlotAvailability(
+            String slug,
+            String rawDate,
+            int durationMins,
+            int femaleRequested,
+            int maleRequested) {
+        String cleanSlug = slug == null ? "" : slug.trim();
+        Hotel hotel = hotels.findBySlug(cleanSlug.toLowerCase(Locale.ROOT))
+                .or(() -> hotels.findBySlug(cleanSlug))
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found with slug: " + slug));
+        return buildSpaSlotAvailability(
+                hotel.getId(), rawDate, durationMins, femaleRequested, maleRequested);
+    }
+
+    private SpaSlotAvailabilityResponse buildSpaSlotAvailability(
+            Long hotelId,
+            String rawDate,
+            int rawDurationMins,
+            int rawFemaleRequested,
+            int rawMaleRequested) {
+        ZoneId zone = ZoneId.systemDefault();
+        LocalDate today = LocalDate.now(zone);
+        LocalTime nowTime = LocalTime.now(zone);
+        int nowMins = nowTime.getHour() * 60 + nowTime.getMinute();
+
+        ResolvedDateTarget dateTarget = resolveAppointmentDate(rawDate, today);
+        int safeDuration = Math.max(15, Math.min(360, rawDurationMins > 0 ? rawDurationMins : 60));
+        int reqFemale = Math.max(0, Math.min(20, rawFemaleRequested));
+        int reqMale = Math.max(0, Math.min(20, rawMaleRequested));
+
+        Department spaDept = findSpaDepartmentReadOnly(hotelId);
+        List<User> spaStaff = spaDept != null
+                ? users.findByHotelIdWithDepartment(hotelId).stream()
+                        .filter(u -> u.getRole() == Role.FULFILLER)
+                        .filter(User::isActive)
+                        .filter(User::isOnDuty)
+                        .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), spaDept.getId()))
+                        .toList()
+                : List.of();
+
+        int activeFemaleCount = (int) spaStaff.stream()
+                .filter(u -> u.getGender() != null && "FEMALE".equalsIgnoreCase(u.getGender().trim()))
+                .count();
+        int activeMaleCount = (int) spaStaff.stream()
+                .filter(u -> u.getGender() != null && "MALE".equalsIgnoreCase(u.getGender().trim()))
+                .count();
+        int activeOtherCount = Math.max(0, spaStaff.size() - activeFemaleCount - activeMaleCount);
+
+        Map<Long, String> userGenderById = new HashMap<>();
+        for (User u : users.findByHotelIdWithDepartment(hotelId)) {
+            if (u.getGender() != null) {
+                userGenderById.put(u.getId(), u.getGender().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+
+        List<BookedSpaWindow> activeWindows = collectActiveSpaWindowsForDate(
+                hotelId,
+                spaDept != null ? spaDept.getId() : null,
+                dateTarget.date(),
+                today,
+                userGenderById);
+
+        int step = safeDuration + SPA_BUFFER_MINS;
+        List<SpaSlotStatus> slots = new ArrayList<>();
+        for (int start = SPA_OPEN_MINS; start + safeDuration <= SPA_CLOSE_MINS; start += step) {
+            int end = start + safeDuration;
+            boolean isPast = dateTarget.date().equals(today) && start <= nowMins;
+
+            int busyFemale = 0;
+            int busyMale = 0;
+            int busyUntyped = 0;
+            for (BookedSpaWindow w : activeWindows) {
+                if (w.overlapsWithBuffer(start, end)) {
+                    busyFemale += w.femaleCount();
+                    busyMale += w.maleCount();
+                    busyUntyped += w.untypedCount();
+                }
+            }
+
+            int availFemale = Math.max(0, activeFemaleCount - busyFemale);
+            int availMale = Math.max(0, activeMaleCount - busyMale);
+            int totalFree = Math.max(0, spaStaff.size() - busyFemale - busyMale - busyUntyped);
+
+            boolean hasFemale = reqFemale <= availFemale;
+            boolean hasMale = reqMale <= availMale;
+            boolean hasGeneric = (reqFemale + reqMale > 0) || totalFree >= 1;
+            boolean available = !isPast && hasFemale && hasMale && hasGeneric;
+
+            String reason = null;
+            if (isPast) {
+                reason = "Past";
+            } else if (!hasFemale && !hasMale) {
+                if (activeFemaleCount < reqFemale && activeMaleCount < reqMale) {
+                    reason = "Staff off-duty";
+                } else {
+                    reason = "Therapists busy";
+                }
+            } else if (!hasFemale) {
+                reason = activeFemaleCount < reqFemale ? "Female off-duty" : "Female busy";
+            } else if (!hasMale) {
+                reason = activeMaleCount < reqMale ? "Male off-duty" : "Male busy";
+            } else if (!hasGeneric) {
+                reason = (activeFemaleCount + activeMaleCount + activeOtherCount) == 0
+                        ? "Staff off-duty"
+                        : "Therapists busy";
+            }
+
+            String startLabel = formatMinutes12h(start);
+            String endLabel = formatMinutes12h(end);
+            slots.add(new SpaSlotStatus(
+                    startLabel + " – " + endLabel,
+                    startLabel,
+                    endLabel,
+                    start,
+                    end,
+                    availFemale,
+                    availMale,
+                    available,
+                    isPast,
+                    reason));
+        }
+
+        return new SpaSlotAvailabilityResponse(
+                dateTarget.dateKey(),
+                dateTarget.date().toString(),
+                safeDuration,
+                activeFemaleCount,
+                activeMaleCount,
+                slots);
+    }
+
+    private record ResolvedDateTarget(String dateKey, LocalDate date) {}
+
+    private record BookedSpaWindow(
+            int startMins,
+            int endMins,
+            int femaleCount,
+            int maleCount,
+            int untypedCount,
+            Long assigneeId) {
+        boolean overlapsWithBuffer(int candStart, int candEnd) {
+            return startMins < (candEnd + SPA_BUFFER_MINS) && candStart < (endMins + SPA_BUFFER_MINS);
+        }
+    }
+
+    private record SlotCapacitySnapshot(
+            int availableFemale,
+            int availableMale,
+            int availableTotal,
+            Set<Long> busyAssigneeIds) {}
+
+    private SlotCapacitySnapshot computeSlotCapacity(
+            Long hotelId,
+            Long spaDeptId,
+            LocalDate date,
+            int startMins,
+            int endMins,
+            LocalDate today) {
+        List<User> allHotelUsers = users.findByHotelIdWithDepartment(hotelId);
+        List<User> spaStaff = allHotelUsers.stream()
+                .filter(u -> u.getRole() == Role.FULFILLER)
+                .filter(User::isActive)
+                .filter(User::isOnDuty)
+                .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), spaDeptId))
+                .toList();
+
+        int activeFemale = (int) spaStaff.stream()
+                .filter(u -> u.getGender() != null && "FEMALE".equalsIgnoreCase(u.getGender().trim()))
+                .count();
+        int activeMale = (int) spaStaff.stream()
+                .filter(u -> u.getGender() != null && "MALE".equalsIgnoreCase(u.getGender().trim()))
+                .count();
+
+        Map<Long, String> genderById = new HashMap<>();
+        for (User u : allHotelUsers) {
+            if (u.getGender() != null) {
+                genderById.put(u.getId(), u.getGender().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+
+        List<BookedSpaWindow> windows = collectActiveSpaWindowsForDate(hotelId, spaDeptId, date, today, genderById);
+        int busyFemale = 0;
+        int busyMale = 0;
+        int busyUntyped = 0;
+        Set<Long> busyAssignees = new HashSet<>();
+        for (BookedSpaWindow w : windows) {
+            if (w.overlapsWithBuffer(startMins, endMins)) {
+                busyFemale += w.femaleCount();
+                busyMale += w.maleCount();
+                busyUntyped += w.untypedCount();
+                if (w.assigneeId() != null) {
+                    busyAssignees.add(w.assigneeId());
+                }
+            }
+        }
+        return new SlotCapacitySnapshot(
+                Math.max(0, activeFemale - busyFemale),
+                Math.max(0, activeMale - busyMale),
+                Math.max(0, spaStaff.size() - busyFemale - busyMale - busyUntyped),
+                busyAssignees);
+    }
+
+    private List<BookedSpaWindow> collectActiveSpaWindowsForDate(
+            Long hotelId,
+            Long spaDeptId,
+            LocalDate targetDate,
+            LocalDate today,
+            Map<Long, String> userGenderById) {
+        if (hotelId == null || spaDeptId == null) {
+            return List.of();
+        }
+        ZoneId zone = ZoneId.systemDefault();
+        List<RoomServiceRequest> deptRequests =
+                requests.findByHotelIdAndDepartmentIdOrderByCreatedAtDesc(hotelId, spaDeptId);
+
+        List<BookedSpaWindow> windows = new ArrayList<>();
+        for (RoomServiceRequest req : deptRequests) {
+            if (req.getStatus() == Status.COMPLETED || req.getStatus() == Status.CANCELLED) {
+                continue;
+            }
+            LocalDate reqDate = req.getAppointmentDate();
+            if (reqDate == null) {
+                LocalDate baseDate = req.getCreatedAt() != null
+                        ? LocalDate.ofInstant(req.getCreatedAt(), zone)
+                        : today;
+                reqDate = resolveAppointmentDate(
+                        extractDateHintFromRequestedFor(req.getRequestedFor()), baseDate).date();
+            }
+            if (!Objects.equals(reqDate, targetDate)) {
+                continue;
+            }
+
+            Integer wStart = req.getSlotStartMins();
+            Integer wEnd = req.getSlotEndMins();
+            if (wStart == null || wEnd == null) {
+                int[] parsed = parseTimeWindow(req.getRequestedFor(), 60);
+                if (parsed == null) {
+                    continue;
+                }
+                wStart = parsed[0];
+                wEnd = parsed[1];
+            }
+
+            int fCount = req.getFemaleTherapistsRequested() != null ? Math.max(0, req.getFemaleTherapistsRequested()) : 0;
+            int mCount = req.getMaleTherapistsRequested() != null ? Math.max(0, req.getMaleTherapistsRequested()) : 0;
+            int uCount = 0;
+
+            if (fCount == 0 && mCount == 0) {
+                String assigneeGender = req.getAssigneeId() != null ? userGenderById.get(req.getAssigneeId()) : null;
+                if ("FEMALE".equals(assigneeGender)) {
+                    fCount = 1;
+                } else if ("MALE".equals(assigneeGender)) {
+                    mCount = 1;
+                } else {
+                    String descLower = req.getDescription() != null
+                            ? req.getDescription().toLowerCase(Locale.ROOT)
+                            : "";
+                    if (descLower.contains("therapist preference: female")) {
+                        fCount = 1;
+                    } else if (descLower.contains("therapist preference: male")) {
+                        mCount = 1;
+                    } else {
+                        uCount = 1;
+                    }
+                }
+            }
+
+            windows.add(new BookedSpaWindow(wStart, wEnd, fCount, mCount, uCount, req.getAssigneeId()));
+        }
+        return windows;
+    }
+
+    private ResolvedDateTarget resolveAppointmentDate(String rawDate, LocalDate today) {
+        String clean = rawDate == null ? "" : rawDate.trim().toLowerCase(Locale.ROOT);
+        if (clean.isEmpty() || "today".equals(clean)) {
+            return new ResolvedDateTarget("today", today);
+        }
+        if ("tomorrow".equals(clean)) {
+            return new ResolvedDateTarget("tomorrow", today.plusDays(1));
+        }
+        if ("day_after".equals(clean) || "day after".equals(clean)) {
+            return new ResolvedDateTarget("day_after", today.plusDays(2));
+        }
+        try {
+            LocalDate parsed = LocalDate.parse(rawDate.trim());
+            if (parsed.equals(today)) {
+                return new ResolvedDateTarget("today", parsed);
+            }
+            if (parsed.equals(today.plusDays(1))) {
+                return new ResolvedDateTarget("tomorrow", parsed);
+            }
+            if (parsed.equals(today.plusDays(2))) {
+                return new ResolvedDateTarget("day_after", parsed);
+            }
+            return new ResolvedDateTarget(parsed.toString(), parsed);
+        } catch (Exception ex) {
+            return new ResolvedDateTarget("today", today);
+        }
+    }
+
+    private static String extractDateHintFromRequestedFor(String requestedFor) {
+        if (requestedFor == null) {
+            return "today";
+        }
+        String lower = requestedFor.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("day after") || lower.startsWith("day_after")) {
+            return "day_after";
+        }
+        if (lower.startsWith("tomorrow")) {
+            return "tomorrow";
+        }
+        return "today";
+    }
+
+    private static int[] parseTimeWindow(String requestedFor, int defaultDurationMins) {
+        if (requestedFor == null || requestedFor.isBlank()) {
+            return null;
+        }
+        Matcher m12 = CLOCK_12H_PATTERN.matcher(requestedFor);
+        List<Integer> found = new ArrayList<>();
+        while (m12.find() && found.size() < 2) {
+            int h = Integer.parseInt(m12.group(1));
+            int m = Integer.parseInt(m12.group(2));
+            String ampm = m12.group(3).toUpperCase(Locale.ROOT);
+            if ("PM".equals(ampm) && h < 12) h += 12;
+            if ("AM".equals(ampm) && h == 12) h = 0;
+            found.add(h * 60 + m);
+        }
+        if (found.isEmpty()) {
+            Matcher m24 = CLOCK_24H_PATTERN.matcher(requestedFor);
+            while (m24.find() && found.size() < 2) {
+                int h = Integer.parseInt(m24.group(1));
+                int m = Integer.parseInt(m24.group(2));
+                if (h >= 0 && h < 24 && m >= 0 && m < 60) {
+                    found.add(h * 60 + m);
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            return null;
+        }
+        int start = found.get(0);
+        int end = found.size() >= 2 && found.get(1) > start
+                ? found.get(1)
+                : Math.min(1440, start + Math.max(15, defaultDurationMins));
+        return new int[]{start, end};
+    }
+
+    private static String formatMinutes12h(int totalMins) {
+        int hour24 = (totalMins / 60) % 24;
+        int mins = totalMins % 60;
+        String period = hour24 >= 12 ? "PM" : "AM";
+        int hour12 = hour24 % 12 == 0 ? 12 : hour24 % 12;
+        return String.format(Locale.ROOT, "%02d:%02d %s", hour12, mins, period);
+    }
+
+    private Department findSpaDepartmentReadOnly(Long hotelId) {
+        if (hotelId == null) {
+            return null;
+        }
+        List<Department> activeDepts = departments.findByHotelIdAndActiveTrueOrderByNameAsc(hotelId);
+        for (Department dept : activeDepts) {
+            String name = dept.getName() == null ? "" : dept.getName().toLowerCase(Locale.ROOT);
+            if (name.contains("spa") || name.contains("well")) {
+                return dept;
+            }
+        }
+        return departments.findByHotelIdAndNameIgnoreCase(hotelId, "Spa")
+                .filter(Department::isActive)
+                .orElse(null);
+    }
+
+    private User resolveEligibleSpaFulfiller(
+            Long hotelId,
+            Long spaDepartmentId,
+            String therapistPref,
+            Set<Long> busyAssigneeIds) {
         if (hotelId == null || spaDepartmentId == null) {
             return null;
         }
@@ -276,13 +771,18 @@ public class RoomServiceWorkflow {
                 .filter(u -> u.getRole() == Role.FULFILLER)
                 .filter(User::isActive)
                 .filter(User::isOnDuty)
-                .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), spaDepartmentId))
+                .filter(u -> u.getDepartment() != null && Objects.equals(u.getDepartment().getId(), spaDeptIdFallback(spaDepartmentId)))
                 .filter(u -> requiredGender == null
                         || (u.getGender() != null && requiredGender.equalsIgnoreCase(u.getGender().trim())))
                 .toList();
         if (eligible.isEmpty()) {
             return null;
         }
+
+        List<User> freeInSlot = busyAssigneeIds == null || busyAssigneeIds.isEmpty()
+                ? eligible
+                : eligible.stream().filter(u -> !busyAssigneeIds.contains(u.getId())).toList();
+        List<User> candidatePool = !freeInSlot.isEmpty() ? freeInSlot : eligible;
 
         Map<Long, Integer> activeLoads = new HashMap<>();
         List<RoomServiceRequest> deptRequests =
@@ -295,11 +795,15 @@ public class RoomServiceWorkflow {
             }
         }
 
-        return eligible.stream()
+        return candidatePool.stream()
                 .min(Comparator
                         .<User>comparingInt(u -> activeLoads.getOrDefault(u.getId(), 0))
                         .thenComparing(User::getId))
                 .orElse(null);
+    }
+
+    private static Long spaDeptIdFallback(Long id) {
+        return id;
     }
 
     private Department resolveOrCreateSpaDepartment(Hotel hotel) {

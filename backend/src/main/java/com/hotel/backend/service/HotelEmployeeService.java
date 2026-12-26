@@ -13,6 +13,7 @@ import com.hotel.backend.model.User;
 import com.hotel.backend.repository.DepartmentRepository;
 import com.hotel.backend.repository.HotelRepository;
 import com.hotel.backend.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,12 @@ public class HotelEmployeeService {
     private final UserRepository userRepository;
     private final DepartmentRepository departmentRepository;
     private final PasswordEncoder passwordEncoder;
-    private final ServiceVisibilityService serviceVisibilityService;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
 
     public HotelEmployeeService(
             HotelRepository hotelRepository,
@@ -206,7 +212,11 @@ public class HotelEmployeeService {
 
         target.setActive(!target.isActive());
         target.incrementTokenVersion(); // Immediately invalidate existing session if disabled
-        return toEnrichedDto(userRepository.save(target));
+        User saved = userRepository.save(target);
+        if (realtimeService != null && saved.getHotel() != null && saved.getHotel().getId() != null) {
+            realtimeService.publishHotelEventAfterCommit(saved.getHotel().getId(), "STAFF_STATUS_UPDATED", null);
+        }
+        return EmployeeDto.fromEntity(saved);
     }
 
     @Transactional
@@ -215,7 +225,11 @@ public class HotelEmployeeService {
         User target = userRepository.findByIdAndHotelIdWithDepartment(employeeId, hotel.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee not found in this hotel."));
         target.setDutyStatus(normalizeDutyStatus(rawDutyStatus));
-        return toEnrichedDto(userRepository.save(target));
+        User saved = userRepository.save(target);
+        if (realtimeService != null && saved.getHotel() != null && saved.getHotel().getId() != null) {
+            realtimeService.publishHotelEventAfterCommit(saved.getHotel().getId(), "STAFF_DUTY_UPDATED", null);
+        }
+        return EmployeeDto.fromEntity(saved);
     }
 
     public static String normalizeGender(String raw) {
