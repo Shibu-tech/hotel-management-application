@@ -69,7 +69,7 @@ export function AdminDiningTab() {
 
   // Form states for Add / Edit
   const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState('Breakfast');
+  const [formCategory, setFormCategory] = useState('');
   const [formPrice, setFormPrice] = useState<number>(450);
   const [formDietary, setFormDietary] = useState<DietaryType>('veg');
   const [formImage, setFormImage] = useState(DEFAULT_DISH_IMAGE);
@@ -140,7 +140,7 @@ export function AdminDiningTab() {
   function handleOpenAdd() {
     setEditingDish(null);
     setFormName('');
-    setFormCategory(categories[0] || 'Breakfast');
+    setFormCategory('');
     setFormPrice(450);
     setFormDietary('veg');
     setFormImage(DEFAULT_DISH_IMAGE);
@@ -200,7 +200,7 @@ export function AdminDiningTab() {
   // Save Add / Edit
   function handleSaveForm(e: React.FormEvent) {
     e.preventDefault();
-    if (!formName.trim() || uploadingImage) return;
+    if (!formName.trim() || !formCategory.trim() || uploadingImage) return;
 
     const parsedIngredients = formIngredients
       .split(',')
@@ -494,15 +494,20 @@ export function AdminDiningTab() {
               </div>
             </div>
 
-            {/* Actions: Edit & Delete */}
-            <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-              <span
-                className={`text-[11px] font-bold ${
-                  dish.isAvailable ? 'text-emerald-400' : 'text-rose-400'
+            {/* Actions: Mark Available, Edit & Delete */}
+            <div className="pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => toggleDiningMenuItemAvailability(dish.id)}
+                className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                  dish.isAvailable
+                    ? 'border-white/10 bg-white/5 text-mist-300 hover:bg-white/10 hover:text-white'
+                    : 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
                 }`}
               >
-                {dish.isAvailable ? '● Available' : '○ Disabled'}
-              </span>
+                <Check className="h-3 w-3" />
+                <span>{dish.isAvailable ? 'Mark Unavailable' : 'Mark Available'}</span>
+              </button>
 
               <div className="flex items-center gap-1.5">
                 <button
@@ -580,10 +585,14 @@ export function AdminDiningTab() {
                     </button>
                   </div>
                   <select
+                    required
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full rounded-xl bg-ink-950 border border-white/10 px-3 py-2 text-white focus:outline-none focus:border-amber-400/50"
                   >
+                    <option value="" disabled>
+                      Select Category
+                    </option>
                     {categories.map((c) => (
                       <option key={c} value={c}>
                         {c}
