@@ -1,6 +1,9 @@
 package com.hotel.backend.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.backend.dto.CreateDishRequest;
+import com.hotel.backend.dto.DishAddonDto;
 import com.hotel.backend.dto.DishDto;
 import com.hotel.backend.dto.UpdateDishRequest;
 import com.hotel.backend.exception.ResourceNotFoundException;
@@ -26,6 +29,7 @@ public class HotelDishService {
 
     private final HotelRepository hotelRepository;
     private final DishRepository dishRepository;
+    private final ObjectMapper objectMapper = new ObjectMapper();
     private FrontDeskRealtimeService realtimeService;
 
     @Autowired(required = false)
@@ -76,6 +80,7 @@ public class HotelDishService {
         dish.setSupportsSpiceLevel(Boolean.TRUE.equals(request.supportsSpiceLevel()));
         dish.setSupportsPortionSize(Boolean.TRUE.equals(request.supportsPortionSize()));
         dish.setPrepNotesAllowed(request.prepNotesAllowed() == null || request.prepNotesAllowed());
+        dish.setAvailableAddons(serializeAddons(request.availableAddons()));
         dish.setRating(4.8);
         dish.setRatingCount(1);
         dish.setCreatedBy(trimOrNull(createdBy));
@@ -133,6 +138,9 @@ public class HotelDishService {
         }
         if (request.prepNotesAllowed() != null) {
             dish.setPrepNotesAllowed(request.prepNotesAllowed());
+        }
+        if (request.availableAddons() != null) {
+            dish.setAvailableAddons(serializeAddons(request.availableAddons()));
         }
 
         Dish saved = dishRepository.save(dish);
@@ -195,5 +203,27 @@ public class HotelDishService {
                 .map(String::trim)
                 .collect(Collectors.joining(", "));
         return joined.isEmpty() ? null : joined;
+    }
+
+    private String serializeAddons(List<DishAddonDto> addons) {
+        if (addons == null || addons.isEmpty()) {
+            return null;
+        }
+        List<DishAddonDto> clean = addons.stream()
+                .filter(a -> a != null && a.name() != null && !a.name().isBlank())
+                .map(a -> new DishAddonDto(
+                        a.id() != null && !a.id().isBlank() ? a.id().trim() : ("addon-" + System.currentTimeMillis()),
+                        a.name().trim(),
+                        a.price() != null ? a.price() : java.math.BigDecimal.ZERO
+                ))
+                .toList();
+        if (clean.isEmpty()) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(clean);
+        } catch (JsonProcessingException e) {
+            return null;
+        }
     }
 }

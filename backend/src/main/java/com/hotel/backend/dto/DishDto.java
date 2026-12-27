@@ -1,5 +1,7 @@
 package com.hotel.backend.dto;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.hotel.backend.model.Dish;
 
 import java.math.BigDecimal;
@@ -29,12 +31,15 @@ public record DishDto(
         boolean supportsSpiceLevel,
         boolean supportsPortionSize,
         boolean prepNotesAllowed,
+        List<DishAddonDto> availableAddons,
         Double rating,
         Integer ratingCount,
         String createdBy,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
+    private static final ObjectMapper ADDON_MAPPER = new ObjectMapper();
+
     public static DishDto fromEntity(Dish dish) {
         return new DishDto(
                 dish.getId(),
@@ -53,12 +58,25 @@ public record DishDto(
                 dish.isSupportsSpiceLevel(),
                 dish.isSupportsPortionSize(),
                 dish.isPrepNotesAllowed(),
+                parseAddons(dish.getAvailableAddons()),
                 dish.getRating(),
                 dish.getRatingCount(),
                 dish.getCreatedBy(),
                 dish.getCreatedAt(),
                 dish.getUpdatedAt()
         );
+    }
+
+    private static List<DishAddonDto> parseAddons(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Collections.emptyList();
+        }
+        try {
+            List<DishAddonDto> parsed = ADDON_MAPPER.readValue(raw, new TypeReference<List<DishAddonDto>>() {});
+            return parsed != null ? parsed : Collections.emptyList();
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
     }
 
     private static List<String> splitCsv(String raw) {

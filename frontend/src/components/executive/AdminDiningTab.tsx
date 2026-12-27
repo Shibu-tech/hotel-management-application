@@ -207,6 +207,13 @@ export function AdminDiningTab() {
       .map((i) => i.trim())
       .filter(Boolean);
 
+    const finalAddons = newAddonName.trim()
+      ? [
+          ...formAddons,
+          { id: `addon-${Date.now()}`, name: newAddonName.trim(), price: Number(newAddonPrice) || 0 },
+        ]
+      : formAddons;
+
     if (editingDish) {
       updateDiningMenuItem(editingDish.id, {
         name: formName.trim(),
@@ -221,7 +228,7 @@ export function AdminDiningTab() {
         isAvailable: formAvailable,
         supportsSpiceLevel: formSpiceLevel,
         supportsPortionSize: formPortionSize,
-        availableAddons: formAddons,
+        availableAddons: finalAddons,
         prepNotesAllowed: true,
       });
       setEditingDish(null);
@@ -239,13 +246,15 @@ export function AdminDiningTab() {
         isAvailable: formAvailable,
         supportsSpiceLevel: formSpiceLevel,
         supportsPortionSize: formPortionSize,
-        availableAddons: formAddons,
+        availableAddons: finalAddons,
         prepNotesAllowed: true,
         rating: 4.8,
         ratingCount: 1,
       });
       setIsAddModalOpen(false);
     }
+    setNewAddonName('');
+    setNewAddonPrice(60);
   }
 
   function handleAddCategory(e: React.FormEvent) {
@@ -849,6 +858,12 @@ export function AdminDiningTab() {
                     type="text"
                     value={newAddonName}
                     onChange={(e) => setNewAddonName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAddon();
+                      }
+                    }}
                     placeholder="Add-on Name (e.g. Extra Truffle Dip)"
                     className="flex-1 rounded-lg bg-ink-950 border border-white/10 px-3 py-1.5 text-white"
                   />
@@ -856,6 +871,12 @@ export function AdminDiningTab() {
                     type="number"
                     value={newAddonPrice}
                     onChange={(e) => setNewAddonPrice(Number(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAddon();
+                      }
+                    }}
                     placeholder="Price"
                     className="w-20 rounded-lg bg-ink-950 border border-white/10 px-2 py-1.5 text-white font-mono"
                   />

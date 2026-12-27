@@ -42,5 +42,27 @@ public record CreateDishRequest(
         Boolean isAvailable,
         Boolean supportsSpiceLevel,
         Boolean supportsPortionSize,
-        Boolean prepNotesAllowed
-) {}
+        Boolean prepNotesAllowed,
+        List<DishAddonDto> availableAddons
+) {
+    public CreateDishRequest(
+            String dishName,
+            String category,
+            String cuisine,
+            BigDecimal price,
+            String dietaryClassification,
+            String description,
+            String imageUrl,
+            List<String> ingredients,
+            List<String> allergens,
+            List<String> mealTimes,
+            Boolean isAvailable,
+            Boolean supportsSpiceLevel,
+            Boolean supportsPortionSize,
+            Boolean prepNotesAllowed
+    ) {
+        this(dishName, category, cuisine, price, dietaryClassification, description, imageUrl,
+                ingredients, allergens, mealTimes, isAvailable, supportsSpiceLevel, supportsPortionSize,
+                prepNotesAllowed, null);
+    }
+}
