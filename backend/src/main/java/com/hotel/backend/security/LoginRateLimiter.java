@@ -15,19 +15,22 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class LoginRateLimiter {
 
+    private final boolean enabled;
     private final int maxAttempts;
     private final long windowSeconds;
     private final ConcurrentHashMap<String, Deque<Long>> attempts = new ConcurrentHashMap<>();
 
     public LoginRateLimiter(
+            @Value("${app.auth.rate-limit-enabled:false}") boolean enabled,
             @Value("${app.auth.rate-limit-max-attempts:15}") int maxAttempts,
             @Value("${app.auth.rate-limit-window-seconds:60}") long windowSeconds) {
+        this.enabled = enabled;
         this.maxAttempts = Math.max(1, maxAttempts);
         this.windowSeconds = Math.max(1, windowSeconds);
     }
 
     public boolean isAllowed(String key) {
-        if (key == null || key.isBlank()) {
+        if (!enabled || key == null || key.isBlank()) {
             return true;
         }
         long now = Instant.now().getEpochSecond();
