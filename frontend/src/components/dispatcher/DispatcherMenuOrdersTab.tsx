@@ -23,6 +23,7 @@ import {
   ArrowUpDown,
   Upload,
   RotateCcw,
+  Edit2,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import type { DiningMenuItem, DietaryType, AllergenType, MenuItemAddon } from '@/types/demo';
@@ -47,6 +48,7 @@ export function DispatcherMenuOrdersTab() {
   const {
     state,
     addDiningMenuItem,
+    updateDiningMenuItem,
     deleteDiningMenuItem,
     toggleDiningMenuItemAvailability,
     addDiningCategory,
@@ -60,11 +62,12 @@ export function DispatcherMenuOrdersTab() {
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedDietary, setSelectedDietary] = useState<string>('All');
   const [isAddDishModalOpen, setIsAddDishModalOpen] = useState(false);
+  const [editingDish, setEditingDish] = useState<DiningMenuItem | null>(null);
   const [dishToDelete, setDishToDelete] = useState<DiningMenuItem | null>(null);
 
   // New Dish Form State (matching General Manager's Add New Dining Dish modal)
   const [newDishName, setNewDishName] = useState('');
-  const [newDishCategory, setNewDishCategory] = useState('Breakfast');
+  const [newDishCategory, setNewDishCategory] = useState('');
   const [newDishPrice, setNewDishPrice] = useState<number>(450);
   const [newDishDietary, setNewDishDietary] = useState<DietaryType>('veg');
   const [newDishDesc, setNewDishDesc] = useState('');
@@ -146,38 +149,10 @@ export function DispatcherMenuOrdersTab() {
     }
   };
 
-  // Handle Add Dish Submit
-  const handleAddDishSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newDishName.trim() || uploadingImage) return;
-
-    const ingredientsList = newDishIngredients
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    addDiningMenuItem({
-      name: newDishName.trim(),
-      category: newDishCategory,
-      price: Number(newDishPrice) || 0,
-      dietary: newDishDietary,
-      rating: 4.8,
-      ratingCount: 1,
-      image: newDishImage.trim(),
-      desc: newDishDesc.trim(),
-      ingredients: ingredientsList,
-      allergens: newDishAllergens,
-      mealTimes: ['all_day'],
-      isAvailable: newDishAvailable,
-      supportsSpiceLevel: newDishSpiceLevel,
-      supportsPortionSize: newDishPortionSize,
-      availableAddons: newDishAddons,
-      prepNotesAllowed: true,
-    });
-
-    // Reset Form
+  const resetDishForm = () => {
+    setEditingDish(null);
     setNewDishName('');
-    setNewDishCategory(categories.find((c) => c !== 'All') || 'Breakfast');
+    setNewDishCategory('');
     setNewDishPrice(450);
     setNewDishDietary('veg');
     setNewDishImage(DEFAULT_DISH_IMAGE);
@@ -193,6 +168,84 @@ export function DispatcherMenuOrdersTab() {
     setNewAddonPrice(60);
     setShowModalAddCategory(false);
     setModalNewCategoryInput('');
+  };
+
+  const handleOpenAddDish = () => {
+    resetDishForm();
+    setIsAddDishModalOpen(true);
+  };
+
+  const handleOpenEditDish = (dish: DiningMenuItem) => {
+    setEditingDish(dish);
+    setNewDishName(dish.name);
+    setNewDishCategory(dish.category || '');
+    setNewDishPrice(dish.price);
+    setNewDishDietary(dish.dietary);
+    setNewDishImage(dish.image || DEFAULT_DISH_IMAGE);
+    setImageUploadError(null);
+    setNewDishDesc(dish.desc ?? '');
+    setNewDishIngredients((dish.ingredients || []).join(', '));
+    setNewDishAllergens(dish.allergens || []);
+    setNewDishSpiceLevel(Boolean(dish.supportsSpiceLevel));
+    setNewDishPortionSize(Boolean(dish.supportsPortionSize));
+    setNewDishAvailable(dish.isAvailable);
+    setNewDishAddons(dish.availableAddons ?? []);
+    setNewAddonName('');
+    setNewAddonPrice(60);
+    setShowModalAddCategory(false);
+    setModalNewCategoryInput('');
+    setIsAddDishModalOpen(true);
+  };
+
+  // Handle Add / Edit Dish Submit
+  const handleAddDishSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDishName.trim() || !newDishCategory.trim() || uploadingImage) return;
+
+    const ingredientsList = newDishIngredients
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (editingDish) {
+      updateDiningMenuItem(editingDish.id, {
+        name: newDishName.trim(),
+        category: newDishCategory,
+        price: Number(newDishPrice) || 0,
+        dietary: newDishDietary,
+        image: newDishImage.trim(),
+        desc: newDishDesc.trim(),
+        ingredients: ingredientsList,
+        allergens: newDishAllergens,
+        mealTimes: editingDish.mealTimes ?? ['all_day'],
+        isAvailable: newDishAvailable,
+        supportsSpiceLevel: newDishSpiceLevel,
+        supportsPortionSize: newDishPortionSize,
+        availableAddons: newDishAddons,
+        prepNotesAllowed: true,
+      });
+    } else {
+      addDiningMenuItem({
+        name: newDishName.trim(),
+        category: newDishCategory,
+        price: Number(newDishPrice) || 0,
+        dietary: newDishDietary,
+        rating: 4.8,
+        ratingCount: 1,
+        image: newDishImage.trim(),
+        desc: newDishDesc.trim(),
+        ingredients: ingredientsList,
+        allergens: newDishAllergens,
+        mealTimes: ['all_day'],
+        isAvailable: newDishAvailable,
+        supportsSpiceLevel: newDishSpiceLevel,
+        supportsPortionSize: newDishPortionSize,
+        availableAddons: newDishAddons,
+        prepNotesAllowed: true,
+      });
+    }
+
+    resetDishForm();
     setIsAddDishModalOpen(false);
   };
 
@@ -239,7 +292,7 @@ export function DispatcherMenuOrdersTab() {
 
           <button
             type="button"
-            onClick={() => setIsAddDishModalOpen(true)}
+            onClick={handleOpenAddDish}
             className="px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-xs active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -484,8 +537,8 @@ export function DispatcherMenuOrdersTab() {
                       </div>
                     </div>
 
-                    {/* Footer Actions: Availability Toggle & Remove Button */}
-                    <div className="p-4 pt-2 border-t border-slate-100 dark:border-white/5 flex items-center justify-between gap-2">
+                    {/* Footer Actions: Availability Toggle, Edit & Remove Button */}
+                    <div className="p-4 pt-2 border-t border-slate-100 dark:border-white/5 flex flex-wrap items-center justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => toggleDiningMenuItemAvailability(dish.id)}
@@ -499,15 +552,27 @@ export function DispatcherMenuOrdersTab() {
                         <span>{dish.isAvailable ? 'Mark Unavailable' : 'Mark Available'}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setDishToDelete(dish)}
-                        className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer flex items-center gap-1.5"
-                        title="Remove dish from menu"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditDish(dish)}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 transition-all cursor-pointer flex items-center gap-1.5"
+                          title="Edit dish"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setDishToDelete(dish)}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer flex items-center gap-1.5"
+                          title="Remove dish from menu"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -517,12 +582,15 @@ export function DispatcherMenuOrdersTab() {
         </div>
 
       {/* ========================================================= */}
-      {/* MODAL 1: ADD NEW DINING DISH (MATCHING GM PORTAL)          */}
+      {/* MODAL 1: ADD / EDIT DINING DISH (MATCHING GM PORTAL)       */}
       {/* ========================================================= */}
       {isAddDishModalOpen && typeof document !== 'undefined' && createPortal(
         <div
           onClick={(e) => {
-            if (e.target === e.currentTarget) setIsAddDishModalOpen(false);
+            if (e.target === e.currentTarget && !uploadingImage) {
+              setIsAddDishModalOpen(false);
+              setEditingDish(null);
+            }
           }}
           className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/65 backdrop-blur-xs animate-in fade-in"
         >
@@ -530,12 +598,16 @@ export function DispatcherMenuOrdersTab() {
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 <UtensilsCrossed className="h-4 w-4 text-amber-400" />
-                <span>Add New Dining Dish</span>
+                <span>{editingDish ? `Edit ${editingDish.name}` : 'Add New Dining Dish'}</span>
               </h3>
               <button
                 type="button"
-                onClick={() => setIsAddDishModalOpen(false)}
-                className="p-1 text-mist-400 hover:text-white cursor-pointer"
+                disabled={uploadingImage}
+                onClick={() => {
+                  setIsAddDishModalOpen(false);
+                  setEditingDish(null);
+                }}
+                className="p-1 text-mist-400 hover:text-white cursor-pointer disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -570,10 +642,14 @@ export function DispatcherMenuOrdersTab() {
                     </button>
                   </div>
                   <select
+                    required
                     value={newDishCategory}
                     onChange={(e) => setNewDishCategory(e.target.value)}
                     className="w-full rounded-xl bg-ink-950 border border-white/10 px-3 py-2 text-white focus:outline-none focus:border-amber-400/50"
                   >
+                    <option value="" disabled>
+                      Select Category
+                    </option>
                     {categories
                       .filter((c) => c !== 'All')
                       .map((c) => (
@@ -861,7 +937,10 @@ export function DispatcherMenuOrdersTab() {
                 <button
                   type="button"
                   disabled={uploadingImage}
-                  onClick={() => setIsAddDishModalOpen(false)}
+                  onClick={() => {
+                    setIsAddDishModalOpen(false);
+                    setEditingDish(null);
+                  }}
                   className="px-4 py-2 rounded-xl bg-white/5 text-mist-300 hover:text-white font-bold cursor-pointer disabled:opacity-50"
                 >
                   Cancel
@@ -871,7 +950,7 @@ export function DispatcherMenuOrdersTab() {
                   disabled={uploadingImage}
                   className="px-5 py-2 rounded-xl bg-amber-400 text-ink-950 font-bold hover:bg-amber-300 shadow-md cursor-pointer disabled:opacity-50"
                 >
-                  {uploadingImage ? 'Uploading Image...' : 'Create Dish'}
+                  {uploadingImage ? 'Uploading Image...' : editingDish ? 'Save Changes' : 'Create Dish'}
                 </button>
               </div>
             </form>
