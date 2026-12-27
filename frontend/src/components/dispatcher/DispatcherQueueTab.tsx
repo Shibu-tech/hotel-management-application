@@ -320,6 +320,7 @@ export function DispatcherQueueTab({
     return enriched
       .filter((t) => !seedItemIds.has(t.id))
       .filter((t) => {
+        if (t.id.startsWith('db-order-')) return true;
         const assigneeId = (t.assigneeId || '').trim().toLowerCase();
         const assigneeName = (t.assignee || '').trim().toLowerCase();
         if (!assigneeId && !assigneeName) return false;
@@ -361,9 +362,15 @@ export function DispatcherQueueTab({
       if (selectedPriority !== 'all' && task.priority !== selectedPriority) return false;
 
       if (selectedStatus !== 'all') {
-        if (selectedStatus === 'unassigned' && task.status !== 'Unassigned' && task.status !== 'Received') return false;
+        if (selectedStatus === 'unassigned' && task.status !== 'Unassigned' && task.status !== 'Received' && task.status !== 'Order Placed') return false;
         if (selectedStatus === 'assigned' && task.status !== 'Assigned') return false;
-        if (selectedStatus === 'in_progress' && task.status !== 'In progress' && task.status !== 'Accepted') return false;
+        if (
+          selectedStatus === 'in_progress' &&
+          task.status !== 'In progress' &&
+          task.status !== 'Accepted' &&
+          task.status !== 'Preparing in Kitchen' &&
+          task.status !== 'Out for Delivery'
+        ) return false;
         if (selectedStatus === 'review' && !isTaskAwaitingReview(task)) return false;
         if (selectedStatus === 'blocked' && !isTaskBlocked(task)) return false;
       }
@@ -378,7 +385,7 @@ export function DispatcherQueueTab({
   }, [rawTasks, searchQuery, selectedPriority, selectedStatus, selectedFloor]);
 
   const unassignedCount = rawTasks.filter(
-    (t) => t.status === 'Unassigned' || t.status === 'Received',
+    (t) => t.status === 'Unassigned' || t.status === 'Received' || t.status === 'Order Placed',
   ).length;
 
   const resetFilters = () => {
