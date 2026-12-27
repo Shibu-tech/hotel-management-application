@@ -70,6 +70,9 @@ public class Dish {
     @Column(name = "prep_notes_allowed", nullable = false)
     private boolean prepNotesAllowed = true;
 
+    @Column(name = "available_addons", columnDefinition = "TEXT")
+    private String availableAddons;
+
     @Column(name = "rating")
     private Double rating = 4.8;
 
@@ -136,6 +139,9 @@ public class Dish {
 
     public boolean isPrepNotesAllowed() { return prepNotesAllowed; }
     public void setPrepNotesAllowed(boolean prepNotesAllowed) { this.prepNotesAllowed = prepNotesAllowed; }
+
+    public String getAvailableAddons() { return availableAddons; }
+    public void setAvailableAddons(String availableAddons) { this.availableAddons = availableAddons; }
 
     public Double getRating() { return rating; }
     public void setRating(Double rating) { this.rating = rating; }

@@ -19,6 +19,7 @@ export interface BackendDishDto {
   supportsSpiceLevel?: boolean;
   supportsPortionSize?: boolean;
   prepNotesAllowed?: boolean;
+  availableAddons?: { id: string; name: string; price: number }[];
   rating?: number;
   ratingCount?: number;
 }
@@ -45,6 +46,13 @@ export function mapBackendDishToMenuItem(dto: BackendDishDto): DiningMenuItem {
     supportsSpiceLevel: Boolean(dto.supportsSpiceLevel),
     supportsPortionSize: Boolean(dto.supportsPortionSize),
     prepNotesAllowed: dto.prepNotesAllowed ?? true,
+    availableAddons: Array.isArray(dto.availableAddons)
+      ? dto.availableAddons.map((a) => ({
+          id: String(a.id),
+          name: String(a.name),
+          price: Number(a.price) || 0,
+        }))
+      : [],
   };
 }
 
@@ -89,6 +97,7 @@ export async function createHotelDish(
         supportsSpiceLevel: item.supportsSpiceLevel ?? false,
         supportsPortionSize: item.supportsPortionSize ?? false,
         prepNotesAllowed: item.prepNotesAllowed ?? true,
+        availableAddons: item.availableAddons ?? [],
       }),
     });
     if (!res.ok) {
@@ -124,6 +133,7 @@ export async function updateHotelDish(
         supportsSpiceLevel: updates.supportsSpiceLevel,
         supportsPortionSize: updates.supportsPortionSize,
         prepNotesAllowed: updates.prepNotesAllowed,
+        availableAddons: updates.availableAddons,
       }),
     });
     if (!res.ok) {

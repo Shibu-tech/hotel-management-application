@@ -207,6 +207,13 @@ export function DispatcherMenuOrdersTab() {
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const finalAddons = newAddonName.trim()
+      ? [
+          ...newDishAddons,
+          { id: `addon-${Date.now()}`, name: newAddonName.trim(), price: Number(newAddonPrice) || 0 },
+        ]
+      : newDishAddons;
+
     if (editingDish) {
       updateDiningMenuItem(editingDish.id, {
         name: newDishName.trim(),
@@ -221,7 +228,7 @@ export function DispatcherMenuOrdersTab() {
         isAvailable: newDishAvailable,
         supportsSpiceLevel: newDishSpiceLevel,
         supportsPortionSize: newDishPortionSize,
-        availableAddons: newDishAddons,
+        availableAddons: finalAddons,
         prepNotesAllowed: true,
       });
     } else {
@@ -240,7 +247,7 @@ export function DispatcherMenuOrdersTab() {
         isAvailable: newDishAvailable,
         supportsSpiceLevel: newDishSpiceLevel,
         supportsPortionSize: newDishPortionSize,
-        availableAddons: newDishAddons,
+        availableAddons: finalAddons,
         prepNotesAllowed: true,
       });
     }
@@ -912,6 +919,12 @@ export function DispatcherMenuOrdersTab() {
                     type="text"
                     value={newAddonName}
                     onChange={(e) => setNewAddonName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAddon();
+                      }
+                    }}
                     placeholder="Add-on Name (e.g. Extra Truffle Dip)"
                     className="flex-1 rounded-lg bg-ink-950 border border-white/10 px-3 py-1.5 text-white"
                   />
@@ -919,6 +932,12 @@ export function DispatcherMenuOrdersTab() {
                     type="number"
                     value={newAddonPrice}
                     onChange={(e) => setNewAddonPrice(Number(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddAddon();
+                      }
+                    }}
                     placeholder="Price"
                     className="w-20 rounded-lg bg-ink-950 border border-white/10 px-2 py-1.5 text-white font-mono"
                   />
