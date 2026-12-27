@@ -1003,6 +1003,37 @@ export function DispatcherQueueTab({
 
             {/* Minimal Guest-Shared Body */}
             <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs">
+              {detailModalTask.orderLines && detailModalTask.orderLines.length > 0 && (
+                <div className={cn('p-3.5 rounded-2xl border space-y-2', modalBox)}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={cn('text-[10px] font-bold uppercase tracking-wider', modalMuted)}>
+                      Ordered Items ({detailModalTask.orderLines.length})
+                    </span>
+                    {typeof detailModalTask.amount === 'number' && detailModalTask.amount > 0 && (
+                      <span className="text-xs font-bold font-mono text-amber-500">
+                        Total: ₹{detailModalTask.amount}
+                      </span>
+                    )}
+                  </div>
+                  <div className={cn('divide-y rounded-xl border px-3 py-1.5', isLight ? 'divide-[#e2e8f0] border-[#e2e8f0] bg-white' : 'divide-white/10 border-white/10 bg-white/[0.02]')}>
+                    {detailModalTask.orderLines.map((line, idx) => {
+                      const qty = Number(line.qty) || 1;
+                      const unitPrice = Number(line.price) || 0;
+                      const lineTotal = qty * unitPrice;
+                      return (
+                        <div key={`${line.itemId || line.name}-${idx}`} className="py-2 flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono font-bold text-amber-500 shrink-0">{qty}×</span>
+                            <span className="font-semibold text-sm truncate">{line.name}</span>
+                          </div>
+                          <span className="font-mono font-bold text-xs shrink-0">₹{lineTotal}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {detailModalTask.description && (
                 <div className={cn('p-3.5 rounded-2xl border space-y-1', modalBox)}>
                   <span className={cn('text-[10px] font-bold uppercase tracking-wider', modalMuted)}>Details</span>
