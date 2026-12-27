@@ -134,7 +134,7 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     }
   }
 
-  const response = await fetch(url, {
+  let response = await fetch(url, {
     ...init,
     method,
     headers,
@@ -142,16 +142,36 @@ export async function apiFetch(path: string, init: RequestInit = {}): Promise<Re
     cache: init.cache ?? 'no-store',
   });
 
-  // Back off briefly and retry once on transient HTTP 429 for idempotent GET requests
-  if (response.status === 429 && method === 'GET' && typeof window !== 'undefined') {
-    await new Promise((r) => setTimeout(r, 2500));
-    return fetch(url, {
-      ...init,
-      method,
-      headers,
-      credentials: 'include',
-      cache: init.cache ?? 'no-store',
-    });
+  // Back off and retry on transient HTTP 429 (e.g. Render edge/cold-start throttling)
+  if (response.status === 429 && typeof window !== 'undefined') {
+    const maxRetries = method === 'GET' ? 3 : 2;
+    const backoffMs = [3000, 6000, 10000];
+    for (let attempt = 0; attempt < maxRetries && response.status === 429; attempt++) {
+      let shouldRetry = method === 'GET';
+      if (!shouldRetry) {
+        try {
+          const cloneText = await response.clone().text();
+          shouldRetry = !/too many login attempts/i.test(cloneText);
+        } catch {
+          shouldRetry = true;
+        }
+      }
+      if (!shouldRetry) break;
+
+      const retryAfterSec = Number(response.headers.get('retry-after'));
+      const waitMs =
+        Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(Math.max(retryAfterSec * 1000, 2000), 10000)
+          : backoffMs[attempt] ?? 5000;
+      await new Promise((r) => setTimeout(r, waitMs));
+      response = await fetch(url, {
+        ...init,
+        method,
+        headers,
+        credentials: 'include',
+        cache: init.cache ?? 'no-store',
+      });
+    }
   }
 
   // If a browser tab holds a stale XSRF-TOKEN cookie, refresh it once and retry
