@@ -420,7 +420,11 @@ public class MaintenanceIssueService {
         boolean anyAwaitingInspection = activeIssues.stream()
                 .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("Awaiting inspection"));
         boolean anyInProgress = activeIssues.stream()
-                .anyMatch(i -> i.getStatus() != null && i.getStatus().trim().equalsIgnoreCase("In progress"));
+                .anyMatch(i -> {
+                    if (i.getStatus() == null) return false;
+                    String s = i.getStatus().trim().toLowerCase(Locale.ROOT);
+                    return s.equals("in progress") || s.equals("repairing") || s.equals("working");
+                });
 
         // Maintenance sub-status shown under Front Desk -> Rooms -> Maintenance:
         // Stage 1 (guest reports / ticket unassigned or assigned) -> need_to_repair

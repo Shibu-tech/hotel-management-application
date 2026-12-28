@@ -390,6 +390,10 @@ public class HotelRoomService {
                     && !"repairing".equalsIgnoreCase(room.getMaintenanceReadiness())) {
                 room.setMaintenanceReadiness("ready");
             }
+            // If an active guest cleaning request still exists, keep Cleaning active instead of wiping it.
+            if (room.isOccupied() && "guest_request".equalsIgnoreCase(room.getCleaningCategory())) {
+                room.setReadiness("cleaning");
+            }
         }
 
         Room saved = roomRepository.save(room);

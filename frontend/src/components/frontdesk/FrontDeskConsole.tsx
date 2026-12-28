@@ -40,8 +40,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
-  ALARM_TONES,
   formatTimeFromMs,
+  getVisibleDefaultTones,
   loadCustomTones,
   playAlarmTone,
   unlockAlarmAudio,
@@ -76,7 +76,7 @@ import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
-import { PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
+import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { cn } from '@/lib/utils';
 
 export type TabId =
@@ -214,10 +214,10 @@ export function FrontDeskConsole({
   const [alarmFeedback, setAlarmFeedback] = useState<string | null>(null);
   const [alarmTone, setAlarmTone] = useState<AlarmToneId>(() => {
     if (typeof window === 'undefined') return 'chime';
+    const available = [...getVisibleDefaultTones(), ...loadCustomTones()];
     const saved = window.localStorage.getItem('fd_alarm_tone_v1');
-    const isKnown =
-      ALARM_TONES.some((t) => t.id === saved) || loadCustomTones().some((t) => t.id === saved);
-    return isKnown ? (saved as AlarmToneId) : 'chime';
+    if (saved && available.some((t) => t.id === saved)) return saved as AlarmToneId;
+    return available[0]?.id ?? '';
   });
   const [alarmMuted, setAlarmMuted] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -229,7 +229,7 @@ export function FrontDeskConsole({
 
   useEffect(() => {
     const onOpenProfile = () => setProfileDrawerOpen(true);
-    const onOpenNotifs = () => setNotificationsDrawerOpen(true);
+    const onOpenNotifs = () => setNotificationsDrawerOpen((open) => !open);
     window.addEventListener('fd-open-profile-drawer', onOpenProfile);
     window.addEventListener('fd-open-notifications-drawer', onOpenNotifs);
     return () => {
@@ -1480,24 +1480,26 @@ export function FrontDeskConsole({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
-              {sidebarPolicies.map((policy) => (
-                <div
-                  key={policy.id}
-                  className={cn(
-                    'rounded-2xl border p-4 space-y-2',
-                    state.theme === 'light'
-                      ? 'border-slate-200 bg-slate-50/80'
-                      : 'border-white/10 bg-white/[0.04]',
-                  )}
-                >
-                  <p className={cn('text-sm font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
-                    {policy.title}
-                  </p>
-                  <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} />
-                </div>
-              ))}
-            </div>
+            <PinchZoomPolicyContainer isLight={state.theme === 'light'}>
+              <div className="p-4 space-y-3">
+                {sidebarPolicies.map((policy) => (
+                  <div
+                    key={policy.id}
+                    className={cn(
+                      'rounded-2xl border p-3 space-y-1.5',
+                      state.theme === 'light'
+                        ? 'border-slate-200 bg-slate-50/80'
+                        : 'border-white/10 bg-white/[0.04]',
+                    )}
+                  >
+                    <p className={cn('text-xs font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
+                      {policy.title}
+                    </p>
+                    <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} compact />
+                  </div>
+                ))}
+              </div>
+            </PinchZoomPolicyContainer>
           </div>
         </div>
       )}
@@ -1575,47 +1577,75 @@ export function FrontDeskConsole({
         </div>
       )}
 
-      {/* 8. Right-Side Detailed Notifications Floating Drawer */}
+      {/* 8. Notifications: Mobile slide-down sheet directly from bottom of top bar (matches Guest Portal); Desktop right drawer */}
       {notificationsDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end p-2 sm:p-5 animate-fade-in">
-          <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
-            onClick={() => setNotificationsDrawerOpen(false)}
-            aria-hidden="true"
-          />
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label="Department Notifications"
-            className="relative z-10 w-[95vw] sm:w-[85vw] md:w-[60vw] lg:w-[48%] max-w-2xl h-[90vh] max-h-[90vh] rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/80 backdrop-blur-2xl flex flex-col overflow-hidden animate-slide-left ring-1 ring-white/10"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0 bg-white/[0.02]">
-              <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <BellRing className="h-4 w-4 text-amber-400" />
-                  <span>Operations &amp; Guest Notifications</span>
-                </h2>
-                <p className="text-xs text-mist-400">Front Desk Dispatch &amp; Handover Alerts</p>
+        <>
+          {/* Mobile (< lg): exact Guest Portal style — slides down from bottom of 52px top bar, max 35dvh */}
+          <div className="fixed inset-x-0 top-[52px] bottom-0 z-50 lg:hidden">
+            <button
+              type="button"
+              aria-label="Close notifications"
+              onClick={() => setNotificationsDrawerOpen(false)}
+              className="absolute inset-0 h-full w-full bg-black/40 animate-fade-in"
+            />
+            <section
+              role="dialog"
+              aria-label="Notifications"
+              className="absolute inset-x-0 top-0 flex max-h-[35dvh] w-full flex-col rounded-b-2xl border border-t-0 border-white/10 bg-ink-950/95 text-white shadow-xl backdrop-blur-2xl animate-slide-down"
+            >
+              <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2">
+                <NotificationsPanel
+                  compact
+                  onNavigate={(targetTab) => {
+                    setNotificationsDrawerOpen(false);
+                    handleNavigate(targetTab as TabId);
+                  }}
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => setNotificationsDrawerOpen(false)}
-                className="rounded-xl p-2 text-mist-400 hover:text-white hover:bg-white/10 transition-colors"
-                aria-label="Close notifications drawer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 no-scrollbar">
-              <NotificationsPanel
-                onNavigate={(targetTab) => {
-                  setNotificationsDrawerOpen(false);
-                  handleNavigate(targetTab as TabId);
-                }}
-              />
-            </div>
-          </aside>
-        </div>
+            </section>
+          </div>
+
+          {/* Desktop (lg+): existing right-side drawer */}
+          <div className="hidden lg:flex fixed inset-0 z-50 items-center justify-end p-5 animate-fade-in">
+            <div
+              className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
+              onClick={() => setNotificationsDrawerOpen(false)}
+              aria-hidden="true"
+            />
+            <aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Department Notifications"
+              className="relative z-10 w-[48%] max-w-2xl h-[90vh] max-h-[90vh] rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/80 backdrop-blur-2xl flex flex-col overflow-hidden animate-slide-left ring-1 ring-white/10"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0 bg-white/[0.02]">
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <BellRing className="h-4 w-4 text-amber-400" />
+                    <span>Notifications</span>
+                  </h2>
+                  <p className="text-xs text-mist-400">Front Desk Dispatch &amp; Handover Alerts</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotificationsDrawerOpen(false)}
+                  className="rounded-xl p-2 text-mist-400 hover:text-white hover:bg-white/10 transition-colors"
+                  aria-label="Close notifications drawer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-6 no-scrollbar">
+                <NotificationsPanel
+                  onNavigate={(targetTab) => {
+                    setNotificationsDrawerOpen(false);
+                    handleNavigate(targetTab as TabId);
+                  }}
+                />
+              </div>
+            </aside>
+          </div>
+        </>
       )}
 
       {/* Global Combined Front Desk Alarm Popup (renders above every page/tab/drawer) */}

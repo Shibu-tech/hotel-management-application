@@ -228,166 +228,194 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
 
   return (
     <div className="space-y-4">
-      {/* 3 Main Sub-Tabs: Claim Requests | All Items | Publish Item */}
+      {/* 3 Main Sub-Tabs: Claim Requests | Missing Reports | All Items */}
       <div className="sticky top-[52px] z-30 space-y-2 rounded-xl bg-ink-850/95 p-2 backdrop-blur-md lg:top-0">
-        <div className="flex items-center justify-between gap-2">
-        <div className="flex w-full items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] p-1 text-xs sm:w-auto sm:gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('claims')}
-            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
-              activeTab === 'claims'
-                ? 'bg-amber-400 text-ink-950 shadow-sm'
-                : 'text-mist-300 hover:text-white'
-            }`}
-          >
-            <UserCheck className="hidden h-3.5 w-3.5 sm:block" />
-            <span>Claim Requests ({pendingClaimsCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('reports')}
-            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
-              activeTab === 'reports'
-                ? 'bg-amber-400 text-ink-950 shadow-sm'
-                : 'text-mist-300 hover:text-white'
-            }`}
-          >
-            <HelpCircle className="hidden h-3.5 w-3.5 sm:block" />
-            <span>Missing Reports ({openReportsCount})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('all_items')}
-            className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
-              activeTab === 'all_items'
-                ? 'bg-amber-400 text-ink-950 shadow-sm'
-                : 'text-mist-300 hover:text-white'
-            }`}
-          >
-            <PackageSearch className="hidden h-3.5 w-3.5 sm:block" />
-            <span>All Items ({rawItems.length})</span>
-          </button>
-        </div>
-
-      </div>
-      <div className="flex items-center justify-between gap-2">
-        {activeTab === 'claims' && (
-          <div
-            role="group"
-            aria-label="Filter claim requests by status"
-            className="flex rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-          >
-            {(
-              [
-                { id: 'action', label: 'Needs action', count: pendingClaimsCount },
-                { id: 'done', label: 'Done', count: doneClaimsCount },
-                { id: 'all', label: 'All', count: claims.length },
-              ] as const
-            ).map((sec) => (
-              <button
-                key={sec.id}
-                type="button"
-                aria-pressed={claimView === sec.id}
-                onClick={() => setClaimView(sec.id)}
-                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                  claimView === sec.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                }`}
-              >
-                {sec.label} <span className="tabular-nums opacity-70">{sec.count}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        {activeTab === 'reports' && (
-          <div
-              role="group"
-              aria-label="Filter missing reports by status"
-              className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-            >
-              {(
-                [
-                  { id: 'active', label: 'Active', count: activeReports.length },
-                  { id: 'history', label: 'History', count: historyReports.length },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  aria-pressed={reportView === tab.id}
-                  onClick={() => setReportView(tab.id)}
-                  className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                    reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
-                </button>
-              ))}
-            </div>
-        )}
-        {activeTab === 'all_items' && (
-          <div
-            role="group"
-            aria-label="Filter items by status"
-            className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
-          >
-            {(
-              [
-                { id: 'all', label: 'All', count: searchFilteredItems.length },
-                { id: 'active', label: 'Active', count: activeItemsCount },
-                { id: 'completed', label: 'Completed', count: completedItemsCount },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={itemView === tab.id}
-                onClick={() => setItemView(tab.id)}
-                className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
-                  itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
-                }`}
-              >
-                {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
-          {activeTab === 'all_items' && (
-            <div className="relative min-w-0 flex-1 sm:w-56">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
-              <input
-                type="text"
-                placeholder="Search items, locations..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="field text-xs w-full py-1.5 pl-8"
-              />
-            </div>
-          )}
-
+        {/* Mobile Row 1 (Top Right): Action buttons stacked cleanly above tabs to prevent overlap */}
+        <div className="flex items-center justify-end gap-2 sm:hidden">
           <Button
             size="sm"
             variant="accent"
             iconLeft={HelpCircle}
-            className="shrink-0"
+            className="shrink-0 text-[11px] px-2.5 py-1.5"
             onClick={() => setIsReportLostModalOpen(true)}
           >
             Report Lost Item
           </Button>
-
           <Button
             size="sm"
             variant="accent"
             iconLeft={Plus}
-            className="shrink-0"
+            className="shrink-0 text-[11px] px-2.5 py-1.5"
             onClick={() => setIsPublishModalOpen(true)}
           >
             Publish Item
           </Button>
         </div>
-      </div>
 
+        {/* Row 2 (Mobile) / Row 1 (Desktop): 3 Main Category Tabs */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex w-full items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] p-1 text-xs sm:w-auto sm:gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('claims')}
+              className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
+                activeTab === 'claims'
+                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  : 'text-mist-300 hover:text-white'
+              }`}
+            >
+              <UserCheck className="hidden h-3.5 w-3.5 sm:block" />
+              <span>Claim Requests ({pendingClaimsCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('reports')}
+              className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
+                activeTab === 'reports'
+                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  : 'text-mist-300 hover:text-white'
+              }`}
+            >
+              <HelpCircle className="hidden h-3.5 w-3.5 sm:block" />
+              <span>Missing Reports ({openReportsCount})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('all_items')}
+              className={`flex flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-all sm:px-3 sm:text-xs ${
+                activeTab === 'all_items'
+                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  : 'text-mist-300 hover:text-white'
+              }`}
+            >
+              <PackageSearch className="hidden h-3.5 w-3.5 sm:block" />
+              <span>All Items ({rawItems.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Row 3 (Mobile) / Row 2 (Desktop): Contextual Sub-Filters (+ Desktop Actions & Search) */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2 min-w-0">
+            {activeTab === 'claims' && (
+              <div
+                role="group"
+                aria-label="Filter claim requests by status"
+                className="flex rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+              >
+                {(
+                  [
+                    { id: 'action', label: 'Needs action', count: pendingClaimsCount },
+                    { id: 'done', label: 'Done', count: doneClaimsCount },
+                    { id: 'all', label: 'All', count: claims.length },
+                  ] as const
+                ).map((sec) => (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    aria-pressed={claimView === sec.id}
+                    onClick={() => setClaimView(sec.id)}
+                    className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                      claimView === sec.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                    }`}
+                  >
+                    {sec.label} <span className="tabular-nums opacity-70">{sec.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {activeTab === 'reports' && (
+              <div
+                role="group"
+                aria-label="Filter missing reports by status"
+                className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+              >
+                {(
+                  [
+                    { id: 'active', label: 'Active', count: activeReports.length },
+                    { id: 'history', label: 'History', count: historyReports.length },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={reportView === tab.id}
+                    onClick={() => setReportView(tab.id)}
+                    className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                      reportView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {activeTab === 'all_items' && (
+              <div
+                role="group"
+                aria-label="Filter items by status"
+                className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/20 p-0.5 w-fit max-w-full overflow-x-auto no-scrollbar"
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All', count: searchFilteredItems.length },
+                    { id: 'active', label: 'Active', count: activeItemsCount },
+                    { id: 'completed', label: 'Completed', count: completedItemsCount },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={itemView === tab.id}
+                    onClick={() => setItemView(tab.id)}
+                    className={`rounded-lg px-2.5 sm:px-3 py-1 text-xs font-semibold shrink-0 transition cursor-pointer ${
+                      itemView === tab.id ? 'accent-soft' : 'text-mist-400 hover:text-white'
+                    }`}
+                  >
+                    {tab.label} <span className="tabular-nums opacity-70">{tab.count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            {activeTab === 'all_items' && (
+              <div className="relative min-w-0 flex-1 sm:max-w-[240px]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
+                <input
+                  type="text"
+                  placeholder="Search items, locations..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="field text-xs w-full py-1.5 pl-8"
+                />
+              </div>
+            )}
+
+            <div className="hidden sm:flex items-center gap-2 shrink-0">
+              <Button
+                size="sm"
+                variant="accent"
+                iconLeft={HelpCircle}
+                className="shrink-0"
+                onClick={() => setIsReportLostModalOpen(true)}
+              >
+                Report Lost Item
+              </Button>
+
+              <Button
+                size="sm"
+                variant="accent"
+                iconLeft={Plus}
+                className="shrink-0"
+                onClick={() => setIsPublishModalOpen(true)}
+              >
+                Publish Item
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Sub-tab 1: Claim Requests */}

@@ -59,6 +59,7 @@ import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
+import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { useDemo } from '@/lib/store';
@@ -192,8 +193,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   return (
     <>
       <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
-        <div className={cn("mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3", isFd || isDispatcherSupervisor ? "px-3 sm:px-5 py-1.5 h-[52px] min-h-[52px]" : "px-4 py-3 sm:px-6")}>
-          {(isFd || isDispatcherSupervisor) && onToggleSidebar && (
+        <div className={cn("mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3", isFd || isDispatcherSupervisor || gm ? "px-3 sm:px-5 py-1.5 h-[52px] min-h-[52px]" : "px-4 py-3 sm:px-6")}>
+          {(isFd || isDispatcherSupervisor || gm) && onToggleSidebar && (
             <button
               type="button"
               onClick={onToggleSidebar}
@@ -211,30 +212,32 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             title="The Grand ADP Resort · View Public Website"
           >
             <span
-              className={cn("icon-tile shrink-0", isFd || isDispatcherSupervisor ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")}
+              className={cn("icon-tile shrink-0", isFd || isDispatcherSupervisor || gm ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")}
               style={accentVars(role ?? HOME_ACCENT)}
             >
               <Hotel className="h-5 w-5" aria-hidden />
             </span>
             <span className="leading-tight min-w-0">
               <span className="flex items-center gap-2 min-w-0">
-                <span className={cn("block font-display text-white truncate", isFd || isDispatcherSupervisor ? "text-sm sm:text-base leading-snug" : "text-lg")}>
+                <span className={cn("block font-display text-white truncate", isFd || isDispatcherSupervisor || gm ? "text-sm sm:text-base leading-snug" : "text-lg")}>
                   {currentHotelName || 'The Grand ADP'}
                 </span>
-                {!(isFd || isDispatcherSupervisor) && currentHotelSlug && currentHotelSlug !== 'grand-adp' && (
+                {!(isFd || isDispatcherSupervisor || gm) && currentHotelSlug && currentHotelSlug !== 'grand-adp' && (
                   <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40">
                     {currentHotelSlug}
                   </span>
                 )}
               </span>
-              <span className={cn("block uppercase text-mist-400 truncate", isFd || isDispatcherSupervisor ? "text-[9px] tracking-[0.2em]" : "text-[10px] tracking-[0.22em]")}>
+              <span className={cn("block uppercase text-mist-400 truncate", isFd || isDispatcherSupervisor || gm ? "text-[9px] tracking-[0.2em]" : "text-[10px] tracking-[0.22em]")}>
                 {isFd
                   ? 'Front Desk'
                   : isDispatcherSupervisor
                     ? 'Supervisor'
-                    : isRole
-                      ? `${role?.name} Portal`
-                      : 'Resort · Staff Portals'}
+                    : gm
+                      ? 'General Manager'
+                      : isRole
+                        ? `${role?.name} Portal`
+                        : 'Resort · Staff Portals'}
               </span>
             </span>
           </Link>
@@ -244,8 +247,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             {isRole && staff ? (
               /* Authentic Employee Account Header */
               <div className="flex items-center gap-2 sm:gap-3">
-                {/* Clickable Employee Profile Button & Popover Card (hidden on mobile for Front Desk — moved to sidebar drawer) */}
-                <div className={cn('relative', isFd && 'hidden lg:block')} ref={profileRef}>
+                {/* Clickable Employee Profile Button & Popover Card (hidden on mobile for Front Desk & GM — moved to sidebar drawer) */}
+                <div className={cn('relative', (isFd || gm) && 'hidden lg:block')} ref={profileRef}>
                   <button
                     type="button"
                     onClick={() => {
@@ -471,7 +474,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                       }
                       setNotifDropdownOpen(!notifDropdownOpen);
                     }}
-                    className={cn("relative grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
+                    className={cn("relative grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
                     title="In-app role notifications"
                     aria-label={`Notifications, ${unreadCount} unread`}
                   >
@@ -483,10 +486,10 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                     )}
                   </button>
 
-                  {/* Notification Popover Dropdown */}
+                  {/* Desktop Notification Popover Dropdown (GM & other roles) */}
                   {notifDropdownOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl border border-white/10 bg-ink-900/95 p-4 shadow-2xl backdrop-blur-2xl z-50">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <div className="hidden lg:block absolute right-0 top-full mt-2 w-96 rounded-2xl border border-white/10 bg-ink-900/95 p-4 shadow-2xl backdrop-blur-2xl z-50">
+                      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-semibold text-white">Notifications</h3>
                           {unreadCount > 0 && (
@@ -515,15 +518,15 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                         </div>
                       </div>
 
-                      <div className="mt-3 max-h-72 space-y-2 overflow-y-auto no-scrollbar">
+                      <div className="mt-2.5 max-h-72 space-y-2 overflow-y-auto no-scrollbar">
                         {roleNotifications.length === 0 ? (
-                          <p className="py-6 text-center text-xs text-mist-400">No new notifications for your shift.</p>
+                          <p className="py-5 text-center text-xs text-mist-400">No new notifications for your shift.</p>
                         ) : (
                           roleNotifications.map((notif) => (
                             <div
                               key={notif.id}
                               className={cn(
-                                'flex items-start justify-between gap-3 rounded-xl p-2.5 transition-colors text-left',
+                                'flex items-start justify-between gap-2.5 rounded-xl p-2.5 transition-colors text-left',
                                 notif.read ? 'bg-white/[0.02] text-mist-300' : 'bg-white/[0.06] text-white border border-white/10',
                               )}
                             >
@@ -532,7 +535,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                                   <p className="text-xs font-semibold truncate">{notif.title}</p>
                                   <span className="text-[10px] text-mist-400 shrink-0">{notif.timestamp}</span>
                                 </div>
-                                <p className="mt-0.5 text-xs text-mist-300 leading-relaxed">{notif.message}</p>
+                                <p className="mt-0.5 text-xs text-mist-300 leading-snug">{notif.message}</p>
                               </div>
                               {!notif.read && (
                                 <button
@@ -552,18 +555,17 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                   )}
                 </div>
 
-                {/* Language Selector */}
+                {/* Language Selector (identical languages & dropdown parity between Front Desk and GM) */}
                 <LanguageSelector
                   isLight={isLight}
-                  variant={isFd ? 'compact' : 'pill'}
-                  allowedCodes={gm ? ['en', 'hi', 'or'] : undefined}
+                  variant={isFd || gm ? 'compact' : 'pill'}
                 />
 
                 {/* Theme Toggle Button */}
                 <button
                   type="button"
                   onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                  className={cn("grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
+                  className={cn("grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
                   title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
                   aria-label="Toggle theme"
                 >
@@ -649,6 +651,73 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             </div>
           </nav>
         )}
+        {/* Mobile Slide-Down Notification Sheet (exact match to Guest Portal — drops from bottom of top bar) */}
+        {isRole && !isFd && notifDropdownOpen && (
+          <div className="absolute inset-x-0 top-full z-50 h-[100dvh] lg:hidden">
+            <button
+              type="button"
+              aria-label="Close notifications"
+              onClick={() => setNotifDropdownOpen(false)}
+              className="absolute inset-0 h-full w-full bg-black/40 animate-fade-in"
+            />
+            <section
+              role="dialog"
+              aria-label="Notifications"
+              className="absolute inset-x-0 top-0 flex max-h-[35dvh] w-full flex-col rounded-b-2xl border border-t-0 border-white/10 bg-ink-950/95 text-white shadow-xl backdrop-blur-2xl animate-slide-down"
+            >
+              <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-bold text-white">Notifications</h2>
+                  {roleNotifications.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => clearAllNotifications(roleId ?? undefined)}
+                      className="text-[11px] font-semibold text-mist-400 hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {roleNotifications.length === 0 ? (
+                  <p className="flex items-center gap-2 py-3 text-xs text-mist-400">
+                    <Bell className="h-3.5 w-3.5" /> No notifications yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {roleNotifications.map((notif) => (
+                      <SwipeableNotificationItem
+                        key={notif.id}
+                        onDismiss={() => markNotificationRead(notif.id)}
+                      >
+                        <div
+                          className={cn(
+                            'flex items-start gap-2.5 rounded-xl border p-2.5 text-left',
+                            notif.read
+                              ? 'border-white/5 bg-white/[0.02] text-mist-300'
+                              : 'border-amber-400/25 bg-white/[0.06] text-white',
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                              notif.read ? 'bg-white/15' : 'bg-amber-400',
+                            )}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold truncate">{notif.title}</p>
+                            <p className="mt-0.5 text-[11px] text-mist-300 leading-snug">{notif.message}</p>
+                            <p className="mt-1 text-[10px] text-mist-400">{notif.timestamp}</p>
+                          </div>
+                        </div>
+                      </SwipeableNotificationItem>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+
       </header>
 
       {/* Realistic Logout Confirmation Modal */}

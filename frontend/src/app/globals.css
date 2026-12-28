@@ -828,7 +828,7 @@ option {
     flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
+    overscroll-behavior-y: auto;
     scrollbar-width: thin;
     scrollbar-color: var(--gs-border) transparent;
   }
@@ -2077,6 +2077,10 @@ html[data-theme='dark'][data-guest-theme='burgundy'] .guest-stage {
 .policy-rich-content u {
   text-decoration: underline;
 }
+.policy-rich-content blockquote {
+  margin: 0.35rem 0 0.35rem 1.5rem;
+  padding-left: 0;
+}
 .policy-rich-content.is-light {
   color: #334155;
 }
@@ -2096,4 +2100,38 @@ html[data-theme='dark'][data-guest-theme='burgundy'] .guest-stage {
 }
 .policy-rich-content.is-dark h3 {
   color: #fde68a;
+}
+.policy-rich-content.is-compact-mobile {
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+.policy-rich-content.is-compact-mobile h1 {
+  font-size: 1.05rem;
+  margin-top: 0.6rem;
+  margin-bottom: 0.3rem;
+}
+.policy-rich-content.is-compact-mobile h2 {
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+.policy-rich-content.is-compact-mobile h3 {
+  font-size: 0.8rem;
+  margin-top: 0.4rem;
+  margin-bottom: 0.2rem;
+}
+.policy-rich-content.is-compact-mobile p,
+.policy-rich-content.is-compact-mobile div {
+  margin-top: 0.22rem;
+  margin-bottom: 0.22rem;
+}
+.policy-rich-content.is-compact-mobile ul,
+.policy-rich-content.is-compact-mobile ol {
+  padding-left: 1.1rem;
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+.policy-rich-content.is-compact-mobile li {
+  margin-top: 0.12rem;
+  margin-bottom: 0.12rem;
 }

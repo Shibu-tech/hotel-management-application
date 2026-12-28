@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, useState, type ReactNode } from 'react';
 import { ShieldCheck, X } from 'lucide-react';
 import { sanitizePolicyHtml } from '@/components/shared/RichTextPolicyEditor';
 import type { RolePolicyDto } from '@/lib/rolePoliciesApi';
@@ -8,9 +9,11 @@ import { cn } from '@/lib/utils';
 export function PolicyHtmlRenderer({
   html,
   isLight = false,
+  compact = false,
 }: {
   html: string;
   isLight?: boolean;
+  compact?: boolean;
 }) {
   const safeHtml = sanitizePolicyHtml(html);
   return (
@@ -18,9 +21,97 @@ export function PolicyHtmlRenderer({
       className={cn(
         'policy-rich-content',
         isLight ? 'is-light' : 'is-dark',
+        compact && 'is-compact-mobile',
       )}
       dangerouslySetInnerHTML={{ __html: safeHtml }}
     />
+  );
+}
+
+/**
+ * Enables smooth two-finger pinch-to-zoom (1x – 3x) on mobile Policy modals,
+ * with double-tap reset and an unobtrusive zoom badge while zoomed in.
+ */
+export function PinchZoomPolicyContainer({
+  children,
+  isLight = false,
+}: {
+  children: ReactNode;
+  isLight?: boolean;
+}) {
+  const [scale, setScale] = useState(1);
+  const pinchStartRef = useRef<{ dist: number; startScale: number } | null>(null);
+  const lastTapRef = useRef(0);
+
+  const getTouchDist = (t1: React.Touch, t2: React.Touch) =>
+    Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      pinchStartRef.current = {
+        dist: getTouchDist(e.touches[0], e.touches[1]),
+        startScale: scale,
+      };
+    } else if (e.touches.length === 1) {
+      const now = Date.now();
+      if (now - lastTapRef.current < 280) {
+        setScale((prev) => (prev > 1.05 ? 1 : 1.5));
+      }
+      lastTapRef.current = now;
+    }
+  };
+
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinchStartRef.current) {
+      const nextDist = getTouchDist(e.touches[0], e.touches[1]);
+      if (pinchStartRef.current.dist > 0) {
+        const ratio = nextDist / pinchStartRef.current.dist;
+        const clamped = Math.min(3, Math.max(1, pinchStartRef.current.startScale * ratio));
+        setScale(Math.round(clamped * 100) / 100);
+      }
+    }
+  };
+
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (e.touches.length < 2) {
+      pinchStartRef.current = null;
+    }
+  };
+
+  return (
+    <div
+      className="relative flex-1 overflow-auto"
+      style={{ touchAction: scale > 1 ? 'pan-x pan-y' : 'pan-y pinch-zoom' }}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+    >
+      {scale > 1.02 && (
+        <button
+          type="button"
+          onClick={() => setScale(1)}
+          className={cn(
+            'sticky top-2 float-right z-10 mr-3 mt-2 rounded-full border px-2 py-0.5 text-[10px] font-bold shadow-sm cursor-pointer',
+            isLight
+              ? 'border-slate-300 bg-white/95 text-slate-700'
+              : 'border-white/20 bg-ink-900/95 text-amber-300',
+          )}
+        >
+          {Math.round(scale * 100)}% · Reset
+        </button>
+      )}
+      <div
+        style={{
+          transform: scale === 1 ? undefined : `scale(${scale})`,
+          transformOrigin: 'top left',
+          width: scale === 1 ? '100%' : `${100 / scale}%`,
+          transition: pinchStartRef.current ? 'none' : 'transform 140ms ease-out',
+        }}
+      >
+        {children}
+      </div>
+    </div>
   );
 }
 
