@@ -176,3 +176,13 @@ export async function resetHotelEmployeePassword(
   });
   return parseApiJson<EmployeeCredentialResult>(res);
 }
+
+export async function deleteHotelEmployee(
+  slug: string,
+  employeeId: number,
+): Promise<void> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/employees/${employeeId}`, {
+    method: 'DELETE',
+  });
+  await parseApiJson<unknown>(res);
+}

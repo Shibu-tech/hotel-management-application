@@ -220,6 +220,33 @@ public class HotelEmployeeService {
         return EmployeeDto.fromEntity(saved);
     }
 
+    /**
+     * Permanently deletes a DISABLED staff account (login credentials & personal profile/device tokens).
+     * Shared hotel operational data (rooms, stays, bookings, folios, requests, orders, etc.) has no
+     * cascading foreign key on users(id) and remains completely intact for all other staff accounts.
+     */
+    @Transactional
+    public void deleteDisabledEmployee(String slug, Long employeeId, Long actorUserId) {
+        Hotel hotel = resolveHotel(slug);
+        User target = userRepository.findByIdAndHotelIdWithDepartment(employeeId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Employee not found in this hotel."));
+
+        if (target.getRole() == Role.ADMIN || target.getRole() == Role.GENERAL_MANAGER) {
+            throw new AccessDeniedException("Cannot delete ADMIN or GENERAL_MANAGER accounts.");
+        }
+        if (actorUserId != null && actorUserId.equals(target.getId())) {
+            throw new AccessDeniedException("You cannot delete your own account.");
+        }
+        if (target.isActive()) {
+            throw new IllegalStateException("Disable this employee account before permanently deleting it.");
+        }
+
+        userRepository.delete(target);
+        if (realtimeService != null && hotel.getId() != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "STAFF_STATUS_UPDATED", null);
+        }
+    }
+
     @Transactional
     public EmployeeDto updateDutyStatus(String slug, Long employeeId, String rawDutyStatus) {
         Hotel hotel = resolveHotel(slug);

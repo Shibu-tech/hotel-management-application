@@ -627,9 +627,17 @@ public class FrontDeskRequestService {
                 roomServiceRequestRepository.saveAndFlush(req);
                 if ("housekeeping".equals(canonicalDept) && !"General".equalsIgnoreCase(roomNo)) {
                     roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
-                        room.setReadiness("cleaning");
-                        room.setCleaningCategory("guest_request");
-                        if (!room.isDnd()) {
+                        // Set cleaning flag independently without overwriting Maintenance, Inspection, DND, or Booked occupancy.
+                        String curReadiness = room.getReadiness() != null ? room.getReadiness().toLowerCase(Locale.ROOT) : "ready";
+                        if (!"inspection_pending".equals(curReadiness)
+                                && !"inspection_failed".equals(curReadiness)
+                                && !"out_of_order".equals(curReadiness)) {
+                            room.setReadiness("cleaning");
+                        }
+                        room.setCleaningCategory(room.isOccupied() ? "guest_request" : "checkout");
+                        if (room.isOccupied()) {
+                            room.setBadgeStatus("OCCUPIED");
+                        } else if (!room.isDnd() && !"EXPECTED".equalsIgnoreCase(room.getBadgeStatus())) {
                             room.setBadgeStatus("CLEANING");
                         }
                         roomRepository.save(room);

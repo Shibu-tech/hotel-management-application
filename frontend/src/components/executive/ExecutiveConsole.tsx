@@ -5,9 +5,11 @@ import { useGmPopup, useGmTab } from '@/components/executive/GmNavigation';
 import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   BarChart3,
   Bell,
+  BookOpen,
   Building2,
   ChevronLeft,
   ChevronRight,
@@ -18,10 +20,12 @@ import {
   Gauge,
   History,
   Lock,
+  LogOut,
   Menu,
   MessageSquareWarning,
   ShieldCheck,
   Siren,
+  User,
   Users,
   Sparkles, UtensilsCrossed,
   X,
@@ -31,6 +35,8 @@ import {
   Sliders,
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
+import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { ExecutiveOverviewTab } from '@/components/executive/ExecutiveOverviewTab';
 import { ExecutivePerformanceTab } from '@/components/executive/ExecutivePerformanceTab';
 import { fetchTaskEscalations } from '@/lib/taskEscalationsApi';
@@ -128,9 +134,16 @@ export function isSafetyAlertNotification(notif: InAppNotification): boolean {
   );
 }
 
-export function ExecutiveConsole() {
+export function ExecutiveConsole({
+  mobileSidebarOpen = false,
+  onCloseMobileSidebar,
+}: {
+  mobileSidebarOpen?: boolean;
+  onCloseMobileSidebar?: () => void;
+} = {}) {
+  const router = useRouter();
   const { state, currentHotelSlug, markNotificationRead, notify } = useDemo();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const slug = user?.hotelSlug || currentHotelSlug || 'grand-adp';
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
@@ -141,6 +154,30 @@ export function ExecutiveConsole() {
   const [activeTab, setActiveTab] = useGmTab();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useGmPopup('mobileDrawerOpen', false);
+  const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
+  const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
+  const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
+
+  const isDrawerOpen = Boolean(mobileSidebarOpen || mobileDrawerOpen);
+  const closeDrawer = () => {
+    setMobileDrawerOpen(false);
+    onCloseMobileSidebar?.();
+  };
+
+  useEffect(() => {
+    if (!sidebarProfileModalOpen || !user) return;
+    let active = true;
+    fetchMyPolicies()
+      .then((rows) => {
+        if (active) setSidebarPolicies(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setSidebarPolicies([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sidebarProfileModalOpen, user]);
 
   // Live backend GM escalations count
   const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
@@ -505,146 +542,39 @@ export function ExecutiveConsole() {
   return (
     <div className="w-full pb-16 lg:pb-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
       {/* ============================================================== */}
-      {/* MOBILE TOP CONTROLS BAR (< 1024px)                             */}
+      {/* MOBILE RESPONSIVE NAVIGATION DRAWER (matches Front Desk)       */}
       {/* ============================================================== */}
-      <div className="sticky top-[4.5rem] z-30 lg:hidden mb-4 flex items-center justify-between p-3 sm:p-4 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white/95 dark:bg-ink-900/95 shadow-md backdrop-blur-md">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMobileDrawerOpen(true)}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-200 dark:hover:bg-white/10 transition cursor-pointer"
-            aria-label="Open Navigation Drawer"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="min-w-0">
-            <span className="text-[10px] uppercase font-bold text-slate-400 dark:text-mist-500 block">
-              General Manager Portal
-            </span>
-            <span className="text-sm font-black text-slate-900 dark:text-white truncate block">
-              {activeItem?.label || 'Executive Dashboard'}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Mobile Notifications Button */}
-          <div className="relative" ref={notifPopoverRef}>
-            <button
-              id="gm-navbar-notifications-btn"
-              type="button"
-              onClick={() => setNotifPopoverOpen((open) => !open)}
-              className="relative p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-ink-950/80 text-slate-700 dark:text-mist-300 transition"
-              title="Notifications"
-            >
-              <Bell className="h-4 w-4 text-amber-500" />
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-bold text-white">
-                  {unreadNotificationsCount}
-                </span>
-              )}
-            </button>
-
-            {notifPopoverOpen && (
-              <div className="absolute right-0 top-full z-50 mt-2 w-80 space-y-3 rounded-2xl border border-white/10 bg-white/95 dark:bg-ink-900/95 p-4 text-navy-950 dark:text-white shadow-2xl backdrop-blur-2xl">
-                <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-2">
-                  <span className="text-xs font-bold">Shift Notifications</span>
-                  <button
-                    type="button"
-                    onClick={() => setNotifPopoverOpen(false)}
-                    className="p-1 text-slate-400 hover:text-white"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {/* Category Filter Pills: All notifications vs Safety Alerts */}
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setNotifCategory('all')}
-                    className={cn(
-                      'flex-1 py-1 px-2 rounded-lg font-bold transition text-center',
-                      notifCategory === 'all'
-                        ? 'bg-amber-400 text-ink-950 shadow-sm'
-                        : 'text-slate-500 dark:text-mist-400 hover:text-white'
-                    )}
-                  >
-                    All notifications
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNotifCategory('safety')}
-                    className={cn(
-                      'flex-1 py-1 px-2 rounded-lg font-bold transition text-center flex items-center justify-center gap-1',
-                      notifCategory === 'safety'
-                        ? 'bg-rose-500 text-white shadow-sm'
-                        : 'text-slate-500 dark:text-mist-400 hover:text-rose-400'
-                    )}
-                  >
-                    <Siren className="h-3 w-3" />
-                    <span>Safety Alerts</span>
-                  </button>
-                </div>
-
-                <div className="max-h-60 space-y-2 overflow-y-auto text-xs">
-                  {categorizedNotifications.length === 0 ? (
-                    <p className="text-slate-400 text-center py-4">No new notifications.</p>
-                  ) : (
-                    categorizedNotifications.slice(0, 8).map((n) => (
-                      <div
-                        key={n.id}
-                        onClick={() => {
-                          handleNavigateToNotificationItem(n);
-                          setNotifPopoverOpen(false);
-                        }}
-                        className="p-2.5 rounded-xl border border-slate-100 dark:border-white/5 bg-black/[0.02] dark:bg-white/[0.02] cursor-pointer hover:border-amber-400/30 transition"
-                      >
-                        <p className="font-bold truncate text-slate-900 dark:text-white">{n.title}</p>
-                        <p className="text-[11px] text-slate-500 dark:text-mist-400 line-clamp-1">{n.message}</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ============================================================== */}
-      {/* MOBILE RESPONSIVE NAVIGATION DRAWER                            */}
-      {/* ============================================================== */}
-      {mobileDrawerOpen && (
+      {isDrawerOpen && (
         <>
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 transition-opacity animate-in fade-in"
-            onClick={() => setMobileDrawerOpen(false)}
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 transition-opacity animate-in fade-in lg:hidden"
+            onClick={closeDrawer}
           />
 
-          <aside className="fixed top-0 bottom-0 left-0 w-4/5 max-w-[320px] bg-white dark:bg-ink-900 border-r border-slate-200 dark:border-white/10 p-4 z-50 flex flex-col space-y-4 shadow-2xl animate-in slide-in-from-left duration-200">
+          <aside className="fixed top-0 bottom-0 left-0 w-4/5 max-w-[300px] bg-white dark:bg-ink-900 border-r border-slate-200 dark:border-white/10 z-50 flex flex-col shadow-2xl animate-in slide-in-from-left duration-200 lg:hidden">
             {/* Drawer Header */}
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500 text-white font-bold text-xs shadow-sm">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 p-4 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500 text-white font-bold text-xs shadow-sm shrink-0">
                   GM
                 </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white">General Manager</h3>
-                  <p className="text-[10px] text-slate-400 dark:text-mist-500">Executive Console</p>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">General Manager</h3>
+                  <p className="text-[10px] text-slate-500 dark:text-mist-400 truncate">Menu</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setMobileDrawerOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white transition"
+                onClick={closeDrawer}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+                aria-label="Close navigation menu"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
             {/* Navigation List */}
-            <div className="flex-1 overflow-y-auto space-y-1 no-scrollbar pr-0.5">
+            <div className="flex-1 overflow-y-auto p-3 space-y-1 no-scrollbar">
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
@@ -655,7 +585,7 @@ export function ExecutiveConsole() {
                     type="button"
                     onClick={() => {
                       setActiveTab(item.id);
-                      setMobileDrawerOpen(false);
+                      closeDrawer();
                     }}
                     className={cn(
                       "flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition cursor-pointer",
@@ -680,8 +610,196 @@ export function ExecutiveConsole() {
                 );
               })}
             </div>
+
+            {/* Drawer Footer: Profile directly above Sign Out (matches Front Desk) */}
+            <div className="p-3 border-t border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.02] shrink-0 space-y-2 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  closeDrawer();
+                  setSidebarPolicyViewerOpen(false);
+                  setSidebarProfileModalOpen(true);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-mist-200 hover:bg-slate-200 dark:hover:bg-white/10 font-semibold transition cursor-pointer"
+              >
+                <User className="h-4 w-4 text-amber-500 dark:text-amber-300 shrink-0" />
+                <span>Profile</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  closeDrawer();
+                  await logout();
+                  router.replace('/login');
+                }}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/25 font-bold transition cursor-pointer"
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                <span>Sign Out</span>
+              </button>
+            </div>
           </aside>
         </>
+      )}
+
+      {/* Centered Minimal Profile Modal (opened from mobile sidebar Profile button; no duplicate Sign Out) */}
+      {sidebarProfileModalOpen && !sidebarPolicyViewerOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="General Manager Profile"
+          onClick={() => setSidebarProfileModalOpen(false)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-3xl border p-5 shadow-2xl space-y-4 text-xs',
+              state.theme === 'light'
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0b1322] text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className={cn('relative flex justify-center gap-3 pb-3 border-b', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              <div className="flex flex-col items-center gap-2 min-w-0 text-center">
+                <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 grid place-items-center font-bold text-[#ffffff] text-sm shrink-0 shadow-md">
+                  {(user?.fullName || 'GM')
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || '')
+                    .join('') || 'GM'}
+                </div>
+                <div className="min-w-0">
+                  <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>
+                    {user?.fullName || 'General Manager'}
+                  </h2>
+                  <p className={cn('text-[11px] font-medium', state.theme === 'light' ? 'text-slate-500' : 'text-slate-400')}>
+                    General Manager
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarProfileModalOpen(false)}
+                className={cn(
+                  'absolute right-0 top-0 p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  state.theme === 'light'
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
+                )}
+                aria-label="Close profile modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Real Authenticated Account Details */}
+            <div className="space-y-2">
+              {user?.employeeCode && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Employee ID</span>
+                  <span className={cn('font-mono font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.employeeCode}</span>
+                </div>
+              )}
+              {user?.departmentName && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Department</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.departmentName}</span>
+                </div>
+              )}
+              {user?.email && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Work Email</span>
+                  <span className={cn('font-medium truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.email}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Minimal Policy Button (opens centered Policy modal) */}
+            {sidebarPolicies.length > 0 && (
+              <div className={cn('pt-3 border-t', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+                <button
+                  type="button"
+                  onClick={() => setSidebarPolicyViewerOpen(true)}
+                  className={cn(
+                    'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                    state.theme === 'light'
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                  )}
+                >
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>Policy</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Centered Policy Viewer Modal (opened from Profile modal "Policy" button) */}
+      {sidebarPolicyViewerOpen && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Policy"
+          onClick={() => setSidebarPolicyViewerOpen(false)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-lg max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
+              state.theme === 'light'
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0b1322] text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={cn('flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className={cn('h-4 w-4 shrink-0', state.theme === 'light' ? 'text-amber-600' : 'text-amber-300')} />
+                <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>Policy</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarPolicyViewerOpen(false)}
+                className={cn(
+                  'p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  state.theme === 'light'
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
+                )}
+                aria-label="Close policy modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <PinchZoomPolicyContainer isLight={state.theme === 'light'}>
+              <div className="p-4 space-y-3">
+                {sidebarPolicies.map((policy) => (
+                  <div
+                    key={policy.id}
+                    className={cn(
+                      'rounded-2xl border p-3 space-y-1.5',
+                      state.theme === 'light'
+                        ? 'border-slate-200 bg-slate-50/80'
+                        : 'border-white/10 bg-white/[0.04]',
+                    )}
+                  >
+                    <p className={cn('text-xs font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
+                      {policy.title}
+                    </p>
+                    <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} compact />
+                  </div>
+                ))}
+              </div>
+            </PinchZoomPolicyContainer>
+          </div>
+        </div>
       )}
 
       {/* ============================================================== */}

@@ -79,17 +79,6 @@ export type StatusFilterId =
 export type CleaningSubfilter = 'all' | 'guest_request' | 'checkout';
 export type MaintenanceSubfilter = 'all' | 'need_to_repair' | 'repairing';
 
-/** Room status choices in the Room Details dropdown that are saved to the database. */
-const DRAWER_STATUS_TO_READINESS: Record<string, Readiness> = {
-  Ready: 'ready',
-  'Dirty / Cleaning': 'cleaning',
-  'Required Inspection': 'inspection_pending',
-  'Awaiting Inspection': 'inspection_pending',
-  'Out of Order': 'out_of_order',
-  Maintenance: 'out_of_order',
-  Cleaning: 'dirty',
-};
-
 export interface RoomTileData {
   no: string;
   floor: number;
@@ -272,10 +261,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   const isGuestCleaningRoom = (r: RoomTileData) =>
     Boolean(isBookedRoom(r) && r.cleaningCategory === 'guest_request');
   const isCheckoutCleaningRoom = (r: RoomTileData) =>
-    !r.occupied &&
+    !isBookedRoom(r) &&
     (!r.stay || isFutureOnlyExpected(r)) &&
-    r.cleaningCategory === 'checkout' &&
-    (r.readiness === 'dirty' || r.readiness === 'cleaning');
+    r.cleaningCategory === 'checkout';
   const isDirtyCleaningRoom = (r: RoomTileData) =>
     isGuestCleaningRoom(r) ||
     isCheckoutCleaningRoom(r) ||
@@ -290,6 +278,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     r.readiness === 'ready' &&
     !isMaintenanceRoom(r) &&
     !isDirtyCleaningRoom(r) &&
+    !isRequiredInspectionRoom(r) &&
     (!r.stay || isFutureOnlyExpected(r));
   // Check-In: rooms with an EXPECTED stay whose check-in date is today (also catches room_reservations).
   const isCheckInTodayRoom = (r: RoomTileData) => {
@@ -329,8 +318,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     };
   }, [allRooms]);
 
-  // Overall readiness percentage
-  const readinessPercent = Math.round((counts.ready / (counts.all || 1)) * 100);
+  // Room Readiness = (Total Ready & Vacant Rooms ÷ Total Active Hotel Rooms) × 100
+  // Excludes Booked/Occupied, Dirty/Cleaning, Maintenance, Required Inspection, and DND rooms.
+  const readinessPercent =
+    counts.all > 0 ? Math.round((counts.ready / counts.all) * 100) : 0;
 
   // Filtered rooms
   const filteredRooms = useMemo(() => {
@@ -416,221 +407,57 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     }
   };
 
-  const toggleRoomFlag = async (
-    flag: 'cleaning' | 'maintenance' | 'inspection' | 'dnd',
-  ) => {
-    if (!drawerRoomNo) return;
-    const roomNo = drawerRoomNo;
-    const room = allRooms.find((r) => r.no === roomNo);
-    if (!room) return;
-    const previous = roomOverrides[roomNo];
-    const occupied = isBookedRoom(room);
-
-    let patch: Partial<RoomTileData> = {};
-    let payload: Parameters<typeof updateHotelRoomStatus>[2] = {
-      floor: room.floor,
-      typeTag: room.typeTag,
-      typeFull: room.typeFull,
-    };
-    let label = '';
-
-    if (flag === 'dnd') {
-      if (!occupied) {
-        notify('DND can only be activated when a guest occupies the room.');
-        return;
-      }
-      const next = !room.dnd;
-      patch = { dnd: next };
-      payload = { ...payload, dnd: next, ...(next ? { dndDuration: 'Set by Front Desk' } : {}) };
-      label = next ? 'DND enabled' : 'DND cleared';
-    } else if (flag === 'cleaning') {
-      const active = isDirtyCleaningRoom(room);
-      if (active) {
-        const nextReadiness: Readiness =
-          room.readiness === 'cleaning' || room.readiness === 'dirty' ? 'ready' : room.readiness;
-        patch = { cleaningCategory: undefined, readiness: nextReadiness };
-        payload = { ...payload, cleaningCategory: '', readiness: nextReadiness };
-        label = 'Cleaning cleared';
-      } else {
-        const nextReadiness: Readiness =
-          room.readiness === 'inspection_pending' || room.readiness === 'inspection_failed' || room.readiness === 'out_of_order'
-            ? room.readiness
-            : 'cleaning';
-        patch = occupied
-          ? { cleaningCategory: 'guest_request', readiness: nextReadiness }
-          : { cleaningCategory: 'checkout', readiness: 'cleaning' };
-        payload = {
-          ...payload,
-          cleaningCategory: occupied ? 'guest_request' : 'checkout',
-          readiness: nextReadiness,
-        };
-        label = 'Dirty / Cleaning flagged';
-      }
-    } else if (flag === 'maintenance') {
-      const active = isMaintenanceRoom(room);
-      if (active) {
-        const nextReadiness: Readiness = room.readiness === 'out_of_order' ? 'ready' : room.readiness;
-        patch = { maintenanceReadiness: 'ready', readiness: nextReadiness };
-        payload = { ...payload, maintenanceReadiness: 'ready', readiness: nextReadiness };
-        label = 'Maintenance cleared';
-      } else {
-        patch = { maintenanceReadiness: 'need_to_repair' };
-        payload = { ...payload, maintenanceReadiness: 'need_to_repair' };
-        label = 'Maintenance (Need to Repair) flagged';
-      }
-    } else if (flag === 'inspection') {
-      const active = isRequiredInspectionRoom(room);
-      if (active) {
-        const nextReadiness: Readiness =
-          occupied && room.cleaningCategory === 'guest_request' ? 'cleaning' : 'ready';
-        patch = { readiness: nextReadiness };
-        payload = { ...payload, readiness: nextReadiness };
-        label = 'Inspection passed';
-      } else {
-        patch = { readiness: 'inspection_pending' };
-        payload = { ...payload, readiness: 'inspection_pending' };
-        label = 'Required Inspection flagged';
-      }
-    }
-
-    setRoomOverrides((prev) => ({ ...prev, [roomNo]: { ...(prev[roomNo] ?? {}), ...patch } }));
-    if (!currentHotelSlug) return;
-    try {
-      await updateHotelRoomStatus(currentHotelSlug, roomNo, payload);
-      notify(`Room ${roomNo}: ${label}`);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
-      }
-    } catch (err: unknown) {
-      setRoomOverrides((prev) => {
-        const next = { ...prev };
-        if (previous) next[roomNo] = previous;
-        else delete next[roomNo];
-        return next;
-      });
-      notify(err instanceof Error ? err.message : 'Could not update room flag.');
-    }
-  };
-
-  const handleDrawerStatusChange = async (newStatus: string, cleanerAssigned?: string) => {
+  const handlePassInspection = async () => {
     if (!drawerRoomNo) return;
     const roomNo = drawerRoomNo;
     const room = allRooms.find((r) => r.no === roomNo);
     const previous = roomOverrides[roomNo];
-
-    if (newStatus === 'DND') {
-      if (!room?.occupied) {
-        notify('DND can only be activated when a guest occupies the room.');
-        return;
-      }
-      setRoomOverrides((prev) => ({ ...prev, [roomNo]: { ...(prev[roomNo] ?? {}), dnd: true } }));
-      if (!currentHotelSlug) return;
-      try {
-        await updateHotelRoomStatus(currentHotelSlug, roomNo, {
-          dnd: true,
-          dndDuration: 'Set by Front Desk',
-          floor: room?.floor,
-          typeTag: room?.typeTag,
-          typeFull: room?.typeFull,
-        });
-        notify(`Room ${roomNo} marked Do Not Disturb`);
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
-        }
-      } catch (err: unknown) {
-        setRoomOverrides((prev) => {
-          const next = { ...prev };
-          if (previous) next[roomNo] = previous;
-          else delete next[roomNo];
-          return next;
-        });
-        notify(err instanceof Error ? err.message : 'Could not save DND status.');
-      }
-      return;
-    }
-
-    const readiness: Readiness | undefined =
-      newStatus === 'Occupied' ? 'ready' : DRAWER_STATUS_TO_READINESS[newStatus];
-    if (!readiness) return;
-    if (newStatus === 'Occupied' && !room?.occupied) {
-      notify('A vacant room becomes Occupied only through Stays (Add stay / Check in).');
-      return;
-    }
-
-    // Preserve unrelated active flags (DND, Maintenance, guest Cleaning when adding Inspection/Maintenance)
-    const isCleaningSelection = newStatus === 'Dirty / Cleaning' || newStatus === 'Cleaning';
-    const nextCleaningCategory = isCleaningSelection
-      ? (room?.occupied ? 'guest_request' : 'checkout')
-      : readiness === 'ready'
-        ? ''
-        : undefined;
-    const nextMaint =
-      newStatus === 'Maintenance' || newStatus === 'Out of Order'
-        ? 'need_to_repair'
-        : undefined;
+    const preserveGuestCleaning = Boolean(room?.occupied && room?.cleaningCategory === 'guest_request');
+    const nextReadiness: Readiness = preserveGuestCleaning ? 'cleaning' : 'ready';
 
     setRoomOverrides((prev) => ({
       ...prev,
       [roomNo]: {
         ...(prev[roomNo] ?? {}),
-        readiness,
-        ...(nextCleaningCategory !== undefined
-          ? { cleaningCategory: nextCleaningCategory === '' ? undefined : nextCleaningCategory }
-          : {}),
-        ...(nextMaint !== undefined ? { maintenanceReadiness: nextMaint } : {}),
+        readiness: nextReadiness,
       },
     }));
 
     if (!currentHotelSlug) return;
     try {
       await updateHotelRoomStatus(currentHotelSlug, roomNo, {
-        readiness,
-        ...(nextCleaningCategory !== undefined ? { cleaningCategory: nextCleaningCategory } : {}),
-        ...(nextMaint !== undefined ? { maintenanceReadiness: nextMaint } : {}),
-        cleanerAssigned,
+        readiness: 'ready',
+        ...(preserveGuestCleaning ? { cleaningCategory: 'guest_request' } : {}),
         floor: room?.floor,
         typeTag: room?.typeTag,
         typeFull: room?.typeFull,
       });
-      notify(`Room ${roomNo} status updated to ${newStatus}`);
+      notify(
+        `Room ${roomNo} inspection passed — marked ${room?.occupied || room?.stay ? 'Booked' : 'Ready'}`,
+      );
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
       }
     } catch (err: unknown) {
-      // Not saved: undo the on-screen change so the screen never disagrees with the database.
       setRoomOverrides((prev) => {
         const next = { ...prev };
         if (previous) next[roomNo] = previous;
         else delete next[roomNo];
         return next;
       });
-      notify(err instanceof Error ? err.message : 'Could not save the room status. Please try again.');
+      notify(err instanceof Error ? err.message : 'Could not complete inspection sign-off.');
     }
   };
 
   return (
-    <div className="flex-1 min-h-0 h-auto lg:h-full flex flex-col lg:flex-row gap-3 sm:gap-4 overflow-visible lg:overflow-hidden w-full">
+    <div className="flex-1 min-h-0 h-[calc(100dvh-70px)] lg:h-full flex flex-col lg:flex-row gap-2.5 sm:gap-4 overflow-hidden w-full">
       {/* ============================================================== */}
-      {/* 1A. MOBILE CONTROLS BAR: Compact Filter, Readiness & Floors    */}
+      {/* 1A. MOBILE CONTROLS BAR: Pinned sticky header on mobile only   */}
       {/* ============================================================== */}
-      <div className="lg:hidden rounded-2xl border border-white/10 bg-ink-900/80 p-3 sm:p-3.5 space-y-3 shadow-md">
-        {/* Readiness and Quick Search */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center justify-between text-xs font-semibold mb-1">
-              <span className="text-mist-300">Room Readiness</span>
-              <span className="text-cyan-300 tabular-nums">{readinessPercent}%</span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-cyan-400 to-emerald-400 rounded-full transition-all duration-300"
-                style={{ width: `${readinessPercent}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Search Room or Guest */}
-          <div className="relative w-full sm:w-48 shrink-0">
+      <div className="lg:hidden shrink-0 rounded-2xl border border-white/10 bg-ink-900/95 p-2.5 sm:p-3 space-y-2 shadow-md backdrop-blur-md">
+        {/* Search + GM Manage Rooms side-by-side sharing 100% row width */}
+        <div className="flex items-center gap-2 w-full">
+          <div className="relative flex-1 min-w-0">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mist-400" />
             <input
               type="text"
@@ -649,6 +476,17 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               </button>
             )}
           </div>
+          {canManageInventory && (
+            <button
+              type="button"
+              onClick={() => setIsManageModalOpen(true)}
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 active:scale-95 transition cursor-pointer whitespace-nowrap"
+              title="Manage rooms and floors"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5 text-amber-400" />
+              <span>Manage Rooms</span>
+            </button>
+          )}
         </div>
 
         {/* Status Filter Chips (Scrollable touch row) */}
@@ -674,13 +512,13 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 type="button"
                 onClick={() => setActiveStatusFilter(item.id as StatusFilterId)}
                 className={cn(
-                  'px-2.5 py-1.5 rounded-xl border text-xs font-semibold shrink-0 flex items-center gap-1.5 transition-all',
+                  'px-2.5 py-1 rounded-xl border text-[11px] font-semibold shrink-0 flex items-center gap-1 transition-all',
                   isSelected
                     ? 'border-cyan-400/40 bg-cyan-500/20 text-white shadow-xs'
                     : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5 hover:text-white'
                 )}
               >
-                <Icon className={cn('h-3.5 w-3.5 shrink-0', item.tone)} />
+                <Icon className={cn('h-3 w-3 shrink-0', item.tone)} />
                 <span>{item.label}</span>
                 <span className={cn('px-1.5 py-0.2 rounded-md text-[10px] tabular-nums font-bold', isSelected ? 'bg-cyan-400 text-ink-950' : 'bg-white/10 text-mist-300')}>
                   {item.count}
@@ -690,14 +528,14 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
           })}
         </div>
 
-        {/* Quick Floor Filter Buttons */}
+        {/* Single Top Floor Filter Row (mobile only; lower duplicate bar hidden on mobile) */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-white/5">
           <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 shrink-0">Floors:</span>
           <button
             type="button"
             onClick={() => setSelectedFloorFilter('all')}
             className={cn(
-              'px-2.5 py-1 rounded-lg border text-xs font-semibold shrink-0 transition',
+              'px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 transition',
               selectedFloorFilter === 'all'
                 ? 'border-cyan-400/40 bg-cyan-500/20 text-cyan-200'
                 : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5'
@@ -711,7 +549,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               type="button"
               onClick={() => setSelectedFloorFilter(fl)}
               className={cn(
-                'px-2.5 py-1 rounded-lg border text-xs font-semibold shrink-0 transition',
+                'px-2.5 py-1 rounded-lg border text-[11px] font-semibold shrink-0 transition',
                 selectedFloorFilter === fl
                   ? 'border-cyan-400/40 bg-cyan-500/20 text-cyan-200'
                   : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5'
@@ -720,15 +558,6 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               Floor {fl}
             </button>
           ))}
-          {canManageInventory && <button
-            type="button"
-            onClick={() => setIsManageModalOpen(true)}
-            className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 shrink-0 cursor-pointer whitespace-nowrap"
-            title="Manage rooms and floors"
-          >
-            <SlidersHorizontal className="h-3 w-3" />
-            <span>Manage</span>
-          </button>}
         </div>
       </div>
 
@@ -745,7 +574,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
             <h2 className="text-base font-bold text-white mt-0.5">Room Statuses</h2>
 
             {/* Room Readiness Progress Bar */}
-            <div className="mt-3 space-y-1.5">
+            <div
+              className="mt-3 space-y-1.5"
+              title="Ready & Vacant rooms ÷ Total Active Hotel Rooms × 100 (excludes Booked, Cleaning, Maintenance, Required Inspection, and DND)"
+            >
               <div className="flex items-center justify-between text-xs font-semibold">
                 <span className="text-mist-300">Room Readiness</span>
                 <span className="text-cyan-300 tabular-nums">{readinessPercent}%</span>
@@ -756,6 +588,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   style={{ width: `${readinessPercent}%` }}
                 />
               </div>
+              <p className="text-[11px] text-mist-400 tabular-nums">
+                {counts.ready} of {counts.all} Room{counts.all === 1 ? '' : 's'} Ready
+              </p>
             </div>
           </div>
 
@@ -812,9 +647,9 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
       {/* ============================================================== */}
       {/* 2. MIDDLE COLUMN: Inventory Matrix Room Grid (Matching Design) */}
       {/* ============================================================== */}
-      <div className="flex-1 min-w-0 h-auto lg:h-full flex flex-col rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-white/10 bg-[#f8fafc]/80 dark:bg-ink-900/60 p-3 sm:p-5 shadow-lg overflow-visible lg:overflow-hidden backdrop-blur-sm">
-        {/* Horizontal Floor Filter Bar & Manage Button */}
-        <div className="flex items-center justify-between gap-2.5 pb-2 shrink-0 border-b border-slate-200/80 dark:border-white/5">
+      <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-white/10 bg-[#f8fafc]/80 dark:bg-ink-900/60 p-2 sm:p-3 lg:p-5 shadow-lg overflow-hidden backdrop-blur-sm">
+        {/* Horizontal Floor Filter Bar & Manage Button (Desktop only — mobile uses single top bar above) */}
+        <div className="hidden lg:flex items-center justify-between gap-2.5 pb-2 shrink-0 border-b border-slate-200/80 dark:border-white/5">
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-none min-w-0 py-0.5">
             <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-semibold text-xs shrink-0 mr-1">
               <Layers className="h-4 w-4 text-amber-500" />
@@ -921,20 +756,20 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
           </div>
         )}
 
-        {/* Matrix Header Title */}
-        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-4 mb-3 shrink-0">
+        {/* Matrix Header Title (Desktop only — mobile starts room cards directly below sticky filter header) */}
+        <div className="hidden lg:block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mt-4 mb-3 shrink-0">
           INVENTORY MATRIX ({filteredRooms.length} ROOMS)
         </div>
 
-        {/* Scrollable Room Card Grid (4 columns matching screenshot) */}
-        <div className="flex-1 min-h-0 overflow-visible lg:overflow-y-auto pr-0 lg:pr-1 pb-2">
+        {/* Independently Scrollable Room Card Grid (3 compact columns on mobile, 4 on desktop) */}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 lg:pr-1 pb-4 pt-1 lg:pt-0">
           {filteredRooms.length === 0 ? (
             <div className="p-12 text-center text-sm text-mist-400 flex flex-col items-center gap-2">
               <BedDouble className="h-8 w-8 text-mist-500" />
               <p>No rooms match the selected filters or search query.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-3 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-3.5">
               {filteredRooms.map((room) => {
                 const isSelected = selectedRoomNo === room.no;
                 const isOccupied = room.badgeStatus === 'OCCUPIED' || room.occupied;
@@ -959,47 +794,47 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                       openRoomDrawer(room.no);
                     }}
                     className={cn(
-                      'rounded-2xl p-4 text-left transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[148px] relative group',
+                      'rounded-xl lg:rounded-2xl p-2 sm:p-2.5 lg:p-4 text-left transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[100px] lg:min-h-[148px] relative group',
                       isSelected
-                        ? 'bg-[#fffbeb] border-2 border-amber-400 ring-2 ring-amber-300/50 shadow-md dark:bg-amber-500/10 dark:border-amber-400 dark:ring-amber-400/30'
+                        ? 'bg-[#fffbeb] border-2 border-amber-400 ring-1 lg:ring-2 ring-amber-300/50 shadow-md dark:bg-amber-500/10 dark:border-amber-400 dark:ring-amber-400/30'
                         : 'bg-[#ffffff] border border-slate-200/90 hover:border-slate-300 shadow-xs hover:shadow-md dark:bg-[#0c1424]/90 dark:border-white/10 dark:hover:border-white/25 dark:hover:bg-[#111c33]'
                     )}
                   >
                     {/* Top: Room No & Room Type */}
                     <div>
-                      <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-none group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                      <div className="text-base sm:text-lg lg:text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-none group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
                         {room.no}
                       </div>
-                      <div className="text-xs font-medium text-slate-500 dark:text-mist-400 mt-1 truncate">
+                      <div className="text-[10px] lg:text-xs font-medium text-slate-500 dark:text-mist-400 mt-0.5 lg:mt-1 truncate">
                         {room.typeFull}
                       </div>
                     </div>
 
                     {/* Middle: Guest Name or Occupied / Vacant */}
-                    <div className="my-2.5">
+                    <div className="my-1.5 lg:my-2.5">
                       {hasAssignedGuest ? (
-                        <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                        <div className="text-[10px] lg:text-sm font-bold text-slate-900 dark:text-white truncate">
                           {room.stay?.status === 'expected' ? `Check-In · ${room.guestName}` : room.guestName}
                         </div>
                       ) : isOccupied ? (
-                        <div className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">
+                        <div className="text-[10px] lg:text-sm font-bold text-slate-800 dark:text-slate-200">
                           Occupied
                         </div>
                       ) : (
-                        <div className="text-xs italic text-slate-400 dark:text-mist-500 font-medium">
+                        <div className="text-[10px] lg:text-xs italic text-slate-400 dark:text-mist-500 font-medium">
                           Vacant
                         </div>
                       )}
                     </div>
 
                     {/* Bottom: All Active Status Badges (left) & Floor (right) */}
-                    <div className="flex items-end justify-between gap-1.5 pt-1 mt-auto">
-                      <div className="flex items-center gap-1 flex-wrap min-w-0">
+                    <div className="flex items-end justify-between gap-1 pt-0.5 lg:pt-1 mt-auto">
+                      <div className="flex items-center gap-0.5 lg:gap-1 flex-wrap min-w-0">
                         {activeBadges.map((badge) => (
                           <span
                             key={badge.key}
                             className={cn(
-                              'text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wide leading-tight',
+                              'text-[8px] sm:text-[9px] lg:text-[10px] font-bold px-1 lg:px-2 py-0.5 rounded lg:rounded-md uppercase tracking-wide leading-tight',
                               badge.className,
                             )}
                           >
@@ -1007,7 +842,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                           </span>
                         ))}
                       </div>
-                      <span className="text-xs font-medium text-slate-500 dark:text-mist-400 shrink-0">
+                      <span className="text-[9px] lg:text-xs font-medium text-slate-500 dark:text-mist-400 shrink-0">
                         Fl {room.floor}
                       </span>
                     </div>
@@ -1079,145 +914,10 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 </button>
               </div>
 
-              {/* Status Selector Dropdown */}
-              <div className="mt-2 sm:mt-3.5 flex items-center justify-between gap-2 p-2 rounded-2xl bg-black/40 border border-white/10 text-xs">
-                <span className="text-mist-400 text-[11px] font-semibold shrink-0 pl-1">
-                  Status:
-                </span>
-                <select
-                  value={
-                    dndEnabled && drawerRoom.dnd
-                      ? 'DND'
-                      : drawerRoom.readiness === 'out_of_order'
-                        ? 'Out of Order'
-                        : drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
-                          ? 'Required Inspection'
-                          : drawerRoom.readiness === 'cleaning' || drawerRoom.readiness === 'dirty'
-                            ? 'Dirty / Cleaning'
-                            : drawerRoom.occupied
-                              ? 'Occupied'
-                              : 'Ready'
-                  }
-                  onChange={(e) => handleDrawerStatusChange(e.target.value)}
-                  className="field py-1 px-2 text-xs w-full rounded-xl bg-ink-900 border-white/10 text-white font-bold"
-                >
-                  {(() => {
-                    const statusOptions: Array<{ value: string; label: string }> = drawerRoom.occupied
-                      ? [
-                        ...(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
-                          ? [{ value: 'Required Inspection', label: 'Required Inspection' }]
-                          : []),
-                        {
-                          value: 'Occupied',
-                          label:
-                            drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
-                              ? 'Inspection Passed (Booked / In-House)'
-                              : 'Occupied (Guest In-House)',
-                        },
-                        { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                        ...(dndEnabled ? [{ value: 'DND', label: 'DND (Do Not Disturb)' }] : []),
-                      ]
-                      : drawerRoom.readiness === 'out_of_order'
-                        ? [
-                          { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
-                          { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                          { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                          { value: 'Required Inspection', label: 'Required Inspection' },
-                        ]
-                        : drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed'
-                          ? [
-                            { value: 'Required Inspection', label: 'Required Inspection' },
-                            { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                            { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                            { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
-                          ]
-                          : drawerRoom.readiness === 'dirty' || drawerRoom.readiness === 'cleaning'
-                            ? [
-                              { value: 'Dirty / Cleaning', label: 'Dirty / Cleaning (Turnover)' },
-                              { value: 'Required Inspection', label: 'Required Inspection' },
-                              { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                              { value: 'Out of Order', label: 'Out of Order (Maintenance)' },
-                            ]
-                            : [
-                              { value: 'Ready', label: 'Ready (Vacant & Inspected)' },
-                              { value: 'Required Inspection', label: 'Required Inspection' },
-                              { value: 'Maintenance', label: 'Maintenance · Need to Repair' },
-                              { value: 'Cleaning', label: 'Cleaning · Dirty Cleaning' },
-                            ];
-                    return statusOptions.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ));
-                  })()}
-                </select>
-              </div>
-
-              {/* Independent Multi-Status Operational Flag Toggles */}
-              <div className="mt-2 sm:mt-3 flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mr-1">
-                  Flags:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void toggleRoomFlag('cleaning')}
-                  aria-pressed={isDirtyCleaningRoom(drawerRoom)}
-                  className={cn(
-                    'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
-                    isDirtyCleaningRoom(drawerRoom)
-                      ? 'bg-amber-500/20 border-amber-400/60 text-amber-200'
-                      : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
-                  )}
-                >
-                  {isDirtyCleaningRoom(drawerRoom) ? '✓ Cleaning' : '+ Cleaning'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void toggleRoomFlag('maintenance')}
-                  aria-pressed={isMaintenanceRoom(drawerRoom)}
-                  className={cn(
-                    'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
-                    isMaintenanceRoom(drawerRoom)
-                      ? 'bg-orange-500/20 border-orange-400/60 text-orange-200'
-                      : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
-                  )}
-                >
-                  {isMaintenanceRoom(drawerRoom) ? '✓ Maintenance' : '+ Maintenance'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void toggleRoomFlag('inspection')}
-                  aria-pressed={isRequiredInspectionRoom(drawerRoom)}
-                  className={cn(
-                    'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
-                    isRequiredInspectionRoom(drawerRoom)
-                      ? 'bg-slate-500/30 border-slate-300/60 text-white'
-                      : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
-                  )}
-                >
-                  {isRequiredInspectionRoom(drawerRoom) ? '✓ Inspection' : '+ Inspection'}
-                </button>
-                {dndEnabled && isBookedRoom(drawerRoom) && (
-                  <button
-                    type="button"
-                    onClick={() => void toggleRoomFlag('dnd')}
-                    aria-pressed={Boolean(drawerRoom.dnd)}
-                    className={cn(
-                      'px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition cursor-pointer',
-                      drawerRoom.dnd
-                        ? 'bg-rose-500/25 border-rose-400/60 text-rose-200'
-                        : 'bg-white/[0.03] border-white/10 text-mist-400 hover:text-white hover:bg-white/[0.08]',
-                    )}
-                  >
-                    {drawerRoom.dnd ? '✓ DND' : '+ DND'}
-                  </button>
-                )}
-              </div>
-
               {(drawerRoom.readiness === 'inspection_pending' || drawerRoom.readiness === 'inspection_failed') && (
                 <button
                   type="button"
-                  onClick={() => handleDrawerStatusChange(drawerRoom.occupied ? 'Occupied' : 'Ready')}
+                  onClick={() => void handlePassInspection()}
                   className="mt-2.5 w-full py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-ink-950 text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />

@@ -2,6 +2,9 @@
 
 import { useEffect, useRef } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Bold,
   Heading1,
   Heading2,
@@ -25,6 +28,7 @@ const ALLOWED_TAGS = new Set([
   'H3',
   'P',
   'DIV',
+  'BLOCKQUOTE',
   'BR',
   'UL',
   'OL',
@@ -36,9 +40,48 @@ const ALLOWED_TAGS = new Set([
   'U',
 ]);
 
+const ALIGNABLE_TAGS = new Set([
+  'H1',
+  'H2',
+  'H3',
+  'P',
+  'DIV',
+  'BLOCKQUOTE',
+  'LI',
+  'UL',
+  'OL',
+]);
+
+const ALLOWED_ALIGNS = new Set(['left', 'center', 'right', 'justify']);
+
+function extractSafeBlockStyle(el: Element): string {
+  const parts: string[] = [];
+  const styleRaw = el.getAttribute('style') || '';
+
+  const alignMatch = styleRaw.match(/(?:^|;)\s*text-align\s*:\s*([a-z]+)/i);
+  const attrAlign = (el.getAttribute('align') || '').toLowerCase();
+  const alignCandidate = (alignMatch?.[1] || attrAlign).toLowerCase();
+  if (ALLOWED_ALIGNS.has(alignCandidate)) {
+    parts.push(`text-align: ${alignCandidate};`);
+  }
+
+  const indentMatch = styleRaw.match(/(?:^|;)\s*(margin-left|padding-left)\s*:\s*([0-9]{1,3}(?:\.[0-9]+)?)(px|rem|em)\b/i);
+  if (indentMatch) {
+    const num = Number(indentMatch[2]);
+    const unit = indentMatch[3].toLowerCase();
+    const max = unit === 'px' ? 240 : 15;
+    if (Number.isFinite(num) && num > 0 && num <= max) {
+      parts.push(`${indentMatch[1].toLowerCase()}: ${indentMatch[2]}${unit};`);
+    }
+  }
+
+  return parts.join(' ');
+}
+
 /**
  * Client-side allowlist sanitizer mirroring backend PolicyHtmlSanitizer.
- * Strips scripts, styles, event handlers, and all attributes.
+ * Strips scripts, styles, event handlers, and unsafe attributes while preserving
+ * safe text alignment (left/center/right/justify) and indentation.
  */
 export function sanitizePolicyHtml(raw: string): string {
   if (!raw) return '';
@@ -69,6 +112,12 @@ export function sanitizePolicyHtml(raw: string): string {
     }
     const lower = tag.toLowerCase();
     if (lower === 'br') return '<br/>';
+    if (ALIGNABLE_TAGS.has(tag)) {
+      const safeStyle = extractSafeBlockStyle(el);
+      if (safeStyle) {
+        return `<${lower} style="${safeStyle}">${inner}</${lower}>`;
+      }
+    }
     return `<${lower}>${inner}</${lower}>`;
   };
 
@@ -202,6 +251,18 @@ export function RichTextPolicyEditor({
         <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('outdent'); }} className={toolbarBtnCls} title="Outdent">
           <Outdent className="h-3.5 w-3.5" />
         </button>
+
+        <span className={cn('mx-1 h-4 w-px', isLight ? 'bg-slate-300' : 'bg-white/15')} />
+
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('justifyLeft'); }} className={toolbarBtnCls} title="Align left" aria-label="Align left">
+          <AlignLeft className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('justifyCenter'); }} className={toolbarBtnCls} title="Align center" aria-label="Align center">
+          <AlignCenter className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" onMouseDown={(e) => { e.preventDefault(); exec('justifyRight'); }} className={toolbarBtnCls} title="Align right" aria-label="Align right">
+          <AlignRight className="h-3.5 w-3.5" />
+        </button>
       </div>
 
       {/* Editable Rich-Text Canvas */}
@@ -230,7 +291,7 @@ export function RichTextPolicyEditor({
           }}
           className={cn(
             'policy-rich-content min-h-[200px] max-h-[420px] overflow-y-auto px-4 py-3 outline-none',
-            isLight ? 'is-light bg-white' : 'is-dark bg-transparent',
+            isLight ? 'is-light bg-[#ffffff] text-[#0f172a]' : 'is-dark bg-transparent',
           )}
         />
       </div>

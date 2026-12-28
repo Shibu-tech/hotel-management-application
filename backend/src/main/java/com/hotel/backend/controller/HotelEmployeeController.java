@@ -86,4 +86,14 @@ public class HotelEmployeeController {
         Long actorId = principal != null ? principal.getUserId() : null;
         return ResponseEntity.ok(employeeService.resetEmployeePassword(slug, employeeId, request, actorId));
     }
+
+    @DeleteMapping("/{employeeId}")
+    public ResponseEntity<Void> deleteDisabledEmployee(
+            @PathVariable String slug,
+            @PathVariable Long employeeId,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        Long actorId = principal != null ? principal.getUserId() : null;
+        employeeService.deleteDisabledEmployee(slug, employeeId, actorId);
+        return ResponseEntity.noContent().build();
+    }
 }
