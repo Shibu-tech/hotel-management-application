@@ -7,8 +7,8 @@ import { GoogleTranslate } from '@/components/shared/GoogleTranslate';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'The Grand ADP · Demo Control',
-  description: 'Frontend-only hotel operations demo with nine staff roles, a guest portal and a public website. All data is simulated.',
+  title: 'Helloreception',
+  description: 'Multi-tenant hotel operations platform with staff portals, guest portal, and admin control.',
   icons: { icon: '/icon.svg' },
 };
 

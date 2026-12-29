@@ -109,6 +109,7 @@ function AdminDashboardContent() {
   // One-time Initial/Reset Credentials Modal
   const [credentialNotice, setCredentialNotice] = useState<OneTimeCredentialNotice | null>(null);
   const [copiedPass, setCopiedPass] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
 
   // Add Hotel Form Fields (no weak hardcoded default password!)
   const [hotelName, setHotelName] = useState('');
@@ -374,6 +375,7 @@ function AdminDashboardContent() {
   };
 
   const handleLogout = async () => {
+    setLogoutConfirmOpen(false);
     await logout();
     router.replace('/login');
   };
@@ -407,10 +409,10 @@ function AdminDashboardContent() {
           </div>
           <div>
             <h1 className={`font-serif font-bold text-base sm:text-lg leading-tight ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
-              Platform Admin Dashboard
+              Helloreception
             </h1>
             <p className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-              {user?.fullName} ({user?.email}) · Global Multi-Tenant Authority
+              {user?.fullName} ({user?.email}) · Platform Admin
             </p>
           </div>
         </div>
@@ -429,7 +431,7 @@ function AdminDashboardContent() {
 
           <button
             type="button"
-            onClick={handleLogout}
+            onClick={() => setLogoutConfirmOpen(true)}
             className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
               isLight
                 ? 'bg-rose-50 hover:bg-rose-100 border-rose-200 text-rose-700'
@@ -1261,6 +1263,54 @@ function AdminDashboardContent() {
       )}
 
       {/* Delete Confirmation Modal */}
+      {logoutConfirmOpen && (
+        <div
+          onClick={() => setLogoutConfirmOpen(false)}
+          className="fixed inset-0 z-[130] flex h-screen w-screen items-center justify-center bg-black/70 p-4 backdrop-blur-md animate-in fade-in duration-150"
+          role="presentation"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm sign out"
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-sm rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
+              isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900' : 'bg-[#0b1325] border-white/15 text-slate-100'
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-500">
+                <LogOut className="h-5 w-5" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold">Sign out of Admin session?</h3>
+                <p className={`mt-1 text-xs ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                  You will be returned to the login screen.
+                </p>
+              </div>
+            </div>
+            <div className={`flex items-center justify-end gap-2 pt-3 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+              <button
+                type="button"
+                onClick={() => setLogoutConfirmOpen(false)}
+                className={`px-4 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                  isLight ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-slate-50' : 'border-white/10 text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                Confirm Sign Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {hotelToDelete && (
         <div className={`fixed inset-0 z-50 backdrop-blur-xs flex items-center justify-center p-4 ${isLight ? 'bg-slate-900/45' : 'bg-black/75'}`}>
           <div className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-4 ${

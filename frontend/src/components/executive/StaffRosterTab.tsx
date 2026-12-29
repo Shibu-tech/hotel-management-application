@@ -178,6 +178,7 @@ export function StaffRosterTab() {
   const [editDeptKey, setEditDeptKey] = useState<FixedDeptKey | ''>('');
   const [editGender, setEditGender] = useState<EmployeeGender>('');
   const [editError, setEditError] = useState<string | null>(null);
+  const [selectedEmployee, setSelectedEmployee] = useState<EmployeeRecord | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -473,7 +474,7 @@ export function StaffRosterTab() {
   }`;
 
   return (
-    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0 animate-in fade-in duration-300">
+    <div className="h-full min-h-0 flex flex-col gap-2.5 sm:gap-3 overflow-hidden animate-in fade-in duration-300">
       {error && (
         <div className="shrink-0 p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -490,8 +491,100 @@ export function StaffRosterTab() {
         </div>
       )}
 
-      {/* Single-Row Sticky Search, Filters & Actions Bar (large title removed) */}
-      <div className="shrink-0 sticky top-[52px] lg:top-0 z-20 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between rounded-2xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-ink-900/95 p-3 backdrop-blur-xl shadow-sm">
+      {/* Mobile 2-Row Locked Control Header (shrink-0, non-scrollable) */}
+      <div className="lg:hidden shrink-0 rounded-2xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900 p-2.5 space-y-2 shadow-sm">
+        {/* Row 1 (100% width): Search + Refresh + + Add Employee */}
+        <div className="flex items-center gap-1.5 w-full">
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 dark:text-mist-400" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search employee..."
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 py-1.5 pl-8 pr-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-mist-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400/50"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={loadData}
+            disabled={refreshing}
+            aria-label="Refresh employees"
+            title="Refresh"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCreateError(null);
+              setAddModalOpen(true);
+            }}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl bg-amber-500 px-2.5 text-[11px] font-bold text-slate-950 hover:bg-amber-400 cursor-pointer whitespace-nowrap"
+          >
+            <UserPlus className="h-3.5 w-3.5" />
+            <span>Add Employee</span>
+          </button>
+        </div>
+
+        {/* Row 2 (100% width): All Roles | All Departments | All Statuses */}
+        <div className="grid grid-cols-3 gap-1.5 w-full">
+          <select
+            aria-label="Filter by role"
+            value={roleFilter}
+            onChange={(e) => {
+              const nextRole = e.target.value;
+              setRoleFilter(nextRole);
+              if (nextRole === 'FRONT_DESK' || nextRole === 'GENERAL_MANAGER') {
+                setDeptFilter('all');
+              }
+            }}
+            className="w-full min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/80 px-2 py-1.5 text-[11px] text-slate-800 dark:text-mist-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+          >
+            <option value="all">All Roles</option>
+            <option value="FRONT_DESK">Front Desk</option>
+            <option value="SUPERVISOR">Supervisor</option>
+            <option value="FULFILLER">Fulfiller</option>
+            <option value="GENERAL_MANAGER">GM</option>
+          </select>
+
+          <select
+            aria-label="Filter by department"
+            value={deptFilter}
+            onChange={(e) => {
+              const nextDept = e.target.value;
+              setDeptFilter(nextDept);
+              if (nextDept !== 'all' && nextDept !== 'none' && (roleFilter === 'FRONT_DESK' || roleFilter === 'GENERAL_MANAGER')) {
+                setRoleFilter('all');
+              }
+            }}
+            className="w-full min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/80 px-2 py-1.5 text-[11px] text-slate-800 dark:text-mist-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+          >
+            <option value="all">All Depts</option>
+            {FIXED_DEPARTMENTS.map((d) => (
+              <option key={d.key} value={d.key}>
+                {d.label}
+              </option>
+            ))}
+            <option value="none">No Dept</option>
+          </select>
+
+          <select
+            aria-label="Filter by status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
+            className="w-full min-w-0 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/80 px-2 py-1.5 text-[11px] text-slate-800 dark:text-mist-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+          >
+            <option value="all">All Status</option>
+            <option value="active">Active</option>
+            <option value="inactive">Disabled</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Desktop Single-Row Sticky Search, Filters & Actions Bar (preserved) */}
+      <div className="hidden lg:flex shrink-0 z-20 flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between rounded-2xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900 p-3 shadow-sm">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-mist-400" />
           <input
@@ -596,8 +689,46 @@ export function StaffRosterTab() {
         </div>
       </div>
 
-      {/* Employees Table with sticky header & independent row scroll */}
-      <div className="flex-1 min-h-0 flex flex-col rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 overflow-hidden shadow-lg dark:shadow-xl backdrop-blur-xl">
+      {/* Mobile Compact 3-Column Employee List (Employee | Role | Department) */}
+      <div className="md:hidden flex-1 min-h-0 flex flex-col rounded-2xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/80 overflow-hidden shadow-sm">
+        <div className="shrink-0 grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2 px-3.5 py-2.5 border-b border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-[#0f172a] text-[11px] font-semibold text-slate-600 dark:text-mist-400">
+          <span>Employee</span>
+          <span>Role</span>
+          <span>Department</span>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-200 dark:divide-white/[0.05]">
+          {loading ? (
+            <div className="p-10 text-center text-xs text-slate-500 dark:text-mist-400">
+              <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-amber-500" />
+              Loading employees...
+            </div>
+          ) : filteredEmployees.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500 dark:text-mist-400">
+              No employees found.
+            </div>
+          ) : (
+            filteredEmployees.map((emp) => (
+              <button
+                key={emp.id}
+                type="button"
+                onClick={() => setSelectedEmployee(emp)}
+                className="w-full grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 px-3.5 py-3 text-left text-xs hover:bg-slate-50 dark:hover:bg-white/[0.03] active:bg-slate-100 dark:active:bg-white/[0.06] transition cursor-pointer"
+              >
+                <span className="font-bold text-slate-900 dark:text-white truncate">{emp.fullName}</span>
+                <span className="text-[11px] font-medium text-slate-700 dark:text-mist-200 truncate">
+                  {ROLE_DISPLAY[emp.role] || emp.role}
+                </span>
+                <span className="text-[11px] text-sky-700 dark:text-sky-300 truncate">
+                  {emp.departmentName || '—'}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Desktop Employees Table with sticky header & independent row scroll (preserved) */}
+      <div className="hidden md:flex flex-1 min-h-0 flex-col rounded-3xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/80 overflow-hidden shadow-lg dark:shadow-xl backdrop-blur-xl">
         <div className="flex-1 min-h-0 overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
             <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0f172a] shadow-xs">
@@ -628,7 +759,11 @@ export function StaffRosterTab() {
                 filteredEmployees.map((emp) => {
                   const isProtectedRole = emp.role === 'GENERAL_MANAGER' || emp.role === 'ADMIN';
                   return (
-                    <tr key={emp.id} className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition">
+                    <tr
+                      key={emp.id}
+                      onClick={() => setSelectedEmployee(emp)}
+                      className="hover:bg-slate-50/80 dark:hover:bg-white/[0.02] transition cursor-pointer"
+                    >
                       <td className="p-4 font-mono font-bold text-amber-700 dark:text-amber-300">
                         {emp.employeeCode || `USR-${emp.id}`}
                       </td>
@@ -705,7 +840,7 @@ export function StaffRosterTab() {
                         {isProtectedRole ? (
                           <div className="text-right text-[11px] text-slate-400 dark:text-mist-500">Hotel Owner / GM</div>
                         ) : (
-                          <div className="flex items-center justify-end gap-1.5">
+                          <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => openEditModal(emp)}
@@ -766,6 +901,157 @@ export function StaffRosterTab() {
           </table>
         </div>
       </div>
+
+      {/* Centered Employee Details Modal (Mobile & Desktop) */}
+      {selectedEmployee && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setSelectedEmployee(null)}
+          className="fixed inset-0 z-[120] flex h-screen w-screen items-center justify-center bg-black/70 p-4 backdrop-blur-md animate-in fade-in duration-150"
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Employee details for ${selectedEmployee.fullName}`}
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-3xl border p-5 sm:p-6 shadow-2xl space-y-4 ${
+              isLight ? 'bg-[#ffffff] border-slate-200 text-slate-900' : 'bg-[#0b1325] border-white/15 text-slate-100'
+            }`}
+          >
+            <div className={`flex items-start justify-between gap-3 pb-3 border-b ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+              <div className="min-w-0">
+                <h3 className="text-base sm:text-lg font-bold truncate">{selectedEmployee.fullName}</h3>
+                <p className={`text-xs font-mono truncate mt-0.5 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
+                  {selectedEmployee.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedEmployee(null)}
+                aria-label="Close employee details"
+                className={`p-1.5 rounded-xl cursor-pointer shrink-0 ${
+                  isLight ? 'text-slate-500 hover:bg-slate-100 hover:text-slate-900' : 'text-slate-400 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <dl className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <dt className={isLight ? 'text-slate-500' : 'text-slate-400'}>Employee ID</dt>
+                <dd className="font-mono font-bold text-amber-600 dark:text-amber-300">
+                  {selectedEmployee.employeeCode || `USR-${selectedEmployee.id}`}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className={isLight ? 'text-slate-500' : 'text-slate-400'}>Role</dt>
+                <dd className="font-semibold">{ROLE_DISPLAY[selectedEmployee.role] || selectedEmployee.role}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className={isLight ? 'text-slate-500' : 'text-slate-400'}>Department</dt>
+                <dd className="font-semibold">{selectedEmployee.departmentName || '—'}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className={isLight ? 'text-slate-500' : 'text-slate-400'}>Account Status</dt>
+                <dd>
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      selectedEmployee.serviceDisabled
+                        ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-500/30'
+                        : selectedEmployee.active
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                          : 'bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-500/30'
+                    }`}
+                  >
+                    {selectedEmployee.serviceDisabled
+                      ? `Disabled (${selectedEmployee.disabledByService || 'Service Off'})`
+                      : selectedEmployee.active
+                        ? 'Active'
+                        : 'Disabled'}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+
+            {!(selectedEmployee.role === 'GENERAL_MANAGER' || selectedEmployee.role === 'ADMIN') && (
+              <div className={`pt-3 border-t flex flex-wrap items-center gap-2 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const emp = selectedEmployee;
+                    setSelectedEmployee(null);
+                    openEditModal(emp);
+                  }}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    isLight ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100' : 'border-sky-500/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20'
+                  }`}
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const emp = selectedEmployee;
+                    setSelectedEmployee(null);
+                    setPendingResetEmployee(emp);
+                  }}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    isLight ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100' : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                  }`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Reset</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(selectedEmployee.serviceDisabled && !selectedEmployee.active)}
+                  onClick={async () => {
+                    const emp = selectedEmployee;
+                    await handleToggleEmployeeStatus(emp);
+                    setSelectedEmployee((prev) =>
+                      prev && prev.id === emp.id ? { ...prev, active: !emp.active } : prev,
+                    );
+                  }}
+                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border ${
+                    selectedEmployee.serviceDisabled
+                      ? 'border-slate-200 dark:border-white/10 text-slate-400 cursor-not-allowed opacity-60'
+                      : selectedEmployee.active
+                        ? isLight
+                          ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 cursor-pointer'
+                          : 'border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 cursor-pointer'
+                        : isLight
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer'
+                          : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 cursor-pointer'
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>{selectedEmployee.active && !selectedEmployee.serviceDisabled ? 'Disable' : 'Enable'}</span>
+                </button>
+
+                {!selectedEmployee.active && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const emp = selectedEmployee;
+                      setSelectedEmployee(null);
+                      setPendingDeleteEmployee(emp);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-rose-500/40 bg-rose-600 text-white hover:bg-rose-500 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Permanently</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
 
       {/* Add Employee Modal */}
       {addModalOpen && typeof document !== 'undefined' && createPortal(

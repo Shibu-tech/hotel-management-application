@@ -266,7 +266,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
           <Link
             href="/"
             className="flex items-center gap-3 min-w-0 transition-opacity hover:opacity-90"
-            title="The Grand ADP Resort · View Public Website"
+            title={isRole ? `${currentHotelName || 'Helloreception'} · View Public Website` : 'Helloreception · View Public Website'}
           >
             <span
               className={cn(
@@ -792,7 +792,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
 
       {/* Realistic Logout Confirmation Modal */}
       {logoutModalOpen && staff && (
-        <div onClick={gm ? dismissOutside(() => setLogoutModalOpen(false)) : undefined} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150">
+        <div onClick={gm ? dismissOutside(() => setLogoutModalOpen(false)) : undefined} className="fixed inset-0 z-[130] flex h-screen w-screen items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150">
           <div className="w-full max-w-md rounded-3xl border border-white/15 bg-ink-900 p-6 text-white shadow-2xl">
             <div className="flex items-start gap-4">
               <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-rose-400/30 bg-rose-500/10 text-rose-400">

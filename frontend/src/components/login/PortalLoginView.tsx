@@ -656,7 +656,7 @@ return (
         </div>
         <div>
           <span className={`font-bold text-[15px] tracking-wide block ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>
-            The Grand ADP
+            Helloreception
           </span>
         </div>
       </Link>

@@ -315,7 +315,7 @@ export function VipGuestsBoard({
     : null;
 
   return (
-    <div className="flex flex-col min-h-0 h-[calc(100dvh-78px)] lg:h-full overflow-hidden gap-3 sm:gap-4">
+    <div className="flex flex-col min-h-0 h-full overflow-hidden gap-3 sm:gap-4">
       {/* Header & Subtabs (locked permanently at top — zero scroll drift) */}
       <div className="shrink-0 z-30 flex flex-col gap-2 rounded-2xl border border-white/10 bg-ink-900 px-2 py-2 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3.5">
         <div className="flex flex-wrap items-center gap-3 min-w-0">

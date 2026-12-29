@@ -11,7 +11,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  return { title: `The Grand ADP · ${slug.toUpperCase()} · Luxury Hotel & Residences` };
+  return { title: `Helloreception · ${slug.toUpperCase()} · Hotel & Residences` };
 }
 
 export default async function TenantHotelPage() {

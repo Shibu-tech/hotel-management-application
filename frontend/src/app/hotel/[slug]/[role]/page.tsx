@@ -14,13 +14,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug, role } = await params;
   if (role === 'guest') {
-    return { title: `Guest Portal · ${slug.toUpperCase()} · The Grand ADP` };
+    return { title: `Guest Portal · ${slug.toUpperCase()} · Helloreception` };
   }
   const meta = roleBySlug(role);
   return {
     title: meta
-      ? `${meta.name} · ${slug.toUpperCase()} · The Grand ADP`
-      : 'The Grand ADP Hotel Portal',
+      ? `${meta.name} · ${slug.toUpperCase()} · Helloreception`
+      : 'Helloreception Hotel Portal',
   };
 }
 
