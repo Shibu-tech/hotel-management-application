@@ -42,8 +42,16 @@ public class HotelDishController {
     @PreAuthorize("@tenantAuth.canManageDishes(authentication, #slug)")
     public ResponseEntity<Map<String, BigDecimal>> updateDiningGst(
             @PathVariable String slug,
-            @RequestBody Map<String, BigDecimal> payload) {
-        BigDecimal gstPercent = payload != null ? payload.get("gstPercent") : null;
+            @RequestBody Map<String, Object> payload) {
+        Object raw = payload != null ? payload.get("gstPercent") : null;
+        BigDecimal gstPercent = null;
+        if (raw != null && !String.valueOf(raw).isBlank()) {
+            try {
+                gstPercent = new BigDecimal(String.valueOf(raw).trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Invalid dining GST percentage value.");
+            }
+        }
         return ResponseEntity.ok(Map.of("gstPercent", dishService.updateDiningGstPercent(slug, gstPercent)));
     }
 
