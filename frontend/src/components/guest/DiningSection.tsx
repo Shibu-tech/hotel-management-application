@@ -206,9 +206,11 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
     return cartLines.reduce((sum, l) => sum + l.unitPrice * l.qty, 0);
   }, [cartLines]);
 
+  const diningGstPercent = typeof state.diningGstPercent === 'number' ? state.diningGstPercent : 5;
+
   const taxGst = useMemo(() => {
-    return Math.round(itemsSubtotal * 0.05); // 5% restaurant GST
-  }, [itemsSubtotal]);
+    return Math.round(itemsSubtotal * (diningGstPercent / 100));
+  }, [itemsSubtotal, diningGstPercent]);
 
   const finalCartTotal = itemsSubtotal + taxGst;
 
@@ -1401,7 +1403,7 @@ export function DiningSection({ room, guestName, onNavigate }: GuestTabProps) {
                 <span className="font-mono text-white">₹{itemsSubtotal}</span>
               </div>
               <div className="flex justify-between text-mist-300">
-                <span>Restaurant GST (5%)</span>
+                <span>Restaurant GST ({diningGstPercent}%)</span>
                 <span className="font-mono text-white">₹{taxGst}</span>
               </div>
               <div className="flex justify-between text-mist-300">

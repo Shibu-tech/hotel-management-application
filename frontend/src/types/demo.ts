@@ -1295,6 +1295,7 @@ export interface DemoState {
   guestNotifications?: GuestNotification[];
   hotelAlerts?: HotelAlert[];
   diningMenu?: DiningMenuItem[];
+  diningGstPercent?: number;
   diningCategories?: string[];
   activeDispatcherDept?: DispatcherDepartment;
   customDiningRequests?: CustomDiningRequest[];

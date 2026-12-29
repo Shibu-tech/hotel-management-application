@@ -113,7 +113,7 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.GET, "/api/hotels/public-list").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public", "/api/hotels/*/public/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-staff").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/hotels/*/dishes", "/api/hotels/*/dishes/gst").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/hotels/*/public-spa", "/api/hotels/*/public-spa/slots").permitAll()
                 // MongoDB GridFS image upload (staff or guest verified in controller) and public image retrieval
                 .requestMatchers(HttpMethod.GET, "/api/images/**").permitAll()

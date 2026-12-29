@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,6 +40,9 @@ public class Hotel {
 
     @Column(name = "fd_categories_seeded", nullable = false)
     private boolean fdCategoriesSeeded = false;
+
+    @Column(name = "dining_gst_percent", nullable = false, precision = 5, scale = 2)
+    private BigDecimal diningGstPercent = new BigDecimal("5.00");
 
     @JsonIgnore
     @OneToMany(mappedBy = "hotel", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
@@ -123,6 +127,9 @@ public class Hotel {
 
     public boolean isFdCategoriesSeeded() { return fdCategoriesSeeded; }
     public void setFdCategoriesSeeded(boolean fdCategoriesSeeded) { this.fdCategoriesSeeded = fdCategoriesSeeded; }
+
+    public BigDecimal getDiningGstPercent() { return diningGstPercent; }
+    public void setDiningGstPercent(BigDecimal diningGstPercent) { this.diningGstPercent = diningGstPercent; }
 
     public List<User> getUsers() { return users; }
     public void setUsers(List<User> users) { this.users = users; }
