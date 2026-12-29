@@ -60,6 +60,7 @@ import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
@@ -179,6 +180,41 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   );
   const storeUnreadCount = roleNotifications.filter((n) => !n.read).length;
   const unreadCount = isFd ? fdUnreadCount : storeUnreadCount;
+
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenStaffPopupIdsRef = useRef<Set<string>>(new Set());
+  const staffPopupInitializedRef = useRef(false);
+
+  useEffect(() => {
+    if (!isRole || isFd) return;
+    const unread = roleNotifications.filter((n) => !n.read);
+    if (!staffPopupInitializedRef.current) {
+      unread.forEach((n) => seenStaffPopupIdsRef.current.add(n.id));
+      staffPopupInitializedRef.current = true;
+      return;
+    }
+    const newest = unread.find((n) => !seenStaffPopupIdsRef.current.has(n.id));
+    if (newest) {
+      unread.forEach((n) => seenStaffPopupIdsRef.current.add(n.id));
+      const isAlert = isTopBarSafetyAlert(newest);
+      setHeadsUpNotif({
+        id: `staff-${newest.id}`,
+        title: newest.title,
+        message: newest.message ?? '',
+        kind: isAlert ? 'alert' : newest.itemId ? 'task' : 'request',
+        onTap: () => {
+          setHeadsUpNotif(null);
+          markNotificationRead(newest.id);
+          setNotifDropdownOpen(true);
+        },
+        onDismiss: () => {
+          setHeadsUpNotif(null);
+          markNotificationRead(newest.id);
+        },
+        onMinimize: () => setHeadsUpNotif(null),
+      });
+    }
+  }, [isRole, isFd, roleNotifications, markNotificationRead, setNotifDropdownOpen]);
 
   // Close notification & profile popovers on outside click
   useEffect(() => {
@@ -814,6 +850,9 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
           isOpen={gestureGuideOpen}
           onClose={() => setGestureGuideOpen(false)}
         />
+      )}
+      {isRole && !isFd && (
+        <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
       )}
     </>
   );

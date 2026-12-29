@@ -31,6 +31,8 @@ import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
 import { FulfillerNotificationsTab } from './FulfillerNotificationsTab';
@@ -440,6 +442,39 @@ function FulfillerAppContent() {
   );
   const unreadNotifCount =
     notifications.filter((n) => !n.read).length + unacknowledgedSafetyAlerts.length;
+
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenFulfillerPopupIdsRef = useRef<Set<string>>(new Set());
+  const fulfillerPopupInitRef = useRef(false);
+
+  useEffect(() => {
+    const unread = notifications.filter((n) => !n.read);
+    if (!fulfillerPopupInitRef.current) {
+      unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
+      fulfillerPopupInitRef.current = true;
+      return;
+    }
+    const newest = unread.find((n) => !seenFulfillerPopupIdsRef.current.has(n.id));
+    if (newest) {
+      unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
+      setHeadsUpNotif({
+        id: `fulfiller-${newest.id}`,
+        title: trPhrase(newest.title),
+        message: trPhrase(newest.message),
+        kind: newest.itemId ? 'task' : /safety|alert|emergency/i.test(newest.title) ? 'alert' : 'request',
+        onTap: () => {
+          setHeadsUpNotif(null);
+          markNotificationRead(newest.id);
+          setActiveTab(newest.itemId ? 'tasks' : 'notifications');
+        },
+        onDismiss: () => {
+          setHeadsUpNotif(null);
+          markNotificationRead(newest.id);
+        },
+        onMinimize: () => setHeadsUpNotif(null),
+      });
+    }
+  }, [notifications, markNotificationRead, trPhrase]);
 
   const isLight = state.theme === 'light';
   const lookupEmployeeCode = (user?.employeeCode || (!authLoading && !user ? profile.employeeId : '')).trim();
@@ -1339,8 +1374,11 @@ function FulfillerAppContent() {
                           </div>
                         ) : (
                           notifications.slice(0, 4).map((notif) => (
-                            <div
+                            <SwipeableNotificationItem
                               key={notif.id}
+                              onDismiss={() => markNotificationRead(notif.id)}
+                            >
+                            <div
                               onClick={() => {
                                 if (!notif.read) markNotificationRead(notif.id);
                                 setNotifDropdownOpen(false);
@@ -1379,6 +1417,7 @@ function FulfillerAppContent() {
                                 <p className="text-[11px] line-clamp-1 opacity-80 mt-0.5">{trPhrase(notif.message)}</p>
                               </div>
                             </div>
+                            </SwipeableNotificationItem>
                           ))
                         )}
                       </div>
@@ -1647,6 +1686,8 @@ function FulfillerAppContent() {
           onSetAvailability={handleSyncAvailability}
           onNotify={notify}
         />
+
+        <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
 
         {/* Navbar Logout Confirmation Modal */}
         {logoutModalOpen && (
