@@ -450,7 +450,12 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
   };
 
   return (
-    <div className="flex-1 min-h-0 h-[calc(100dvh-70px)] lg:h-full flex flex-col lg:flex-row gap-2.5 sm:gap-4 overflow-hidden w-full">
+    <div
+      className={cn(
+        'flex-1 min-h-0 flex flex-col lg:flex-row gap-2.5 sm:gap-4 overflow-hidden w-full',
+        canManageInventory ? 'h-full' : 'h-[calc(100dvh-70px)] lg:h-full',
+      )}
+    >
       {/* ============================================================== */}
       {/* 1A. MOBILE CONTROLS BAR: Pinned sticky header on mobile only   */}
       {/* ============================================================== */}

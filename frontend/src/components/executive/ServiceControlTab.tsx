@@ -116,65 +116,52 @@ export function ServiceControlTab() {
   const pausedCount = services.length - activeCount;
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-5 sm:p-6 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <span className="grid h-11 w-11 place-items-center rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-500 dark:text-amber-300 shrink-0">
-              <Sliders className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">
-                Services &amp; Cross-Role Module Control
-              </h2>
-            </div>
-          </div>
+    <div className="space-y-4 sm:space-y-5 w-full min-w-0 overflow-x-hidden pb-6">
+      <div className="rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/80 p-3.5 sm:p-5 shadow-md sm:shadow-xl">
+        <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => setThemeSelectorOpen(true)}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
+            title="Choose the guest portal's experience theme"
+          >
+            <Palette className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+            <span className="truncate">Guest Portal Theme</span>
+          </button>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setThemeSelectorOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-              title="Choose the guest portal's experience theme"
-            >
-              <Palette className="h-3.5 w-3.5 text-amber-500" />
-              <span>Guest Portal Theme</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void loadServices()}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
-              <span>Refresh Matrix</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void loadServices()}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5 shrink-0', loading && 'animate-spin')} />
+            <span className="truncate">Refresh Matrix</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-5">
-          <div className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-4">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400">
-              Permitted By Platform
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-3.5 sm:mt-4">
+          <div className="rounded-xl sm:rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-2.5 sm:p-4 min-w-0">
+            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400 truncate">
+              Permitted
             </span>
-            <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">
+            <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5 sm:mt-1 tabular-nums">
               {services.length}
             </p>
           </div>
-          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-4">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300">
-              Active In Hotel
+          <div className="rounded-xl sm:rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-2.5 sm:p-4 min-w-0">
+            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300 truncate">
+              Active
             </span>
-            <p className="text-2xl font-black text-emerald-600 dark:text-emerald-300 mt-1">
+            <p className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-300 mt-0.5 sm:mt-1 tabular-nums">
               {activeCount}
             </p>
           </div>
-          <div className="rounded-2xl border border-amber-500/25 bg-amber-500/10 p-4">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300">
-              Paused By GM
+          <div className="rounded-xl sm:rounded-2xl border border-amber-500/25 bg-amber-500/10 p-2.5 sm:p-4 min-w-0">
+            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300 truncate">
+              Paused
             </span>
-            <p className="text-2xl font-black text-amber-600 dark:text-amber-300 mt-1">
+            <p className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-300 mt-0.5 sm:mt-1 tabular-nums">
               {pausedCount}
             </p>
           </div>
@@ -188,12 +175,12 @@ export function ServiceControlTab() {
       )}
 
       {loading ? (
-        <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-12 text-center text-xs text-slate-400">
+        <div className="rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/80 p-10 sm:p-12 text-center text-xs text-slate-400">
           <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-amber-400" />
           Loading hotel service entitlements...
         </div>
       ) : services.length === 0 ? (
-        <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-10 text-center space-y-2">
+        <div className="rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/80 p-8 sm:p-10 text-center space-y-2">
           <Lock className="w-6 h-6 text-slate-400 mx-auto" />
           <p className="text-sm font-bold text-slate-700 dark:text-white">
             No Services Assigned Yet
@@ -203,16 +190,16 @@ export function ServiceControlTab() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-4">
           {services.map((svc) => {
             const active = svc.effectiveEnabled;
             return (
               <div
                 key={svc.serviceKey}
                 className={cn(
-                  'rounded-2xl border p-5 transition-all space-y-3',
+                  'rounded-2xl border p-3.5 sm:p-5 transition-all space-y-3 min-w-0',
                   active
-                    ? 'bg-white dark:bg-ink-900/80 border-slate-200 dark:border-white/10 shadow-md'
+                    ? 'bg-[#ffffff] dark:bg-ink-900/80 border-slate-200 dark:border-white/10 shadow-md'
                     : 'bg-slate-100/70 dark:bg-white/[0.02] border-slate-200/80 dark:border-white/5 opacity-80',
                 )}
               >

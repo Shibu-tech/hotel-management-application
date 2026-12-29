@@ -29,7 +29,7 @@ import {
 } from 'lucide-react';
 import type { BookingPricing } from '@/types/demo';
 
-export const HOTEL_NAME = 'The Grand ADP';
+export const HOTEL_NAME = 'Helloreception';
 export const CATALOG_NOTE = 'Sample hotel dataset for the demo. Rooms, rates, views and features are illustrative, not real hotel facts.';
 
 export const CHECK_IN_TIME = '14:00';

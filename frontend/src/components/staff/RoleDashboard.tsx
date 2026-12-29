@@ -141,12 +141,12 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
   if (roleId === 'general_manager' || roleId === 'executive_viewer') {
     return (
       <GmNavigation key={hotelSlug}>
-        <div style={accentVars(role)} className="min-h-screen lg:h-screen w-full lg:overflow-hidden flex flex-col">
+        <div style={accentVars(role)} className="h-[100dvh] w-full overflow-hidden flex flex-col">
           <TopBar
             active={roleId}
             onToggleSidebar={() => setGmSidebarOpen((open) => !open)}
           />
-          <main className="flex-1 min-h-0 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-5 lg:pt-6 pb-20 lg:pb-6 flex flex-col">
+          <main className="flex-1 min-h-0 w-full max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 pt-2.5 sm:pt-4 lg:pt-5 pb-3 lg:pb-5 flex flex-col overflow-hidden">
             <ExecutiveConsole
               mobileSidebarOpen={gmSidebarOpen}
               onCloseMobileSidebar={() => setGmSidebarOpen(false)}

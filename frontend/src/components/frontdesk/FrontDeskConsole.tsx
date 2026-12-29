@@ -128,6 +128,7 @@ export function FrontDeskConsole({
   const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
   const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
   const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
+  const [sidebarLogoutModalOpen, setSidebarLogoutModalOpen] = useState(false);
 
   const {
     state,
@@ -1401,10 +1402,9 @@ export function FrontDeskConsole({
 
               <button
                 type="button"
-                onClick={async () => {
+                onClick={() => {
                   setSidebarOpen(false);
-                  await logout();
-                  router.replace('/login');
+                  setSidebarLogoutModalOpen(true);
                 }}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 hover:text-rose-200 font-bold transition cursor-pointer"
               >
@@ -1414,6 +1414,55 @@ export function FrontDeskConsole({
             </div>
           </aside>
         </div>
+      )}
+
+      {sidebarLogoutModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setSidebarLogoutModalOpen(false)}
+          className="fixed inset-0 z-[130] flex h-screen w-screen items-center justify-center bg-black/70 p-4 backdrop-blur-md animate-in fade-in duration-150"
+          role="presentation"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm sign out"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-white/15 bg-[#ffffff] dark:bg-[#0b1325] p-5 sm:p-6 text-slate-900 dark:text-slate-100 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-500">
+                <LogOut className="h-5 w-5" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold">Sign out of Front Desk session?</h3>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  You will be returned to the login screen.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setSidebarLogoutModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-white/5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setSidebarLogoutModalOpen(false);
+                  await logout();
+                  router.replace('/login');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                Confirm Sign Out
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
 
       {/* Centered Minimal Profile Modal (opened from mobile sidebar Profile button; no duplicate Sign Out) */}

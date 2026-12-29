@@ -1691,7 +1691,7 @@ function FulfillerAppContent() {
 
         {/* Navbar Logout Confirmation Modal */}
         {logoutModalOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-sm animate-in fade-in duration-150">
+          <div className="fixed inset-0 z-[130] flex h-screen w-screen items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-150">
             <div
               className={cn(
                 'w-full max-w-sm rounded-3xl border p-5 shadow-2xl',
