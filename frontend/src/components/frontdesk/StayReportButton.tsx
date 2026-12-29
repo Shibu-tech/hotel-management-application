@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Printer } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useAuth } from '@/lib/authContext';
+import { HotelLogo, resolveHotelLogoUrl } from '@/components/shared/HotelLogo';
 import { realTodayIso } from '@/lib/frontDesk';
 import { downloadStayCsv, isStayCheckInInRange, loadStayReport, reportColumns, reportRow, type StayReport } from '@/lib/stayReport';
 import type { StayRecord } from '@/types/demo';
@@ -39,12 +41,12 @@ function Invoice({ report: r }: { report: StayReport }) {
   </>;
 }
 
-async function printReport(win: Window, hotel: string, reports: StayReport[], range?: string) {
+async function printReport(win: Window, hotel: string, logoUrl: string, reports: StayReport[], range?: string) {
   const doc = win.document;
   doc.title = range ? 'Stay report ' + range : 'Stay and Folio ' + reports[0].stay.guest;
   const style = doc.createElement('style');
   style.textContent = `@page{size:A4 ${range ? 'landscape' : 'portrait'};margin:12mm}body{font:13px system-ui;color:#17202a;margin:1rem}
-    header{display:flex;align-items:center;gap:12px;border-bottom:2px solid #444}h1{font-size:21px}h2{font-size:16px}
+    header{display:flex;align-items:center;gap:12px;border-bottom:2px solid #444;padding-bottom:8px}header img{width:40px;height:40px;object-fit:contain;background:transparent;border:0;padding:0}h1{font-size:21px}h2{font-size:16px}
     table{width:100%;border-collapse:collapse;font-size:${range ? '9' : '12'}px}th,td{padding:5px;border:1px solid #ccc;text-align:left;overflow-wrap:anywhere}
     thead{display:table-header-group}tr,.totals{break-inside:avoid}dl{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
     dt{font-weight:600}dd{margin:0;overflow-wrap:anywhere}.totals{margin-left:auto;width:55%;display:block}.totals div{display:flex;justify-content:space-between;padding:4px}
@@ -52,7 +54,7 @@ async function printReport(win: Window, hotel: string, reports: StayReport[], ra
   doc.head.append(style);
   const root = createRoot(doc.body);
   const totals = reports.reduce((acc, r) => [acc[0] + r.paidAmount, acc[1] + r.balance, acc[2] + r.totalCharges], [0, 0, 0]);
-  flushSync(() => root.render(<><header><img src={new URL('/icon.svg', window.location.href).href} width="40" height="40" alt="" /><h1>{hotel}</h1></header>
+  flushSync(() => root.render(<><header><img src={logoUrl} width="40" height="40" alt="" /><h1>{hotel}</h1></header>
     <h2>{range ? 'Stay report · Check-in ' + range : 'Stay & Folio Invoice'}</h2>
     {range ? <table><thead><tr>{reportColumns.map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>
       {reports.map((r, i) => <tr key={i}>{reportRow(r).map((v, j) => <td key={j}>{v}</td>)}</tr>)}
@@ -64,7 +66,8 @@ async function printReport(win: Window, hotel: string, reports: StayReport[], ra
 }
 
 export function StayReportButton({ stay }: { stay?: StayRecord }) {
-  const { state, currentHotelSlug, currentHotelName, notify } = useDemo();
+  const { user } = useAuth();
+  const { state, currentHotelSlug, currentHotelName, currentHotelLogo, notify } = useDemo();
   const [open, setOpen] = useState(false);
   const [from, setFrom] = useState(realTodayIso);
   const [to, setTo] = useState(realTodayIso);
@@ -90,7 +93,8 @@ export function StayReportButton({ stay }: { stay?: StayRecord }) {
         reports.push(...await Promise.all(selected.slice(i, i + 4).map(s => loadStayReport(state, currentHotelSlug, s))));
       }
       if (win) {
-        if (!win.closed) await printReport(win, currentHotelName, reports, stay ? undefined : from + ' to ' + to);
+        const logoUrl = resolveHotelLogoUrl(user?.hotelLogo ?? currentHotelLogo, new URL('/icon.svg', window.location.href).href);
+        if (!win.closed) await printReport(win, currentHotelName, logoUrl, reports, stay ? undefined : from + ' to ' + to);
       } else downloadStayCsv(reports, 'stays-' + from + '-to-' + to + '.csv');
       setOpen(false);
     } catch (cause) {

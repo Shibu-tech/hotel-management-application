@@ -5,6 +5,7 @@ public class GuestSessionResponse {
     private Long hotelId;
     private String hotelName;
     private String hotelSlug;
+    private String hotelLogo;
     private String roomNumber;
     private String roomType;
     private String guestName;
@@ -72,6 +73,7 @@ public class GuestSessionResponse {
         private Long hotelId;
         private String hotelName;
         private String hotelSlug;
+        private String hotelLogo;
         private String roomNumber;
         private String roomType;
         private String guestName;
@@ -94,6 +96,7 @@ public class GuestSessionResponse {
         public Builder hotelId(Long hotelId) { this.hotelId = hotelId; return this; }
         public Builder hotelName(String hotelName) { this.hotelName = hotelName; return this; }
         public Builder hotelSlug(String hotelSlug) { this.hotelSlug = hotelSlug; return this; }
+        public Builder hotelLogo(String hotelLogo) { this.hotelLogo = hotelLogo; return this; }
         public Builder roomNumber(String roomNumber) { this.roomNumber = roomNumber; return this; }
         public Builder roomType(String roomType) { this.roomType = roomType; return this; }
         public Builder guestName(String guestName) { this.guestName = guestName; return this; }
@@ -114,9 +117,11 @@ public class GuestSessionResponse {
         public Builder stayTariff(java.math.BigDecimal stayTariff) { this.stayTariff = stayTariff; return this; }
 
         public GuestSessionResponse build() {
-            return new GuestSessionResponse(hotelId, hotelName, hotelSlug, roomNumber, roomType,
+            GuestSessionResponse response = new GuestSessionResponse(hotelId, hotelName, hotelSlug, roomNumber, roomType,
                     guestName, guestEmail, guestPhone, checkInDate, checkOutDate, bookingRef, vip, redirectUrl,
                     folioBalance, earlyCheckIn, earlyCheckInFee, idDocType, idDocNumber, roomPrice, nights, stayTariff);
+            response.setHotelLogo(hotelLogo);
+            return response;
         }
     }
 
@@ -128,6 +133,9 @@ public class GuestSessionResponse {
 
     public String getHotelSlug() { return hotelSlug; }
     public void setHotelSlug(String hotelSlug) { this.hotelSlug = hotelSlug; }
+
+    public String getHotelLogo() { return hotelLogo; }
+    public void setHotelLogo(String hotelLogo) { this.hotelLogo = hotelLogo; }
 
     public String getRoomNumber() { return roomNumber; }
     public void setRoomNumber(String roomNumber) { this.roomNumber = roomNumber; }

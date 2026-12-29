@@ -37,6 +37,7 @@ import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
 import { ServiceRequestTimeline, type ServiceTimelineType } from './ActivitySection';
@@ -162,6 +163,8 @@ export function HomeDashboard({
   const { t, formatMoney } = useI18n();
   const {
     state,
+    currentHotelName,
+    currentHotelLogo,
     submitGuestMessageToFrontDesk,
     createGuestReminder,
   } = useDemo();
@@ -609,13 +612,23 @@ export function HomeDashboard({
         className="guest-card p-4 sm:p-6 lg:p-7 flex flex-row items-center justify-between gap-3 sm:gap-6 border border-cyan-500/20 shadow-sm relative overflow-hidden"
       >
         <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-          <div className="grid h-11 w-11 sm:h-14 sm:w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400/25 to-cyan-600/10 border border-cyan-400/35 text-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]">
-            <Hotel className="h-5 w-5 sm:h-7 sm:w-7" />
+          <div
+            className={cn(
+              'grid h-11 w-11 sm:h-14 sm:w-14 shrink-0 place-items-center overflow-hidden',
+              !isCustomImageLogo(currentHotelLogo) &&
+                'rounded-2xl bg-gradient-to-br from-cyan-400/25 to-cyan-600/10 border border-cyan-400/35 text-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]',
+            )}
+          >
+            <HotelLogo
+              logo={currentHotelLogo}
+              alt={currentHotelName || 'Hotel logo'}
+              iconClassName="h-5 w-5 sm:h-7 sm:w-7"
+            />
           </div>
           <div className="min-w-0 space-y-0.5 sm:space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-[10px] sm:text-xs font-black uppercase tracking-[0.22em] text-cyan-400">
-                The Grand ADP
+                {currentHotelName || 'The Grand ADP'}
               </span>
               <span className="hidden sm:inline-block text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-mist-400 border-l border-white/10 pl-2.5">
                 Luxury Resort &amp; Suites

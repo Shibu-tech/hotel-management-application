@@ -62,6 +62,7 @@ import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { useI18n } from '@/lib/i18n';
@@ -79,10 +80,10 @@ interface TopBarProps {
 export function TopBar({ active, showRail = true, hideGestureButton = false, onToggleSidebar }: TopBarProps) {
   const router = useRouter();
   const { t } = useI18n();
-  const { user, logout } = useAuth();
+  const { user, logout, revalidateSession } = useAuth();
   const [myPolicies, setMyPolicies] = useState<RolePolicyDto[]>([]);
   const demo = useDemo();
-  const { state, reset, setTheme, markNotificationRead, clearAllNotifications, currentHotelName, currentHotelSlug } = demo;
+  const { state, reset, setTheme, markNotificationRead, clearAllNotifications, currentHotelName, currentHotelSlug, currentHotelLogo, setCurrentHotelLogo } = demo;
   const gm = active === 'general_manager' || active === 'executive_viewer';
   const [guideOpen, setGuideOpen] = useGmPopup('gestureGuideOpen', false);
   const gestureGuideOpen = gm ? guideOpen : demo.gestureGuideOpen;
@@ -119,6 +120,13 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   } : null;
   const isLight = state.theme === 'light';
   const isFd = roleId === 'front_desk_coordinator';
+  const resolvedHotelLogo = isRole ? (user?.hotelLogo ?? currentHotelLogo) : null;
+
+  useEffect(() => {
+    if (isRole && user?.hotelLogo !== undefined) {
+      setCurrentHotelLogo(user.hotelLogo || null);
+    }
+  }, [isRole, user?.hotelLogo, setCurrentHotelLogo]);
 
   const [fdUnreadCount, setFdUnreadCount] = useState(0);
   useEffect(() => {
@@ -141,7 +149,11 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
     const hotelSlugForStream = user.hotelSlug || currentHotelSlug;
     let unsubscribe: (() => void) | undefined;
     if (hotelSlugForStream) {
-      unsubscribe = subscribeHotelFrontDeskStream(hotelSlugForStream, () => {
+      unsubscribe = subscribeHotelFrontDeskStream(hotelSlugForStream, (event) => {
+        if (event?.type === 'HOTEL_UPDATED') {
+          void revalidateSession();
+          return;
+        }
         loadPolicies();
       });
     }
@@ -149,7 +161,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
       active = false;
       unsubscribe?.();
     };
-  }, [user, isRole, currentHotelSlug]);
+  }, [user, isRole, currentHotelSlug, revalidateSession]);
   useEffect(() => {
     if (!isFd) return;
     const onCount = (e: Event) => {
@@ -193,7 +205,18 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   return (
     <>
       <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
-        <div className={cn("mx-auto flex max-w-7xl items-center gap-2.5 sm:gap-3", isFd || isDispatcherSupervisor || gm ? "px-3 sm:px-5 py-1.5 h-[52px] min-h-[52px]" : "px-4 py-3 sm:px-6")}>
+        <div
+          className={cn(
+            "mx-auto flex items-center justify-between gap-2.5 sm:gap-3",
+            isFd
+              ? "max-w-[1720px] px-3 sm:px-4 lg:px-5 py-1.5 h-[52px] min-h-[52px]"
+              : isDispatcherSupervisor
+                ? "max-w-[1720px] px-3 sm:px-4 lg:px-6 py-1.5 h-[52px] min-h-[52px]"
+                : gm
+                  ? "max-w-[1600px] px-3 sm:px-6 lg:px-8 py-1.5 h-[52px] min-h-[52px]"
+                  : "max-w-7xl px-4 py-3 sm:px-6"
+          )}
+        >
           {(isFd || isDispatcherSupervisor || gm) && onToggleSidebar && (
             <button
               type="button"
@@ -212,10 +235,23 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             title="The Grand ADP Resort · View Public Website"
           >
             <span
-              className={cn("icon-tile shrink-0", isFd || isDispatcherSupervisor || gm ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")}
-              style={accentVars(role ?? HOME_ACCENT)}
+              className={cn(
+                "shrink-0 overflow-hidden flex items-center justify-center",
+                isRole && isCustomImageLogo(resolvedHotelLogo)
+                  ? isFd || isDispatcherSupervisor || gm ? "h-8 w-8" : "h-10 w-10"
+                  : cn("icon-tile", isFd || isDispatcherSupervisor || gm ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")
+              )}
+              style={isRole && isCustomImageLogo(resolvedHotelLogo) ? undefined : accentVars(role ?? HOME_ACCENT)}
             >
-              <Hotel className="h-5 w-5" aria-hidden />
+              {isRole ? (
+                <HotelLogo
+                  logo={resolvedHotelLogo}
+                  alt={currentHotelName || 'Hotel logo'}
+                  iconClassName="h-5 w-5"
+                />
+              ) : (
+                <Hotel className="h-5 w-5" aria-hidden />
+              )}
             </span>
             <span className="leading-tight min-w-0">
               <span className="flex items-center gap-2 min-w-0">
@@ -245,9 +281,132 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
           {/* Right Header Content */}
           <div className="ml-auto flex items-center gap-2 sm:gap-3">
             {isRole && staff ? (
-              /* Authentic Employee Account Header */
+              /* Authentic Employee Account Header (exact order: Bell -> Theme -> Language -> Profile) */
               <div className="flex items-center gap-2 sm:gap-3">
-                {/* Clickable Employee Profile Button & Popover Card (hidden on mobile for Front Desk & GM — moved to sidebar drawer) */}
+                {/* 1. Notifications Bell with Popover */}
+                <div className="relative" ref={notifRef}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isFd) {
+                        window.dispatchEvent(new CustomEvent('fd-open-notifications-drawer'));
+                        return;
+                      }
+                      setNotifDropdownOpen(!notifDropdownOpen);
+                      setProfileCardOpen(false);
+                    }}
+                    className={cn("relative grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
+                    title="In-app role notifications"
+                    aria-label={`Notifications, ${unreadCount} unread`}
+                  >
+                    <Bell className="h-4 w-4" aria-hidden />
+                    {unreadCount > 0 && (
+                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm animate-pulse">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {/* Desktop Notification Popover Dropdown (GM & other roles) */}
+                  {notifDropdownOpen && (
+                    <div className="hidden lg:block absolute right-0 top-full mt-2 w-96 rounded-2xl border border-white/10 bg-ink-900/95 p-4 shadow-2xl backdrop-blur-2xl z-50">
+                      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <h3 className="text-sm font-semibold text-white">Notifications</h3>
+                          {unreadCount > 0 && (
+                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+                              {unreadCount} unread
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {roleNotifications.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => clearAllNotifications(roleId ?? undefined)}
+                              className="text-[11px] text-mist-400 hover:text-white transition-colors"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setNotifDropdownOpen(false)}
+                            className="text-mist-400 hover:text-white"
+                          >
+                            <X className="h-4 w-4" aria-hidden />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="mt-2.5 max-h-72 space-y-2 overflow-y-auto no-scrollbar">
+                        {roleNotifications.length === 0 ? (
+                          <p className="py-5 text-center text-xs text-mist-400">No new notifications for your shift.</p>
+                        ) : (
+                          roleNotifications.map((notif) => (
+                            <div
+                              key={notif.id}
+                              className={cn(
+                                'flex items-start justify-between gap-2.5 rounded-xl p-2.5 transition-colors text-left',
+                                notif.read ? 'bg-white/[0.02] text-mist-300' : 'bg-white/[0.06] text-white border border-white/10',
+                              )}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="text-xs font-semibold truncate">{notif.title}</p>
+                                  <span className="text-[10px] text-mist-400 shrink-0">{notif.timestamp}</span>
+                                </div>
+                                <p className="mt-0.5 text-xs text-mist-300 leading-snug">{notif.message}</p>
+                              </div>
+                              {!notif.read && (
+                                <button
+                                  type="button"
+                                  onClick={() => markNotificationRead(notif.id)}
+                                  className="shrink-0 text-mist-400 hover:text-emerald-400 p-1"
+                                  title="Mark as read"
+                                >
+                                  <Check className="h-3.5 w-3.5" aria-hidden />
+                                </button>
+                              )}
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Light Mode / Dark Mode Toggle */}
+                <button
+                  type="button"
+                  onClick={() => setTheme(isLight ? 'dark' : 'light')}
+                  className={cn("grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
+                  title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
+                  aria-label="Toggle theme"
+                >
+                  {isLight ? <Moon className="h-4 w-4" aria-hidden /> : <Sun className="h-4 w-4" aria-hidden />}
+                </button>
+
+                {/* 3. Language Selector (identical languages & dropdown parity between Front Desk and GM) */}
+                <LanguageSelector
+                  isLight={isLight}
+                  variant={isFd || gm ? 'compact' : 'pill'}
+                />
+
+                {/* Gesture Guide Emoji Button (Only emoji, no text) - hidden in Department Dispatcher / Supervisor portal */}
+                {!shouldHideGestureButton && (
+                  <button
+                    type="button"
+                    onClick={() => setGestureGuideOpen(true)}
+                    className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-base transition-all hover:border-amber-400/40 hover:bg-amber-400/10 hover:scale-105 active:scale-95 cursor-pointer"
+                    title="Gesture & Keyboard Shortcuts"
+                    aria-label="Gesture and keyboard shortcut instructions"
+                  >
+                    🖐️
+                  </button>
+                )}
+
+                {/* 4. Profile Button / Avatar (extreme far-right edge; hidden on mobile for Front Desk & GM — moved to sidebar drawer) */}
                 <div className={cn('relative', (isFd || gm) && 'hidden lg:block')} ref={profileRef}>
                   <button
                     type="button"
@@ -462,128 +621,6 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                     </div>
                   )}
                 </div>
-
-                {/* Notifications Bell with Popover */}
-                <div className="relative" ref={notifRef}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isFd) {
-                        window.dispatchEvent(new CustomEvent('fd-open-notifications-drawer'));
-                        return;
-                      }
-                      setNotifDropdownOpen(!notifDropdownOpen);
-                    }}
-                    className={cn("relative grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
-                    title="In-app role notifications"
-                    aria-label={`Notifications, ${unreadCount} unread`}
-                  >
-                    <Bell className="h-4 w-4" aria-hidden />
-                    {unreadCount > 0 && (
-                      <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm animate-pulse">
-                        {unreadCount}
-                      </span>
-                    )}
-                  </button>
-
-                  {/* Desktop Notification Popover Dropdown (GM & other roles) */}
-                  {notifDropdownOpen && (
-                    <div className="hidden lg:block absolute right-0 top-full mt-2 w-96 rounded-2xl border border-white/10 bg-ink-900/95 p-4 shadow-2xl backdrop-blur-2xl z-50">
-                      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-sm font-semibold text-white">Notifications</h3>
-                          {unreadCount > 0 && (
-                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                              {unreadCount} unread
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {roleNotifications.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => clearAllNotifications(roleId ?? undefined)}
-                              className="text-[11px] text-mist-400 hover:text-white transition-colors"
-                            >
-                              Clear
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => setNotifDropdownOpen(false)}
-                            className="text-mist-400 hover:text-white"
-                          >
-                            <X className="h-4 w-4" aria-hidden />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="mt-2.5 max-h-72 space-y-2 overflow-y-auto no-scrollbar">
-                        {roleNotifications.length === 0 ? (
-                          <p className="py-5 text-center text-xs text-mist-400">No new notifications for your shift.</p>
-                        ) : (
-                          roleNotifications.map((notif) => (
-                            <div
-                              key={notif.id}
-                              className={cn(
-                                'flex items-start justify-between gap-2.5 rounded-xl p-2.5 transition-colors text-left',
-                                notif.read ? 'bg-white/[0.02] text-mist-300' : 'bg-white/[0.06] text-white border border-white/10',
-                              )}
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-2">
-                                  <p className="text-xs font-semibold truncate">{notif.title}</p>
-                                  <span className="text-[10px] text-mist-400 shrink-0">{notif.timestamp}</span>
-                                </div>
-                                <p className="mt-0.5 text-xs text-mist-300 leading-snug">{notif.message}</p>
-                              </div>
-                              {!notif.read && (
-                                <button
-                                  type="button"
-                                  onClick={() => markNotificationRead(notif.id)}
-                                  className="shrink-0 text-mist-400 hover:text-emerald-400 p-1"
-                                  title="Mark as read"
-                                >
-                                  <Check className="h-3.5 w-3.5" aria-hidden />
-                                </button>
-                              )}
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Language Selector (identical languages & dropdown parity between Front Desk and GM) */}
-                <LanguageSelector
-                  isLight={isLight}
-                  variant={isFd || gm ? 'compact' : 'pill'}
-                />
-
-                {/* Theme Toggle Button */}
-                <button
-                  type="button"
-                  onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                  className={cn("grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
-                  title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
-                  aria-label="Toggle theme"
-                >
-                  {isLight ? <Moon className="h-4 w-4" aria-hidden /> : <Sun className="h-4 w-4" aria-hidden />}
-                </button>
-
-                {/* Gesture Guide Emoji Button (Only emoji, no text) - hidden in Department Dispatcher / Supervisor portal */}
-                {!shouldHideGestureButton && (
-                  <button
-                    type="button"
-                    onClick={() => setGestureGuideOpen(true)}
-                    className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-base transition-all hover:border-amber-400/40 hover:bg-amber-400/10 hover:scale-105 active:scale-95 cursor-pointer"
-                    title="Gesture & Keyboard Shortcuts"
-                    aria-label="Gesture and keyboard shortcut instructions"
-                  >
-                    🖐️
-                  </button>
-                )}
 
               </div>
             ) : (

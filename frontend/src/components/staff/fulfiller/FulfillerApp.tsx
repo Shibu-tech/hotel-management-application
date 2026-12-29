@@ -30,6 +30,7 @@ import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
 import { FulfillerNotificationsTab } from './FulfillerNotificationsTab';
@@ -186,6 +187,8 @@ function FulfillerAppContent() {
     currentHotelSlug,
     hydrated,
     currentHotelName,
+    currentHotelLogo,
+    setCurrentHotelLogo,
     setPersona,
     setSoundEnabled,
     setTheme,
@@ -305,6 +308,12 @@ function FulfillerAppContent() {
     else if (rawParam.includes('fnb') || rawParam.includes('food') || rawParam.includes('dining')) setFallbackDeptKey('fnb');
     else if (rawParam.includes('house')) setFallbackDeptKey('housekeeping');
   }, [dbDeptKey, fallbackDeptKey, rawParam]);
+
+  useEffect(() => {
+    if (user?.hotelLogo !== undefined) {
+      setCurrentHotelLogo(user.hotelLogo || null);
+    }
+  }, [user?.hotelLogo, setCurrentHotelLogo]);
 
   const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
   const { isServiceEnabled } = useServiceVisibility({
@@ -955,13 +964,22 @@ function FulfillerAppContent() {
                 <div
                   aria-hidden="true"
                   className={cn(
-                    'grid h-9 w-9 sm:h-10 sm:w-10 place-items-center rounded-xl border shrink-0 shadow-sm transition-colors',
-                    isLight
-                      ? 'border-[#ded6c1] bg-[#f6f3ec] text-[#353229]'
-                      : 'border-[rgba(200,169,110,0.35)] bg-[#23201b] text-[#dfc187]',
+                    'grid h-9 w-9 sm:h-10 sm:w-10 place-items-center shrink-0 transition-colors overflow-hidden',
+                    isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo)
+                      ? 'bg-transparent border-0 shadow-none'
+                      : cn(
+                          'rounded-xl border shadow-sm',
+                          isLight
+                            ? 'border-[#ded6c1] bg-[#f6f3ec] text-[#353229]'
+                            : 'border-[rgba(200,169,110,0.35)] bg-[#23201b] text-[#dfc187]',
+                        ),
                   )}
                 >
-                  <Building2 className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+                  <HotelLogo
+                    logo={user?.hotelLogo ?? currentHotelLogo}
+                    alt={hotelDisplayName || 'Hotel logo'}
+                    iconClassName="h-[18px] w-[18px] sm:h-5 sm:w-5"
+                  />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2 min-w-0">
@@ -1031,8 +1049,8 @@ function FulfillerAppContent() {
 
             {/* Quick Header Actions: Settings Popup, Notification Symbol, Sign Out */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Settings Button + Popup Card (Sound, Language, Theme) */}
-              <div className="relative">
+              {/* Settings Button + Popup Card (mobile/tablet only; desktop shows individual controls in exact order) */}
+              <div className="relative lg:hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1387,12 +1405,73 @@ function FulfillerAppContent() {
                 )}
               </div>
 
-              {/* Sign Out Button in Navbar */}
+              {/* Desktop 2. Light Mode / Dark Mode Toggle */}
+              <button
+                type="button"
+                onClick={() => setTheme(isLight ? 'dark' : 'light')}
+                className={cn(
+                  'hidden lg:grid h-8 w-8 place-items-center rounded-lg border transition-colors cursor-pointer',
+                  isLight
+                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
+                    : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
+                )}
+                title={isLight ? tr('switchToDarkMode') : tr('switchToLightMode')}
+                aria-label={tr('toggleTheme')}
+              >
+                {isLight ? <Moon className="h-3.5 w-3.5" aria-hidden /> : <Sun className="h-3.5 w-3.5" aria-hidden />}
+              </button>
+
+              {/* Desktop 3. Language Selector */}
+              <div className="hidden lg:block">
+                <LanguageSelector
+                  isLight={isLight}
+                  variant="compact"
+                  allowedCodes={['en', 'hi', 'or']}
+                  disableGoogleTranslate
+                />
+              </div>
+
+              {/* Desktop 4. Profile Button / Avatar (extreme right edge) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setNotifDropdownOpen(false);
+                  setActiveTab('profile');
+                }}
+                className={cn(
+                  'hidden lg:flex items-center gap-2 rounded-full border py-0.5 pl-1 pr-2.5 text-xs transition-colors cursor-pointer',
+                  activeTab === 'profile'
+                    ? isLight
+                      ? 'border-amber-500 bg-amber-50 text-[#353229]'
+                      : 'border-[#dfc187] bg-[#c8a96e]/20 text-[#f7f4ed]'
+                    : isLight
+                      ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec]'
+                      : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed]',
+                )}
+                title="View profile & sign out"
+                aria-label="Open profile"
+              >
+                <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-slate-950 shrink-0">
+                  {(employeeDisplayName || 'SF')
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((n: string) => n[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+                <span className="max-w-[110px] truncate font-semibold hidden xl:inline">
+                  {employeeDisplayName || 'Profile'}
+                </span>
+              </button>
+
+              {/* Sign Out Button in Navbar (mobile/tablet; desktop uses Profile tab) */}
               <button
                 type="button"
                 onClick={() => setLogoutModalOpen(true)}
                 className={cn(
-                  'flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
+                  'flex lg:hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
                   isLight
                     ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400'
                     : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200',

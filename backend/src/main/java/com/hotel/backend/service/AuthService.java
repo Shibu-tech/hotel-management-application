@@ -199,6 +199,7 @@ public class AuthService {
     public AuthResponse toAuthResponse(User user) {
         String hotelSlug = user.getHotel() != null ? user.getHotel().getSlug() : null;
         String hotelName = user.getHotel() != null ? user.getHotel().getName() : null;
+        String hotelLogo = user.getHotel() != null ? user.getHotel().getLogoUrl() : null;
         Long hotelId = user.getHotel() != null ? user.getHotel().getId() : null;
         Long deptId = user.getDepartment() != null ? user.getDepartment().getId() : null;
         String deptName = user.getDepartment() != null ? user.getDepartment().getName() : null;
@@ -215,6 +216,7 @@ public class AuthService {
                 .hotelId(hotelId)
                 .hotelName(hotelName)
                 .hotelSlug(hotelSlug)
+                .hotelLogo(hotelLogo)
                 .departmentId(deptId)
                 .departmentName(deptName)
                 .gender(user.getGender())

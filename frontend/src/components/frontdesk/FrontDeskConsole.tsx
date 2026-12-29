@@ -4,6 +4,7 @@ import './frontdesk.css';
 import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import {
   Activity,
   BedDouble,
@@ -128,6 +129,8 @@ export function FrontDeskConsole({
   const {
     state,
     currentHotelSlug,
+    currentHotelName,
+    currentHotelLogo,
     remindersBackendConnected,
     lostFoundBackendConnected,
     syncGuestReminders,
@@ -862,11 +865,11 @@ export function FrontDeskConsole({
                       type="button"
                       onClick={() => handleNavigate(k.tab, k.options)}
                       style={{ '--i': i } as CSSProperties}
-                      className="panel fd-spot p-2 sm:px-3 sm:py-2 text-left cursor-pointer hover:border-amber-400/40 hover:bg-white/[0.06] transition-all group"
+                      className="panel fd-spot p-2 sm:px-3 sm:py-2 text-left cursor-pointer hover:border-emerald-400/50 hover:bg-white/[0.06] transition-all group"
                       {...spotlight}
                     >
                       <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-medium text-mist-300 truncate mr-1.5 group-hover:text-amber-200 transition-colors">{k.label}</p>
+                        <p className="text-[11px] font-medium text-mist-300 truncate mr-1.5 group-hover:text-emerald-300 transition-colors">{k.label}</p>
                         <span className="accent-soft grid h-6 w-6 place-items-center rounded-md shrink-0 group-hover:scale-105 transition-transform">
                           <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-cyan-300" aria-hidden />
                         </span>
@@ -1112,12 +1115,24 @@ export function FrontDeskConsole({
             {/* Drawer Header */}
             <div className="p-4 border-b border-white/10 bg-white/[0.02] shrink-0">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-cyan-400/20 to-sky-600/30 border border-cyan-400/40 flex items-center justify-center font-black text-cyan-300 text-base shadow-sm">
-                    FD
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={cn(
+                      'h-10 w-10 flex items-center justify-center shrink-0 overflow-hidden',
+                      !isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo) &&
+                        'rounded-xl bg-gradient-to-br from-cyan-400/20 to-sky-600/30 border border-cyan-400/40 font-black text-cyan-300 text-base shadow-sm',
+                    )}
+                  >
+                    <HotelLogo
+                      logo={user?.hotelLogo ?? currentHotelLogo}
+                      alt={currentHotelName || 'Hotel logo'}
+                      iconClassName="h-5 w-5"
+                    />
                   </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-white tracking-tight leading-tight">The Grand ADP</h2>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-white tracking-tight leading-tight truncate">
+                      {currentHotelName || 'The Grand ADP'}
+                    </h2>
                     <p className="text-[11px] text-cyan-300 font-medium">Front Desk Console</p>
                   </div>
                 </div>

@@ -26,6 +26,9 @@ public class CreateHotelRequest {
     @Size(max = 255, message = "Address cannot exceed 255 characters")
     private String address;
 
+    @Size(max = 3000000, message = "Hotel logo payload is too large")
+    private String logoUrl;
+
     @NotBlank(message = "General Manager full name is required")
     @Size(max = 120, message = "Name cannot exceed 120 characters")
     private String gmName;
@@ -93,6 +96,9 @@ public class CreateHotelRequest {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public String getLogoUrl() { return logoUrl; }
+    public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
 
     public String getGmName() { return gmName; }
     public void setGmName(String gmName) { this.gmName = gmName; }

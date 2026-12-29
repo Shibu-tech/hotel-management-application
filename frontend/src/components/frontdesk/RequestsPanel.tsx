@@ -548,7 +548,7 @@ function RequestCard({
               Walk-in
             </span>
           )}
-          <h3 className="text-sm font-bold text-white group-hover:text-amber-200 transition-colors truncate">
+          <h3 className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors truncate">
             {item.category}
           </h3>
           {atts.length > 0 && (
@@ -567,8 +567,8 @@ function RequestCard({
             {item.guestName}
           </span>
           {item.preferredDateTime && (
-            <span className="flex items-center gap-1 text-amber-200/90">
-              <Calendar className="h-3 w-3 text-amber-300" />
+            <span className="flex items-center gap-1 text-emerald-300 font-medium">
+              <Calendar className="h-3 w-3 text-emerald-400" />
               {item.preferredDateTime}
             </span>
           )}
@@ -732,7 +732,7 @@ function CaseDetailDrawer({
                 <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
                   Preferred Date &amp; Time
                 </span>
-                <span className="text-xs font-semibold text-amber-200">
+                <span className="text-xs font-semibold text-emerald-300">
                   {item.preferredDateTime || 'Immediately'}
                 </span>
               </div>

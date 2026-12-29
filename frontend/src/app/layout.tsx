@@ -13,13 +13,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#05070c',
-  colorScheme: 'dark',
+  themeColor: '#f8fafc',
+  colorScheme: 'light',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme="light" className="light" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -29,7 +29,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem('grand-azure-demo-v1');if(s){var d=JSON.parse(s);if(d&&d.theme){document.documentElement.dataset.theme=d.theme;if(d.theme==='light'){document.documentElement.classList.add('light');}else{document.documentElement.classList.add('dark');}}}}catch(e){}try{var gt=localStorage.getItem('grand_adp_guest_theme_option');if(gt){document.documentElement.dataset.guestTheme=gt;}}catch(e){}})();`,
+            __html: `(function(){try{var theme='light';var s=localStorage.getItem('grand-azure-demo-v1');if(s){var d=JSON.parse(s);if(d&&d.theme==='dark'){theme='dark';}}document.documentElement.dataset.theme=theme;document.documentElement.classList.remove('light','dark');document.documentElement.classList.add(theme);}catch(e){document.documentElement.dataset.theme='light';document.documentElement.classList.add('light');}try{var gt=localStorage.getItem('grand_adp_guest_theme_option');if(gt){document.documentElement.dataset.guestTheme=gt;}}catch(e){}})();`,
           }}
         />
       </head>
