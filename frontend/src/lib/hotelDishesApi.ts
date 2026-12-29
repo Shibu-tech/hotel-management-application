@@ -196,17 +196,29 @@ export async function fetchHotelDiningGst(slug: string): Promise<number | null> 
 export async function updateHotelDiningGst(
   slug: string,
   gstPercent: number,
-): Promise<number | null> {
+): Promise<{ gstPercent: number | null; error?: string }> {
   try {
     const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/dishes/gst`, {
       method: 'PUT',
       body: JSON.stringify({ gstPercent }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const errData = await res.json();
+        if (errData?.message) msg = String(errData.message);
+      } catch {
+        // ignore JSON parse failure
+      }
+      return { gstPercent: null, error: msg };
+    }
     const data = await res.json();
     const val = Number(data?.gstPercent);
-    return Number.isFinite(val) ? val : null;
-  } catch {
-    return null;
+    return { gstPercent: Number.isFinite(val) ? val : null };
+  } catch (err) {
+    return {
+      gstPercent: null,
+      error: err instanceof Error ? err.message : 'Network error',
+    };
   }
 }

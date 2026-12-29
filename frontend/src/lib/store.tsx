@@ -2753,16 +2753,16 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   const updateDiningGstPercent = useCallback<DemoApi['updateDiningGstPercent']>(
     async (gstPercent) => {
       if (!currentHotelSlug) return false;
-      const saved = await updateHotelDiningGst(currentHotelSlug, gstPercent);
-      if (saved == null) {
-        notify('Failed to update Dining GST in database');
+      const result = await updateHotelDiningGst(currentHotelSlug, gstPercent);
+      if (result.gstPercent == null) {
+        notify(`Failed to update Dining GST: ${result.error || 'Unknown error'}`);
         return false;
       }
       setState((prev) => ({
         ...prev,
-        diningGstPercent: saved,
+        diningGstPercent: result.gstPercent!,
       }));
-      notify(`Dining GST updated to ${saved}% for all food items`);
+      notify(`Dining GST updated to ${result.gstPercent}% for all food items`);
       return true;
     },
     [currentHotelSlug, notify],
