@@ -264,4 +264,42 @@ class HotelDishIntegrationTest {
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("GM and Supervisor can update dining GST percentage and public/guests can read it")
+    void gmAndSupervisorCanUpdateDiningGst() throws Exception {
+        // Default 5%
+        mockMvc.perform(get("/api/hotels/hotel-alpha/dishes/gst"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gstPercent").value(5.0));
+
+        // Supervisor updates GST to 12%
+        Cookie[] supCookies = loginCookies("sup.alpha@test.local", "Secret123!");
+        mockMvc.perform(put("/api/hotels/hotel-alpha/dishes/gst")
+                        .cookie(supCookies)
+                        .header("X-XSRF-TOKEN", xsrfToken(supCookies))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gstPercent\":12}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gstPercent").value(12.0));
+
+        // GM updates GST to 18%
+        Cookie[] gmCookies = loginCookies("gm.alpha@test.local", "Secret123!");
+        mockMvc.perform(put("/api/hotels/hotel-alpha/dishes/gst")
+                        .cookie(gmCookies)
+                        .header("X-XSRF-TOKEN", xsrfToken(gmCookies))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gstPercent\":18}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.gstPercent").value(18.0));
+
+        // Fulfiller is blocked
+        Cookie[] fulCookies = loginCookies("ful.alpha@test.local", "Secret123!");
+        mockMvc.perform(put("/api/hotels/hotel-alpha/dishes/gst")
+                        .cookie(fulCookies)
+                        .header("X-XSRF-TOKEN", xsrfToken(fulCookies))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"gstPercent\":10}"))
+                .andExpect(status().isForbidden());
+    }
 }
