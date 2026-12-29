@@ -986,20 +986,20 @@ function FulfillerAppContent() {
         {/* Responsive Header Bar: Mobile, Tablet & Desktop */}
         <header
           className={cn(
-            'shrink-0 border-b px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 z-40 transition-colors duration-300',
+            'shrink-0 border-b px-4 sm:px-6 lg:px-9 py-2 min-h-[58px] z-40 transition-colors duration-300 flex items-center',
             isLight
               ? 'border-[#e7e2d7] bg-[#ffffff]/98 backdrop-blur-xl text-[#353229] shadow-xs'
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#f7f4ed] backdrop-blur-xl',
           )}
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex w-full items-center justify-between gap-3">
             {/* Top-Left Brand, Employee & Working Status Identity */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <div
                   aria-hidden="true"
                   className={cn(
-                    'grid h-9 w-9 sm:h-10 sm:w-10 place-items-center shrink-0 transition-colors overflow-hidden',
+                    'grid h-10 w-10 place-items-center shrink-0 transition-colors overflow-hidden',
                     isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo)
                       ? 'bg-transparent border-0 shadow-none'
                       : cn(
@@ -1013,7 +1013,7 @@ function FulfillerAppContent() {
                   <HotelLogo
                     logo={user?.hotelLogo ?? currentHotelLogo}
                     alt={hotelDisplayName || 'Hotel logo'}
-                    iconClassName="h-[18px] w-[18px] sm:h-5 sm:w-5"
+                    iconClassName="h-[22px] w-[22px]"
                   />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -1268,7 +1268,7 @@ function FulfillerAppContent() {
                     setNotifDropdownOpen((prev) => !prev);
                   }}
                   className={cn(
-                    'relative grid h-8 w-8 place-items-center rounded-lg border transition-colors cursor-pointer',
+                    'relative grid h-9 w-9 place-items-center rounded-xl border transition-colors cursor-pointer',
                     notifDropdownOpen || activeTab === 'notifications'
                       ? isLight
                         ? 'border-[#b7b09e] bg-[#ebe2cc] text-[#353229] ring-2 ring-[#ded6c1]'
@@ -1280,7 +1280,7 @@ function FulfillerAppContent() {
                   title={unreadNotifCount > 0 ? tr('unreadNotifsTitle', { count: unreadNotifCount }) : tr('notificationsAlertsTitle')}
                   aria-label={tr('viewNotificationsAria')}
                 >
-                  <Bell className="h-3.5 w-3.5" />
+                  <Bell className="h-[18px] w-[18px]" />
                   {unreadNotifCount > 0 && (
                     <span
                       className={cn(
@@ -1449,7 +1449,7 @@ function FulfillerAppContent() {
                 type="button"
                 onClick={() => setTheme(isLight ? 'dark' : 'light')}
                 className={cn(
-                  'hidden lg:grid h-8 w-8 place-items-center rounded-lg border transition-colors cursor-pointer',
+                  'hidden lg:grid h-9 w-9 place-items-center rounded-xl border transition-colors cursor-pointer',
                   isLight
                     ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
                     : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
@@ -1457,14 +1457,14 @@ function FulfillerAppContent() {
                 title={isLight ? tr('switchToDarkMode') : tr('switchToLightMode')}
                 aria-label={tr('toggleTheme')}
               >
-                {isLight ? <Moon className="h-3.5 w-3.5" aria-hidden /> : <Sun className="h-3.5 w-3.5" aria-hidden />}
+                {isLight ? <Moon className="h-[18px] w-[18px]" aria-hidden /> : <Sun className="h-[18px] w-[18px]" aria-hidden />}
               </button>
 
               {/* Desktop 3. Language Selector */}
               <div className="hidden lg:block">
                 <LanguageSelector
                   isLight={isLight}
-                  variant="compact"
+                  variant="pill"
                   allowedCodes={['en', 'hi', 'or']}
                   disableGoogleTranslate
                 />
@@ -1479,7 +1479,7 @@ function FulfillerAppContent() {
                   setActiveTab('profile');
                 }}
                 className={cn(
-                  'hidden lg:flex items-center gap-2 rounded-full border py-0.5 pl-1 pr-2.5 text-xs transition-colors cursor-pointer',
+                  'hidden lg:flex items-center gap-2.5 rounded-full border py-1 pl-1.5 pr-3 text-xs transition-colors cursor-pointer',
                   activeTab === 'profile'
                     ? isLight
                       ? 'border-amber-500 bg-amber-50 text-[#353229]'
@@ -1491,7 +1491,7 @@ function FulfillerAppContent() {
                 title="View profile & sign out"
                 aria-label="Open profile"
               >
-                <span className="grid h-6 w-6 place-items-center rounded-full bg-amber-500 text-[10px] font-bold text-slate-950 shrink-0">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-amber-500 text-xs font-bold text-slate-950 shrink-0">
                   {(employeeDisplayName || 'SF')
                     .split(' ')
                     .filter(Boolean)

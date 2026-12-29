@@ -315,9 +315,9 @@ export function VipGuestsBoard({
     : null;
 
   return (
-    <div className="space-y-5">
-      {/* Header & Subtabs */}
-      <div className={cn("sticky top-0 z-30 flex flex-col gap-2 rounded-2xl border border-white/10 bg-ink-900/95 px-2 py-2 shadow-sm backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3.5", roleMode === 'front_desk' && "max-lg:top-[52px]")}>
+    <div className="flex flex-col min-h-0 h-[calc(100dvh-78px)] lg:h-full overflow-hidden gap-3 sm:gap-4">
+      {/* Header & Subtabs (locked permanently at top — zero scroll drift) */}
+      <div className="shrink-0 z-30 flex flex-col gap-2 rounded-2xl border border-white/10 bg-ink-900 px-2 py-2 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:px-4 sm:py-3.5">
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           {roleMode === 'general_manager' && (
             <h2 className="text-lg font-bold text-white">VIP Guests</h2>
@@ -377,7 +377,7 @@ export function VipGuestsBoard({
 
       {/* VIEW 1: VIP Profiles */}
       {activeSubTab === 'profiles' && (
-        <div className="space-y-4">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 pb-6 space-y-4">
           {showRequestsTab && vipStatusChips}
 
           {filteredVipEntries.length === 0 ? (
@@ -463,7 +463,7 @@ export function VipGuestsBoard({
 
       {/* VIEW 2: VIP Active Requests */}
       {showRequestsTab && activeSubTab === 'requests' && (
-        <div className="space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 pb-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3.5 text-xs">
             <div className="flex items-center gap-2 text-amber-300 font-medium">
               <Crown className="h-4 w-4 shrink-0" />

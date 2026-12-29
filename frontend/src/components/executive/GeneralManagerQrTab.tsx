@@ -29,7 +29,6 @@ export function GeneralManagerQrTab() {
   const [error, setError] = useState<string | null>(null);
   const [assignedHotel, setAssignedHotel] = useState<GmAssignedHotel | null>(null);
   const [destinationUrl, setDestinationUrl] = useState<string>('');
-  const [roomNumber, setRoomNumber] = useState('');
   const [downloading, setDownloading] = useState(false);
 
   const loadGmHotelData = useCallback(async () => {
@@ -74,24 +73,24 @@ export function GeneralManagerQrTab() {
   useEffect(() => {
     if (!assignedHotel) return;
     let active = true;
-    fetchHotelQrDestinationUrl(assignedHotel.hotelId, roomNumber)
+    fetchHotelQrDestinationUrl(assignedHotel.hotelId)
       .then((url) => {
         if (active) setDestinationUrl(url);
       })
       .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : 'Unable to build the room QR URL.');
+        if (active) setError(err instanceof Error ? err.message : 'Unable to build the hotel QR URL.');
       });
     return () => {
       active = false;
     };
-  }, [assignedHotel, roomNumber]);
+  }, [assignedHotel]);
 
   const handleDownload = async () => {
     if (!assignedHotel) return;
     setDownloadError('');
     setDownloading(true);
     try {
-      await downloadHotelQrCode(assignedHotel.hotelId, destinationUrl, roomNumber);
+      await downloadHotelQrCode(assignedHotel.hotelId, destinationUrl);
     } catch (err: unknown) {
       setDownloadError(err instanceof Error ? err.message : 'Download failed');
     } finally {
@@ -202,31 +201,8 @@ export function GeneralManagerQrTab() {
             />
           </div>
 
-          {/* Room Binding (optional), Test Link & Download Column */}
+          {/* Test Link & Download Column */}
           <div className="w-full min-w-0 space-y-3.5">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="guest-qr-room"
-                style={{ color: isLight ? '#475569' : '#94a3b8' }}
-                className="block text-[11px] font-semibold uppercase tracking-wider"
-              >
-                Room number (optional)
-              </label>
-              <input
-                id="guest-qr-room"
-                value={roomNumber}
-                onChange={(event) => setRoomNumber(event.target.value)}
-                placeholder="Leave blank for a hotel-wide QR code"
-                maxLength={40}
-                style={{
-                  backgroundColor: isLight ? '#f8fafc' : '#0f172a',
-                  borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.16)',
-                  color: isLight ? '#1e293b' : '#f1f5f9',
-                }}
-                className="w-full px-3.5 py-2 rounded-xl border text-xs sm:text-sm outline-none"
-              />
-            </div>
-
             <div
               style={{
                 backgroundColor: isLight ? '#f8fafc' : '#0f172a',

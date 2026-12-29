@@ -13,7 +13,6 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Crown,
   FileSpreadsheet,
   Flower2,
@@ -51,7 +50,6 @@ import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab'
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
-import { WorkflowConfigTab } from '@/components/executive/WorkflowConfigTab';
 import { ServiceControlTab } from '@/components/executive/ServiceControlTab';
 import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
 import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
@@ -79,7 +77,6 @@ export type ExecutiveTabId =
   | 'dining-menu'
   | 'spa-pricing'
   | 'sla-monitor'
-  | 'dual-sla'
   | 'front-desk-ops'
   | 'performance'
   | 'reports'
@@ -93,8 +90,7 @@ export type ExecutiveTabId =
   | 'users'
   | 'dining'
   | 'services'
-  | 'spa'
-  | 'workflow';
+  | 'spa';
 
 interface NavItem {
   id: ExecutiveTabId;
@@ -378,12 +374,6 @@ export function ExecutiveConsole({
       shortLabel: 'SLA Monitor',
       icon: Gauge,
     },
-    {
-      id: 'dual-sla',
-      label: 'Dual SLAs & Workflows',
-      shortLabel: 'Workflows',
-      icon: Clock,
-    },
     ...(isServiceEnabled('FRONT_DESK_REQUEST')
       ? [
           {
@@ -451,11 +441,6 @@ export function ExecutiveConsole({
 
     if (tabId === 'spa' || tabId === 'spa-pricing') {
       setActiveTab('spa-pricing');
-      return;
-    }
-
-    if (tabId === 'workflow' || tabId === 'dual-sla') {
-      setActiveTab('dual-sla');
       return;
     }
 
@@ -900,7 +885,14 @@ export function ExecutiveConsole({
         </aside>
 
         {/* DYNAMIC EXECUTIVE TAB CONTENT AREA */}
-        <main className="min-w-0 w-full flex-1 overflow-x-clip lg:h-full lg:overflow-y-auto lg:pr-1">
+        <main
+          className={cn(
+            'min-w-0 w-full flex-1 overflow-x-clip',
+            activeTab === 'rooms' || activeTab === 'vip'
+              ? 'flex flex-col min-h-0 overflow-hidden lg:h-full'
+              : 'lg:h-full lg:overflow-y-auto lg:pr-1',
+          )}
+        >
           {/* 1. EXECUTIVE DASHBOARD */}
           {activeTab === 'overview' && (
             <ExecutiveOverviewTab
@@ -948,9 +940,6 @@ export function ExecutiveConsole({
               onNotify={notify}
             />
           )}
-
-          {/* DUAL SLAS & WORKFLOWS */}
-          {activeTab === 'dual-sla' && <WorkflowConfigTab />}
 
           {/* 5. ESCALATIONS (Backed by PostgreSQL Front Desk Escalations) */}
           {activeTab === 'front-desk-ops' && isServiceEnabled('FRONT_DESK_REQUEST') && (

@@ -243,21 +243,19 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
       <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.06] bg-ink-950/80 backdrop-blur-xl">
         <div
           className={cn(
-            "mx-auto flex items-center justify-between gap-2.5 sm:gap-3",
-            isFd
-              ? "max-w-[1720px] px-3 sm:px-4 lg:px-5 py-1.5 h-[52px] min-h-[52px]"
-              : isDispatcherSupervisor
-                ? "max-w-[1720px] px-3 sm:px-4 lg:px-6 py-1.5 h-[52px] min-h-[52px]"
-                : gm
-                  ? "max-w-[1600px] px-3 sm:px-6 lg:px-8 py-1.5 h-[52px] min-h-[52px]"
-                  : "max-w-7xl px-4 py-3 sm:px-6"
+            "mx-auto flex items-center justify-between gap-3",
+            isFd || isDispatcherSupervisor
+              ? "max-w-[1720px] px-3 sm:px-6 lg:px-9 py-2 min-h-[58px]"
+              : gm
+                ? "max-w-[1600px] px-3 sm:px-6 lg:px-9 py-2 min-h-[58px]"
+                : "max-w-[94rem] px-4 sm:px-6 lg:px-9 py-2 min-h-[58px]"
           )}
         >
           {(isFd || isDispatcherSupervisor || gm) && onToggleSidebar && (
             <button
               type="button"
               onClick={onToggleSidebar}
-              className="lg:hidden h-9 w-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-mist-200 hover:text-white hover:bg-white/10 active:scale-95 transition shrink-0 cursor-pointer"
+              className="lg:hidden h-10 w-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-mist-200 hover:text-white hover:bg-white/10 active:scale-95 transition shrink-0 cursor-pointer"
               aria-label="Open navigation sidebar"
             >
               <Menu className="h-5 w-5" />
@@ -267,15 +265,15 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
           {/* Brand & Home Navigation */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 sm:gap-3 min-w-0 transition-opacity hover:opacity-90"
+            className="flex items-center gap-3 min-w-0 transition-opacity hover:opacity-90"
             title="The Grand ADP Resort · View Public Website"
           >
             <span
               className={cn(
                 "shrink-0 overflow-hidden flex items-center justify-center",
                 isRole && isCustomImageLogo(resolvedHotelLogo)
-                  ? isFd || isDispatcherSupervisor || gm ? "h-8 w-8" : "h-10 w-10"
-                  : cn("icon-tile", isFd || isDispatcherSupervisor || gm ? "h-8 w-8 rounded-lg" : "h-10 w-10 rounded-xl")
+                  ? "h-10 w-10"
+                  : "icon-tile h-10 w-10 rounded-xl"
               )}
               style={isRole && isCustomImageLogo(resolvedHotelLogo) ? undefined : accentVars(role ?? HOME_ACCENT)}
             >
@@ -283,15 +281,15 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                 <HotelLogo
                   logo={resolvedHotelLogo}
                   alt={currentHotelName || 'Hotel logo'}
-                  iconClassName="h-5 w-5"
+                  iconClassName="h-[22px] w-[22px]"
                 />
               ) : (
-                <Hotel className="h-5 w-5" aria-hidden />
+                <Hotel className="h-[22px] w-[22px]" aria-hidden />
               )}
             </span>
             <span className="leading-tight min-w-0">
               <span className="flex items-center gap-2 min-w-0">
-                <span className={cn("block font-display text-white truncate", isFd || isDispatcherSupervisor || gm ? "text-sm sm:text-base leading-snug" : "text-lg")}>
+                <span className="block font-display text-base sm:text-lg leading-snug text-white truncate">
                   {currentHotelName || 'The Grand ADP'}
                 </span>
                 {!(isFd || isDispatcherSupervisor || gm) && currentHotelSlug && currentHotelSlug !== 'grand-adp' && (
@@ -300,7 +298,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                   </span>
                 )}
               </span>
-              <span className={cn("block uppercase text-mist-400 truncate", isFd || isDispatcherSupervisor || gm ? "text-[9px] tracking-[0.2em]" : "text-[10px] tracking-[0.22em]")}>
+              <span className="block uppercase text-mist-400 truncate text-[10px] tracking-[0.2em]">
                 {isFd
                   ? 'Front Desk'
                   : isDispatcherSupervisor
@@ -331,11 +329,11 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                       setNotifDropdownOpen(!notifDropdownOpen);
                       setProfileCardOpen(false);
                     }}
-                    className={cn("relative grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
+                    className="relative grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
                     title="In-app role notifications"
                     aria-label={`Notifications, ${unreadCount} unread`}
                   >
-                    <Bell className="h-4 w-4" aria-hidden />
+                    <Bell className="h-[18px] w-[18px]" aria-hidden />
                     {unreadCount > 0 && (
                       <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white shadow-sm animate-pulse">
                         {unreadCount}
@@ -416,17 +414,17 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                 <button
                   type="button"
                   onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                  className={cn("grid place-items-center border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white", isFd || gm ? "h-8 w-8 rounded-lg" : "h-9 w-9 rounded-xl")}
+                  className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
                   title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
                   aria-label="Toggle theme"
                 >
-                  {isLight ? <Moon className="h-4 w-4" aria-hidden /> : <Sun className="h-4 w-4" aria-hidden />}
+                  {isLight ? <Moon className="h-[18px] w-[18px]" aria-hidden /> : <Sun className="h-[18px] w-[18px]" aria-hidden />}
                 </button>
 
                 {/* 3. Language Selector (identical languages & dropdown parity between Front Desk and GM) */}
                 <LanguageSelector
                   isLight={isLight}
-                  variant={isFd || gm ? 'compact' : 'pill'}
+                  variant="pill"
                 />
 
                 {/* Gesture Guide Emoji Button (Only emoji, no text) - hidden in Department Dispatcher / Supervisor portal */}
@@ -451,8 +449,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                       setNotifDropdownOpen(false);
                     }}
                     className={cn(
-                      'flex items-center rounded-full border shadow-inner transition-all text-left focus:outline-none focus:ring-2 focus:ring-amber-400/30 cursor-pointer',
-                      isFd ? 'gap-2 py-0.5 pl-1 pr-2.5 text-xs' : 'gap-2.5 py-1 pl-1.5 pr-3',
+                      'flex items-center gap-2.5 py-1 pl-1.5 pr-3 rounded-full border shadow-inner transition-all text-left focus:outline-none focus:ring-2 focus:ring-amber-400/30 cursor-pointer',
                       profileCardOpen
                         ? isLight
                           ? 'border-amber-400 bg-white shadow-md'
@@ -466,7 +463,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                     aria-expanded={profileCardOpen}
                   >
                     <div
-                      className={cn("grid place-items-center rounded-full font-bold text-white shadow-sm shrink-0", isFd ? "h-6 w-6 text-[10px]" : "h-7 w-7 text-xs")}
+                      className="grid h-8 w-8 place-items-center rounded-full text-xs font-bold text-white shadow-sm shrink-0"
                       style={{
                         background: `linear-gradient(135deg, rgb(${role?.accent ?? '52 211 153'}), rgb(${role?.accent2 ?? '16 185 129'}))`,
                       }}
