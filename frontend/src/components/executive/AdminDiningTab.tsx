@@ -3,7 +3,7 @@
 import { ConfirmRemoval } from './ConfirmRemoval';
 import { useGmPopup, dismissOutside } from './GmNavigation';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   UtensilsCrossed,
@@ -53,7 +53,28 @@ export function AdminDiningTab() {
     toggleDiningMenuItemAvailability,
     addDiningCategory,
     removeDiningCategory,
+    updateDiningGstPercent,
   } = useDemo();
+
+  const currentGst = typeof state.diningGstPercent === 'number' ? state.diningGstPercent : 5;
+  const [gstInput, setGstInput] = useState<string>(String(currentGst));
+  const [savingGst, setSavingGst] = useState(false);
+
+  useEffect(() => {
+    setGstInput(String(currentGst));
+  }, [currentGst]);
+
+  async function handleSaveGst(e: React.FormEvent) {
+    e.preventDefault();
+    const parsed = Number(gstInput);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100 || savingGst) return;
+    setSavingGst(true);
+    try {
+      await updateDiningGstPercent(parsed);
+    } finally {
+      setSavingGst(false);
+    }
+  }
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -368,6 +389,41 @@ export function AdminDiningTab() {
           </button>
         </form>
       </div>
+
+      {/* 2B. FOOD GST (%) CONFIGURATION BAR */}
+      <form
+        onSubmit={(e) => void handleSaveGst(e)}
+        className="rounded-2xl border border-white/10 bg-ink-900/60 p-4 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div>
+          <p className="text-xs font-bold text-white">Food Items GST (%)</p>
+          <p className="text-[11px] text-mist-400">
+            Applies to all food items ordered in the Guest Portal (currently{' '}
+            <strong className="text-amber-300">{currentGst}%</strong>).
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            required
+            value={gstInput}
+            onChange={(e) => setGstInput(e.target.value)}
+            aria-label="Food GST Percentage"
+            className="w-24 rounded-lg bg-ink-950 border border-white/10 px-3 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-amber-400/50"
+          />
+          <span className="text-xs font-bold text-mist-400">%</span>
+          <button
+            type="submit"
+            disabled={savingGst}
+            className="px-3.5 py-1.5 rounded-lg bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {savingGst ? 'Saving...' : 'Apply GST'}
+          </button>
+        </div>
+      </form>
 
       {/* 3. FILTERS & SEARCH */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3">

@@ -176,3 +176,37 @@ export async function deleteHotelDish(slug: string, dishId: string): Promise<boo
     return false;
   }
 }
+
+export async function fetchHotelDiningGst(slug: string): Promise<number | null> {
+  return sharePendingDataRequest(`hotel-dining-gst:${slug}`, async () => {
+    try {
+      const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/dishes/gst`, {
+        method: 'GET',
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const val = Number(data?.gstPercent);
+      return Number.isFinite(val) ? val : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
+export async function updateHotelDiningGst(
+  slug: string,
+  gstPercent: number,
+): Promise<number | null> {
+  try {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/dishes/gst`, {
+      method: 'PUT',
+      body: JSON.stringify({ gstPercent }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const val = Number(data?.gstPercent);
+    return Number.isFinite(val) ? val : null;
+  } catch {
+    return null;
+  }
+}

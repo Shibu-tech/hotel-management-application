@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   UtensilsCrossed,
@@ -53,7 +53,28 @@ export function DispatcherMenuOrdersTab() {
     toggleDiningMenuItemAvailability,
     addDiningCategory,
     removeDiningCategory,
+    updateDiningGstPercent,
   } = useDemo();
+
+  const currentGst = typeof state.diningGstPercent === 'number' ? state.diningGstPercent : 5;
+  const [gstInput, setGstInput] = useState<string>(String(currentGst));
+  const [savingGst, setSavingGst] = useState(false);
+
+  useEffect(() => {
+    setGstInput(String(currentGst));
+  }, [currentGst]);
+
+  const handleSaveGst = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number(gstInput);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100 || savingGst) return;
+    setSavingGst(true);
+    try {
+      await updateDiningGstPercent(parsed);
+    } finally {
+      setSavingGst(false);
+    }
+  };
 
   // -------------------------------------------------------------
   // MENU STATE & FILTERING
@@ -307,6 +328,42 @@ export function DispatcherMenuOrdersTab() {
           </button>
         </div>
       </div>
+
+      {/* GST Configuration Bar */}
+      <form
+        onSubmit={(e) => void handleSaveGst(e)}
+        className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0c1424] p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+      >
+        <div>
+          <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+            Food Items GST (%)
+          </p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Applies to all food items ordered by guests (currently <strong className="text-amber-500">{currentGst}%</strong>).
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step="0.01"
+            required
+            value={gstInput}
+            onChange={(e) => setGstInput(e.target.value)}
+            aria-label="Food GST Percentage"
+            className="w-24 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 px-3 py-2 text-xs sm:text-sm font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+          />
+          <span className="text-xs font-bold text-slate-500 dark:text-slate-400">%</span>
+          <button
+            type="submit"
+            disabled={savingGst}
+            className="px-4 py-2 rounded-xl text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {savingGst ? 'Saving...' : 'Apply GST'}
+          </button>
+        </div>
+      </form>
 
       {/* ========================================================= */}
       {/* EXISTING MENU                                             */}
