@@ -29,6 +29,8 @@ import {
   updateHotelDish,
   toggleHotelDishAvailability,
   deleteHotelDish,
+  fetchHotelDiningGst,
+  updateHotelDiningGst,
 } from '@/lib/hotelDishesApi';
 import { fetchHotelVipGuests } from '@/lib/vipGuestsApi';
 import { isScheduledForToday } from '@/lib/inventoryRooms';
@@ -424,6 +426,7 @@ interface DemoApi {
   deleteDiningMenuItem: (id: string) => void;
   toggleDiningMenuItemAvailability: (id: string) => void;
   refreshDiningMenu: () => Promise<void>;
+  updateDiningGstPercent: (gstPercent: number) => Promise<boolean>;
   updateOrderStatus: (orderId: string, status: string, tone?: 'info' | 'warning' | 'success' | 'danger') => void;
   acknowledgeSupervisorTask: (taskId: string) => void;
   rejectFulfillerTask: (taskId: string, reason: string) => void;
@@ -1325,13 +1328,19 @@ export function DemoProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!hydrated || !currentHotelSlug || skipTenantBackendSync) return;
     let isMounted = true;
-    const syncDishes = () => fetchHotelDishes(currentHotelSlug).then((dishes) => {
-      if (!isMounted || !dishes) return;
-      setState((prev) => ({
-        ...prev,
-        diningMenu: dishes,
-      }));
-    });
+    const syncDishes = () =>
+      Promise.all([
+        fetchHotelDishes(currentHotelSlug),
+        fetchHotelDiningGst(currentHotelSlug),
+      ]).then(([dishes, gstPercent]) => {
+        if (!isMounted) return;
+        if (!dishes && gstPercent == null) return;
+        setState((prev) => ({
+          ...prev,
+          ...(dishes ? { diningMenu: dishes } : {}),
+          ...(gstPercent != null ? { diningGstPercent: gstPercent } : {}),
+        }));
+      });
     void syncDishes();
     const unsubscribe = subscribeHotelFrontDeskStream(currentHotelSlug, (event) => {
       if (matchesRealtimeEvent(event, ['DISH_'])) void syncDishes();
@@ -2729,14 +2738,36 @@ export function DemoProvider({ children }: { children: ReactNode }) {
 
   const refreshDiningMenu = useCallback(async () => {
     if (!currentHotelSlug) return;
-    const dishes = await fetchHotelDishes(currentHotelSlug);
-    if (dishes) {
+    const [dishes, gstPercent] = await Promise.all([
+      fetchHotelDishes(currentHotelSlug),
+      fetchHotelDiningGst(currentHotelSlug),
+    ]);
+    if (dishes || gstPercent != null) {
       setState((prev) => ({
         ...prev,
-        diningMenu: dishes,
+        ...(dishes ? { diningMenu: dishes } : {}),
+        ...(gstPercent != null ? { diningGstPercent: gstPercent } : {}),
       }));
     }
   }, [currentHotelSlug]);
+
+  const updateDiningGstPercent = useCallback<DemoApi['updateDiningGstPercent']>(
+    async (gstPercent) => {
+      if (!currentHotelSlug) return false;
+      const result = await updateHotelDiningGst(currentHotelSlug, gstPercent);
+      if (result.gstPercent == null) {
+        notify(`Failed to update Dining GST: ${result.error || 'Unknown error'}`);
+        return false;
+      }
+      setState((prev) => ({
+        ...prev,
+        diningGstPercent: result.gstPercent!,
+      }));
+      notify(`Dining GST updated to ${result.gstPercent}% for all food items`);
+      return true;
+    },
+    [currentHotelSlug, notify],
+  );
 
   const updateOrderStatus = useCallback<DemoApi['updateOrderStatus']>(
     (orderId, status, tone) => {
@@ -8303,6 +8334,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
       refreshDiningMenu,
+      updateDiningGstPercent,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,
@@ -8441,6 +8473,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       deleteDiningMenuItem,
       toggleDiningMenuItemAvailability,
       refreshDiningMenu,
+      updateDiningGstPercent,
       updateOrderStatus,
       acknowledgeSupervisorTask,
       rejectFulfillerTask,

@@ -12,7 +12,9 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/hotels/{slug}/dishes")
@@ -29,6 +31,28 @@ public class HotelDishController {
             @PathVariable String slug,
             @RequestParam(name = "availableOnly", required = false, defaultValue = "false") boolean availableOnly) {
         return ResponseEntity.ok(dishService.listDishes(slug, availableOnly));
+    }
+
+    @GetMapping("/gst")
+    public ResponseEntity<Map<String, BigDecimal>> getDiningGst(@PathVariable String slug) {
+        return ResponseEntity.ok(Map.of("gstPercent", dishService.getDiningGstPercent(slug)));
+    }
+
+    @PutMapping("/gst")
+    @PreAuthorize("@tenantAuth.canManageDishes(authentication, #slug)")
+    public ResponseEntity<Map<String, BigDecimal>> updateDiningGst(
+            @PathVariable String slug,
+            @RequestBody Map<String, Object> payload) {
+        Object raw = payload != null ? payload.get("gstPercent") : null;
+        BigDecimal gstPercent = null;
+        if (raw != null && !String.valueOf(raw).isBlank()) {
+            try {
+                gstPercent = new BigDecimal(String.valueOf(raw).trim());
+            } catch (NumberFormatException ex) {
+                throw new IllegalArgumentException("Invalid dining GST percentage value.");
+            }
+        }
+        return ResponseEntity.ok(Map.of("gstPercent", dishService.updateDiningGstPercent(slug, gstPercent)));
     }
 
     @PostMapping

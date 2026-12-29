@@ -15,6 +15,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -46,6 +48,28 @@ public class HotelDishService {
     public HotelDishService(HotelRepository hotelRepository, DishRepository dishRepository) {
         this.hotelRepository = hotelRepository;
         this.dishRepository = dishRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal getDiningGstPercent(String slug) {
+        Hotel hotel = resolveHotel(slug);
+        return hotel.getDiningGstPercent() != null
+                ? hotel.getDiningGstPercent()
+                : new BigDecimal("5.00");
+    }
+
+    @Transactional
+    public BigDecimal updateDiningGstPercent(String slug, BigDecimal gstPercent) {
+        if (gstPercent == null
+                || gstPercent.compareTo(BigDecimal.ZERO) < 0
+                || gstPercent.compareTo(new BigDecimal("100")) > 0) {
+            throw new IllegalArgumentException("Dining GST percentage must be between 0 and 100.");
+        }
+        Hotel hotel = resolveHotel(slug);
+        BigDecimal normalized = gstPercent.setScale(2, RoundingMode.HALF_UP);
+        hotelRepository.updateDiningGstPercent(hotel.getId(), normalized);
+        publishDishUpdate(hotel.getId());
+        return normalized;
     }
 
     @Transactional(readOnly = true)

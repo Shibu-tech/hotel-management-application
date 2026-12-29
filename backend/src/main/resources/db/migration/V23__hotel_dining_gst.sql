@@ -1,0 +1,2 @@
+ALTER TABLE hotels
+    ADD COLUMN IF NOT EXISTS dining_gst_percent NUMERIC(5, 2) NOT NULL DEFAULT 5.00;
