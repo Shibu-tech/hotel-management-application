@@ -67,8 +67,7 @@ public class HotelDishService {
         }
         Hotel hotel = resolveHotel(slug);
         BigDecimal normalized = gstPercent.setScale(2, RoundingMode.HALF_UP);
-        hotel.setDiningGstPercent(normalized);
-        hotelRepository.save(hotel);
+        hotelRepository.updateDiningGstPercent(hotel.getId(), normalized);
         publishDishUpdate(hotel.getId());
         return normalized;
     }
