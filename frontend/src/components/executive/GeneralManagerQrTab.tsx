@@ -157,61 +157,63 @@ export function GeneralManagerQrTab() {
   }
 
   return (
-    <div className="h-full min-h-0 w-full overflow-hidden flex items-center justify-center animate-in fade-in duration-200">
+    <div className="h-full min-h-0 w-full flex-1 overflow-hidden flex flex-col md:items-center md:justify-center animate-in fade-in duration-200">
       <div
         style={{
           backgroundColor: isLight ? '#ffffff' : '#0b1426',
           borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.14)',
         }}
-        className="w-full max-h-full rounded-2xl sm:rounded-3xl border p-4 sm:p-6 lg:p-8 shadow-xl transition-all overflow-hidden flex flex-col justify-center"
+        className="w-full flex-1 md:flex-initial max-h-full rounded-2xl sm:rounded-3xl border p-5 sm:p-6 lg:p-8 shadow-xl transition-all overflow-hidden flex flex-col justify-between md:justify-center gap-4 sm:gap-6"
       >
         {/* Compact Horizontal Hotel Name Header */}
         <div
           style={{
             borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.12)',
           }}
-          className="flex items-center justify-center gap-2.5 sm:gap-3 pb-3 sm:pb-4 border-b shrink-0"
+          className="flex items-center justify-center gap-2.5 sm:gap-3 pb-3.5 sm:pb-4 border-b shrink-0"
         >
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-            <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+            <Building2 className="w-5 h-5" />
           </div>
           <h2
             style={{ color: isLight ? '#0f172a' : '#ffffff' }}
-            className="text-base sm:text-xl lg:text-2xl font-serif font-bold tracking-tight text-center truncate"
+            className="text-lg sm:text-xl lg:text-2xl font-serif font-bold tracking-tight text-center truncate"
           >
             {assignedHotel.hotelName}
           </h2>
         </div>
 
-        {/* Side-by-side QR & Controls Ratio: fits single viewport without scrolling on mobile & desktop */}
-        <div className="mt-4 sm:mt-6 grid grid-cols-1 md:grid-cols-[auto_1fr] gap-4 sm:gap-8 items-center max-w-5xl w-full mx-auto min-h-0">
+        {/* QR Code & Controls: fills mobile height cleanly, side-by-side on desktop */}
+        <div className="flex-1 md:flex-initial flex flex-col md:grid md:grid-cols-[auto_1fr] justify-between md:items-center gap-5 sm:gap-8 max-w-5xl w-full mx-auto min-h-0">
           {/* QR Code */}
-          <div
-            style={{
-              backgroundColor: '#ffffff',
-              borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.18)',
-            }}
-            className="p-3.5 sm:p-5 lg:p-6 rounded-2xl border flex flex-col items-center justify-center mx-auto md:mx-0 shrink-0 shadow-sm"
-          >
-            <div className="w-[190px] h-[190px] sm:w-[220px] sm:h-[220px] lg:w-[240px] lg:h-[240px] flex items-center justify-center [&>*]:max-w-full [&>*]:max-h-full">
-              <HotelQrImage
-                hotelId={assignedHotel.hotelId}
-                destinationUrl={destinationUrl}
-                size={232}
-                showBadge={false}
-              />
+          <div className="flex-1 md:flex-initial flex items-center justify-center min-h-0">
+            <div
+              style={{
+                backgroundColor: '#ffffff',
+                borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.18)',
+              }}
+              className="p-4 sm:p-5 lg:p-6 rounded-2xl border flex items-center justify-center shadow-sm"
+            >
+              <div className="w-[min(72vw,300px)] h-[min(72vw,300px)] md:w-[232px] md:h-[232px] flex items-center justify-center [&>*]:!w-full [&>*]:!h-full">
+                <HotelQrImage
+                  hotelId={assignedHotel.hotelId}
+                  destinationUrl={destinationUrl}
+                  size={232}
+                  showBadge={false}
+                />
+              </div>
             </div>
           </div>
 
           {/* Test Link & Download Column */}
-          <div className="w-full min-w-0 space-y-3 sm:space-y-4">
+          <div className="w-full min-w-0 space-y-3 sm:space-y-4 shrink-0">
             <div
               style={{
                 backgroundColor: isLight ? '#f8fafc' : '#0f172a',
                 borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.16)',
                 color: isLight ? '#1e293b' : '#f1f5f9',
               }}
-              className="px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl border font-mono text-[11px] sm:text-sm flex items-center justify-between gap-2.5"
+              className="px-3.5 py-2.5 rounded-xl border font-mono text-xs sm:text-sm flex items-center justify-between gap-2.5"
             >
               <span className="truncate select-all font-medium">{destinationUrl}</span>
               <a
@@ -231,7 +233,7 @@ export function GeneralManagerQrTab() {
               type="button"
               onClick={handleDownload}
               disabled={downloading}
-              className="w-full flex items-center justify-center gap-2 px-5 py-2.5 sm:py-3 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-lg shadow-amber-900/20 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-semibold text-xs sm:text-sm text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-lg shadow-amber-900/20 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
             >
               <Download className="w-4 h-4" />
               <span>{downloading ? 'Downloading...' : 'Download QR Code'}</span>

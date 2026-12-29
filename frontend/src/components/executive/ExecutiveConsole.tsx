@@ -527,7 +527,7 @@ export function ExecutiveConsole({
   const activeItem = navItems.find((item) => item.id === activeTab);
 
   return (
-    <div className="w-full pb-16 lg:pb-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+    <div className="w-full h-full flex-1 min-h-0 flex flex-col overflow-hidden">
       {/* ============================================================== */}
       {/* MOBILE RESPONSIVE NAVIGATION DRAWER (matches Front Desk)       */}
       {/* ============================================================== */}
@@ -851,7 +851,7 @@ export function ExecutiveConsole({
       {/* ============================================================== */}
       {/* MAIN DESKTOP CONSOLE LAYOUT: Fixed-Viewport Sticky Sidebar + Scrollable Content */}
       {/* ============================================================== */}
-      <div className="flex flex-col items-start gap-6 lg:flex-row lg:items-stretch lg:flex-1 lg:min-h-0">
+      <div className="flex flex-col flex-1 min-h-0 h-full w-full items-stretch gap-4 lg:gap-6 lg:flex-row overflow-hidden">
         {/* DESKTOP STICKY SIDEBAR */}
         <aside
           aria-label="Executive Menu"
@@ -936,9 +936,9 @@ export function ExecutiveConsole({
         <main
           className={cn(
             'min-w-0 w-full flex-1 min-h-0 h-full overflow-x-clip',
-            activeTab === 'my-hotel-qr' || activeTab === 'rooms' || activeTab === 'vip' || activeTab === 'staff-rbac'
+            activeTab === 'my-hotel-qr' || activeTab === 'rooms' || activeTab === 'vip' || activeTab === 'staff-rbac' || activeTab === 'services-control'
               ? 'flex flex-col overflow-hidden'
-              : 'overflow-y-auto lg:pr-1',
+              : 'overflow-y-auto pb-6 lg:pb-2 lg:pr-1',
           )}
         >
           {/* 1. EXECUTIVE DASHBOARD */}
