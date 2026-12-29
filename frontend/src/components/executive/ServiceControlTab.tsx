@@ -116,58 +116,114 @@ export function ServiceControlTab() {
   const pausedCount = services.length - activeCount;
 
   return (
-    <div className="space-y-4 sm:space-y-5 w-full min-w-0 overflow-x-hidden pb-6">
-      <div className="rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/80 p-3.5 sm:p-5 shadow-md sm:shadow-xl">
-        <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2">
-          <button
-            type="button"
-            onClick={() => setThemeSelectorOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
-            title="Choose the guest portal's experience theme"
-          >
-            <Palette className="h-3.5 w-3.5 text-amber-500 shrink-0" />
-            <span className="truncate">Guest Portal Theme</span>
-          </button>
+    <div className="h-full min-h-0 flex flex-col gap-3 sm:gap-4 w-full min-w-0 overflow-hidden">
+      <div className="shrink-0 rounded-2xl border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-ink-900/90 p-3 sm:px-4 sm:py-3 shadow-sm">
+        {/* Desktop: single full-width horizontal sticky row */}
+        <div className="hidden lg:flex items-center justify-between gap-4 w-full">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/80 dark:bg-white/[0.04] px-3 py-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400 whitespace-nowrap">
+                Platform Permitted
+              </span>
+              <span className="text-sm font-black text-slate-900 dark:text-[#ffffff] tabular-nums">
+                {services.length}
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 whitespace-nowrap">
+                Active
+              </span>
+              <span className="text-sm font-black text-emerald-700 dark:text-emerald-300 tabular-nums">
+                {activeCount}
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-2 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 whitespace-nowrap">
+                Paused
+              </span>
+              <span className="text-sm font-black text-amber-700 dark:text-amber-300 tabular-nums">
+                {pausedCount}
+              </span>
+            </div>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => void loadServices()}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5 shrink-0', loading && 'animate-spin')} />
-            <span className="truncate">Refresh Matrix</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setThemeSelectorOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
+              title="Choose the guest portal's experience theme"
+            >
+              <Palette className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+              <span>Guest Portal Theme</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadServices()}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5 shrink-0', loading && 'animate-spin')} />
+              <span>Refresh Matrix</span>
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 sm:gap-3 mt-3.5 sm:mt-4">
-          <div className="rounded-xl sm:rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-2.5 sm:p-4 min-w-0">
-            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400 truncate">
-              Permitted
-            </span>
-            <p className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5 sm:mt-1 tabular-nums">
-              {services.length}
-            </p>
+        {/* Mobile: 2-row sticky header */}
+        <div className="lg:hidden space-y-2">
+          <div className="grid grid-cols-3 gap-1.5">
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] px-2.5 py-2 min-w-0 text-center">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400 truncate">
+                Permitted
+              </span>
+              <p className="text-base font-black text-slate-900 dark:text-[#ffffff] mt-0.5 tabular-nums leading-tight">
+                {services.length}
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-2 min-w-0 text-center">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 truncate">
+                Active
+              </span>
+              <p className="text-base font-black text-emerald-700 dark:text-emerald-300 mt-0.5 tabular-nums leading-tight">
+                {activeCount}
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 min-w-0 text-center">
+              <span className="block text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 truncate">
+                Paused
+              </span>
+              <p className="text-base font-black text-amber-700 dark:text-amber-300 mt-0.5 tabular-nums leading-tight">
+                {pausedCount}
+              </p>
+            </div>
           </div>
-          <div className="rounded-xl sm:rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-2.5 sm:p-4 min-w-0">
-            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-300 truncate">
-              Active
-            </span>
-            <p className="text-lg sm:text-2xl font-black text-emerald-600 dark:text-emerald-300 mt-0.5 sm:mt-1 tabular-nums">
-              {activeCount}
-            </p>
-          </div>
-          <div className="rounded-xl sm:rounded-2xl border border-amber-500/25 bg-amber-500/10 p-2.5 sm:p-4 min-w-0">
-            <span className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-300 truncate">
-              Paused
-            </span>
-            <p className="text-lg sm:text-2xl font-black text-amber-600 dark:text-amber-300 mt-0.5 sm:mt-1 tabular-nums">
-              {pausedCount}
-            </p>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setThemeSelectorOpen(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
+              title="Choose the guest portal's experience theme"
+            >
+              <Palette className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+              <span className="truncate">Guest Portal Theme</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadServices()}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5 shrink-0', loading && 'animate-spin')} />
+              <span className="truncate">Refresh Matrix</span>
+            </button>
           </div>
         </div>
       </div>
 
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-6 space-y-4">
       {error && (
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs font-semibold text-rose-400">
           {error}
@@ -253,6 +309,7 @@ export function ServiceControlTab() {
           })}
         </div>
       )}
+      </div>
 
       {pendingDisable && (
         <div
