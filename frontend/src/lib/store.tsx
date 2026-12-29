@@ -500,8 +500,6 @@ interface DemoApi {
   toggleStaffStatus: (id: string) => void;
   updateStaffRole: (id: string, roleId: RoleId, department: string, floorZone: string, shift: StaffAccount['shift']) => void;
   addStaffAccount: (account: Omit<StaffAccount, 'id' | 'createdAt'>) => void;
-  /** Admin Workflow & SLA Configuration (Admin and IT workflow) */
-  updateWorkflowConfig: (partial: Partial<WorkflowConfig>) => void;
   updateEventsConfig: (partial: Partial<EventsCelebrationsConfig>) => void;
   /** Admin QR lifecycle management (SECURITY.md / ER_DIAGRAMS Domain 2) */
   revokeRoomSession: (room: string) => void;
@@ -4432,26 +4430,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [notify, recordAuditEvent],
   );
 
-  const updateWorkflowConfig = useCallback<DemoApi['updateWorkflowConfig']>(
-    (partial) => {
-      setState((prev) => ({
-        ...prev,
-        workflowConfig: { ...prev.workflowConfig, ...partial },
-      }));
-      recordAuditEvent({
-        actor: 'Rajesh Sharma',
-        actorRole: 'Platform Administrator',
-        action: `Workflow & SLA configuration modified`,
-        category: 'Workflow',
-        resource: 'Property SLA Engine',
-        outcome: 'success',
-        details: `Parameters updated: ${Object.keys(partial).join(', ')}`,
-      });
-      notify('Workflow configuration saved');
-    },
-    [notify, recordAuditEvent],
-  );
-
   const updateEventsConfig = useCallback<DemoApi['updateEventsConfig']>(
     (partial) => {
       setState((prev) => ({
@@ -8356,7 +8334,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleStaffStatus,
       updateStaffRole,
       addStaffAccount,
-      updateWorkflowConfig,
       updateEventsConfig,
       revokeRoomSession,
       restoreRoomSession,
@@ -8495,7 +8472,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleStaffStatus,
       updateStaffRole,
       addStaffAccount,
-      updateWorkflowConfig,
       updateEventsConfig,
       revokeRoomSession,
       restoreRoomSession,
