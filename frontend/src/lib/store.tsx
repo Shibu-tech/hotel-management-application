@@ -251,7 +251,7 @@ function seedState(normalize = true): DemoState {
     revokedRooms: [] as string[],
     folios: {},
     lostFound: lostFoundSeed,
-    theme: 'dark',
+    theme: 'light',
     guestThemeOption: 'classic',
     frontDesk: frontDeskSeed,
     bookings: [],
@@ -401,7 +401,9 @@ interface DemoApi {
   hydrated: boolean;
   currentHotelSlug: string;
   currentHotelName: string;
-  setCurrentHotelSlug: (slug: string, name?: string) => void;
+  currentHotelLogo: string | null;
+  setCurrentHotelSlug: (slug: string, name?: string, logo?: string | null) => void;
+  setCurrentHotelLogo: (logo: string | null) => void;
   resetTenantToFreshState: (slug: string) => void;
   addFloor: (floor: number, name?: string, wing?: string) => void;
   removeFloor: (floor: number) => void;
@@ -501,8 +503,6 @@ interface DemoApi {
   toggleStaffStatus: (id: string) => void;
   updateStaffRole: (id: string, roleId: RoleId, department: string, floorZone: string, shift: StaffAccount['shift']) => void;
   addStaffAccount: (account: Omit<StaffAccount, 'id' | 'createdAt'>) => void;
-  /** Admin Workflow & SLA Configuration (Admin and IT workflow) */
-  updateWorkflowConfig: (partial: Partial<WorkflowConfig>) => void;
   updateEventsConfig: (partial: Partial<EventsCelebrationsConfig>) => void;
   /** Admin QR lifecycle management (SECURITY.md / ER_DIAGRAMS Domain 2) */
   revokeRoomSession: (room: string) => void;
@@ -760,6 +760,7 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     !(pathname.startsWith('/hotel') || pathname.startsWith('/guest') || pathname.startsWith('/staff'));
   const [currentHotelSlug, setCurrentHotelSlugState] = useState<string>('grand-adp');
   const [currentHotelName, setCurrentHotelNameState] = useState<string>('The Grand ADP');
+  const [currentHotelLogo, setCurrentHotelLogoState] = useState<string | null>(null);
   const [remindersBackendMode, setRemindersBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
   const remindersBackendModeRef = useRef<'none' | 'guest' | 'staff'>('none');
   const [lostFoundBackendMode, setLostFoundBackendMode] = useState<'none' | 'guest' | 'staff'>('none');
@@ -4460,26 +4461,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [notify, recordAuditEvent],
   );
 
-  const updateWorkflowConfig = useCallback<DemoApi['updateWorkflowConfig']>(
-    (partial) => {
-      setState((prev) => ({
-        ...prev,
-        workflowConfig: { ...prev.workflowConfig, ...partial },
-      }));
-      recordAuditEvent({
-        actor: 'Rajesh Sharma',
-        actorRole: 'Platform Administrator',
-        action: `Workflow & SLA configuration modified`,
-        category: 'Workflow',
-        resource: 'Property SLA Engine',
-        outcome: 'success',
-        details: `Parameters updated: ${Object.keys(partial).join(', ')}`,
-      });
-      notify('Workflow configuration saved');
-    },
-    [notify, recordAuditEvent],
-  );
-
   const updateEventsConfig = useCallback<DemoApi['updateEventsConfig']>(
     (partial) => {
       setState((prev) => ({
@@ -7318,7 +7299,11 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const setCurrentHotelSlug = useCallback((slug: string, name?: string) => {
+  const setCurrentHotelLogo = useCallback((logo: string | null) => {
+    setCurrentHotelLogoState(logo || null);
+  }, []);
+
+  const setCurrentHotelSlug = useCallback((slug: string, name?: string, logo?: string | null) => {
     if (!slug) return;
     if (slug !== currentHotelSlugRef.current) {
       remindersBackendModeRef.current = 'none';
@@ -7329,6 +7314,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
     setCurrentHotelSlugState(slug);
     const label = name || (slug === 'grand-adp' ? 'The Grand ADP' : slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
     setCurrentHotelNameState(label);
+    if (logo !== undefined) {
+      setCurrentHotelLogoState(logo || null);
+    }
 
     try {
       const key = getTenantStorageKey(slug);
@@ -8321,7 +8309,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       hydrated,
       currentHotelSlug,
       currentHotelName,
+      currentHotelLogo,
       setCurrentHotelSlug,
+      setCurrentHotelLogo,
       resetTenantToFreshState,
       addFloor,
       removeFloor,
@@ -8376,7 +8366,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleStaffStatus,
       updateStaffRole,
       addStaffAccount,
-      updateWorkflowConfig,
       updateEventsConfig,
       revokeRoomSession,
       restoreRoomSession,
@@ -8516,7 +8505,6 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toggleStaffStatus,
       updateStaffRole,
       addStaffAccount,
-      updateWorkflowConfig,
       updateEventsConfig,
       revokeRoomSession,
       restoreRoomSession,
@@ -8607,7 +8595,9 @@ export function DemoProvider({ children }: { children: ReactNode }) {
       toasts,
       currentHotelSlug,
       currentHotelName,
+      currentHotelLogo,
       setCurrentHotelSlug,
+      setCurrentHotelLogo,
       resetTenantToFreshState,
       addFloor,
       removeFloor,

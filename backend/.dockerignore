@@ -1,0 +1,12 @@
+# Keep secrets and local artifacts out of the Docker build context
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+target/
+.mvn/wrapper/maven-wrapper.jar
+.git/
+*.log
+*.dump
+*.sql.bak

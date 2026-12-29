@@ -21,7 +21,7 @@ public enum ServiceKey {
                                                         "Events & Celebrations Catalog",
                                                         "/guest/services/events_celebrations"),
                                         new RoleModuleSpec("GENERAL_MANAGER", null, "gm_events_config",
-                                                        "Events & Celebrations Configuration", "/gm/dual-sla#events"),
+                                                        "Events & Celebrations Configuration", "/gm/overview"),
                                         new RoleModuleSpec("SUPERVISOR", "Food & Beverages", "sup_fnb_events",
                                                         "Banquet & Event Catering Tasks", "/supervisor/queue"),
                                         new RoleModuleSpec("FULFILLER", "Food & Beverages", "ful_fnb_events",

@@ -32,6 +32,7 @@ async function proxyRequest(
     'x-xsrf-token',
     'x-requested-with',
     'x-forwarded-for',
+    'x-forwarded-proto',
     'x-real-ip',
   ];
   for (const name of passthroughHeaders) {
@@ -80,7 +81,8 @@ async function proxyRequest(
     }
   }
 
-  const isHttp = req.nextUrl.protocol === 'http:';
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  const isHttp = (forwardedProto || req.nextUrl.protocol.replace(':', '').toLowerCase()) === 'http';
   const setCookies =
     typeof backendRes.headers.getSetCookie === 'function'
       ? backendRes.headers.getSetCookie()

@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   UserPlus,
   Users,
   X,
@@ -26,6 +27,7 @@ import { ApiError, type BackendRole } from '@/lib/authApi';
 import {
   createHotelDepartment,
   createHotelEmployee,
+  deleteHotelEmployee,
   fetchHotelDepartments,
   fetchHotelEmployees,
   resetHotelEmployeePassword,
@@ -154,6 +156,8 @@ export function StaffRosterTab() {
   const [editingEmployee, setEditingEmployee] = useGmPopup<EmployeeRecord | null>('editingEmployee', null, submittingEdit);
   const [pendingResetEmployee, setPendingResetEmployee] = useGmPopup<EmployeeRecord | null>('pendingResetEmployee', null);
   const [resettingPassword, setResettingPassword] = useState(false);
+  const [pendingDeleteEmployee, setPendingDeleteEmployee] = useGmPopup<EmployeeRecord | null>('pendingDeleteEmployee', null);
+  const [deletingEmployee, setDeletingEmployee] = useState(false);
   const [tempCredModal, setTempCredModal] = useGmPopup<TempCredentialModalState | null>('tempCredModal', null);
   const [copiedPass, setCopiedPass] = useState(false);
 
@@ -391,6 +395,22 @@ export function StaffRosterTab() {
     }
   };
 
+  const handleConfirmDeleteEmployee = async () => {
+    if (!pendingDeleteEmployee) return;
+    const target = pendingDeleteEmployee;
+    setDeletingEmployee(true);
+    try {
+      await deleteHotelEmployee(hotelSlug, target.id);
+      setEmployees((prev) => prev.filter((item) => item.id !== target.id));
+      setPendingDeleteEmployee(null);
+      showToast(`Permanently deleted ${target.fullName}'s account. Shared hotel data preserved.`);
+    } catch (err: unknown) {
+      showToast(err instanceof ApiError || err instanceof Error ? err.message : 'Unable to delete employee account.');
+    } finally {
+      setDeletingEmployee(false);
+    }
+  };
+
   const handleResetPassword = async (emp: EmployeeRecord) => {
     setResettingPassword(true);
     try {
@@ -453,43 +473,9 @@ export function StaffRosterTab() {
   }`;
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Header & Action Bar */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 p-6 backdrop-blur-xl shadow-lg dark:shadow-xl">
-        <div>
-          <h2 className="font-display text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Users className="h-6 w-6 text-sky-600 dark:text-sky-400" />
-            Staff Accounts & RBAC Governance
-          </h2>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            size="sm"
-            variant="ghost"
-            iconLeft={RefreshCw}
-            onClick={loadData}
-            disabled={refreshing}
-          >
-            Refresh
-          </Button>
-
-          <Button
-            size="sm"
-            variant="accent"
-            iconLeft={UserPlus}
-            onClick={() => {
-              setCreateError(null);
-              setAddModalOpen(true);
-            }}
-          >
-            Add Employee
-          </Button>
-        </div>
-      </div>
-
+    <div className="flex flex-col gap-3 lg:h-full lg:min-h-0 animate-in fade-in duration-300">
       {error && (
-        <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3">
+        <div className="shrink-0 p-4 rounded-2xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{error}</span>
@@ -504,16 +490,16 @@ export function StaffRosterTab() {
         </div>
       )}
 
-      {/* Search & Filter Row */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/60 p-4 shadow-sm dark:shadow-none">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-mist-400" />
+      {/* Single-Row Sticky Search, Filters & Actions Bar (large title removed) */}
+      <div className="shrink-0 sticky top-[52px] lg:top-0 z-20 flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between rounded-2xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-ink-900/95 p-3 backdrop-blur-xl shadow-sm">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-mist-400" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search by name, employee code, email, or department..."
-            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 py-2 pl-10 pr-4 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-mist-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400/50"
+            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-ink-950/70 py-2 pl-9 pr-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-mist-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400/50"
           />
         </div>
 
@@ -583,15 +569,39 @@ export function StaffRosterTab() {
               Reset
             </button>
           )}
+
+          <div className="flex items-center gap-2 ml-auto">
+            <Button
+              size="sm"
+              variant="ghost"
+              iconLeft={RefreshCw}
+              onClick={loadData}
+              disabled={refreshing}
+            >
+              Refresh
+            </Button>
+
+            <Button
+              size="sm"
+              variant="accent"
+              iconLeft={UserPlus}
+              onClick={() => {
+                setCreateError(null);
+                setAddModalOpen(true);
+              }}
+            >
+              Add Employee
+            </Button>
+          </div>
         </div>
       </div>
 
-      {/* Employees Table */}
-      <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 overflow-hidden shadow-lg dark:shadow-xl backdrop-blur-xl">
-        <div className="overflow-x-auto">
+      {/* Employees Table with sticky header & independent row scroll */}
+      <div className="flex-1 min-h-0 flex flex-col rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-ink-900/80 overflow-hidden shadow-lg dark:shadow-xl backdrop-blur-xl">
+        <div className="flex-1 min-h-0 overflow-auto">
           <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] text-slate-600 dark:text-mist-400">
+            <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-[#0f172a] shadow-xs">
+              <tr className="border-b border-slate-200 dark:border-white/10 text-slate-600 dark:text-mist-400">
                 <th className="p-4 font-semibold">Employee ID</th>
                 <th className="p-4 font-semibold">Employee</th>
                 <th className="p-4 font-semibold">Role</th>
@@ -734,6 +744,17 @@ export function StaffRosterTab() {
                               <Power className="w-3 h-3" />
                               <span>{emp.active && !emp.serviceDisabled ? 'Disable' : 'Enable'}</span>
                             </button>
+                            {!emp.active && (
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteEmployee(emp)}
+                                title={`Permanently delete ${emp.fullName}`}
+                                aria-label={`Permanently delete ${emp.fullName}`}
+                                className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         )}
                       </td>
@@ -1044,6 +1065,75 @@ export function StaffRosterTab() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* Permanent Delete Disabled Employee Warning Modal */}
+      {pendingDeleteEmployee && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={dismissOutside(() => !deletingEmployee && setPendingDeleteEmployee(null))}
+          className={modalBackdropCls}
+        >
+          <div className={`w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-4 ${
+            isLight
+              ? 'border-rose-300 bg-[#ffffff] text-slate-900'
+              : 'border-rose-500/40 bg-[#0b1326] text-slate-100'
+          }`}>
+            <div className="flex items-start gap-3">
+              <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                isLight
+                  ? 'bg-rose-50 border-rose-200 text-rose-600'
+                  : 'bg-rose-500/15 border-rose-500/30 text-rose-400'
+              }`}>
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className={`text-base font-serif font-bold ${modalTitleCls}`}>
+                  Permanently Delete Staff Account?
+                </h3>
+                <p className={`text-xs mt-1 ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
+                  This action cannot be undone. Permanently deleting this account will erase their personal staff profile details, login credentials, and personal activity history.
+                </p>
+              </div>
+            </div>
+
+            <div className={`rounded-xl border p-3.5 space-y-1.5 text-xs ${
+              isLight ? 'bg-slate-50 border-slate-200' : 'bg-[#060c18] border-white/10'
+            }`}>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Name:</span> <strong className={modalTitleCls}>{pendingDeleteEmployee.fullName}</strong></div>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Employee ID:</span> <strong className={`font-mono ${isLight ? 'text-amber-700' : 'text-amber-300'}`}>{pendingDeleteEmployee.employeeCode || `USR-${pendingDeleteEmployee.id}`}</strong></div>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Role:</span> <strong className={modalTitleCls}>{ROLE_DISPLAY[pendingDeleteEmployee.role] || pendingDeleteEmployee.role}</strong></div>
+              <div><span className={isLight ? 'text-slate-500' : 'text-slate-400'}>Department:</span> <strong className={modalTitleCls}>{pendingDeleteEmployee.departmentName || '—'}</strong></div>
+            </div>
+
+            <p className={`rounded-xl border p-3 text-[11px] leading-relaxed ${
+              isLight
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+            }`}>
+              Shared hotel data — including rooms, guest stays, bookings, folios, requests, and all other staff accounts — will remain completely intact.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingEmployee}
+                onClick={() => setPendingDeleteEmployee(null)}
+                className={modalCancelBtnCls}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingEmployee}
+                onClick={() => void handleConfirmDeleteEmployee()}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white disabled:opacity-50 cursor-pointer"
+              >
+                {deletingEmployee ? 'Deleting...' : 'Delete Permanently'}
+              </button>
+            </div>
           </div>
         </div>,
         document.body,

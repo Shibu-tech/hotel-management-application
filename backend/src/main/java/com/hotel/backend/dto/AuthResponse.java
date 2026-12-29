@@ -15,6 +15,7 @@ public class AuthResponse {
     private Long hotelId;
     private String hotelName;
     private String hotelSlug;
+    private String hotelLogo;
     private Long departmentId;
     private String departmentName;
     private String gender;
@@ -85,6 +86,7 @@ public class AuthResponse {
         private Long hotelId;
         private String hotelName;
         private String hotelSlug;
+        private String hotelLogo;
         private Long departmentId;
         private String departmentName;
         private String gender;
@@ -100,6 +102,7 @@ public class AuthResponse {
         public Builder hotelId(Long hotelId) { this.hotelId = hotelId; return this; }
         public Builder hotelName(String hotelName) { this.hotelName = hotelName; return this; }
         public Builder hotelSlug(String hotelSlug) { this.hotelSlug = hotelSlug; return this; }
+        public Builder hotelLogo(String hotelLogo) { this.hotelLogo = hotelLogo; return this; }
         public Builder departmentId(Long departmentId) { this.departmentId = departmentId; return this; }
         public Builder departmentName(String departmentName) { this.departmentName = departmentName; return this; }
         public Builder gender(String gender) { this.gender = gender; return this; }
@@ -108,8 +111,10 @@ public class AuthResponse {
         public Builder redirectUrl(String redirectUrl) { this.redirectUrl = redirectUrl; return this; }
 
         public AuthResponse build() {
-            return new AuthResponse(userId, email, fullName, role, employeeCode, hotelId, hotelName,
+            AuthResponse response = new AuthResponse(userId, email, fullName, role, employeeCode, hotelId, hotelName,
                     hotelSlug, departmentId, departmentName, gender, dutyStatus, mustChangePassword, redirectUrl);
+            response.setHotelLogo(hotelLogo);
+            return response;
         }
     }
 
@@ -136,6 +141,9 @@ public class AuthResponse {
 
     public String getHotelSlug() { return hotelSlug; }
     public void setHotelSlug(String hotelSlug) { this.hotelSlug = hotelSlug; }
+
+    public String getHotelLogo() { return hotelLogo; }
+    public void setHotelLogo(String hotelLogo) { this.hotelLogo = hotelLogo; }
 
     public Long getDepartmentId() { return departmentId; }
     public void setDepartmentId(Long departmentId) { this.departmentId = departmentId; }

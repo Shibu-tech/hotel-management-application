@@ -9,6 +9,7 @@ public class HotelAdminResponse {
     private String contactEmail;
     private String contactPhone;
     private String address;
+    private String logoUrl;
     private String gmName;
     private String gmEmail;
     private boolean active;
@@ -40,6 +41,7 @@ public class HotelAdminResponse {
         private String contactEmail;
         private String contactPhone;
         private String address;
+        private String logoUrl;
         private String gmName;
         private String gmEmail;
         private boolean active;
@@ -51,14 +53,17 @@ public class HotelAdminResponse {
         public Builder contactEmail(String contactEmail) { this.contactEmail = contactEmail; return this; }
         public Builder contactPhone(String contactPhone) { this.contactPhone = contactPhone; return this; }
         public Builder address(String address) { this.address = address; return this; }
+        public Builder logoUrl(String logoUrl) { this.logoUrl = logoUrl; return this; }
         public Builder gmName(String gmName) { this.gmName = gmName; return this; }
         public Builder gmEmail(String gmEmail) { this.gmEmail = gmEmail; return this; }
         public Builder active(boolean active) { this.active = active; return this; }
         public Builder createdAt(LocalDateTime createdAt) { this.createdAt = createdAt; return this; }
 
         public HotelAdminResponse build() {
-            return new HotelAdminResponse(id, name, slug, contactEmail, contactPhone, address,
+            HotelAdminResponse response = new HotelAdminResponse(id, name, slug, contactEmail, contactPhone, address,
                     gmName, gmEmail, active, createdAt);
+            response.setLogoUrl(logoUrl);
+            return response;
         }
     }
 
@@ -79,6 +84,9 @@ public class HotelAdminResponse {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public String getLogoUrl() { return logoUrl; }
+    public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
 
     public String getGmName() { return gmName; }
     public void setGmName(String gmName) { this.gmName = gmName; }

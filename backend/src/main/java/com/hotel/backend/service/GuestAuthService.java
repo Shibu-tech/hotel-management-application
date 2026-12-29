@@ -287,6 +287,7 @@ public class GuestAuthService {
                 .hotelId(hotel.getId())
                 .hotelName(hotel.getName())
                 .hotelSlug(hotel.getSlug())
+                .hotelLogo(hotel.getLogoUrl())
                 .roomNumber(room.getRoomNumber())
                 .roomType(room.getTypeFull())
                 .guestName(room.getGuestName())

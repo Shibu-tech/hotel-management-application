@@ -372,30 +372,30 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
   );
 
   return (
-    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex min-h-[100dvh] items-center justify-center bg-black/70 p-3 backdrop-blur-md animate-in fade-in duration-200 sm:p-5">
+    <div onClick={e => { if (e.target === e.currentTarget) onClose(); }} className="fixed inset-0 z-[100] flex min-h-[100dvh] items-center justify-center bg-black/70 p-2 backdrop-blur-md animate-in fade-in duration-200 sm:p-5 overflow-hidden">
       <div
-        className={`w-full max-w-3xl rounded-2xl border shadow-2xl transition-all relative flex flex-col max-h-[90vh] overflow-hidden ${
+        className={`w-full max-w-3xl rounded-xl sm:rounded-2xl border shadow-2xl transition-all relative flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[90dvh] overflow-hidden ${
           isLight
             ? 'bg-[#ffffff] border-slate-200 text-slate-900'
             : 'bg-[#0b1426] border-white/10 text-slate-100'
         }`}
       >
         {/* Header */}
-        <div className={`px-5 py-4 border-b flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/10 bg-white/[0.02]'}`}>
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold">
-              <Layers className="w-5 h-5" />
+        <div className={`px-3.5 py-3 sm:px-5 sm:py-4 border-b flex items-center justify-between gap-2 shrink-0 ${isLight ? 'border-slate-200 bg-slate-50/70' : 'border-white/10 bg-white/[0.02]'}`}>
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold shrink-0">
+              <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
-            <div>
-              <h2 className="text-base font-bold tracking-tight">Room &amp; Floor Inventory Manager</h2>
-              <p className={`text-xs ${mutedTextCls}`}>Add, configure, or remove hotel floors, room types and guest rooms.</p>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold tracking-tight truncate">Room &amp; Floor Inventory Manager</h2>
+              <p className={`text-[11px] sm:text-xs truncate ${mutedTextCls}`}>Add, configure, or remove hotel floors, room types and guest rooms.</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+            className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
               isLight ? 'text-slate-500 hover:text-slate-800 hover:bg-slate-100' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
             }`}
           >
@@ -404,20 +404,20 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
         </div>
 
         {/* Tab Selector */}
-        <div className={`px-5 pt-3 pb-2 border-b flex items-center justify-between shrink-0 ${isLight ? 'border-slate-200 bg-[#ffffff]' : 'border-white/5'}`}>
-          <div className="flex items-center gap-2">
+        <div className={`px-3.5 sm:px-5 pt-2.5 pb-2 border-b flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar ${isLight ? 'border-slate-200 bg-[#ffffff]' : 'border-white/5'}`}>
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap shrink-0">
             {tabBtn('rooms', `Rooms (${allRooms.length})`)}
             {tabBtn('floors', `Floors (${floors.length})`)}
             {tabBtn('types', `Room Types (${roomTypes.length})`)}
           </div>
 
-          <span className={`text-[11px] font-mono hidden sm:inline ${mutedTextCls}`}>
+          <span className={`text-[11px] font-mono hidden sm:inline shrink-0 ${mutedTextCls}`}>
             Active Tenant &middot; Synchronized State
           </span>
         </div>
 
         {/* Body (Scrollable) */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+        <div className="flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-3 sm:p-5 space-y-5 sm:space-y-6">
           {/* ========================================================= */}
           {/* TAB: FLOORS MANAGEMENT                                    */}
           {/* ========================================================= */}
@@ -631,17 +631,25 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                         <label className={labelCls}>
                           Occupancy Limit (Optional)
                         </label>
-                        <div className="inline-flex rounded-xl border p-0.5 text-[11px] font-semibold border-slate-200 dark:border-white/10 bg-white dark:bg-[#080e1b]">
+                        <div
+                          className={`inline-flex rounded-xl border p-0.5 text-[11px] font-semibold ${
+                            isLight
+                              ? 'border-slate-300 bg-slate-100'
+                              : 'border-white/10 bg-[#080e1b]'
+                          }`}
+                        >
                           <button
                             type="button"
                             onClick={() => {
                               setNewTypeLimitMode('unlimited');
                               setNewTypeMaxGuests('');
                             }}
-                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
                               newTypeLimitMode === 'unlimited'
-                                ? 'bg-amber-500 text-slate-950 font-bold'
-                                : mutedTextCls
+                                ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                                : isLight
+                                  ? 'text-slate-700 hover:bg-[#ffffff] hover:text-slate-900'
+                                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
                             }`}
                           >
                             Unlimited
@@ -652,10 +660,12 @@ export function ManageRoomsModal({ isOpen, onClose, isLight: isLightProp }: Mana
                               setNewTypeLimitMode('fixed');
                               if (!newTypeMaxGuests) setNewTypeMaxGuests('2');
                             }}
-                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-lg transition cursor-pointer whitespace-nowrap ${
                               newTypeLimitMode === 'fixed'
-                                ? 'bg-amber-500 text-slate-950 font-bold'
-                                : mutedTextCls
+                                ? 'bg-amber-500 text-slate-950 font-bold shadow-xs'
+                                : isLight
+                                  ? 'text-slate-700 hover:bg-[#ffffff] hover:text-slate-900'
+                                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
                             }`}
                           >
                             Fixed Max

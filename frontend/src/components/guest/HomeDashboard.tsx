@@ -4,6 +4,7 @@ import { isActiveRoomService, roomServiceStatusLabels } from '@/components/share
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 
 import { useState, useMemo, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   BedDouble,
   Bell,
@@ -36,6 +37,7 @@ import { useI18n } from '@/lib/i18n';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { cn } from '@/lib/utils';
 import { GuestSheet } from '@/components/guest/guestUi';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import type { GuestTabProps } from '@/components/guest/types';
 import { GuestAlarmTimePicker } from './GuestAlarmTimePicker';
 import { ServiceRequestTimeline, type ServiceTimelineType } from './ActivitySection';
@@ -161,6 +163,8 @@ export function HomeDashboard({
   const { t, formatMoney } = useI18n();
   const {
     state,
+    currentHotelName,
+    currentHotelLogo,
     submitGuestMessageToFrontDesk,
     createGuestReminder,
   } = useDemo();
@@ -608,13 +612,23 @@ export function HomeDashboard({
         className="guest-card p-4 sm:p-6 lg:p-7 flex flex-row items-center justify-between gap-3 sm:gap-6 border border-cyan-500/20 shadow-sm relative overflow-hidden"
       >
         <div className="flex items-center gap-3 sm:gap-5 min-w-0">
-          <div className="grid h-11 w-11 sm:h-14 sm:w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-400/25 to-cyan-600/10 border border-cyan-400/35 text-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]">
-            <Hotel className="h-5 w-5 sm:h-7 sm:w-7" />
+          <div
+            className={cn(
+              'grid h-11 w-11 sm:h-14 sm:w-14 shrink-0 place-items-center overflow-hidden',
+              !isCustomImageLogo(currentHotelLogo) &&
+                'rounded-2xl bg-gradient-to-br from-cyan-400/25 to-cyan-600/10 border border-cyan-400/35 text-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.25)]',
+            )}
+          >
+            <HotelLogo
+              logo={currentHotelLogo}
+              alt={currentHotelName || 'Hotel logo'}
+              iconClassName="h-5 w-5 sm:h-7 sm:w-7"
+            />
           </div>
           <div className="min-w-0 space-y-0.5 sm:space-y-1">
             <div className="flex items-center gap-2">
               <span className="text-[10px] sm:text-xs font-black uppercase tracking-[0.22em] text-cyan-400">
-                The Grand ADP
+                {currentHotelName || 'The Grand ADP'}
               </span>
               <span className="hidden sm:inline-block text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-mist-400 border-l border-white/10 pl-2.5">
                 Luxury Resort &amp; Suites
@@ -939,14 +953,14 @@ export function HomeDashboard({
       </section>
 
       {/* CENTERED PENDING REQUEST DETAIL MODAL */}
-      {selectedPendingItemId && (() => {
+      {selectedPendingItemId && typeof document !== 'undefined' && (() => {
         const activeItem = pendingItems.find((p) => p.id === selectedPendingItemId);
         if (!activeItem) return null;
         const ItemIcon = getItemIcon(activeItem.type, activeItem.category);
         const style = getStatusStyle(activeItem.status);
-        return (
+        return createPortal(
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+            className="fixed inset-0 z-[120] flex h-screen w-screen items-center justify-center bg-black/70 p-4 backdrop-blur-md animate-in fade-in duration-150"
             onClick={() => setSelectedPendingItemId(null)}
             role="presentation"
           >
@@ -1000,7 +1014,7 @@ export function HomeDashboard({
                 )}
               </div>
 
-              {/* Live Progress Timeline (same component used inside My Activity) */}
+              {/* Progress Timeline */}
               <ServiceRequestTimeline
                 type={activeItem.timelineType}
                 status={activeItem.rawStatus}
@@ -1008,69 +1022,50 @@ export function HomeDashboard({
                 hasStaffReply={activeItem.hasStaffReply}
               />
 
-              {/* Description / Instructions / Location */}
-              {(activeItem.description || activeItem.instructions || activeItem.location) && (
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2 text-xs">
-                  {activeItem.description && (
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
-                        Details
-                      </p>
-                      <p className="text-mist-200 leading-relaxed whitespace-pre-wrap break-words">
-                        {activeItem.description}
-                      </p>
-                    </div>
-                  )}
-                  {activeItem.instructions && (
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
-                        Instructions
-                      </p>
-                      <p className="text-mist-200 leading-relaxed whitespace-pre-wrap break-words">
-                        {activeItem.instructions}
-                      </p>
-                    </div>
-                  )}
-                  {activeItem.location && (
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
-                        Last Known Location
-                      </p>
-                      <p className="text-mist-200 break-words">{activeItem.location}</p>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Staff Messages & Updates */}
-              {activeItem.staffUpdates && activeItem.staffUpdates.length > 0 && (
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                    Messages &amp; Updates
-                  </p>
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                    {activeItem.staffUpdates.map((upd, i) => (
-                      <div
-                        key={i}
-                        className={cn(
-                          'rounded-xl border p-2.5 text-xs',
-                          upd.sender === 'Front Desk'
-                            ? 'border-sky-400/20 bg-sky-500/10 text-sky-100'
-                            : 'border-white/10 bg-white/[0.03] text-mist-200',
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="font-bold text-[11px]">{upd.sender}</span>
-                          {upd.at && <span className="text-[10px] text-mist-400 font-mono">{upd.at}</span>}
-                        </div>
-                        <p className="leading-relaxed whitespace-pre-wrap break-words">{upd.text}</p>
-                      </div>
-                    ))}
+              {/* Details */}
+              <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 space-y-2 text-xs">
+                {activeItem.description && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                      Details
+                    </p>
+                    <p className="text-mist-200 leading-relaxed whitespace-pre-wrap break-words">
+                      {activeItem.description}
+                    </p>
                   </div>
-                </div>
-              )}
+                )}
+                {!activeItem.description && !activeItem.instructions && !activeItem.location && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                      Details
+                    </p>
+                    <p className="text-mist-300 leading-relaxed">
+                      No additional details provided.
+                    </p>
+                  </div>
+                )}
+                {activeItem.instructions && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                      Instructions
+                    </p>
+                    <p className="text-mist-200 leading-relaxed whitespace-pre-wrap break-words">
+                      {activeItem.instructions}
+                    </p>
+                  </div>
+                )}
+                {activeItem.location && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-0.5">
+                      Last Known Location
+                    </p>
+                    <p className="text-mist-200 break-words">{activeItem.location}</p>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          </div>,
+          document.body,
         );
       })()}
 

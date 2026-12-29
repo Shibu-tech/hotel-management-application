@@ -7,11 +7,10 @@ import {
   ChevronLeft,
   Hotel,
   House,
-  Moon,
-  Sun,
   Sparkles,
   ListChecks,
   Bell,
+  RefreshCw,
   User,
   type LucideIcon,
 } from 'lucide-react';
@@ -26,6 +25,7 @@ import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
 import { GuestSupportAssistant } from '@/components/guest/help/GuestSupportAssistant';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { GuestDndQuickAction } from '@/components/guest/GuestDndQuickAction';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { GuestConfirm } from '@/components/guest/guestUi';
@@ -42,7 +42,8 @@ import {
   logoutGuestPortalSession,
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
-import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
+import { fetchGuestFrontDeskRequests, markGuestFrontDeskRequestRead, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { isStoreNotificationFresh, isWithin48Hours } from '@/lib/notificationExpiry';
 import {
   GUEST_SUBTAB_SERVICE_MAP,
@@ -90,7 +91,7 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setTheme, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound, markGuestNotificationRead } = useDemo();
+  const { state, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, currentHotelLogo, syncGuestReminders, syncLostFound, markGuestNotificationRead } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
@@ -192,7 +193,7 @@ export function GuestPortalPreview({
     void verifyGuestSession();
     const detach = attachRealtimeListeners({
       scope: 'guest',
-      eventPrefixes: ['STAY_', 'ROOM_'],
+      eventPrefixes: ['STAY_', 'ROOM_', 'HOTEL_'],
       onSync: () => {
         void verifyGuestSession();
       },
@@ -204,9 +205,9 @@ export function GuestPortalPreview({
 
   useEffect(() => {
     if (activeSession?.hotelSlug) {
-      setCurrentHotelSlug(activeSession.hotelSlug, activeSession.hotelName);
+      setCurrentHotelSlug(activeSession.hotelSlug, activeSession.hotelName, activeSession.hotelLogo);
     }
-  }, [activeSession?.hotelSlug, activeSession?.hotelName, setCurrentHotelSlug]);
+  }, [activeSession?.hotelSlug, activeSession?.hotelName, activeSession?.hotelLogo, setCurrentHotelSlug]);
 
   useEffect(() => {
     if (!isAuthenticatedGuestRoute || sessionState !== 'active') return;
@@ -252,6 +253,63 @@ export function GuestPortalPreview({
   const [logoutOpen, setLogoutOpen] = useState(false);
   const [notificationSheetOpen, setNotificationSheetOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshingPull, setIsRefreshingPull] = useState(false);
+  const pullStartRef = useRef<{ x: number; y: number } | null>(null);
+  const PULL_THRESHOLD = 68;
+
+  const isScrollAtTop = () => {
+    const el = scrollRef.current;
+    const containerTop = el ? el.scrollTop : 0;
+    const windowTop = typeof window !== 'undefined' ? window.scrollY : 0;
+    return containerTop <= 0 && windowTop <= 0;
+  };
+
+  const handlePullTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (isRefreshingPull || e.touches.length !== 1) return;
+    if (!isScrollAtTop()) {
+      pullStartRef.current = null;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[role="dialog"], [aria-modal="true"], input, textarea, select')) {
+      pullStartRef.current = null;
+      return;
+    }
+    pullStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
+
+  const handlePullTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!pullStartRef.current || isRefreshingPull || e.touches.length !== 1) return;
+    if (!isScrollAtTop()) {
+      pullStartRef.current = null;
+      if (pullDistance !== 0) setPullDistance(0);
+      return;
+    }
+    const dx = e.touches[0].clientX - pullStartRef.current.x;
+    const dy = e.touches[0].clientY - pullStartRef.current.y;
+    if (dy > 8 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+      const damped = Math.min(96, Math.round((dy - 8) * 0.55));
+      setPullDistance(damped);
+    } else if (dy <= 0 && pullDistance !== 0) {
+      setPullDistance(0);
+    }
+  };
+
+  const handlePullTouchEnd = () => {
+    if (!pullStartRef.current) return;
+    const shouldRefresh = pullDistance >= PULL_THRESHOLD;
+    pullStartRef.current = null;
+    if (shouldRefresh) {
+      setIsRefreshingPull(true);
+      setPullDistance(52);
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 150);
+    } else {
+      setPullDistance(0);
+    }
+  };
 
   const stay = (state.frontDesk?.stays ?? []).find((st) => st.room === room && st.status === 'in_house');
   const guest = activeSession
@@ -338,6 +396,11 @@ export function GuestPortalPreview({
   }, [state.items, state.guestReminders, room, roomService.requests]);
 
   const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState(0);
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenGuestPopupIdsRef = useRef<Set<string>>(new Set());
+  const guestPopupInitRef = useRef(false);
+  const seenGuestReqPopupIdsRef = useRef<Set<string>>(new Set());
+  const guestReqPopupInitRef = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticatedGuestRoute || !valid || !isServiceEnabled('FRONT_DESK_REQUEST')) {
@@ -356,6 +419,43 @@ export function GuestPortalPreview({
             return Number.isNaN(ts) || isWithin48Hours(ts, nowMs);
           });
           setDbUnreadNotifCount(unreadFresh.length);
+
+          if (!guestReqPopupInitRef.current) {
+            unreadFresh.forEach((r) => seenGuestReqPopupIdsRef.current.add(`${r.id}-${r.updatedAt || r.createdAt}`));
+            guestReqPopupInitRef.current = true;
+          } else {
+            const newest: FrontDeskRequestDto | undefined = [...unreadFresh]
+              .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())
+              .find((r) => !seenGuestReqPopupIdsRef.current.has(`${r.id}-${r.updatedAt || r.createdAt}`));
+            if (newest) {
+              unreadFresh.forEach((r) => seenGuestReqPopupIdsRef.current.add(`${r.id}-${r.updatedAt || r.createdAt}`));
+              const guestReplies = (newest.replies ?? []).filter((rep) => rep.sender !== 'guest');
+              const lastReply = guestReplies.length > 0 ? guestReplies[guestReplies.length - 1] : null;
+              const clearReq = () => {
+                void markGuestFrontDeskRequestRead(newest.id)
+                  .then(() => {
+                    window.dispatchEvent(new CustomEvent('guest-notifications-updated'));
+                  })
+                  .catch(() => {});
+              };
+              setHeadsUpNotif({
+                id: `guest-req-${newest.id}-${newest.updatedAt || newest.createdAt}`,
+                title: lastReply ? `Front Desk · ${newest.category}` : `Update · ${newest.category}`,
+                message: lastReply ? lastReply.text : `Status: ${newest.status}`,
+                kind: lastReply ? 'message' : 'request',
+                onTap: () => {
+                  setHeadsUpNotif(null);
+                  clearReq();
+                  handleNavigate('activity');
+                },
+                onDismiss: () => {
+                  setHeadsUpNotif(null);
+                  clearReq();
+                },
+                onMinimize: () => setHeadsUpNotif(null),
+              });
+            }
+          }
         })
         .catch(() => {});
     };
@@ -374,14 +474,42 @@ export function GuestPortalPreview({
   }, [isAuthenticatedGuestRoute, valid, room, isServiceEnabled]);
 
   // Unread personal notifications count for badge (strictly within 48 hours)
-  const unreadNotifCount = useMemo(() => {
+  const unreadGuestStoreNotifs = useMemo(() => {
     const nowMs = Date.now();
-    return (
-      (state.guestNotifications ?? []).filter(
-        (n) => n.room === room && !n.read && isStoreNotificationFresh(n, nowMs),
-      ).length + dbUnreadNotifCount
+    return (state.guestNotifications ?? []).filter(
+      (n) => n.room === room && !n.read && isStoreNotificationFresh(n, nowMs),
     );
-  }, [state.guestNotifications, room, dbUnreadNotifCount]);
+  }, [state.guestNotifications, room]);
+
+  const unreadNotifCount = unreadGuestStoreNotifs.length + dbUnreadNotifCount;
+
+  useEffect(() => {
+    if (!guestPopupInitRef.current) {
+      unreadGuestStoreNotifs.forEach((n) => seenGuestPopupIdsRef.current.add(n.id));
+      guestPopupInitRef.current = true;
+      return;
+    }
+    const newest = unreadGuestStoreNotifs.find((n) => !seenGuestPopupIdsRef.current.has(n.id));
+    if (newest) {
+      unreadGuestStoreNotifs.forEach((n) => seenGuestPopupIdsRef.current.add(n.id));
+      setHeadsUpNotif({
+        id: `guest-notif-${newest.id}`,
+        title: newest.title,
+        message: newest.message,
+        kind: /message|reply|front desk/i.test(newest.title) ? 'message' : 'request',
+        onTap: () => {
+          setHeadsUpNotif(null);
+          markGuestNotificationRead(newest.id);
+          handleNavigate('activity');
+        },
+        onDismiss: () => {
+          setHeadsUpNotif(null);
+          markGuestNotificationRead(newest.id);
+        },
+        onMinimize: () => setHeadsUpNotif(null),
+      });
+    }
+  }, [unreadGuestStoreNotifs, markGuestNotificationRead]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
 
@@ -503,7 +631,7 @@ export function GuestPortalPreview({
     <div className="guest-stage" data-guest-theme-option={guestThemeOption}>
       {guestThemeOption === 'emerald' && <BotanicalBackground />}
       {guestThemeOption === 'burgundy' && <LuxuryBotanicalBackground />}
-      <div className="guest-frame guest-shell w-full max-w-full overflow-x-hidden box-border relative z-10">
+      <div className="guest-frame guest-shell w-full max-w-full overflow-x-clip box-border relative z-10">
         {isAuthenticatedGuestRoute && sessionState === 'loading' ? (
           <div className="flex flex-1 flex-col items-center justify-center px-8 text-center min-h-[500px]">
             <div className="h-10 w-10 rounded-full border-2 border-amber-400/30 border-t-amber-400 animate-spin" />
@@ -525,11 +653,23 @@ export function GuestPortalPreview({
               {/* Brand & Room Info */}
               <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
                 <span
-                  className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-xl shadow-md cursor-pointer"
-                  style={{ background: 'linear-gradient(135deg, rgb(var(--a)), rgb(var(--b)))', color: 'var(--on-a)' }}
+                  className={cn(
+                    'grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center cursor-pointer overflow-hidden',
+                    !isCustomImageLogo(activeSession?.hotelLogo ?? currentHotelLogo) &&
+                      'rounded-xl shadow-md',
+                  )}
+                  style={
+                    isCustomImageLogo(activeSession?.hotelLogo ?? currentHotelLogo)
+                      ? undefined
+                      : { background: 'linear-gradient(135deg, rgb(var(--a)), rgb(var(--b)))', color: 'var(--on-a)' }
+                  }
                   onClick={() => handleNavigate('home')}
                 >
-                  <Hotel className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden />
+                  <HotelLogo
+                    logo={activeSession?.hotelLogo ?? currentHotelLogo}
+                    alt={activeSession?.hotelName || currentHotelName || 'Hotel logo'}
+                    iconClassName="h-5 w-5 sm:h-6 sm:w-6"
+                  />
                 </span>
                 <div
                   className="min-w-0 cursor-pointer"
@@ -616,16 +756,6 @@ export function GuestPortalPreview({
                   <GuestDndQuickAction key={resolvedServiceSlug + ':' + room} room={room} onNotice={setDndToast} />
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                  aria-label={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
-                  className="guest-chip-btn grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full hover:border-amber-400/40"
-                  title={isLight ? 'Switch to dark theme' : 'Switch to light theme'}
-                >
-                  {isLight ? <Moon className="h-4 w-4" aria-hidden /> : <Sun className="h-4 w-4" aria-hidden />}
-                </button>
-
               </div>
               {notificationSheetOpen && tabProps && (
                 <div className="absolute inset-x-0 top-full z-50 h-[100dvh] md:hidden">
@@ -653,9 +783,44 @@ export function GuestPortalPreview({
               </div>
             )}
 
-            {/* MAIN CONTENT AREA */}
-            <div ref={scrollRef} className="guest-scroll w-full max-w-full overflow-x-hidden box-border">
-              <div className={cn('px-3 sm:px-8 lg:px-12 xl:px-16 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden',
+            {/* MAIN CONTENT AREA (supports pull-to-refresh from anywhere when at top) */}
+            <div
+              ref={scrollRef}
+              onTouchStart={handlePullTouchStart}
+              onTouchMove={handlePullTouchMove}
+              onTouchEnd={handlePullTouchEnd}
+              onTouchCancel={handlePullTouchEnd}
+              className="guest-scroll relative w-full max-w-full overflow-x-clip box-border"
+            >
+              {(pullDistance > 0 || isRefreshingPull) && (
+                <div
+                  aria-live="polite"
+                  className="pointer-events-none flex items-center justify-center overflow-hidden transition-[height] duration-150"
+                  style={{ height: `${pullDistance}px` }}
+                >
+                  <div
+                    className={cn(
+                      'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold shadow-sm',
+                      isLight
+                        ? 'border-slate-200 bg-white/95 text-slate-700'
+                        : 'border-white/15 bg-ink-900/95 text-amber-300',
+                    )}
+                  >
+                    <RefreshCw
+                      className={cn('h-3.5 w-3.5', isRefreshingPull && 'animate-spin')}
+                      style={!isRefreshingPull ? { transform: `rotate(${pullDistance * 4}deg)` } : undefined}
+                    />
+                    <span>
+                      {isRefreshingPull
+                        ? 'Refreshing...'
+                        : pullDistance >= PULL_THRESHOLD
+                          ? 'Release to refresh'
+                          : 'Pull to refresh'}
+                    </span>
+                  </div>
+                </div>
+              )}
+              <div className={cn('px-3 sm:px-8 lg:px-12 xl:px-16 max-w-[1540px] mx-auto w-full box-border overflow-x-clip',
                 tab === 'profile' || tab === 'folio' ? 'guest-profile-viewport flex min-h-full flex-col py-3 md:min-h-0 sm:py-5' : 'py-4 sm:py-7 lg:py-9')}>
                 <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>
@@ -747,6 +912,7 @@ export function GuestPortalPreview({
         {/* Sheets and dialogs render here */}
         <div id="guest-overlay-root" />
       </div>
+      <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
     </div>
   );
 }

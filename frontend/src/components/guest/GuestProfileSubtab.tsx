@@ -5,6 +5,8 @@ import {
   User,
   Receipt,
   ChevronDown,
+  Moon,
+  Sun,
   X,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
@@ -69,7 +71,8 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, on
       folioTrigger.current?.focus();
     };
   }, [folioOpen, closeFolio]);
-  const { state } = useDemo();
+  const { state, setTheme } = useDemo();
+  const isLight = state.theme === 'light';
   const { isServiceEnabled } = useGuestPortalServices();
   const diningEnabled = isServiceEnabled('DINING');
 
@@ -268,27 +271,71 @@ export function GuestProfileSubtab({ room, guestName, guestEmail, guestPhone, on
   ];
 
   return (
-    <div className="guest-profile-layout mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 text-[color:var(--gs-text)] sm:gap-4">
-      <section className="guest-profile-card guest-card flex flex-1 flex-col p-4 sm:p-6">
-        <h2 className="mb-2 flex items-center gap-2 text-lg font-bold sm:mb-4 sm:text-xl">
-          <User className="h-5 w-5 shrink-0" /> Stay Profile
+    <div className="guest-profile-layout mx-auto flex w-full max-w-3xl flex-1 flex-col gap-2.5 text-[color:var(--gs-text)] sm:gap-3.5 min-h-0">
+      {/* 1. Stay Profile (expands from top right down to bottom stack with zero empty gaps) */}
+      <section className="guest-profile-card guest-card flex flex-1 flex-col p-3.5 sm:p-5 min-h-0">
+        <h2 className="mb-1.5 flex shrink-0 items-center gap-2 text-base font-bold sm:mb-3 sm:text-xl">
+          <User className="h-4 w-4 sm:h-5 sm:w-5 shrink-0" /> Stay Profile
         </h2>
         <dl className="flex flex-1 flex-col justify-between sm:grid sm:grid-cols-2 sm:content-start sm:gap-x-6 sm:gap-y-2 lg:grid-cols-3">
           {fields.map(([label, value]) => (
-            <div key={label} className="guest-profile-field flex min-w-0 items-baseline justify-between gap-3 border-b border-[var(--gs-border)] py-1.5 sm:block sm:py-2">
-              <dt className="shrink-0 text-sm font-medium text-[color:var(--gs-muted)]">{label}</dt>
-              <dd className="min-w-0 break-words text-right text-[15px] font-semibold leading-snug [overflow-wrap:anywhere] sm:text-left">{value}</dd>
+            <div key={label} className="guest-profile-field flex min-w-0 items-baseline justify-between gap-3 border-b border-[var(--gs-border)] py-1 last:border-b-0 sm:block sm:py-2 sm:last:border-b">
+              <dt className="shrink-0 text-[13px] font-medium text-[color:var(--gs-muted)] sm:text-sm">{label}</dt>
+              <dd className="min-w-0 break-words text-right text-sm font-semibold leading-snug [overflow-wrap:anywhere] sm:text-left sm:text-[15px]">{value}</dd>
             </div>
           ))}
         </dl>
       </section>
-      <div className="flex shrink-0 flex-col gap-2">
+
+      {/* Bottom Stack pinned cleanly to the bottom edge */}
+      <div className="mt-auto flex shrink-0 flex-col gap-2 sm:gap-2.5">
+        {/* 2. Folio Details */}
         <button ref={folioTrigger} type="button" aria-haspopup="dialog" aria-expanded={folioOpen} onClick={() => setFolioOpen(true)}
-          className="guest-card flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5">
+          className="guest-card flex min-h-[44px] w-full items-center justify-between gap-3 px-4 py-2.5 text-left sm:min-h-[48px] sm:px-5 sm:py-3">
           <span className="flex items-center gap-2 text-sm font-bold"><Receipt className="h-4 w-4" /> Folio Details <ChevronDown className="h-3.5 w-3.5 text-[color:var(--gs-muted)]" /></span>
           <span className="text-sm font-bold tabular-nums">{money(totalFolioBalance)}</span>
         </button>
-        {onLogout && <button type="button" onClick={onLogout} className="min-h-[44px] w-full rounded-xl border border-rose-500/40 bg-rose-500/10 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300">Logout</button>}
+
+        {/* 3. Full-Width Sliding Light Mode / Dark Mode Toggle */}
+        <div
+          role="group"
+          aria-label="Theme mode"
+          className="guest-card relative grid w-full grid-cols-2 items-center rounded-xl p-1 select-none"
+        >
+          <span
+            aria-hidden
+            className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-0.25rem)] rounded-lg shadow-sm transition-transform duration-250 ease-out ${
+              isLight
+                ? 'translate-x-0 bg-amber-400'
+                : 'translate-x-full bg-white/15 border border-white/15'
+            }`}
+          />
+          <button
+            type="button"
+            aria-pressed={isLight}
+            onClick={() => setTheme('light')}
+            className={`relative z-10 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors sm:text-sm cursor-pointer ${
+              isLight ? 'text-ink-950' : 'text-[color:var(--gs-muted)] hover:text-[color:var(--gs-text)]'
+            }`}
+          >
+            <Sun className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" aria-hidden />
+            <span>Light Mode</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={!isLight}
+            onClick={() => setTheme('dark')}
+            className={`relative z-10 flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors sm:text-sm cursor-pointer ${
+              !isLight ? 'text-white' : 'text-[color:var(--gs-muted)] hover:text-[color:var(--gs-text)]'
+            }`}
+          >
+            <Moon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" aria-hidden />
+            <span>Dark Mode</span>
+          </button>
+        </div>
+
+        {/* 4. Log Out */}
+        {onLogout && <button type="button" onClick={onLogout} className="min-h-[42px] w-full rounded-xl border border-rose-500/40 bg-rose-500/10 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300 sm:min-h-[44px] sm:py-2.5">Logout</button>}
       </div>
       {folioOpen && <div className="fixed inset-0 z-[100]">
         <button type="button" tabIndex={-1} aria-label="Close folio details" onClick={closeFolio}
