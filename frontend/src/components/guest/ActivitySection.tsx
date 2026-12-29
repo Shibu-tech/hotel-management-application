@@ -523,13 +523,7 @@ export function ServiceRequestTimeline({
       <div className="flex items-center justify-between text-xs mb-3 font-semibold text-mist-300 min-w-[340px]">
         <span className="flex items-center gap-1.5 text-cyan-300 text-[11px] uppercase tracking-wider font-bold">
           <Clock className="h-3.5 w-3.5" />
-          <span>Operational Progress</span>
-        </span>
-        <span className="text-[11px] font-mono text-mist-400">
-          Stage {currentStep + 1} of {numStages}:{' '}
-          <span className={rejected ? 'text-rose-400 font-bold' : 'text-white font-bold'}>
-            {stages[currentStep]?.label || status}
-          </span>
+          <span>Progress</span>
         </span>
       </div>
 
@@ -1284,8 +1278,9 @@ export function ActivitySection({
         </div>
       )}
 
-      {/* Header & Filter Pills */}
-      <div className="guest-card p-4 sm:p-5 space-y-3.5">
+      {/* Sticky Header & Filter Pills */}
+      <div className="sticky top-0 z-10 -mx-3 px-3 sm:-mx-8 sm:px-8 lg:-mx-12 lg:px-12 xl:-mx-16 xl:px-16 -mt-4 pt-3 sm:-mt-7 sm:pt-4 lg:-mt-9 lg:pt-4 pb-3 bg-[var(--gs-surface)] border-b border-[var(--gs-border)] shadow-sm">
+        <div className="guest-card p-4 sm:p-5 space-y-3.5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <ListChecks className="h-4 w-4 text-amber-400" />
@@ -1427,6 +1422,7 @@ export function ActivitySection({
             </button>
           )}
         </div>
+      </div>
       </div>
 
       {/* Zero State if guest has submitted no activities at all */}
