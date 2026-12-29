@@ -559,7 +559,7 @@ export function GuestPortalPreview({
     <div className="guest-stage" data-guest-theme-option={guestThemeOption}>
       {guestThemeOption === 'emerald' && <BotanicalBackground />}
       {guestThemeOption === 'burgundy' && <LuxuryBotanicalBackground />}
-      <div className="guest-frame guest-shell w-full max-w-full overflow-x-hidden box-border relative z-10">
+      <div className="guest-frame guest-shell w-full max-w-full overflow-x-clip box-border relative z-10">
         {isAuthenticatedGuestRoute && sessionState === 'loading' ? (
           <div className="flex flex-1 flex-col items-center justify-center px-8 text-center min-h-[500px]">
             <div className="h-10 w-10 rounded-full border-2 border-amber-400/30 border-t-amber-400 animate-spin" />
@@ -706,7 +706,7 @@ export function GuestPortalPreview({
               onTouchMove={handlePullTouchMove}
               onTouchEnd={handlePullTouchEnd}
               onTouchCancel={handlePullTouchEnd}
-              className="guest-scroll relative w-full max-w-full overflow-x-hidden box-border"
+              className="guest-scroll relative w-full max-w-full overflow-x-clip box-border"
             >
               {(pullDistance > 0 || isRefreshingPull) && (
                 <div
@@ -736,7 +736,7 @@ export function GuestPortalPreview({
                   </div>
                 </div>
               )}
-              <div className={cn('px-3 sm:px-8 lg:px-12 xl:px-16 max-w-[1540px] mx-auto w-full box-border overflow-x-hidden',
+              <div className={cn('px-3 sm:px-8 lg:px-12 xl:px-16 max-w-[1540px] mx-auto w-full box-border overflow-x-clip',
                 tab === 'profile' || tab === 'folio' ? 'guest-profile-viewport flex min-h-full flex-col py-3 md:min-h-0 sm:py-5' : 'py-4 sm:py-7 lg:py-9')}>
                 <TabPanel tab={tab} subtab={subtab} tabProps={tabProps} roomService={roomService} />
               </div>

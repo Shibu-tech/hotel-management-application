@@ -813,6 +813,8 @@ option {
       margin: 0 auto;
       border: none;
       border-radius: 0;
+      overflow: visible;
+      overflow-x: clip;
       box-shadow: 0 0 80px rgba(0, 0, 0, 0.5);
     }
     .guest-scroll {
