@@ -36,6 +36,7 @@ import { apiFetch, ApiError, parseApiJson } from '@/lib/authApi';
 import { useAuth } from '@/lib/authContext';
 import { downloadHotelQrCode, copyHotelLoginUrl, fetchHotelQrDestinationUrl, LIVE_PUBLIC_PORTAL_URL } from '@/lib/hotelQrApi';
 import { HotelQrImage } from '@/components/shared/HotelQrImage';
+import { DEFAULT_HOTEL_LOGO, HotelLogo, HotelLogoPicker, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import {
   AdminGlobalKillSwitchPanel,
   HotelServiceAssignmentModal,
@@ -49,6 +50,7 @@ interface HotelRecord {
   contactEmail?: string | null;
   contactPhone?: string | null;
   address?: string | null;
+  logoUrl?: string | null;
   gmName: string;
   gmEmail: string;
   active: boolean;
@@ -88,6 +90,8 @@ function AdminDashboardContent() {
   const [editContactEmail, setEditContactEmail] = useState('');
   const [editContactPhone, setEditContactPhone] = useState('');
   const [editAddress, setEditAddress] = useState('');
+  const [editLogoUrl, setEditLogoUrl] = useState<string>(DEFAULT_HOTEL_LOGO);
+  const [editError, setEditError] = useState<string | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
 
   // Delete Confirmation Modal State
@@ -112,6 +116,7 @@ function AdminDashboardContent() {
   const [contactEmail, setContactEmail] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [address, setAddress] = useState('');
+  const [logoUrl, setLogoUrl] = useState<string>(DEFAULT_HOTEL_LOGO);
   const [gmName, setGmName] = useState('');
   const [gmEmail, setGmEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -160,6 +165,7 @@ function AdminDashboardContent() {
     setContactEmail('');
     setContactPhone('');
     setAddress('');
+    setLogoUrl(DEFAULT_HOTEL_LOGO);
     setGmName('');
     setGmEmail('');
     setPassword('');
@@ -188,6 +194,7 @@ function AdminDashboardContent() {
       contactEmail: contactEmail.trim() || undefined,
       contactPhone: contactPhone.trim() || undefined,
       address: address.trim() || undefined,
+      logoUrl: logoUrl || DEFAULT_HOTEL_LOGO,
       gmName: gmName.trim(),
       gmEmail: gmEmail.trim().toLowerCase(),
       password: submittedPassword,
@@ -236,11 +243,14 @@ function AdminDashboardContent() {
     setEditContactEmail(hotel.contactEmail || '');
     setEditContactPhone(hotel.contactPhone || '');
     setEditAddress(hotel.address || '');
+    setEditLogoUrl(hotel.logoUrl || DEFAULT_HOTEL_LOGO);
+    setEditError(null);
   };
 
   const handleUpdateHotel = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingHotel) return;
+    setEditError(null);
     setIsUpdating(true);
     try {
       const res = await apiFetch(`/admin/hotels/${editingHotel.id}`, {
@@ -250,14 +260,32 @@ function AdminDashboardContent() {
           contactEmail: editContactEmail.trim() || undefined,
           contactPhone: editContactPhone.trim() || undefined,
           address: editAddress.trim() || undefined,
+          logoUrl: editLogoUrl || DEFAULT_HOTEL_LOGO,
         }),
       });
       const updated = await parseApiJson<HotelRecord>(res);
+      if (!('logoUrl' in updated)) {
+        const msg = 'Backend server is running an outdated build (logoUrl missing in response). Please restart the Spring Boot backend and try again.';
+        setEditError(msg);
+        showToast(msg);
+        return;
+      }
       setHotels((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
+      if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+        try {
+          const ch = new BroadcastChannel('hotel-auth-session');
+          ch.postMessage({ type: 'HOTEL_UPDATED', hotelId: updated.id, hotelSlug: updated.slug, hotelLogo: updated.logoUrl ?? null });
+          ch.close();
+        } catch {
+          // Ignore BroadcastChannel errors
+        }
+      }
       setEditingHotel(null);
       showToast(`Updated hotel "${updated.name}".`);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Failed to update hotel.');
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Failed to update hotel.';
+      setEditError(msg);
+      showToast(msg);
     } finally {
       setIsUpdating(false);
     }
@@ -556,10 +584,14 @@ function AdminDashboardContent() {
                     <tr key={hotel.id} className={isLight ? 'hover:bg-slate-50/70' : 'hover:bg-white/[0.02]'}>
                       <td className="p-4">
                         <div className="flex items-center gap-3">
-                          <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                            isLight ? 'bg-amber-50 border-amber-200 text-amber-700' : 'bg-amber-500/15 border-amber-500/25 text-amber-400'
+                          <div className={`w-9 h-9 flex items-center justify-center shrink-0 overflow-hidden ${
+                            isCustomImageLogo(hotel.logoUrl)
+                              ? 'bg-transparent border-0'
+                              : isLight
+                                ? 'rounded-xl border bg-amber-50 border-amber-200 text-amber-700'
+                                : 'rounded-xl border bg-amber-500/15 border-amber-500/25 text-amber-400'
                           }`}>
-                            <Building2 className="w-4 h-4" />
+                            <HotelLogo logo={hotel.logoUrl} alt={`${hotel.name} logo`} iconClassName="w-4 h-4" />
                           </div>
                           <div>
                             <div className={`font-bold ${isLight ? 'text-slate-900' : 'text-[#ffffff]'}`}>{hotel.name}</div>
@@ -933,6 +965,8 @@ function AdminDashboardContent() {
                 />
               </div>
 
+              <HotelLogoPicker value={logoUrl} onChange={setLogoUrl} isLight={isLight} />
+
               <div className={`pt-2 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
                 <div className={`text-[11px] font-bold uppercase tracking-wider mb-3 ${isLight ? 'text-amber-700' : 'text-amber-400'}`}>
                   Initial General Manager Account
@@ -1025,6 +1059,14 @@ function AdminDashboardContent() {
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {editError && (
+              <div className={`mb-3.5 p-3 rounded-xl border text-xs flex items-center gap-2 ${
+                isLight ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              }`}>
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{editError}</span>
+              </div>
+            )}
             <form onSubmit={handleUpdateHotel} className="space-y-3.5">
               <div>
                 <label className={`block text-xs font-semibold mb-1 ${isLight ? 'text-slate-700' : 'text-slate-300'}`}>Hotel Name</label>
@@ -1066,6 +1108,7 @@ function AdminDashboardContent() {
                   className={`w-full px-3.5 py-2.5 rounded-xl text-sm border ${isLight ? 'bg-slate-50 border-slate-200 text-slate-900' : 'bg-[#060c18] border-white/10 text-[#ffffff]'}`}
                 />
               </div>
+              <HotelLogoPicker value={editLogoUrl} onChange={setEditLogoUrl} isLight={isLight} />
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"

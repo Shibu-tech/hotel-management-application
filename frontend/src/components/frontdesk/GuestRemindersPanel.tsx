@@ -28,6 +28,8 @@ import {
   computeReminderTimers,
   deleteCustomTone,
   formatTimeFromMs,
+  getVisibleDefaultTones,
+  hideDefaultTone,
   loadCustomTones,
   playAlarmTone,
   type AlarmToneId,
@@ -97,22 +99,41 @@ function AlarmSoundPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [defaultTones, setDefaultTones] = useState<Array<{ id: AlarmToneId; label: string }>>(ALARM_TONES);
   const [customTones, setCustomTones] = useState<CustomAlarmTone[]>([]);
+  const [pendingDeleteTone, setPendingDeleteTone] = useState<{
+    id: AlarmToneId;
+    label: string;
+    isCustom: boolean;
+  } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mobilePickerRef = useRef<HTMLDivElement>(null);
+  const confirmModalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (open) setCustomTones(loadCustomTones());
+    if (open) {
+      setDefaultTones(getVisibleDefaultTones());
+      setCustomTones(loadCustomTones());
+    }
   }, [open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open && !pendingDeleteTone) return;
     const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node) && !mobilePickerRef.current?.contains(e.target as Node)) setOpen(false);
+      if (pendingDeleteTone) {
+        if (!confirmModalRef.current?.contains(e.target as Node)) setPendingDeleteTone(null);
+        return;
+      }
+      if (!ref.current?.contains(e.target as Node) && !mobilePickerRef.current?.contains(e.target as Node)) {
+        setOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        if (pendingDeleteTone) setPendingDeleteTone(null);
+        else setOpen(false);
+      }
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -120,7 +141,7 @@ function AlarmSoundPicker({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, pendingDeleteTone]);
 
   function handleFileChosen(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -143,11 +164,29 @@ function AlarmSoundPicker({
     reader.readAsDataURL(file);
   }
 
-  function handleDelete(id: string) {
-    const next = deleteCustomTone(id);
-    setCustomTones(next);
-    if (value === id) onChange('chime');
+  function handleConfirmDelete() {
+    if (!pendingDeleteTone) return;
+    const { id, isCustom } = pendingDeleteTone;
+    let nextDefaults = defaultTones;
+    let nextCustoms = customTones;
+    if (isCustom) {
+      nextCustoms = deleteCustomTone(id);
+      setCustomTones(nextCustoms);
+    } else {
+      nextDefaults = hideDefaultTone(id);
+      setDefaultTones(nextDefaults);
+    }
+    setPendingDeleteTone(null);
+    if (value === id) {
+      const remaining = [...nextDefaults, ...nextCustoms];
+      onChange(remaining.length > 0 ? remaining[0].id : '');
+    }
   }
+
+  const allTones = [
+    ...defaultTones.map((t) => ({ ...t, isCustom: false })),
+    ...customTones.map((t) => ({ ...t, isCustom: true })),
+  ];
 
   const pickerContent = (
         <div
@@ -168,49 +207,46 @@ function AlarmSoundPicker({
             </button>
           </div>
           <div className="max-h-48 space-y-1 overflow-y-auto pr-0.5">
-            {ALARM_TONES.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onChange(t.id)}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
-                  value === t.id ? 'bg-amber-400/15 text-amber-300' : 'text-mist-200 hover:bg-white/5'
-                }`}
-              >
-                <span>{t.label}</span>
-                {value === t.id && <Check className="h-3.5 w-3.5 shrink-0" />}
-              </button>
-            ))}
-            {customTones.map((t) => (
-              <div
-                key={t.id}
-                className={`flex items-center justify-between gap-1.5 rounded-lg px-2 py-1 text-xs transition ${
-                  value === t.id ? 'bg-amber-400/15 text-amber-300' : 'text-mist-200 hover:bg-white/5'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => onChange(t.id)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            {allTones.length === 0 ? (
+              <p className="px-2 py-3 text-center text-[11px] text-mist-400">
+                No sounds available. Add a sound below.
+              </p>
+            ) : (
+              allTones.map((t) => (
+                <div
+                  key={t.id}
+                  className={`flex items-center justify-between gap-1.5 rounded-lg px-2 py-1 text-xs transition ${
+                    value === t.id ? 'bg-amber-400/15 text-amber-300' : 'text-mist-200 hover:bg-white/5'
+                  }`}
                 >
-                  <span className="truncate">{t.label}</span>
-                  {value === t.id && <Check className="h-3.5 w-3.5 shrink-0" />}
-                </button>
-                <button
-                  type="button"
-                  title={`Delete ${t.label}`}
-                  onClick={() => handleDelete(t.id)}
-                  className="shrink-0 rounded p-0.5 text-mist-500 hover:bg-rose-500/15 hover:text-rose-300"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
+                  <button
+                    type="button"
+                    onClick={() => onChange(t.id)}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-1.5 py-0.5 text-left cursor-pointer"
+                  >
+                    <span className="truncate">{t.label}</span>
+                    {value === t.id && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                  <button
+                    type="button"
+                    title={`Delete ${t.label}`}
+                    aria-label={`Delete ${t.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setPendingDeleteTone({ id: t.id, label: t.label, isCustom: t.isCustom });
+                    }}
+                    className="shrink-0 rounded p-0.5 text-mist-500 hover:bg-rose-500/15 hover:text-rose-300 transition cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
+              ))
+            )}
           </div>
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/15 px-2 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-white/5"
+            className="mt-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/15 px-2 py-1.5 text-[11px] font-semibold text-amber-300 hover:bg-white/5 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Add sound from device</span>
@@ -245,6 +281,46 @@ function AlarmSoundPicker({
             document.body,
           )}
         </>
+      )}
+
+      {pendingDeleteTone && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          onClick={() => setPendingDeleteTone(null)}
+        >
+          <div
+            ref={confirmModalRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Delete this sound"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-2xl border border-white/15 bg-ink-900 p-4 text-white shadow-2xl space-y-3"
+          >
+            <div className="space-y-1">
+              <h3 className="text-sm font-bold text-white">Delete this sound?</h3>
+              <p className="text-xs text-mist-300">
+                Remove <span className="font-semibold text-white">{pendingDeleteTone.label}</span> from your alarm sound list.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteTone(null)}
+                className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-mist-200 hover:bg-white/10 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                className="rounded-lg border border-rose-400/40 bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 transition cursor-pointer"
+              >
+                Confirm Delete
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
@@ -291,10 +367,10 @@ export function GuestRemindersPanel({
   const [snoozedMessage, setSnoozedMessage] = useState<string | null>(null);
   const [localAlarmTone, setLocalAlarmTone] = useState<AlarmToneId>(() => {
     if (typeof window === 'undefined') return 'chime';
+    const available = [...getVisibleDefaultTones(), ...loadCustomTones()];
     const saved = window.localStorage.getItem('fd_alarm_tone_v1');
-    const isKnown =
-      ALARM_TONES.some((t) => t.id === saved) || loadCustomTones().some((t) => t.id === saved);
-    return isKnown ? (saved as AlarmToneId) : 'chime';
+    if (saved && available.some((t) => t.id === saved)) return saved as AlarmToneId;
+    return available[0]?.id ?? '';
   });
   const [localAlarmMuted, setLocalAlarmMuted] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;

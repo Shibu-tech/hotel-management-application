@@ -26,7 +26,7 @@ export function HotelNavbar({ onOpenBooking, onOpenManage, activeSection }: Hote
 
   return (
     <header className="sticky top-0 z-40 border-b border-slate-200/80 dark:border-white/[0.08] bg-white/85 dark:bg-ink-950/85 backdrop-blur-xl transition-colors">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-[94rem] min-h-[58px] items-center justify-between gap-3 px-4 py-2 sm:px-6 lg:px-9">
         {/* Hotel Page Logo on the left */}
         <Link href="/" className="group flex items-center gap-3" aria-label={`${HOTEL_NAME} Public Website`}>
           <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-amber-400/20 via-amber-300/10 to-transparent border border-amber-500/30 dark:border-amber-300/30 text-amber-600 dark:text-amber-300 shadow-sm transition-transform duration-200 group-hover:scale-105">

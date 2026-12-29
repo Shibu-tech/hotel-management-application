@@ -15,6 +15,37 @@ export interface CustomAlarmTone {
 }
 
 const CUSTOM_TONES_KEY = 'fd_custom_alarm_tones_v1';
+const HIDDEN_DEFAULT_TONES_KEY = 'fd_hidden_default_alarm_tones_v1';
+
+export function loadHiddenDefaultToneIds(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(HIDDEN_DEFAULT_TONES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function getVisibleDefaultTones(): Array<{ id: AlarmToneId; label: string }> {
+  const hidden = new Set(loadHiddenDefaultToneIds());
+  return ALARM_TONES.filter((t) => !hidden.has(t.id));
+}
+
+export function hideDefaultTone(id: string): Array<{ id: AlarmToneId; label: string }> {
+  const hidden = new Set(loadHiddenDefaultToneIds());
+  hidden.add(id);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(HIDDEN_DEFAULT_TONES_KEY, JSON.stringify(Array.from(hidden)));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return ALARM_TONES.filter((t) => !hidden.has(t.id));
+}
 
 export function loadCustomTones(): CustomAlarmTone[] {
   if (typeof window === 'undefined') return [];
@@ -107,6 +138,7 @@ export function unlockAlarmAudio(): void {
 }
 
 export function playAlarmTone(tone: AlarmToneId = 'chime'): void {
+  if (!tone) return;
   if (tone.startsWith('custom-')) {
     const custom = loadCustomTones().find((t) => t.id === tone);
     if (custom) {

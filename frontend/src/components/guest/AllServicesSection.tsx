@@ -21,7 +21,6 @@ import {
   Scale,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
-import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps, GuestTabId, GuestServicesSubtab } from '@/components/guest/types';
 
 // Specialized views for deep navigation when a service is opened
@@ -247,94 +246,91 @@ export function AllServicesSection({
 
   return (
     <div data-guest-section="services-tab" className="space-y-6 sm:space-y-8 pb-12 max-w-7xl mx-auto w-full">
-      {/* Header & Search */}
-      <div className="guest-card p-4 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <Layers className="h-4 w-4 text-amber-400" />
-              <span>All Hotel Services &amp; Amenities</span>
-            </h2>
+      {/* Sticky Header, Search & Category Pills */}
+      <div className="sticky top-0 z-10 -mx-3 px-3 sm:-mx-8 sm:px-8 lg:-mx-12 lg:px-12 xl:-mx-16 xl:px-16 -mt-4 pt-3 sm:-mt-7 sm:pt-4 lg:-mt-9 lg:pt-4 pb-3 bg-[var(--gs-surface)] border-b border-[var(--gs-border)] shadow-sm">
+        <div className="guest-card p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Layers className="h-4 w-4 text-amber-400" />
+                <span>All Hotel Services &amp; Amenities</span>
+              </h2>
+            </div>
           </div>
-        </div>
 
-        {/* Search Bar */}
-        <div className="relative">
-          <Search className="absolute left-3.5 top-2.5 h-4 w-4 text-mist-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search towels, dining, AC repair, wake-up call, taxi, folio..."
-            className="guest-field w-full pl-10 pr-4 py-2 text-xs text-white"
-          />
-          {searchQuery && (
+          {/* Search Bar */}
+          <div className="relative">
+            <Search className="absolute left-3.5 top-2.5 h-4 w-4 text-mist-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search towels, dining, AC repair, wake-up call, taxi, folio..."
+              className="guest-field w-full pl-10 pr-4 py-2 text-xs text-white"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-2 text-xs text-mist-400 hover:text-white"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          {/* Category Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none text-xs">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-2 text-xs text-mist-400 hover:text-white"
+              onClick={() => setActiveCategory('all')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
+                activeCategory === 'all'
+                  ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
+                  : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
+              }`}
             >
-              Clear
+              All Services ({SERVICES.filter((s) => !GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id])).length})
             </button>
-          )}
-        </div>
-
-        {/* Category Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none text-xs">
-          <button
-            type="button"
-            onClick={() => setActiveCategory('all')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeCategory === 'all'
-                ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
-                : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            All Services ({SERVICES.filter((s) => !GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id])).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveCategory('room')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeCategory === 'room'
-                ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
-                : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            Room Comfort ({SERVICES.filter((s) => s.category === 'room' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveCategory('dining')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeCategory === 'dining'
-                ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
-                : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            Dining &amp; Celebrations ({SERVICES.filter((s) => s.category === 'dining' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveCategory('desk')}
-            className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
-              activeCategory === 'desk'
-                ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
-                : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            Front Desk &amp; Care ({SERVICES.filter((s) => s.category === 'desk' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
-          </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategory('room')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
+                activeCategory === 'room'
+                  ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
+                  : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              Room Comfort ({SERVICES.filter((s) => s.category === 'room' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategory('dining')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
+                activeCategory === 'dining'
+                  ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
+                  : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              Dining &amp; Celebrations ({SERVICES.filter((s) => s.category === 'dining' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveCategory('desk')}
+              className={`px-3 py-1.5 rounded-lg font-semibold whitespace-nowrap transition-all ${
+                activeCategory === 'desk'
+                  ? 'bg-amber-400 text-ink-950 font-bold shadow-sm'
+                  : 'bg-white/5 text-mist-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              Front Desk &amp; Care ({SERVICES.filter((s) => s.category === 'desk' && (!GUEST_SUBTAB_SERVICE_MAP[s.id] || isServiceEnabled(GUEST_SUBTAB_SERVICE_MAP[s.id]))).length})
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Services List / Cards */}
       <div className="space-y-4">
-        <GuestSectionHeader
-          title="Available Services Directory"
-          hint={`${filteredServices.length} direct services ready for Room ${room}`}
-        />
-
         {filteredServices.length === 0 ? (
           <div className="guest-card p-6 text-center text-xs text-mist-400">
             No services match &quot;{searchQuery}&quot;. Please try a different search keyword.

@@ -4,6 +4,7 @@ import './frontdesk.css';
 import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import {
   Activity,
   BedDouble,
@@ -40,8 +41,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import {
-  ALARM_TONES,
   formatTimeFromMs,
+  getVisibleDefaultTones,
   loadCustomTones,
   playAlarmTone,
   unlockAlarmAudio,
@@ -69,14 +70,17 @@ import {
   fetchHotelFrontDeskRequests,
   fetchHotelNotifications,
   isFrontDeskRequestDone,
+  markHotelNotificationRead,
   markHotelSectionNotificationsRead,
   subscribeHotelFrontDeskStream,
+  type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
-import { PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
+import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { cn } from '@/lib/utils';
 
 export type TabId =
@@ -128,6 +132,8 @@ export function FrontDeskConsole({
   const {
     state,
     currentHotelSlug,
+    currentHotelName,
+    currentHotelLogo,
     remindersBackendConnected,
     lostFoundBackendConnected,
     syncGuestReminders,
@@ -206,6 +212,9 @@ export function FrontDeskConsole({
     };
   }, [sidebarProfileModalOpen, user]);
   const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState<number>(0);
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenFdPopupIdsRef = useRef<Set<string>>(new Set());
+  const fdPopupInitializedRef = useRef(false);
   const refs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const prev = useRef(0);
 
@@ -214,10 +223,10 @@ export function FrontDeskConsole({
   const [alarmFeedback, setAlarmFeedback] = useState<string | null>(null);
   const [alarmTone, setAlarmTone] = useState<AlarmToneId>(() => {
     if (typeof window === 'undefined') return 'chime';
+    const available = [...getVisibleDefaultTones(), ...loadCustomTones()];
     const saved = window.localStorage.getItem('fd_alarm_tone_v1');
-    const isKnown =
-      ALARM_TONES.some((t) => t.id === saved) || loadCustomTones().some((t) => t.id === saved);
-    return isKnown ? (saved as AlarmToneId) : 'chime';
+    if (saved && available.some((t) => t.id === saved)) return saved as AlarmToneId;
+    return available[0]?.id ?? '';
   });
   const [alarmMuted, setAlarmMuted] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -229,7 +238,7 @@ export function FrontDeskConsole({
 
   useEffect(() => {
     const onOpenProfile = () => setProfileDrawerOpen(true);
-    const onOpenNotifs = () => setNotificationsDrawerOpen(true);
+    const onOpenNotifs = () => setNotificationsDrawerOpen((open) => !open);
     window.addEventListener('fd-open-profile-drawer', onOpenProfile);
     window.addEventListener('fd-open-notifications-drawer', onOpenNotifs);
     return () => {
@@ -465,12 +474,14 @@ export function FrontDeskConsole({
       if (!refreshNotifications) return;
 
       let notifCount = 0;
+      let freshList: HotelNotificationDto[] = [];
       if (notifsResult.status === 'fulfilled' && notifsResult.value) {
         const nowMs = Date.now();
-        notifCount = notifsResult.value.filter((n) => {
+        freshList = notifsResult.value.filter((n) => {
           const ts = new Date(n.createdAt).getTime();
           return Number.isNaN(ts) || isWithin48Hours(ts, nowMs);
-        }).length;
+        });
+        notifCount = freshList.length;
       } else if (reqs && requestsEnabled) {
         notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
       } else {
@@ -478,6 +489,50 @@ export function FrontDeskConsole({
       }
       setDbUnreadNotifCount(notifCount);
       window.dispatchEvent(new CustomEvent('fd-unread-count', { detail: notifCount }));
+
+      if (freshList.length > 0) {
+        if (!fdPopupInitializedRef.current) {
+          freshList.forEach((n) => seenFdPopupIdsRef.current.add(String(n.id)));
+          fdPopupInitializedRef.current = true;
+        } else {
+          const newestUnseen = [...freshList]
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            .find((n) => !seenFdPopupIdsRef.current.has(String(n.id)));
+          if (newestUnseen) {
+            freshList.forEach((n) => seenFdPopupIdsRef.current.add(String(n.id)));
+            const dismissFdNotif = () => {
+              void markHotelNotificationRead(slug, newestUnseen.id)
+                .then(() => {
+                  window.dispatchEvent(new CustomEvent('fd-notifications-updated'));
+                })
+                .catch(() => {});
+            };
+            const targetTab = (newestUnseen.actionTab || 'requests') as TabId;
+            setHeadsUpNotif({
+              id: `fd-${newestUnseen.id}`,
+              title: newestUnseen.title || 'Front Desk Update',
+              message: newestUnseen.message || (newestUnseen.roomNumber ? `Room ${newestUnseen.roomNumber}` : 'New alert received'),
+              kind: /message|reply/i.test(newestUnseen.category || '')
+                ? 'message'
+                : /safety|alert|emergency/i.test(newestUnseen.category || '')
+                  ? 'alert'
+                  : 'request',
+              onTap: () => {
+                setHeadsUpNotif(null);
+                dismissFdNotif();
+                handleNavigate(targetTab);
+              },
+              onDismiss: () => {
+                setHeadsUpNotif(null);
+                dismissFdNotif();
+              },
+              onMinimize: () => setHeadsUpNotif(null),
+            });
+          }
+        }
+      } else if (!fdPopupInitializedRef.current) {
+        fdPopupInitializedRef.current = true;
+      }
     };
     void syncCount();
     const onNotifSync = (ev?: Event | { type?: string }) => {
@@ -862,11 +917,11 @@ export function FrontDeskConsole({
                       type="button"
                       onClick={() => handleNavigate(k.tab, k.options)}
                       style={{ '--i': i } as CSSProperties}
-                      className="panel fd-spot p-2 sm:px-3 sm:py-2 text-left cursor-pointer hover:border-amber-400/40 hover:bg-white/[0.06] transition-all group"
+                      className="panel fd-spot p-2 sm:px-3 sm:py-2 text-left cursor-pointer hover:border-emerald-400/50 hover:bg-white/[0.06] transition-all group"
                       {...spotlight}
                     >
                       <div className="flex items-center justify-between">
-                        <p className="text-[11px] font-medium text-mist-300 truncate mr-1.5 group-hover:text-amber-200 transition-colors">{k.label}</p>
+                        <p className="text-[11px] font-medium text-mist-300 truncate mr-1.5 group-hover:text-emerald-300 transition-colors">{k.label}</p>
                         <span className="accent-soft grid h-6 w-6 place-items-center rounded-md shrink-0 group-hover:scale-105 transition-transform">
                           <Icon className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-cyan-300" aria-hidden />
                         </span>
@@ -1112,12 +1167,24 @@ export function FrontDeskConsole({
             {/* Drawer Header */}
             <div className="p-4 border-b border-white/10 bg-white/[0.02] shrink-0">
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-cyan-400/20 to-sky-600/30 border border-cyan-400/40 flex items-center justify-center font-black text-cyan-300 text-base shadow-sm">
-                    FD
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={cn(
+                      'h-10 w-10 flex items-center justify-center shrink-0 overflow-hidden',
+                      !isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo) &&
+                        'rounded-xl bg-gradient-to-br from-cyan-400/20 to-sky-600/30 border border-cyan-400/40 font-black text-cyan-300 text-base shadow-sm',
+                    )}
+                  >
+                    <HotelLogo
+                      logo={user?.hotelLogo ?? currentHotelLogo}
+                      alt={currentHotelName || 'Hotel logo'}
+                      iconClassName="h-5 w-5"
+                    />
                   </div>
-                  <div>
-                    <h2 className="text-sm font-bold text-white tracking-tight leading-tight">The Grand ADP</h2>
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-bold text-white tracking-tight leading-tight truncate">
+                      {currentHotelName || 'The Grand ADP'}
+                    </h2>
                     <p className="text-[11px] text-cyan-300 font-medium">Front Desk Console</p>
                   </div>
                 </div>
@@ -1480,24 +1547,26 @@ export function FrontDeskConsole({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
-              {sidebarPolicies.map((policy) => (
-                <div
-                  key={policy.id}
-                  className={cn(
-                    'rounded-2xl border p-4 space-y-2',
-                    state.theme === 'light'
-                      ? 'border-slate-200 bg-slate-50/80'
-                      : 'border-white/10 bg-white/[0.04]',
-                  )}
-                >
-                  <p className={cn('text-sm font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
-                    {policy.title}
-                  </p>
-                  <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} />
-                </div>
-              ))}
-            </div>
+            <PinchZoomPolicyContainer isLight={state.theme === 'light'}>
+              <div className="p-4 space-y-3">
+                {sidebarPolicies.map((policy) => (
+                  <div
+                    key={policy.id}
+                    className={cn(
+                      'rounded-2xl border p-3 space-y-1.5',
+                      state.theme === 'light'
+                        ? 'border-slate-200 bg-slate-50/80'
+                        : 'border-white/10 bg-white/[0.04]',
+                    )}
+                  >
+                    <p className={cn('text-xs font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
+                      {policy.title}
+                    </p>
+                    <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} compact />
+                  </div>
+                ))}
+              </div>
+            </PinchZoomPolicyContainer>
           </div>
         </div>
       )}
@@ -1575,47 +1644,75 @@ export function FrontDeskConsole({
         </div>
       )}
 
-      {/* 8. Right-Side Detailed Notifications Floating Drawer */}
+      {/* 8. Notifications: Mobile slide-down sheet directly from bottom of top bar (matches Guest Portal); Desktop right drawer */}
       {notificationsDrawerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end p-2 sm:p-5 animate-fade-in">
-          <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
-            onClick={() => setNotificationsDrawerOpen(false)}
-            aria-hidden="true"
-          />
-          <aside
-            role="dialog"
-            aria-modal="true"
-            aria-label="Department Notifications"
-            className="relative z-10 w-[95vw] sm:w-[85vw] md:w-[60vw] lg:w-[48%] max-w-2xl h-[90vh] max-h-[90vh] rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/80 backdrop-blur-2xl flex flex-col overflow-hidden animate-slide-left ring-1 ring-white/10"
-          >
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0 bg-white/[0.02]">
-              <div>
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <BellRing className="h-4 w-4 text-amber-400" />
-                  <span>Operations &amp; Guest Notifications</span>
-                </h2>
-                <p className="text-xs text-mist-400">Front Desk Dispatch &amp; Handover Alerts</p>
+        <>
+          {/* Mobile (< lg): exact Guest Portal style — slides down from bottom of 52px top bar, max 35dvh */}
+          <div className="fixed inset-x-0 top-[52px] bottom-0 z-50 lg:hidden">
+            <button
+              type="button"
+              aria-label="Close notifications"
+              onClick={() => setNotificationsDrawerOpen(false)}
+              className="absolute inset-0 h-full w-full bg-black/40 animate-fade-in"
+            />
+            <section
+              role="dialog"
+              aria-label="Notifications"
+              className="absolute inset-x-0 top-0 flex max-h-[35dvh] w-full flex-col rounded-b-2xl border border-t-0 border-white/10 bg-ink-950/95 text-white shadow-xl backdrop-blur-2xl animate-slide-down"
+            >
+              <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3 pb-2">
+                <NotificationsPanel
+                  compact
+                  onNavigate={(targetTab) => {
+                    setNotificationsDrawerOpen(false);
+                    handleNavigate(targetTab as TabId);
+                  }}
+                />
               </div>
-              <button
-                type="button"
-                onClick={() => setNotificationsDrawerOpen(false)}
-                className="rounded-xl p-2 text-mist-400 hover:text-white hover:bg-white/10 transition-colors"
-                aria-label="Close notifications drawer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 no-scrollbar">
-              <NotificationsPanel
-                onNavigate={(targetTab) => {
-                  setNotificationsDrawerOpen(false);
-                  handleNavigate(targetTab as TabId);
-                }}
-              />
-            </div>
-          </aside>
-        </div>
+            </section>
+          </div>
+
+          {/* Desktop (lg+): existing right-side drawer */}
+          <div className="hidden lg:flex fixed inset-0 z-50 items-center justify-end p-5 animate-fade-in">
+            <div
+              className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
+              onClick={() => setNotificationsDrawerOpen(false)}
+              aria-hidden="true"
+            />
+            <aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Department Notifications"
+              className="relative z-10 w-[48%] max-w-2xl h-[90vh] max-h-[90vh] rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/80 backdrop-blur-2xl flex flex-col overflow-hidden animate-slide-left ring-1 ring-white/10"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 px-5 py-4 shrink-0 bg-white/[0.02]">
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2">
+                    <BellRing className="h-4 w-4 text-amber-400" />
+                    <span>Notifications</span>
+                  </h2>
+                  <p className="text-xs text-mist-400">Front Desk Dispatch &amp; Handover Alerts</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setNotificationsDrawerOpen(false)}
+                  className="rounded-xl p-2 text-mist-400 hover:text-white hover:bg-white/10 transition-colors"
+                  aria-label="Close notifications drawer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-6 no-scrollbar">
+                <NotificationsPanel
+                  onNavigate={(targetTab) => {
+                    setNotificationsDrawerOpen(false);
+                    handleNavigate(targetTab as TabId);
+                  }}
+                />
+              </div>
+            </aside>
+          </div>
+        </>
       )}
 
       {/* Global Combined Front Desk Alarm Popup (renders above every page/tab/drawer) */}
@@ -1800,6 +1897,7 @@ export function FrontDeskConsole({
             document.body,
           )
           : null)}
+      <MobileHeadsUpBanner notification={headsUpNotif} isLight={state.theme === 'light'} />
     </div>
   );
 }

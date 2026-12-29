@@ -30,6 +30,9 @@ import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
 import { FulfillerNotificationsTab } from './FulfillerNotificationsTab';
@@ -186,6 +189,8 @@ function FulfillerAppContent() {
     currentHotelSlug,
     hydrated,
     currentHotelName,
+    currentHotelLogo,
+    setCurrentHotelLogo,
     setPersona,
     setSoundEnabled,
     setTheme,
@@ -305,6 +310,12 @@ function FulfillerAppContent() {
     else if (rawParam.includes('fnb') || rawParam.includes('food') || rawParam.includes('dining')) setFallbackDeptKey('fnb');
     else if (rawParam.includes('house')) setFallbackDeptKey('housekeeping');
   }, [dbDeptKey, fallbackDeptKey, rawParam]);
+
+  useEffect(() => {
+    if (user?.hotelLogo !== undefined) {
+      setCurrentHotelLogo(user.hotelLogo || null);
+    }
+  }, [user?.hotelLogo, setCurrentHotelLogo]);
 
   const baseProfile: FulfillerProfile = FULFILLER_PROFILES[activeDeptKey] || FULFILLER_PROFILES.housekeeping;
   const { isServiceEnabled } = useServiceVisibility({
@@ -431,6 +442,39 @@ function FulfillerAppContent() {
   );
   const unreadNotifCount =
     notifications.filter((n) => !n.read).length + unacknowledgedSafetyAlerts.length;
+
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenFulfillerPopupIdsRef = useRef<Set<string>>(new Set());
+  const fulfillerPopupInitRef = useRef(false);
+
+  useEffect(() => {
+    const unread = notifications.filter((n) => !n.read);
+    if (!fulfillerPopupInitRef.current) {
+      unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
+      fulfillerPopupInitRef.current = true;
+      return;
+    }
+    const newest = unread.find((n) => !seenFulfillerPopupIdsRef.current.has(n.id));
+    if (newest) {
+      unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
+      setHeadsUpNotif({
+        id: `fulfiller-${newest.id}`,
+        title: trPhrase(newest.title),
+        message: trPhrase(newest.message),
+        kind: newest.itemId ? 'task' : /safety|alert|emergency/i.test(newest.title) ? 'alert' : 'request',
+        onTap: () => {
+          setHeadsUpNotif(null);
+          markNotificationRead(newest.id);
+          setActiveTab(newest.itemId ? 'tasks' : 'notifications');
+        },
+        onDismiss: () => {
+          setHeadsUpNotif(null);
+          markNotificationRead(newest.id);
+        },
+        onMinimize: () => setHeadsUpNotif(null),
+      });
+    }
+  }, [notifications, markNotificationRead, trPhrase]);
 
   const isLight = state.theme === 'light';
   const lookupEmployeeCode = (user?.employeeCode || (!authLoading && !user ? profile.employeeId : '')).trim();
@@ -942,26 +986,35 @@ function FulfillerAppContent() {
         {/* Responsive Header Bar: Mobile, Tablet & Desktop */}
         <header
           className={cn(
-            'shrink-0 border-b px-4 sm:px-6 lg:px-8 py-2.5 sm:py-3 z-40 transition-colors duration-300',
+            'shrink-0 border-b px-4 sm:px-6 lg:px-9 py-2 min-h-[58px] z-40 transition-colors duration-300 flex items-center',
             isLight
               ? 'border-[#e7e2d7] bg-[#ffffff]/98 backdrop-blur-xl text-[#353229] shadow-xs'
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#f7f4ed] backdrop-blur-xl',
           )}
         >
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex w-full items-center justify-between gap-3">
             {/* Top-Left Brand, Employee & Working Status Identity */}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                 <div
                   aria-hidden="true"
                   className={cn(
-                    'grid h-9 w-9 sm:h-10 sm:w-10 place-items-center rounded-xl border shrink-0 shadow-sm transition-colors',
-                    isLight
-                      ? 'border-[#ded6c1] bg-[#f6f3ec] text-[#353229]'
-                      : 'border-[rgba(200,169,110,0.35)] bg-[#23201b] text-[#dfc187]',
+                    'grid h-10 w-10 place-items-center shrink-0 transition-colors overflow-hidden',
+                    isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo)
+                      ? 'bg-transparent border-0 shadow-none'
+                      : cn(
+                          'rounded-xl border shadow-sm',
+                          isLight
+                            ? 'border-[#ded6c1] bg-[#f6f3ec] text-[#353229]'
+                            : 'border-[rgba(200,169,110,0.35)] bg-[#23201b] text-[#dfc187]',
+                        ),
                   )}
                 >
-                  <Building2 className="h-[18px] w-[18px] sm:h-5 sm:w-5" />
+                  <HotelLogo
+                    logo={user?.hotelLogo ?? currentHotelLogo}
+                    alt={hotelDisplayName || 'Hotel logo'}
+                    iconClassName="h-[22px] w-[22px]"
+                  />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2 min-w-0">
@@ -1031,8 +1084,8 @@ function FulfillerAppContent() {
 
             {/* Quick Header Actions: Settings Popup, Notification Symbol, Sign Out */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Settings Button + Popup Card (Sound, Language, Theme) */}
-              <div className="relative">
+              {/* Settings Button + Popup Card (mobile/tablet only; desktop shows individual controls in exact order) */}
+              <div className="relative lg:hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1215,7 +1268,7 @@ function FulfillerAppContent() {
                     setNotifDropdownOpen((prev) => !prev);
                   }}
                   className={cn(
-                    'relative grid h-8 w-8 place-items-center rounded-lg border transition-colors cursor-pointer',
+                    'relative grid h-9 w-9 place-items-center rounded-xl border transition-colors cursor-pointer',
                     notifDropdownOpen || activeTab === 'notifications'
                       ? isLight
                         ? 'border-[#b7b09e] bg-[#ebe2cc] text-[#353229] ring-2 ring-[#ded6c1]'
@@ -1227,7 +1280,7 @@ function FulfillerAppContent() {
                   title={unreadNotifCount > 0 ? tr('unreadNotifsTitle', { count: unreadNotifCount }) : tr('notificationsAlertsTitle')}
                   aria-label={tr('viewNotificationsAria')}
                 >
-                  <Bell className="h-3.5 w-3.5" />
+                  <Bell className="h-[18px] w-[18px]" />
                   {unreadNotifCount > 0 && (
                     <span
                       className={cn(
@@ -1321,8 +1374,11 @@ function FulfillerAppContent() {
                           </div>
                         ) : (
                           notifications.slice(0, 4).map((notif) => (
-                            <div
+                            <SwipeableNotificationItem
                               key={notif.id}
+                              onDismiss={() => markNotificationRead(notif.id)}
+                            >
+                            <div
                               onClick={() => {
                                 if (!notif.read) markNotificationRead(notif.id);
                                 setNotifDropdownOpen(false);
@@ -1361,6 +1417,7 @@ function FulfillerAppContent() {
                                 <p className="text-[11px] line-clamp-1 opacity-80 mt-0.5">{trPhrase(notif.message)}</p>
                               </div>
                             </div>
+                            </SwipeableNotificationItem>
                           ))
                         )}
                       </div>
@@ -1387,12 +1444,73 @@ function FulfillerAppContent() {
                 )}
               </div>
 
-              {/* Sign Out Button in Navbar */}
+              {/* Desktop 2. Light Mode / Dark Mode Toggle */}
+              <button
+                type="button"
+                onClick={() => setTheme(isLight ? 'dark' : 'light')}
+                className={cn(
+                  'hidden lg:grid h-9 w-9 place-items-center rounded-xl border transition-colors cursor-pointer',
+                  isLight
+                    ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec] hover:border-[#b7b09e]'
+                    : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed] hover:border-[rgba(195,160,115,0.4)]',
+                )}
+                title={isLight ? tr('switchToDarkMode') : tr('switchToLightMode')}
+                aria-label={tr('toggleTheme')}
+              >
+                {isLight ? <Moon className="h-[18px] w-[18px]" aria-hidden /> : <Sun className="h-[18px] w-[18px]" aria-hidden />}
+              </button>
+
+              {/* Desktop 3. Language Selector */}
+              <div className="hidden lg:block">
+                <LanguageSelector
+                  isLight={isLight}
+                  variant="pill"
+                  allowedCodes={['en', 'hi', 'or']}
+                  disableGoogleTranslate
+                />
+              </div>
+
+              {/* Desktop 4. Profile Button / Avatar (extreme right edge) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setNotifDropdownOpen(false);
+                  setActiveTab('profile');
+                }}
+                className={cn(
+                  'hidden lg:flex items-center gap-2.5 rounded-full border py-1 pl-1.5 pr-3 text-xs transition-colors cursor-pointer',
+                  activeTab === 'profile'
+                    ? isLight
+                      ? 'border-amber-500 bg-amber-50 text-[#353229]'
+                      : 'border-[#dfc187] bg-[#c8a96e]/20 text-[#f7f4ed]'
+                    : isLight
+                      ? 'border-[#e7e2d7] bg-[#ffffff] text-[#353229] hover:bg-[#f6f3ec]'
+                      : 'border-[rgba(165,130,95,0.24)] bg-[#1f1f24] text-[#d9cebe] hover:text-[#f7f4ed]',
+                )}
+                title="View profile & sign out"
+                aria-label="Open profile"
+              >
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-amber-500 text-xs font-bold text-slate-950 shrink-0">
+                  {(employeeDisplayName || 'SF')
+                    .split(' ')
+                    .filter(Boolean)
+                    .map((n: string) => n[0])
+                    .join('')
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+                <span className="max-w-[110px] truncate font-semibold hidden xl:inline">
+                  {employeeDisplayName || 'Profile'}
+                </span>
+              </button>
+
+              {/* Sign Out Button in Navbar (mobile/tablet; desktop uses Profile tab) */}
               <button
                 type="button"
                 onClick={() => setLogoutModalOpen(true)}
                 className={cn(
-                  'flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
+                  'flex lg:hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
                   isLight
                     ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400'
                     : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200',
@@ -1568,6 +1686,8 @@ function FulfillerAppContent() {
           onSetAvailability={handleSyncAvailability}
           onNotify={notify}
         />
+
+        <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
 
         {/* Navbar Logout Confirmation Modal */}
         {logoutModalOpen && (
