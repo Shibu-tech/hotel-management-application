@@ -4,6 +4,7 @@ public class HotelPublicDto {
     private Long id;
     private String name;
     private String slug;
+    private String logoUrl;
     private boolean active = true;
     private String gmName;
     private String gmEmail;
@@ -35,6 +36,7 @@ public class HotelPublicDto {
         private Long id;
         private String name;
         private String slug;
+        private String logoUrl;
         private boolean active = true;
         private String gmName;
         private String gmEmail;
@@ -42,12 +44,15 @@ public class HotelPublicDto {
         public Builder id(Long id) { this.id = id; return this; }
         public Builder name(String name) { this.name = name; return this; }
         public Builder slug(String slug) { this.slug = slug; return this; }
+        public Builder logoUrl(String logoUrl) { this.logoUrl = logoUrl; return this; }
         public Builder active(boolean active) { this.active = active; return this; }
         public Builder gmName(String gmName) { this.gmName = gmName; return this; }
         public Builder gmEmail(String gmEmail) { this.gmEmail = gmEmail; return this; }
 
         public HotelPublicDto build() {
-            return new HotelPublicDto(id, name, slug, active, gmName, gmEmail);
+            HotelPublicDto dto = new HotelPublicDto(id, name, slug, active, gmName, gmEmail);
+            dto.setLogoUrl(logoUrl);
+            return dto;
         }
     }
 
@@ -59,6 +64,9 @@ public class HotelPublicDto {
 
     public String getSlug() { return slug; }
     public void setSlug(String slug) { this.slug = slug; }
+
+    public String getLogoUrl() { return logoUrl; }
+    public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
 
     public boolean isActive() { return active; }
     public void setActive(boolean active) { this.active = active; }

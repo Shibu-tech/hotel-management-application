@@ -25,6 +25,7 @@ import { BotanicalBackground } from '@/components/guest/BotanicalBackground';
 import { LuxuryBotanicalBackground } from '@/components/guest/LuxuryBotanicalBackground';
 import { GuestSupportAssistant } from '@/components/guest/help/GuestSupportAssistant';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { GuestDndQuickAction } from '@/components/guest/GuestDndQuickAction';
 import { useEmergencyBroadcast } from '@/lib/emergencyBroadcast';
 import { GuestConfirm } from '@/components/guest/guestUi';
@@ -89,7 +90,7 @@ export function GuestPortalPreview({
   hotelSlug?: string;
 }) {
   const router = useRouter();
-  const { state, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, syncGuestReminders, syncLostFound, markGuestNotificationRead } = useDemo();
+  const { state, setGuestThemeOption, currentHotelSlug, setCurrentHotelSlug, currentHotelName, currentHotelLogo, syncGuestReminders, syncLostFound, markGuestNotificationRead } = useDemo();
   const guestThemeOption = state.guestThemeOption || 'classic';
   const { t } = useI18n();
   const isAuthenticatedGuestRoute = Boolean(hotelSlug);
@@ -191,7 +192,7 @@ export function GuestPortalPreview({
     void verifyGuestSession();
     const detach = attachRealtimeListeners({
       scope: 'guest',
-      eventPrefixes: ['STAY_', 'ROOM_'],
+      eventPrefixes: ['STAY_', 'ROOM_', 'HOTEL_'],
       onSync: () => {
         void verifyGuestSession();
       },
@@ -203,9 +204,9 @@ export function GuestPortalPreview({
 
   useEffect(() => {
     if (activeSession?.hotelSlug) {
-      setCurrentHotelSlug(activeSession.hotelSlug, activeSession.hotelName);
+      setCurrentHotelSlug(activeSession.hotelSlug, activeSession.hotelName, activeSession.hotelLogo);
     }
-  }, [activeSession?.hotelSlug, activeSession?.hotelName, setCurrentHotelSlug]);
+  }, [activeSession?.hotelSlug, activeSession?.hotelName, activeSession?.hotelLogo, setCurrentHotelSlug]);
 
   useEffect(() => {
     if (!isAuthenticatedGuestRoute || sessionState !== 'active') return;
@@ -581,11 +582,23 @@ export function GuestPortalPreview({
               {/* Brand & Room Info */}
               <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
                 <span
-                  className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-xl shadow-md cursor-pointer"
-                  style={{ background: 'linear-gradient(135deg, rgb(var(--a)), rgb(var(--b)))', color: 'var(--on-a)' }}
+                  className={cn(
+                    'grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center cursor-pointer overflow-hidden',
+                    !isCustomImageLogo(activeSession?.hotelLogo ?? currentHotelLogo) &&
+                      'rounded-xl shadow-md',
+                  )}
+                  style={
+                    isCustomImageLogo(activeSession?.hotelLogo ?? currentHotelLogo)
+                      ? undefined
+                      : { background: 'linear-gradient(135deg, rgb(var(--a)), rgb(var(--b)))', color: 'var(--on-a)' }
+                  }
                   onClick={() => handleNavigate('home')}
                 >
-                  <Hotel className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden />
+                  <HotelLogo
+                    logo={activeSession?.hotelLogo ?? currentHotelLogo}
+                    alt={activeSession?.hotelName || currentHotelName || 'Hotel logo'}
+                    iconClassName="h-5 w-5 sm:h-6 sm:w-6"
+                  />
                 </span>
                 <div
                   className="min-w-0 cursor-pointer"

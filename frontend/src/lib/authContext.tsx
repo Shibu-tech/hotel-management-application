@@ -164,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         channel.onmessage = (event: MessageEvent<{ type?: string }>) => {
           if (event.data?.type === 'LOGOUT') {
             setUser(null);
-          } else if (event.data?.type === 'LOGIN') {
+          } else if (event.data?.type === 'LOGIN' || event.data?.type === 'HOTEL_UPDATED') {
             void revalidateSession();
           }
         };

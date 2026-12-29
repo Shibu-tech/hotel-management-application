@@ -20,6 +20,7 @@ export interface AuthSessionUser {
   hotelId?: number | null;
   hotelName?: string | null;
   hotelSlug?: string | null;
+  hotelLogo?: string | null;
   departmentId?: number | null;
   departmentName?: string | null;
   gender?: string | null;

@@ -4,6 +4,7 @@ export interface GuestSessionInfo {
   hotelId: number;
   hotelName: string;
   hotelSlug: string;
+  hotelLogo?: string | null;
   roomNumber: string;
   roomType?: string | null;
   guestName: string;

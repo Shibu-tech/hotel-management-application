@@ -35,6 +35,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { ExecutiveOverviewTab } from '@/components/executive/ExecutiveOverviewTab';
@@ -142,7 +143,7 @@ export function ExecutiveConsole({
   onCloseMobileSidebar?: () => void;
 } = {}) {
   const router = useRouter();
-  const { state, currentHotelSlug, markNotificationRead, notify } = useDemo();
+  const { state, currentHotelSlug, currentHotelName, currentHotelLogo, markNotificationRead, notify } = useDemo();
   const { user, logout } = useAuth();
   const slug = user?.hotelSlug || currentHotelSlug || 'grand-adp';
   const { isServiceEnabled } = useServiceVisibility({
@@ -555,12 +556,24 @@ export function ExecutiveConsole({
             {/* Drawer Header */}
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-white/10 p-4 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="grid h-8 w-8 place-items-center rounded-xl bg-amber-500 text-white font-bold text-xs shadow-sm shrink-0">
-                  GM
+                <div
+                  className={cn(
+                    'grid h-8 w-8 place-items-center shrink-0 overflow-hidden',
+                    !isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo) &&
+                      'rounded-xl bg-amber-500 text-white font-bold text-xs shadow-sm',
+                  )}
+                >
+                  <HotelLogo
+                    logo={user?.hotelLogo ?? currentHotelLogo}
+                    alt={currentHotelName || 'Hotel logo'}
+                    iconClassName="h-4 w-4"
+                  />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">General Manager</h3>
-                  <p className="text-[10px] text-slate-500 dark:text-mist-400 truncate">Menu</p>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                    {currentHotelName || 'General Manager'}
+                  </h3>
+                  <p className="text-[10px] text-slate-500 dark:text-mist-400 truncate">General Manager</p>
                 </div>
               </div>
               <button

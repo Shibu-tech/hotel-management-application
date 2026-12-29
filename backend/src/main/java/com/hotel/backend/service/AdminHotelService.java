@@ -27,6 +27,7 @@ import com.hotel.backend.repository.RoomTypeRepository;
 import com.hotel.backend.repository.SpaServiceRepository;
 import com.hotel.backend.repository.UserRepository;
 import com.hotel.backend.repository.VipGuestRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -60,6 +61,12 @@ public class AdminHotelService {
     private final SpaServiceRepository spaServiceRepository;
     private final HotelSpaConfigRepository hotelSpaConfigRepository;
     private final PasswordEncoder passwordEncoder;
+    private FrontDeskRealtimeService realtimeService;
+
+    @Autowired(required = false)
+    public void setRealtimeService(FrontDeskRealtimeService realtimeService) {
+        this.realtimeService = realtimeService;
+    }
 
     public AdminHotelService(
             HotelRepository hotelRepository,
@@ -130,6 +137,7 @@ public class AdminHotelService {
                 .contactEmail(cleanOptional(request.getContactEmail()))
                 .contactPhone(cleanOptional(request.getContactPhone()))
                 .address(cleanOptional(request.getAddress()))
+                .logoUrl(sanitizeLogoUrl(request.getLogoUrl()))
                 .active(true)
                 .build();
         Hotel savedHotel = hotelRepository.save(hotel);
@@ -157,6 +165,7 @@ public class AdminHotelService {
                 .contactEmail(savedHotel.getContactEmail())
                 .contactPhone(savedHotel.getContactPhone())
                 .address(savedHotel.getAddress())
+                .logoUrl(savedHotel.getLogoUrl())
                 .gmName(savedGm.getFullName())
                 .gmEmail(savedGm.getEmail())
                 .active(savedHotel.isActive())
@@ -173,8 +182,14 @@ public class AdminHotelService {
         hotel.setContactEmail(cleanOptional(request.getContactEmail()));
         hotel.setContactPhone(cleanOptional(request.getContactPhone()));
         hotel.setAddress(cleanOptional(request.getAddress()));
+        if (request.getLogoUrl() != null) {
+            hotel.setLogoUrl(sanitizeLogoUrl(request.getLogoUrl()));
+        }
 
         Hotel updated = hotelRepository.save(hotel);
+        if (realtimeService != null && updated.getId() != null) {
+            realtimeService.publishHotelEventAfterCommit(updated.getId(), "HOTEL_UPDATED", null);
+        }
         return toAdminResponse(updated);
     }
 
@@ -253,11 +268,51 @@ public class AdminHotelService {
                 .contactEmail(hotel.getContactEmail())
                 .contactPhone(hotel.getContactPhone())
                 .address(hotel.getAddress())
+                .logoUrl(hotel.getLogoUrl())
                 .gmName(gm.map(User::getFullName).orElse("Not Assigned"))
                 .gmEmail(gm.map(User::getEmail).orElse("Not Assigned"))
                 .active(hotel.isActive())
                 .createdAt(hotel.getCreatedAt())
                 .build();
+    }
+
+    private String sanitizeLogoUrl(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.equals("preset:hotel")
+                || trimmed.equals("preset:crown")
+                || trimmed.equals("preset:sparkles")
+                || trimmed.equals("preset:palm")) {
+            return trimmed;
+        }
+        if (trimmed.startsWith("data:image/png;base64,")
+                || trimmed.startsWith("data:image/webp;base64,")
+                || trimmed.startsWith("data:image/svg+xml;base64,")) {
+            if (trimmed.length() > 2_800_000) {
+                throw new IllegalArgumentException("Custom hotel logo is too large. Please upload an image under 1.5 MB.");
+            }
+            if (trimmed.startsWith("data:image/svg+xml;base64,")) {
+                try {
+                    String b64 = trimmed.substring("data:image/svg+xml;base64,".length());
+                    String svg = new String(java.util.Base64.getDecoder().decode(b64), java.nio.charset.StandardCharsets.UTF_8);
+                    String lower = svg.toLowerCase();
+                    if (lower.contains("<script") || lower.contains("javascript:") || lower.matches("(?s).*\\bon[a-z]+\\s*=.*")) {
+                        throw new IllegalArgumentException("Uploaded SVG logo contains unsafe script or event handler content.");
+                    }
+                } catch (IllegalArgumentException ex) {
+                    throw ex;
+                } catch (Exception ex) {
+                    throw new IllegalArgumentException("Invalid SVG logo data.");
+                }
+            }
+            return trimmed;
+        }
+        if ((trimmed.startsWith("https://") || trimmed.startsWith("/")) && trimmed.length() <= 500) {
+            return trimmed;
+        }
+        throw new IllegalArgumentException("Unsupported hotel logo format. Use a built-in preset, PNG, SVG, or WebP image.");
     }
 
     private String cleanOptional(String val) {

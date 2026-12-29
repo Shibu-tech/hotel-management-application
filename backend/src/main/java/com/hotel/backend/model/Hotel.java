@@ -37,6 +37,9 @@ public class Hotel {
     @Column(name = "address", length = 255)
     private String address;
 
+    @Column(name = "logo_url", columnDefinition = "TEXT")
+    private String logoUrl;
+
     @Column(name = "fd_categories_seeded", nullable = false)
     private boolean fdCategoriesSeeded = false;
 
@@ -80,6 +83,7 @@ public class Hotel {
         private String contactEmail;
         private String contactPhone;
         private String address;
+        private String logoUrl;
         private List<User> users = new ArrayList<>();
         private LocalDateTime createdAt;
         private LocalDateTime updatedAt;
@@ -91,12 +95,15 @@ public class Hotel {
         public Builder contactEmail(String contactEmail) { this.contactEmail = contactEmail; return this; }
         public Builder contactPhone(String contactPhone) { this.contactPhone = contactPhone; return this; }
         public Builder address(String address) { this.address = address; return this; }
+        public Builder logoUrl(String logoUrl) { this.logoUrl = logoUrl; return this; }
         public Builder users(List<User> users) { this.users = users; return this; }
         public Builder createdAt(LocalDateTime createdAt) { this.createdAt = createdAt; return this; }
         public Builder updatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; return this; }
 
         public Hotel build() {
-            return new Hotel(id, name, slug, active, contactEmail, contactPhone, address, users, createdAt, updatedAt);
+            Hotel hotel = new Hotel(id, name, slug, active, contactEmail, contactPhone, address, users, createdAt, updatedAt);
+            hotel.setLogoUrl(logoUrl);
+            return hotel;
         }
     }
 
@@ -120,6 +127,9 @@ public class Hotel {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public String getLogoUrl() { return logoUrl; }
+    public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
 
     public boolean isFdCategoriesSeeded() { return fdCategoriesSeeded; }
     public void setFdCategoriesSeeded(boolean fdCategoriesSeeded) { this.fdCategoriesSeeded = fdCategoriesSeeded; }
