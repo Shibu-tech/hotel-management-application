@@ -42,7 +42,8 @@ import {
   logoutGuestPortalSession,
   type GuestSessionInfo,
 } from '@/lib/guestAuthApi';
-import { fetchGuestFrontDeskRequests } from '@/lib/frontDeskRequestsApi';
+import { fetchGuestFrontDeskRequests, markGuestFrontDeskRequestRead, type FrontDeskRequestDto } from '@/lib/frontDeskRequestsApi';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { isStoreNotificationFresh, isWithin48Hours } from '@/lib/notificationExpiry';
 import {
   GUEST_SUBTAB_SERVICE_MAP,
@@ -395,6 +396,11 @@ export function GuestPortalPreview({
   }, [state.items, state.guestReminders, room, roomService.requests]);
 
   const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState(0);
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenGuestPopupIdsRef = useRef<Set<string>>(new Set());
+  const guestPopupInitRef = useRef(false);
+  const seenGuestReqPopupIdsRef = useRef<Set<string>>(new Set());
+  const guestReqPopupInitRef = useRef(false);
 
   useEffect(() => {
     if (!isAuthenticatedGuestRoute || !valid || !isServiceEnabled('FRONT_DESK_REQUEST')) {
@@ -413,6 +419,43 @@ export function GuestPortalPreview({
             return Number.isNaN(ts) || isWithin48Hours(ts, nowMs);
           });
           setDbUnreadNotifCount(unreadFresh.length);
+
+          if (!guestReqPopupInitRef.current) {
+            unreadFresh.forEach((r) => seenGuestReqPopupIdsRef.current.add(`${r.id}-${r.updatedAt || r.createdAt}`));
+            guestReqPopupInitRef.current = true;
+          } else {
+            const newest: FrontDeskRequestDto | undefined = [...unreadFresh]
+              .sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime())
+              .find((r) => !seenGuestReqPopupIdsRef.current.has(`${r.id}-${r.updatedAt || r.createdAt}`));
+            if (newest) {
+              unreadFresh.forEach((r) => seenGuestReqPopupIdsRef.current.add(`${r.id}-${r.updatedAt || r.createdAt}`));
+              const guestReplies = (newest.replies ?? []).filter((rep) => rep.sender !== 'guest');
+              const lastReply = guestReplies.length > 0 ? guestReplies[guestReplies.length - 1] : null;
+              const clearReq = () => {
+                void markGuestFrontDeskRequestRead(newest.id)
+                  .then(() => {
+                    window.dispatchEvent(new CustomEvent('guest-notifications-updated'));
+                  })
+                  .catch(() => {});
+              };
+              setHeadsUpNotif({
+                id: `guest-req-${newest.id}-${newest.updatedAt || newest.createdAt}`,
+                title: lastReply ? `Front Desk · ${newest.category}` : `Update · ${newest.category}`,
+                message: lastReply ? lastReply.text : `Status: ${newest.status}`,
+                kind: lastReply ? 'message' : 'request',
+                onTap: () => {
+                  setHeadsUpNotif(null);
+                  clearReq();
+                  handleNavigate('activity');
+                },
+                onDismiss: () => {
+                  setHeadsUpNotif(null);
+                  clearReq();
+                },
+                onMinimize: () => setHeadsUpNotif(null),
+              });
+            }
+          }
         })
         .catch(() => {});
     };
@@ -431,14 +474,42 @@ export function GuestPortalPreview({
   }, [isAuthenticatedGuestRoute, valid, room, isServiceEnabled]);
 
   // Unread personal notifications count for badge (strictly within 48 hours)
-  const unreadNotifCount = useMemo(() => {
+  const unreadGuestStoreNotifs = useMemo(() => {
     const nowMs = Date.now();
-    return (
-      (state.guestNotifications ?? []).filter(
-        (n) => n.room === room && !n.read && isStoreNotificationFresh(n, nowMs),
-      ).length + dbUnreadNotifCount
+    return (state.guestNotifications ?? []).filter(
+      (n) => n.room === room && !n.read && isStoreNotificationFresh(n, nowMs),
     );
-  }, [state.guestNotifications, room, dbUnreadNotifCount]);
+  }, [state.guestNotifications, room]);
+
+  const unreadNotifCount = unreadGuestStoreNotifs.length + dbUnreadNotifCount;
+
+  useEffect(() => {
+    if (!guestPopupInitRef.current) {
+      unreadGuestStoreNotifs.forEach((n) => seenGuestPopupIdsRef.current.add(n.id));
+      guestPopupInitRef.current = true;
+      return;
+    }
+    const newest = unreadGuestStoreNotifs.find((n) => !seenGuestPopupIdsRef.current.has(n.id));
+    if (newest) {
+      unreadGuestStoreNotifs.forEach((n) => seenGuestPopupIdsRef.current.add(n.id));
+      setHeadsUpNotif({
+        id: `guest-notif-${newest.id}`,
+        title: newest.title,
+        message: newest.message,
+        kind: /message|reply|front desk/i.test(newest.title) ? 'message' : 'request',
+        onTap: () => {
+          setHeadsUpNotif(null);
+          markGuestNotificationRead(newest.id);
+          handleNavigate('activity');
+        },
+        onDismiss: () => {
+          setHeadsUpNotif(null);
+          markGuestNotificationRead(newest.id);
+        },
+        onMinimize: () => setHeadsUpNotif(null),
+      });
+    }
+  }, [unreadGuestStoreNotifs, markGuestNotificationRead]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { alert: emergencyAlert, isBroadcastActive } = useEmergencyBroadcast();
 
@@ -841,6 +912,7 @@ export function GuestPortalPreview({
         {/* Sheets and dialogs render here */}
         <div id="guest-overlay-root" />
       </div>
+      <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
     </div>
   );
 }

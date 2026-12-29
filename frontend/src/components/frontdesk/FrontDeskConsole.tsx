@@ -70,9 +70,12 @@ import {
   fetchHotelFrontDeskRequests,
   fetchHotelNotifications,
   isFrontDeskRequestDone,
+  markHotelNotificationRead,
   markHotelSectionNotificationsRead,
   subscribeHotelFrontDeskStream,
+  type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
+import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
@@ -209,6 +212,9 @@ export function FrontDeskConsole({
     };
   }, [sidebarProfileModalOpen, user]);
   const [dbUnreadNotifCount, setDbUnreadNotifCount] = useState<number>(0);
+  const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
+  const seenFdPopupIdsRef = useRef<Set<string>>(new Set());
+  const fdPopupInitializedRef = useRef(false);
   const refs = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({});
   const prev = useRef(0);
 
@@ -468,12 +474,14 @@ export function FrontDeskConsole({
       if (!refreshNotifications) return;
 
       let notifCount = 0;
+      let freshList: HotelNotificationDto[] = [];
       if (notifsResult.status === 'fulfilled' && notifsResult.value) {
         const nowMs = Date.now();
-        notifCount = notifsResult.value.filter((n) => {
+        freshList = notifsResult.value.filter((n) => {
           const ts = new Date(n.createdAt).getTime();
           return Number.isNaN(ts) || isWithin48Hours(ts, nowMs);
-        }).length;
+        });
+        notifCount = freshList.length;
       } else if (reqs && requestsEnabled) {
         notifCount = reqs.filter((r) => Boolean(r.fdUnread)).length;
       } else {
@@ -481,6 +489,50 @@ export function FrontDeskConsole({
       }
       setDbUnreadNotifCount(notifCount);
       window.dispatchEvent(new CustomEvent('fd-unread-count', { detail: notifCount }));
+
+      if (freshList.length > 0) {
+        if (!fdPopupInitializedRef.current) {
+          freshList.forEach((n) => seenFdPopupIdsRef.current.add(String(n.id)));
+          fdPopupInitializedRef.current = true;
+        } else {
+          const newestUnseen = [...freshList]
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            .find((n) => !seenFdPopupIdsRef.current.has(String(n.id)));
+          if (newestUnseen) {
+            freshList.forEach((n) => seenFdPopupIdsRef.current.add(String(n.id)));
+            const dismissFdNotif = () => {
+              void markHotelNotificationRead(slug, newestUnseen.id)
+                .then(() => {
+                  window.dispatchEvent(new CustomEvent('fd-notifications-updated'));
+                })
+                .catch(() => {});
+            };
+            const targetTab = (newestUnseen.actionTab || 'requests') as TabId;
+            setHeadsUpNotif({
+              id: `fd-${newestUnseen.id}`,
+              title: newestUnseen.title || 'Front Desk Update',
+              message: newestUnseen.message || (newestUnseen.roomNumber ? `Room ${newestUnseen.roomNumber}` : 'New alert received'),
+              kind: /message|reply/i.test(newestUnseen.category || '')
+                ? 'message'
+                : /safety|alert|emergency/i.test(newestUnseen.category || '')
+                  ? 'alert'
+                  : 'request',
+              onTap: () => {
+                setHeadsUpNotif(null);
+                dismissFdNotif();
+                handleNavigate(targetTab);
+              },
+              onDismiss: () => {
+                setHeadsUpNotif(null);
+                dismissFdNotif();
+              },
+              onMinimize: () => setHeadsUpNotif(null),
+            });
+          }
+        }
+      } else if (!fdPopupInitializedRef.current) {
+        fdPopupInitializedRef.current = true;
+      }
     };
     void syncCount();
     const onNotifSync = (ev?: Event | { type?: string }) => {
@@ -1845,6 +1897,7 @@ export function FrontDeskConsole({
             document.body,
           )
           : null)}
+      <MobileHeadsUpBanner notification={headsUpNotif} isLight={state.theme === 'light'} />
     </div>
   );
 }
