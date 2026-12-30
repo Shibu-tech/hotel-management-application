@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Calendar,
@@ -52,6 +52,7 @@ import {
   type RoutingStaffDto,
 } from '@/lib/frontDeskRequestsApi';
 import { ROUTE_LABEL, type RouteDept } from '@/lib/frontDesk';
+import { shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { WorkItem } from '@/types/demo';
@@ -98,11 +99,15 @@ function formatCreatedAt(raw?: string | null): string {
 
 export function RequestsPanel({
   onRequestsCountChange,
+  focusRequestId,
+  focusRequestTrigger = 0,
 }: {
   initialCategory?: RequestCategory;
   initialSourceTab?: RequestSourceTab;
   onOpenGuestProfile?: (guestName: string, room?: string) => void;
   onRequestsCountChange?: (activeCount: number) => void;
+  focusRequestId?: number | null;
+  focusRequestTrigger?: number;
 }) {
   const { currentHotelSlug, notify } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
@@ -123,6 +128,8 @@ export function RequestsPanel({
   const [routeModalItem, setRouteModalItem] = useState<FrontDeskRequestDto | null>(null);
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
+  const [highlightedRequestId, setHighlightedRequestId] = useState<number | null>(null);
+  const handledFocusTriggerRef = useRef<number>(0);
 
   const syncRequests = useCallback(
     async (showSpinner = false, refreshCategories = false) => {
@@ -161,7 +168,7 @@ export function RequestsPanel({
   useEffect(() => {
     void syncRequests(true, true);
     const onNotifSync = (ev?: Event | { type?: string }) => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' && !shouldRunRealtimeWhileHidden()) return;
       const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
         ? ev.type
         : '';
@@ -250,6 +257,36 @@ export function RequestsPanel({
       void runAction(item, { action: 'MARK_READ' });
     }
   }
+
+  const runActionRef = useRef(runAction);
+  runActionRef.current = runAction;
+
+  useEffect(() => {
+    if (!focusRequestId || !focusRequestTrigger) return;
+    if (handledFocusTriggerRef.current === focusRequestTrigger) return;
+
+    const target = requests.find((r) => r.id === focusRequestId);
+    if (!target) {
+      if (!loading) {
+        void syncRequests(false, false);
+      }
+      return;
+    }
+
+    handledFocusTriggerRef.current = focusRequestTrigger;
+    if (view === 'action' && !needsAction(target)) {
+      setView('all');
+    } else if (view === 'done' && !isDone(target)) {
+      setView('all');
+    }
+    setQuery('');
+    setHighlightedRequestId(target.id);
+    setSelectedCase(null);
+    setMessageCase(target);
+    if (target.seen === false || Boolean(target.fdUnread)) {
+      void runActionRef.current(target, { action: 'MARK_READ' });
+    }
+  }, [focusRequestId, focusRequestTrigger, requests, loading, view, syncRequests]);
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -396,10 +433,12 @@ export function RequestsPanel({
       {messageCase && (
         <MessageModal
           item={messageCase}
+          highlightNewestGuestMessage={highlightedRequestId === messageCase.id}
           postRoutingDept={postRoutingDept}
           onClose={() => {
             if (postRoutingDept) return;
             setMessageCase(null);
+            setHighlightedRequestId(null);
           }}
           onSendReply={async (replyText) => {
             const res = await runAction(
@@ -899,12 +938,14 @@ function CaseDetailDrawer({
 
 function MessageModal({
   item,
+  highlightNewestGuestMessage = false,
   postRoutingDept,
   onClose,
   onSendReply,
   onFinishDone,
 }: {
   item: FrontDeskRequestDto;
+  highlightNewestGuestMessage?: boolean;
   postRoutingDept?: string | null;
   onClose: () => void;
   onSendReply: (text: string) => Promise<boolean>;
@@ -919,6 +960,14 @@ function MessageModal({
   const [postRoutePhase, setPostRoutePhase] = useState<'compose' | 'done'>('compose');
   const [postRouteOutcome, setPostRouteOutcome] = useState<'sent' | 'skipped' | null>(null);
   const replies = item.replies ?? [];
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const lastGuestReplyId = [...replies].reverse().find((r) => r.sender === 'guest')?.id;
+
+  useEffect(() => {
+    if (highlightNewestGuestMessage) {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [highlightNewestGuestMessage, replies.length]);
 
   // Block browser Back navigation until staff clicks Done in the mandatory post-routing flow
   useEffect(() => {
@@ -1004,32 +1053,56 @@ function MessageModal({
           </div>
         )}
 
+        {item.description && (
+          <div
+            className={cn(
+              'rounded-xl border px-3 py-2 text-xs',
+              highlightNewestGuestMessage && replies.length === 0
+                ? 'border-amber-400/70 bg-amber-500/15 ring-2 ring-amber-400/40'
+                : 'border-white/10 bg-white/[0.03]',
+            )}
+          >
+            <div className="flex items-center justify-between text-[10px] text-mist-400 mb-0.5">
+              <span className="font-semibold text-amber-300">
+                {item.category} · Initial Request
+              </span>
+              <span>{formatCreatedAt(item.createdAt)}</span>
+            </div>
+            <p className="whitespace-pre-wrap break-words text-white/90">{item.description}</p>
+          </div>
+        )}
+
         <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
           {replies.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-8 text-center text-mist-400">
               No messages yet. Write a message to the guest below.
             </div>
           ) : (
-            replies.map((rep) => (
-              <div
-                key={rep.id}
-                className={cn(
-                  'p-2.5 rounded-xl border text-xs',
-                  rep.sender === 'front_desk'
-                    ? 'bg-sky-500/10 border-sky-400/30 text-white ml-6'
-                    : 'bg-white/[0.05] border-white/10 text-white mr-6',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2 text-[10px] text-mist-400 mb-0.5">
-                  <span className="font-bold text-cyan-300">
-                    {rep.sender === 'front_desk' ? `${rep.senderName || 'Front Desk'} (Front Desk)` : rep.senderName}
-                  </span>
-                  <span>{rep.at}</span>
+            replies.map((rep) => {
+              const isHighlighted = highlightNewestGuestMessage && rep.id === lastGuestReplyId;
+              return (
+                <div
+                  key={rep.id}
+                  className={cn(
+                    'p-2.5 rounded-xl border text-xs transition-all',
+                    rep.sender === 'front_desk'
+                      ? 'bg-sky-500/10 border-sky-400/30 text-white ml-6'
+                      : 'bg-white/[0.05] border-white/10 text-white mr-6',
+                    isHighlighted && 'border-amber-400/80 bg-amber-500/15 ring-2 ring-amber-400/40',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-mist-400 mb-0.5">
+                    <span className="font-bold text-cyan-300">
+                      {rep.sender === 'front_desk' ? `${rep.senderName || 'Front Desk'} (Front Desk)` : rep.senderName}
+                    </span>
+                    <span>{rep.at}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-white">{rep.text}</p>
                 </div>
-                <p className="whitespace-pre-wrap break-words text-white">{rep.text}</p>
-              </div>
-            ))
+              );
+            })
           )}
+          <div ref={threadEndRef} />
         </div>
 
         {!(isPostRouting && postRoutePhase === 'done') && (
