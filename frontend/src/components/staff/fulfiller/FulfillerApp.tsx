@@ -26,6 +26,7 @@ import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
 import { registerFulfillerPushNotifications } from '@/lib/pushNotifications';
+import { sendDesktopNotification } from '@/lib/desktopNotifications';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
@@ -457,11 +458,19 @@ function FulfillerAppContent() {
     const newest = unread.find((n) => !seenFulfillerPopupIdsRef.current.has(n.id));
     if (newest) {
       unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
+      const isAlert = /safety|alert|emergency/i.test(newest.title);
+      void sendDesktopNotification({
+        dedupeKey: `fulfiller-${newest.id}`,
+        title: isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update',
+        body: isAlert
+          ? 'An urgent alert requires immediate attention.'
+          : 'Open HelloReception to view task details.',
+      });
       setHeadsUpNotif({
         id: `fulfiller-${newest.id}`,
         title: trPhrase(newest.title),
         message: trPhrase(newest.message),
-        kind: newest.itemId ? 'task' : /safety|alert|emergency/i.test(newest.title) ? 'alert' : 'request',
+        kind: newest.itemId ? 'task' : isAlert ? 'alert' : 'request',
         onTap: () => {
           setHeadsUpNotif(null);
           markNotificationRead(newest.id);

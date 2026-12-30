@@ -27,6 +27,7 @@ import {
   type UpdateSlaTargetInput,
 } from '@/lib/slaApi';
 import { matchesRealtimeEvent, subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { sendDesktopNotification, shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { cn } from '@/lib/utils';
 
 type MonitorTab = 'active' | 'breaches' | 'completed' | 'teams';
@@ -155,6 +156,8 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
   // Offset between server asOf and client clock so live ticks stay accurate without skew
   const clockOffsetRef = useRef(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenSlaAlertKeysRef = useRef<Set<string>>(new Set());
+  const slaAlertsInitializedRef = useRef(false);
 
   const [reviewItemId, setReviewItemId] = useState<string | null>(null);
   const [targetsModalOpen, setTargetsModalOpen] = useState(false);
@@ -200,7 +203,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
     const controller = new AbortController();
     void loadMonitor(false, controller.signal);
     const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' || shouldRunRealtimeWhileHidden()) {
         void loadMonitor(true);
       }
     }, 15_000);
@@ -241,6 +244,48 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
     if (!data) return [];
     return data.requests.map((item) => recomputeLiveSlaItem(item, nowMs));
   }, [data, nowMs]);
+
+  // Notify once via native desktop toast when a request newly enters CRITICAL, OVERDUE, or breached state.
+  // Existing alerts on initial load are recorded without spamming notifications.
+  useEffect(() => {
+    if (!data) return;
+    const alertEntries: Array<{ key: string; title: string }> = [];
+    for (const item of liveRequests) {
+      if (item.delivered) continue;
+      if (item.operationalStatus === 'OVERDUE') {
+        alertEntries.push({
+          key: `sla-${item.id}-OVERDUE`,
+          title: 'SLA Alert: Request Overdue',
+        });
+      } else if (item.operationalStatus === 'CRITICAL') {
+        alertEntries.push({
+          key: `sla-${item.id}-CRITICAL`,
+          title: 'SLA Alert: Request Critical',
+        });
+      } else if (item.breached) {
+        alertEntries.push({
+          key: `sla-${item.id}-BREACHED`,
+          title: 'SLA Alert: Target Breached',
+        });
+      }
+    }
+
+    if (!slaAlertsInitializedRef.current) {
+      alertEntries.forEach((e) => seenSlaAlertKeysRef.current.add(e.key));
+      slaAlertsInitializedRef.current = true;
+      return;
+    }
+
+    const firstNew = alertEntries.find((e) => !seenSlaAlertKeysRef.current.has(e.key));
+    alertEntries.forEach((e) => seenSlaAlertKeysRef.current.add(e.key));
+    if (firstNew) {
+      void sendDesktopNotification({
+        dedupeKey: firstNew.key,
+        title: firstNew.title,
+        body: 'Open HelloReception SLA Monitor to review.',
+      });
+    }
+  }, [data, liveRequests]);
 
   const goalPercent = data?.overallMetrics.goalPercent ?? 95;
 

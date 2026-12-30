@@ -43,11 +43,13 @@ import {
 import {
   formatTimeFromMs,
   getVisibleDefaultTones,
+  isAlarmAudioUnlocked,
   loadCustomTones,
   playAlarmTone,
   unlockAlarmAudio,
   type AlarmToneId,
 } from '@/lib/alarmTone';
+import { sendDesktopNotification, shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FeedList, type FeedEntryItem } from '@/components/shared/FeedList';
@@ -236,6 +238,15 @@ export function FrontDeskConsole({
   const snoozedUntilRef = useRef<Record<string, number>>({});
   const acknowledgedIdsRef = useRef<Set<string>>(new Set());
   const notifiedRingIdsRef = useRef<Set<string>>(new Set());
+  const desktopNotifiedReminderIdsRef = useRef<Set<string>>(new Set());
+  const alarmMutedRef = useRef(alarmMuted);
+  const alarmToneRef = useRef(alarmTone);
+  useEffect(() => {
+    alarmMutedRef.current = alarmMuted;
+  }, [alarmMuted]);
+  useEffect(() => {
+    alarmToneRef.current = alarmTone;
+  }, [alarmTone]);
 
   useEffect(() => {
     const onOpenProfile = () => setProfileDrawerOpen(true);
@@ -335,6 +346,18 @@ export function FrontDeskConsole({
         const alertAtMs = rem.alertAtMs;
         if (alertAtMs != null && Number.isFinite(alertAtMs) && nowMs >= alertAtMs) {
           dueIds.push(rem.id);
+          if (!desktopNotifiedReminderIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
+            desktopNotifiedReminderIdsRef.current.add(rem.id);
+            const appVisible = document.visibilityState === 'visible';
+            const canPlayCustomTone = appVisible && !alarmMutedRef.current && isAlarmAudioUnlocked();
+            void sendDesktopNotification({
+              dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
+              title: 'Operational Reminder Due',
+              body: 'A scheduled hotel reminder requires attention.',
+              // In-app alarmTone loops when unlocked+visible; play native OS sound otherwise.
+              silent: alarmMutedRef.current || canPlayCustomTone,
+            });
+          }
           if (remindersBackendConnected && !notifiedRingIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
             notifiedRingIdsRef.current.add(rem.id);
             updateGuestReminder(rem.id, { alarm: { state: 'ringing', firedAtMs: nowMs } });
@@ -376,6 +399,7 @@ export function FrontDeskConsole({
     const snoozeUntil = Date.now() + minutes * 60_000;
     snoozedUntilRef.current[id] = snoozeUntil;
     notifiedRingIdsRef.current.delete(id);
+    desktopNotifiedReminderIdsRef.current.delete(id);
     setRingingReminderIds((prev) => prev.filter((itemId) => itemId !== id));
     if (remindersBackendConnected) {
       updateGuestReminder(id, {
@@ -401,6 +425,7 @@ export function FrontDeskConsole({
     ringingReminders.forEach((rem) => {
       snoozedUntilRef.current[rem.id] = snoozeUntil;
       notifiedRingIdsRef.current.delete(rem.id);
+      desktopNotifiedReminderIdsRef.current.delete(rem.id);
       if (remindersBackendConnected) {
         updateGuestReminder(rem.id, {
           alertAtMs: snoozeUntil,
@@ -452,6 +477,7 @@ export function FrontDeskConsole({
     delete snoozedUntilRef.current[id];
     acknowledgedIdsRef.current.delete(id);
     notifiedRingIdsRef.current.delete(id);
+    desktopNotifiedReminderIdsRef.current.delete(id);
     setRingingReminderIds((prev) => prev.filter((itemId) => itemId !== id));
   };
 
@@ -496,9 +522,10 @@ export function FrontDeskConsole({
           freshList.forEach((n) => seenFdPopupIdsRef.current.add(String(n.id)));
           fdPopupInitializedRef.current = true;
         } else {
-          const newestUnseen = [...freshList]
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-            .find((n) => !seenFdPopupIdsRef.current.has(String(n.id)));
+          const unseenList = [...freshList]
+            .filter((n) => !seenFdPopupIdsRef.current.has(String(n.id)))
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+          const newestUnseen = unseenList[0];
           if (newestUnseen) {
             freshList.forEach((n) => seenFdPopupIdsRef.current.add(String(n.id)));
             const dismissFdNotif = () => {
@@ -509,15 +536,40 @@ export function FrontDeskConsole({
                 .catch(() => {});
             };
             const targetTab = (newestUnseen.actionTab || 'requests') as TabId;
+            const hasAlert = unseenList.some((n) => /safety|alert|emergency/i.test(n.category || ''));
+            const notifKind = hasAlert
+              ? 'alert'
+              : /message|reply/i.test(newestUnseen.category || '')
+                ? 'message'
+                : 'request';
+            const appVisible = document.visibilityState === 'visible';
+            const canPlayCustomTone = appVisible && !alarmMutedRef.current && isAlarmAudioUnlocked();
+            if (canPlayCustomTone) {
+              playAlarmTone(alarmToneRef.current);
+            }
+            const batchKey = unseenList.map((n) => n.id).sort((a, b) => a - b).join('-');
+            const desktopTitle =
+              hasAlert
+                ? 'Urgent Hotel Alert'
+                : unseenList.length > 1
+                  ? `${unseenList.length} New Front Desk Updates`
+                  : notifKind === 'message'
+                    ? 'New Guest Message'
+                    : 'New Guest Service Request';
+            void sendDesktopNotification({
+              dedupeKey: `fd-${batchKey}`,
+              title: desktopTitle,
+              body: hasAlert
+                ? 'An urgent alert requires immediate Front Desk attention.'
+                : 'Open HelloReception Front Desk to review.',
+              // Avoid double sound: use custom tone when unlocked+visible, native WinRT sound otherwise.
+              silent: alarmMutedRef.current || canPlayCustomTone,
+            });
             setHeadsUpNotif({
               id: `fd-${newestUnseen.id}`,
               title: newestUnseen.title || 'Front Desk Update',
               message: newestUnseen.message || (newestUnseen.roomNumber ? `Room ${newestUnseen.roomNumber}` : 'New alert received'),
-              kind: /message|reply/i.test(newestUnseen.category || '')
-                ? 'message'
-                : /safety|alert|emergency/i.test(newestUnseen.category || '')
-                  ? 'alert'
-                  : 'request',
+              kind: notifKind,
               onTap: () => {
                 setHeadsUpNotif(null);
                 dismissFdNotif();
@@ -537,7 +589,7 @@ export function FrontDeskConsole({
     };
     void syncCount();
     const onNotifSync = (ev?: Event | { type?: string }) => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' && !shouldRunRealtimeWhileHidden()) return;
       const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
         ? ev.type
         : '';
@@ -545,8 +597,7 @@ export function FrontDeskConsole({
         return;
       }
       if (type.startsWith('NOTIFICATIONS_')) void syncCount(false, true);
-      else if (type) void syncCount(true, false);
-      else void syncCount();
+      else void syncCount(true, true);
     };
     window.addEventListener('fd-notifications-updated', onNotifSync);
     document.addEventListener('visibilitychange', onNotifSync);

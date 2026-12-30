@@ -1,6 +1,7 @@
 'use client';
 
 import { HotelNavbar } from '@/components/hotel/HotelNavbar';
+import { DesktopDownloadSection } from '@/components/hotel/DesktopDownloadSection';
 import { quickLinkById } from '@/lib/roles';
 import { accentVars } from '@/lib/utils';
 
@@ -15,8 +16,10 @@ export function HotelWebsite() {
       {/* Header / Navbar: Logo on left, language selector, dark/light mode, and login button on right */}
       <HotelNavbar />
 
-      {/* Main Content Area: completely clean without welcome card or buttons */}
-      <main className="flex-1" />
+      {/* Main Content Area: desktop app download section integrated into existing homepage */}
+      <main className="flex-1 flex items-center">
+        <DesktopDownloadSection />
+      </main>
     </div>
   );
 }
