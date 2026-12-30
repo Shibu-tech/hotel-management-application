@@ -1,0 +1,24 @@
+{
+  "name": "desktop",
+  "version": "0.1.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "dev:remote": "tauri dev --config src-tauri/tauri.remote-dev.conf.json",
+    "build": "tauri build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1"
+  }
+}

@@ -126,6 +126,10 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
+export function isAlarmAudioUnlocked(): boolean {
+  return Boolean(sharedAudioCtx && sharedAudioCtx.state === 'running');
+}
+
 export function unlockAlarmAudio(): void {
   try {
     const ctx = getAudioContext();

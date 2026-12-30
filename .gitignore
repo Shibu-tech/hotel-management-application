@@ -41,6 +41,7 @@ backend/.flattened-pom.xml
 # IDEs and Code Editors
 .idea/
 .vscode/
+.vs/
 *.iml
 *.iws
 *.ipr
@@ -58,3 +59,15 @@ Thumbs.db
 desktop.ini
 *.pem
 *.key
+
+# Tauri Desktop App Build Artifacts and Dependencies
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/schemas/
+desktop/release-assets/
+
+# Tauri Updater Private Signing Keys (NEVER commit!)
+*.tauri.key
+tauri-signing.key
+desktop/src-tauri/*.key
+.tauri/

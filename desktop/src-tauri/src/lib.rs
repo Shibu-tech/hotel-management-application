@@ -1,0 +1,278 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::Manager;
+
+#[cfg(desktop)]
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+#[cfg(desktop)]
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
+
+struct DesktopState {
+    quitting: AtomicBool,
+    notifications_muted: AtomicBool,
+}
+
+impl Default for DesktopState {
+    fn default() -> Self {
+        Self {
+            quitting: AtomicBool::new(false),
+            notifications_muted: AtomicBool::new(false),
+        }
+    }
+}
+
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+#[cfg(windows)]
+fn register_windows_app_id(identifier: &str, display_name: &str) {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let aumid_path = format!(r"Software\Classes\AppUserModelId\{identifier}");
+    match hkcu.create_subkey(&aumid_path) {
+        Ok((key, _)) => {
+            let _ = key.set_value("DisplayName", &display_name);
+            let _ = key.set_value("ShowInSettings", &1u32);
+            if let Ok(exe) = tauri::utils::platform::current_exe() {
+                let exe_str = exe.display().to_string();
+                let _ = key.set_value("IconUri", &exe_str);
+            }
+            log::info!("Registered Windows AppUserModelId: {identifier}");
+        }
+        Err(err) => {
+            log::warn!("Failed to register Windows AppUserModelId ({identifier}): {err}");
+        }
+    }
+
+    // Ensure the app entry exists in Windows Notification Settings without overriding user opt-out.
+    let settings_path =
+        format!(r"Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\{identifier}");
+    if let Ok((key, _)) = hkcu.create_subkey(&settings_path) {
+        let _ = key.set_value("ShowInActionCenter", &1u32);
+    }
+}
+
+#[cfg(desktop)]
+fn setup_system_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let state = app.state::<DesktopState>();
+    let muted = state.notifications_muted.load(Ordering::Relaxed);
+    let autostart_enabled = app.autolaunch().is_enabled().unwrap_or(false);
+
+    let open_item = MenuItem::with_id(app, "open", "Open HelloReception", true, None::<&str>)?;
+    let mute_item = CheckMenuItem::with_id(app, "mute", "Mute Notifications", true, muted, None::<&str>)?;
+    let autostart_item = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "Launch on Windows Startup",
+        true,
+        autostart_enabled,
+        None::<&str>,
+    )?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit_item = MenuItem::with_id(app, "quit", "Quit Application", true, None::<&str>)?;
+
+    let menu = Menu::with_items(
+        app,
+        &[&open_item, &mute_item, &autostart_item, &separator, &quit_item],
+    )?;
+
+    let mute_handle = mute_item.clone();
+    let autostart_handle = autostart_item.clone();
+
+    let mut tray_builder = TrayIconBuilder::with_id("main-tray")
+        .tooltip("HelloReception - Hotel Management")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(move |app, event| match event.id.as_ref() {
+            "open" => {
+                show_main_window(app);
+            }
+            "mute" => {
+                let state = app.state::<DesktopState>();
+                let next = !state.notifications_muted.load(Ordering::Relaxed);
+                state.notifications_muted.store(next, Ordering::Relaxed);
+                let _ = mute_handle.set_checked(next);
+                log::info!(
+                    "HelloReception desktop notifications {}.",
+                    if next { "muted" } else { "unmuted" }
+                );
+            }
+            "autostart" => {
+                let manager = app.autolaunch();
+                let currently_enabled = manager.is_enabled().unwrap_or(false);
+                let result = if currently_enabled {
+                    manager.disable()
+                } else {
+                    manager.enable()
+                };
+                match result {
+                    Ok(()) => {
+                        let now_enabled = !currently_enabled;
+                        let _ = autostart_handle.set_checked(now_enabled);
+                        log::info!(
+                            "HelloReception launch on startup {}.",
+                            if now_enabled { "enabled" } else { "disabled" }
+                        );
+                    }
+                    Err(err) => {
+                        let _ = autostart_handle.set_checked(currently_enabled);
+                        log::warn!("Failed to toggle launch on startup: {err}");
+                    }
+                }
+            }
+            "quit" => {
+                log::info!("Quitting HelloReception via system tray menu.");
+                app.state::<DesktopState>()
+                    .quitting
+                    .store(true, Ordering::Relaxed);
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        tray_builder = tray_builder.icon(icon);
+    }
+
+    tray_builder.build(app)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn send_windows_toast(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DesktopState>,
+    title: String,
+    body: String,
+    silent: Option<bool>,
+) -> Result<(), String> {
+    if state.notifications_muted.load(Ordering::Relaxed) {
+        log::info!("Suppressed desktop notification (muted from tray): {title}");
+        return Ok(());
+    }
+
+    #[cfg(windows)]
+    {
+        use tauri_winrt_notification::{Duration, Sound, Toast};
+
+        let identifier = app.config().identifier.clone();
+        let is_silent = silent.unwrap_or(false);
+        let mut toast = Toast::new(&identifier)
+            .title(&title)
+            .text1(&body)
+            .duration(Duration::Short);
+
+        toast = if is_silent {
+            toast.sound(None)
+        } else {
+            toast.sound(Some(Sound::Default))
+        };
+
+        return toast.show().map_err(|err| {
+            let msg = format!("WinRT toast failed for {identifier}: {err}");
+            log::error!("{msg}");
+            msg
+        });
+    }
+
+    #[cfg(not(windows))]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        let _ = silent;
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|err| err.to_string())
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut builder = tauri::Builder::default();
+
+    // Must be registered first so a second launch focuses the existing window and exits.
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            log::info!("Second instance detected; focusing existing HelloReception window.");
+            show_main_window(app);
+        }));
+        // Defaults to disabled: we never call `enable()` automatically on startup.
+        builder = builder.plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ));
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+
+    builder
+        .manage(DesktopState::default())
+        .plugin(tauri_plugin_notification::init())
+        .invoke_handler(tauri::generate_handler![send_windows_toast])
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let is_quitting = window
+                    .app_handle()
+                    .state::<DesktopState>()
+                    .quitting
+                    .load(Ordering::Relaxed);
+                if !is_quitting {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    log::info!("HelloReception window hidden to system tray.");
+                }
+            }
+        })
+        .setup(|app| {
+            if cfg!(debug_assertions) {
+                app.handle().plugin(
+                    tauri_plugin_log::Builder::default()
+                        .level(log::LevelFilter::Info)
+                        .build(),
+                )?;
+            }
+
+            #[cfg(windows)]
+            {
+                let identifier = app.config().identifier.clone();
+                let name = app
+                    .config()
+                    .product_name
+                    .clone()
+                    .unwrap_or_else(|| "HelloReception".to_string());
+                register_windows_app_id(&identifier, &name);
+            }
+
+            #[cfg(desktop)]
+            setup_system_tray(app.handle())?;
+
+            log::info!(
+                "HelloReception desktop ready (single-instance, notifications, system tray, autostart, updater)."
+            );
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while building tauri application");
+}

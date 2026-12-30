@@ -4,6 +4,7 @@ import { DemoProvider } from '@/lib/store';
 import { AuthProvider } from '@/lib/authContext';
 import { I18nProvider } from '@/lib/i18n';
 import { GoogleTranslate } from '@/components/shared/GoogleTranslate';
+import { DesktopUpdateBanner } from '@/components/shared/DesktopUpdateBanner';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -38,6 +39,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <AuthProvider>
             <DemoProvider>
               {children}
+              <DesktopUpdateBanner />
               <GoogleTranslate />
             </DemoProvider>
           </AuthProvider>

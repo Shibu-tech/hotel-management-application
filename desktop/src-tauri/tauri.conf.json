@@ -1,0 +1,55 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "HelloReception",
+  "version": "0.1.0",
+  "identifier": "com.helloreception.desktop",
+  "build": {
+    "devUrl": "http://localhost:3000",
+    "frontendDist": "https://hotel-management-application-seven.vercel.app"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "HelloReception",
+        "url": "login",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1024,
+        "minHeight": 700,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": null,
+      "capabilities": [
+        "default"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "createUpdaterArtifacts": true,
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU3RjVCNzYzODY4QThFNzAKUldSd2pvcUdZN2YxVjA5UnowMmd3SENjZytSbjlmaE8zOEFEUXNZZkFaSkh5aHVSQkc5ZnlpRE0K",
+      "endpoints": [
+        "https://github.com/Shibu-tech/hotel-management-application/releases/latest/download/latest.json"
+      ]
+    }
+  }
+}

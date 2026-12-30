@@ -1,4 +1,5 @@
 import { apiFetch, getApiBaseUrl, parseApiJson } from '@/lib/authApi';
+import { shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { invalidatePendingDataRequests, sharePendingDataRequest } from '@/lib/sharedDataRequest';
 
 export interface RequestCategoryDto {
@@ -403,7 +404,11 @@ function subscribe(url: string, onUpdate: (event?: RealtimeEvent) => void): () =
           errorCount++;
           entry.reconnectTimer = setTimeout(() => {
             if (!entry.closedByClient && entry.users > 0) {
-              if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+              if (
+                typeof document === 'undefined' ||
+                document.visibilityState === 'visible' ||
+                shouldRunRealtimeWhileHidden()
+              ) {
                 connect();
               } else {
                 const onVisible = () => {
@@ -480,7 +485,7 @@ export function subscribeGuestFrontDeskStream(onUpdate: (event?: RealtimeEvent) 
 function subscribeViaPolling(onUpdate: (event?: RealtimeEvent) => void): () => void {
   if (typeof window === 'undefined') return () => {};
   const timer = window.setInterval(() => {
-    if (document.visibilityState === 'visible') {
+    if (document.visibilityState === 'visible' || shouldRunRealtimeWhileHidden()) {
       onUpdate(undefined);
     }
   }, 25_000);

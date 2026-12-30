@@ -34,6 +34,7 @@ import {
   Sliders,
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
+import { shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
@@ -200,7 +201,7 @@ export function ExecutiveConsole({
     };
     sync();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') sync();
+      if (document.visibilityState === 'visible' || shouldRunRealtimeWhileHidden()) sync();
     };
     const unsub = subscribeHotelFrontDeskStream(effectiveSlug, (event) => {
       if (matchesRealtimeEvent(event, ['REQUEST_', 'GUEST_MESSAGE', 'TASK_ESCALATION_'])) onVisible();

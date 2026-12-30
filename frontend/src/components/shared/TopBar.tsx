@@ -58,6 +58,7 @@ import { Button } from '@/components/ui/Button';
 import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { sendDesktopNotification } from '@/lib/desktopNotifications';
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
@@ -197,6 +198,17 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
     if (newest) {
       unread.forEach((n) => seenStaffPopupIdsRef.current.add(n.id));
       const isAlert = isTopBarSafetyAlert(newest);
+      void sendDesktopNotification({
+        dedupeKey: `staff-${newest.id}`,
+        title: isAlert
+          ? 'Safety Alert'
+          : newest.itemId
+            ? 'Staff Task Update'
+            : 'Operations Update',
+        body: isAlert
+          ? 'An urgent alert requires immediate attention.'
+          : 'Open HelloReception to review the update.',
+      });
       setHeadsUpNotif({
         id: `staff-${newest.id}`,
         title: newest.title,
