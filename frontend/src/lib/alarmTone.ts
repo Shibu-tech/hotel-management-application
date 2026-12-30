@@ -1,3 +1,5 @@
+import { isDesktopNotificationsMuted } from '@/lib/desktopNotifications';
+
 export type AlarmToneId = string;
 
 export const ALARM_TONES: Array<{ id: AlarmToneId; label: string }> = [
@@ -113,6 +115,39 @@ const TONE_PATTERNS: Record<AlarmToneId, NoteSpec[]> = {
 };
 
 let sharedAudioCtx: AudioContext | null = null;
+const activeAudioElements = new Set<HTMLAudioElement>();
+
+/**
+ * Immediately stops any currently playing notification audio elements and suspends
+ * the shared Web Audio context (used when muted from the system tray or in-app).
+ */
+export function stopActiveNotificationAudio(): void {
+  for (const audio of Array.from(activeAudioElements)) {
+    try {
+      audio.pause();
+      audio.currentTime = 0;
+    } catch {
+      // Ignore media pause errors
+    }
+    activeAudioElements.delete(audio);
+  }
+  try {
+    if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+      void sharedAudioCtx.suspend().catch(() => {});
+    }
+  } catch {
+    // Ignore audio context suspend errors
+  }
+}
+
+function trackAudioElement(audio: HTMLAudioElement): void {
+  activeAudioElements.add(audio);
+  const cleanup = () => {
+    activeAudioElements.delete(audio);
+  };
+  audio.addEventListener('ended', cleanup, { once: true });
+  audio.addEventListener('error', cleanup, { once: true });
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -143,11 +178,16 @@ export function unlockAlarmAudio(): void {
 
 export function playAlarmTone(tone: AlarmToneId = 'chime'): void {
   if (!tone) return;
+  if (isDesktopNotificationsMuted()) {
+    stopActiveNotificationAudio();
+    return;
+  }
   if (tone.startsWith('custom-')) {
     const custom = loadCustomTones().find((t) => t.id === tone);
     if (custom) {
       try {
         const audio = new Audio(custom.dataUrl);
+        trackAudioElement(audio);
         void audio.play();
       } catch {
         // Ignore playback errors (e.g. blocked by browser autoplay policy)
@@ -182,6 +222,80 @@ export function playAlarmTone(tone: AlarmToneId = 'chime'): void {
     }
   } catch {
     // Ignore audio errors if blocked by browser autoplay policy
+  }
+}
+
+/**
+ * Plays either an Admin-configured custom audio URL (MP3/WAV) or a built-in WebAudio tone.
+ * Returns `true` if audio playback started in the browser/WebView, or `false` if blocked/unavailable.
+ */
+export async function playConfiguredNotificationSound(
+  soundId: string,
+  customAudioUrl?: string | null,
+): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (isDesktopNotificationsMuted()) {
+    stopActiveNotificationAudio();
+    return false;
+  }
+
+  if (soundId === 'custom' && customAudioUrl) {
+    try {
+      const audio = new Audio(customAudioUrl);
+      audio.volume = 0.9;
+      trackAudioElement(audio);
+      await audio.play();
+      if (isDesktopNotificationsMuted()) {
+        stopActiveNotificationAudio();
+        return false;
+      }
+      return true;
+    } catch {
+      // Fall back to default built-in chime below if custom audio playback fails
+    }
+  }
+
+  if (isDesktopNotificationsMuted()) {
+    stopActiveNotificationAudio();
+    return false;
+  }
+
+  const effectiveId = soundId === 'custom' ? 'chime' : soundId || 'chime';
+  if (effectiveId.startsWith('custom-')) {
+    const custom = loadCustomTones().find((t) => t.id === effectiveId);
+    if (custom) {
+      try {
+        const audio = new Audio(custom.dataUrl);
+        trackAudioElement(audio);
+        await audio.play();
+        if (isDesktopNotificationsMuted()) {
+          stopActiveNotificationAudio();
+          return false;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+    if (isDesktopNotificationsMuted()) {
+      stopActiveNotificationAudio();
+      return false;
+    }
+    if (ctx.state !== 'running') {
+      return false;
+    }
+    playAlarmTone(effectiveId);
+    return true;
+  } catch {
+    return false;
   }
 }
 

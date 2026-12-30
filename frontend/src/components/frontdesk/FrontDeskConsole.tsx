@@ -43,13 +43,25 @@ import {
 import {
   formatTimeFromMs,
   getVisibleDefaultTones,
-  isAlarmAudioUnlocked,
   loadCustomTones,
   playAlarmTone,
+  playConfiguredNotificationSound,
+  stopActiveNotificationAudio,
   unlockAlarmAudio,
   type AlarmToneId,
 } from '@/lib/alarmTone';
-import { sendDesktopNotification, shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
+import {
+  isDesktopNotificationsMuted,
+  sendDesktopNotification,
+  shouldRunRealtimeWhileHidden,
+  subscribeDesktopMuteChange,
+  subscribeDesktopNotificationClicks,
+} from '@/lib/desktopNotifications';
+import {
+  fetchHotelNotificationSound,
+  resolveNotificationAudioUrl,
+  type HotelNotificationSoundDto,
+} from '@/lib/notificationSoundApi';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FeedList, type FeedEntryItem } from '@/components/shared/FeedList';
@@ -143,6 +155,7 @@ export function FrontDeskConsole({
     syncLostFound,
     updateGuestReminder,
     updateGuestReminderStatus,
+    setSoundEnabled,
   } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const { isServiceEnabled } = useServiceVisibility({
@@ -183,6 +196,8 @@ export function FrontDeskConsole({
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');
   const [reqSourceTab, setReqSourceTab] = useState<RequestSourceTab>('guest_requests');
+  const [focusRequestId, setFocusRequestId] = useState<number | null>(null);
+  const [focusRequestTrigger, setFocusRequestTrigger] = useState(0);
   const [reminderTab, setReminderTab] = useState<ReminderTab>('all');
   const [reminderTabTrigger, setReminderTabTrigger] = useState(0);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
@@ -231,22 +246,79 @@ export function FrontDeskConsole({
     if (saved && available.some((t) => t.id === saved)) return saved as AlarmToneId;
     return available[0]?.id ?? '';
   });
-  const [alarmMuted, setAlarmMuted] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem('fd_alarm_muted_v1') === 'true';
-  });
+  const [trayMuted, setTrayMuted] = useState<boolean>(() => isDesktopNotificationsMuted());
+  useEffect(() => {
+    return subscribeDesktopMuteChange((muted) => {
+      setTrayMuted(muted);
+      if (muted) {
+        stopActiveNotificationAudio();
+      }
+    });
+  }, []);
+
+  // Reuse the shared store `soundEnabled` flag combined with Windows tray mute state.
+  const alarmMuted = state.soundEnabled === false || trayMuted;
   const snoozedUntilRef = useRef<Record<string, number>>({});
   const acknowledgedIdsRef = useRef<Set<string>>(new Set());
   const notifiedRingIdsRef = useRef<Set<string>>(new Set());
   const desktopNotifiedReminderIdsRef = useRef<Set<string>>(new Set());
   const alarmMutedRef = useRef(alarmMuted);
   const alarmToneRef = useRef(alarmTone);
+  const hotelSoundRef = useRef<HotelNotificationSoundDto | null>(null);
   useEffect(() => {
     alarmMutedRef.current = alarmMuted;
+    if (alarmMuted) {
+      stopActiveNotificationAudio();
+    }
   }, [alarmMuted]);
   useEffect(() => {
     alarmToneRef.current = alarmTone;
   }, [alarmTone]);
+
+  // Sync Admin-configured per-hotel notification sound & refresh on NOTIFICATION_SOUND_UPDATED
+  useEffect(() => {
+    const slug = currentHotelSlug || 'grand-adp';
+    let active = true;
+    const loadSound = () => {
+      void fetchHotelNotificationSound(slug)
+        .then((cfg) => {
+          if (active) hotelSoundRef.current = cfg;
+        })
+        .catch(() => {});
+    };
+    loadSound();
+    const unsubSound = subscribeHotelFrontDeskStream(slug, (ev) => {
+      if (ev?.type === 'NOTIFICATION_SOUND_UPDATED') {
+        loadSound();
+      }
+    });
+    return () => {
+      active = false;
+      unsubSound();
+    };
+  }, [currentHotelSlug]);
+
+  const handleNavigateRef = useRef<(newTab: TabId, options?: { staysFilter?: StaysFilterType; reqSourceTab?: RequestSourceTab; reqCategory?: RequestCategory; reminderTab?: ReminderTab; focusRequestId?: number }) => void>(() => {});
+
+  // Restore & navigate directly to the clicked conversation or reminder from Windows toast
+  useEffect(() => {
+    return subscribeDesktopNotificationClicks((action) => {
+      if (action.tab === 'reminders') {
+        handleNavigateRef.current('reminders');
+        return;
+      }
+      if (action.requestId) {
+        handleNavigateRef.current('requests', {
+          reqSourceTab: 'guest_requests',
+          focusRequestId: action.requestId,
+        });
+        return;
+      }
+      if (action.tab) {
+        handleNavigateRef.current(action.tab as TabId);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const onOpenProfile = () => setProfileDrawerOpen(true);
@@ -349,14 +421,31 @@ export function FrontDeskConsole({
           if (!desktopNotifiedReminderIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
             desktopNotifiedReminderIdsRef.current.add(rem.id);
             const appVisible = document.visibilityState === 'visible';
-            const canPlayCustomTone = appVisible && !alarmMutedRef.current && isAlarmAudioUnlocked();
-            void sendDesktopNotification({
-              dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
-              title: 'Operational Reminder Due',
-              body: 'A scheduled hotel reminder requires attention.',
-              // In-app alarmTone loops when unlocked+visible; play native OS sound otherwise.
-              silent: alarmMutedRef.current || canPlayCustomTone,
-            });
+            void (async () => {
+              let playedInApp = false;
+              const mutedNow = alarmMutedRef.current || isDesktopNotificationsMuted();
+              if (!mutedNow) {
+                if (appVisible) {
+                  playedInApp = true; // Handled by ringingReminders loop below
+                } else {
+                  const cfg = hotelSoundRef.current;
+                  const soundId = cfg?.soundId || alarmToneRef.current || 'chime';
+                  const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
+                  playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
+                }
+              }
+              await sendDesktopNotification({
+                dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
+                title: 'Operational Reminder Due',
+                body: 'A scheduled hotel reminder requires attention.',
+                silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
+                action: {
+                  slug: currentHotelSlug || undefined,
+                  tab: 'reminders',
+                  kind: 'reminder',
+                },
+              });
+            })();
           }
           if (remindersBackendConnected && !notifiedRingIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
             notifiedRingIdsRef.current.add(rem.id);
@@ -376,7 +465,7 @@ export function FrontDeskConsole({
     checkDueReminders();
     const interval = window.setInterval(checkDueReminders, 1_000);
     return () => window.clearInterval(interval);
-  }, [state.guestReminders, remindersBackendConnected, updateGuestReminder]);
+  }, [state.guestReminders, remindersBackendConnected, updateGuestReminder, currentHotelSlug]);
 
   const ringingReminders = (state.guestReminders ?? []).filter(
     (r) => ringingReminderIds.includes(r.id) && r.status === 'pending',
@@ -388,10 +477,14 @@ export function FrontDeskConsole({
   // Ring chosen alarm tone while one or more reminder alarms are active
   useEffect(() => {
     if (ringingReminders.length === 0 || alarmMuted) return;
-    playAlarmTone(alarmTone);
-    const interval = window.setInterval(() => {
-      playAlarmTone(alarmTone);
-    }, 4_500);
+    const playCurrentReminderTone = () => {
+      const cfg = hotelSoundRef.current;
+      const soundId = cfg?.soundId || alarmTone;
+      const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
+      void playConfiguredNotificationSound(soundId, audioUrl);
+    };
+    playCurrentReminderTone();
+    const interval = window.setInterval(playCurrentReminderTone, 4_500);
     return () => window.clearInterval(interval);
   }, [ringingKey, ringingReminders.length, alarmMuted, alarmTone]);
 
@@ -463,12 +556,11 @@ export function FrontDeskConsole({
   };
 
   const handleToggleMute = () => {
-    const nextMuted = !alarmMuted;
-    setAlarmMuted(nextMuted);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('fd_alarm_muted_v1', String(nextMuted));
-    }
-    if (!nextMuted) {
+    const nextMuted = !(state.soundEnabled === false);
+    setSoundEnabled(!nextMuted);
+    if (nextMuted) {
+      stopActiveNotificationAudio();
+    } else if (!isDesktopNotificationsMuted()) {
       playAlarmTone(alarmTone);
     }
   };
@@ -542,11 +634,6 @@ export function FrontDeskConsole({
               : /message|reply/i.test(newestUnseen.category || '')
                 ? 'message'
                 : 'request';
-            const appVisible = document.visibilityState === 'visible';
-            const canPlayCustomTone = appVisible && !alarmMutedRef.current && isAlarmAudioUnlocked();
-            if (canPlayCustomTone) {
-              playAlarmTone(alarmToneRef.current);
-            }
             const batchKey = unseenList.map((n) => n.id).sort((a, b) => a - b).join('-');
             const desktopTitle =
               hasAlert
@@ -556,15 +643,33 @@ export function FrontDeskConsole({
                   : notifKind === 'message'
                     ? 'New Guest Message'
                     : 'New Guest Service Request';
-            void sendDesktopNotification({
-              dedupeKey: `fd-${batchKey}`,
-              title: desktopTitle,
-              body: hasAlert
-                ? 'An urgent alert requires immediate Front Desk attention.'
-                : 'Open HelloReception Front Desk to review.',
-              // Avoid double sound: use custom tone when unlocked+visible, native WinRT sound otherwise.
-              silent: alarmMutedRef.current || canPlayCustomTone,
-            });
+
+            void (async () => {
+              let playedInApp = false;
+              const mutedNow = alarmMutedRef.current || isDesktopNotificationsMuted();
+              if (!mutedNow) {
+                const cfg = hotelSoundRef.current;
+                const soundId = cfg?.soundId || alarmToneRef.current || 'chime';
+                const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
+                playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
+              }
+              await sendDesktopNotification({
+                dedupeKey: `fd-${batchKey}`,
+                title: desktopTitle,
+                body: hasAlert
+                  ? 'An urgent alert requires immediate Front Desk attention.'
+                  : 'Open HelloReception to review the guest message.',
+                // Avoid double sound: play custom/configured tone when WebView audio succeeds,
+                // otherwise fall back to native Windows sound.
+                silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
+                action: {
+                  slug,
+                  tab: targetTab,
+                  requestId: newestUnseen.requestId ?? undefined,
+                  kind: notifKind,
+                },
+              });
+            })();
             setHeadsUpNotif({
               id: `fd-${newestUnseen.id}`,
               title: newestUnseen.title || 'Front Desk Update',
@@ -573,7 +678,10 @@ export function FrontDeskConsole({
               onTap: () => {
                 setHeadsUpNotif(null);
                 dismissFdNotif();
-                handleNavigate(targetTab);
+                handleNavigate(targetTab, {
+                  reqSourceTab: 'guest_requests',
+                  focusRequestId: newestUnseen.requestId ?? undefined,
+                });
               },
               onDismiss: () => {
                 setHeadsUpNotif(null);
@@ -800,6 +908,7 @@ export function FrontDeskConsole({
       reqSourceTab?: RequestSourceTab;
       reqCategory?: RequestCategory;
       reminderTab?: ReminderTab;
+      focusRequestId?: number;
     }
   ) => {
     const sFilter = options?.staysFilter ?? 'all';
@@ -814,6 +923,12 @@ export function FrontDeskConsole({
     setReminderTab(nextReminderTab);
     setReminderTabTrigger((n) => n + 1);
     setSidebarOpen(false);
+    setNotificationsDrawerOpen(false);
+
+    if (options?.focusRequestId) {
+      setFocusRequestId(options.focusRequestId);
+      setFocusRequestTrigger((n) => n + 1);
+    }
 
     if (
       currentHotelSlug &&
@@ -837,6 +952,7 @@ export function FrontDeskConsole({
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  handleNavigateRef.current = handleNavigate;
 
   const handleActivityClick = (entry: FeedEntryItem) => {
     const text = `${entry.role} ${entry.text}`.toLowerCase();
@@ -1104,6 +1220,8 @@ export function FrontDeskConsole({
                     initialCategory={reqCategory}
                     initialSourceTab={reqSourceTab}
                     onRequestsCountChange={setDbRequestsCount}
+                    focusRequestId={focusRequestId}
+                    focusRequestTrigger={focusRequestTrigger}
                   />
                 )}
                 {tab === 'lostfound' && lostFoundEnabled && (

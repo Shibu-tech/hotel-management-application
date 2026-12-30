@@ -20,6 +20,7 @@ import {
   type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
 import { isWithin48Hours } from '@/lib/notificationExpiry';
+import { shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { useDemo } from '@/lib/store';
 
@@ -105,7 +106,7 @@ export function NotificationsPanel({
   useEffect(() => {
     void syncNotifications(true);
     const onSync = (ev?: Event | { type?: string }) => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' && !shouldRunRealtimeWhileHidden()) return;
       const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
         ? ev.type
         : '';
