@@ -10,6 +10,7 @@ const config: CapacitorConfig = {
     allowNavigation: [
       'hotel-management-application-seven.vercel.app',
       '*.vercel.app',
+      '65-2-127-167.sslip.io',
       'hotel-management-application-4v49.onrender.com',
     ],
   },
