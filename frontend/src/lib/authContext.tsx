@@ -10,6 +10,7 @@ import {
   isDevQuickAccessEnabled,
   loginWithBackend,
   logoutFromBackend,
+  pingBackendHealth,
   updateMyDutyStatusOnBackend,
 } from '@/lib/authApi';
 
@@ -123,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    void pingBackendHealth();
     refreshSession();
   }, [refreshSession]);
 

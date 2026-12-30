@@ -41,6 +41,15 @@ public class Hotel {
     @Column(name = "logo_url", columnDefinition = "TEXT")
     private String logoUrl;
 
+    @Column(name = "notification_sound_id", nullable = false, length = 80)
+    private String notificationSoundId = "chime";
+
+    @Column(name = "custom_sound_url", length = 255)
+    private String customSoundUrl;
+
+    @Column(name = "custom_sound_name", length = 160)
+    private String customSoundName;
+
     @Column(name = "fd_categories_seeded", nullable = false)
     private boolean fdCategoriesSeeded = false;
 
@@ -134,6 +143,15 @@ public class Hotel {
 
     public String getLogoUrl() { return logoUrl; }
     public void setLogoUrl(String logoUrl) { this.logoUrl = logoUrl; }
+
+    public String getNotificationSoundId() { return notificationSoundId; }
+    public void setNotificationSoundId(String notificationSoundId) { this.notificationSoundId = notificationSoundId; }
+
+    public String getCustomSoundUrl() { return customSoundUrl; }
+    public void setCustomSoundUrl(String customSoundUrl) { this.customSoundUrl = customSoundUrl; }
+
+    public String getCustomSoundName() { return customSoundName; }
+    public void setCustomSoundName(String customSoundName) { this.customSoundName = customSoundName; }
 
     public boolean isFdCategoriesSeeded() { return fdCategoriesSeeded; }
     public void setFdCategoriesSeeded(boolean fdCategoriesSeeded) { this.fdCategoriesSeeded = fdCategoriesSeeded; }

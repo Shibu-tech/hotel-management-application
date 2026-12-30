@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   Clock,
   HeartPulse,
+  LogOut,
   UserCheck,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
@@ -36,9 +37,10 @@ function FulfillerModalPortal({ children }: { children: React.ReactNode }) {
 
 interface FulfillerProfileTabProps {
   profile?: FulfillerProfile;
+  onSignOut?: () => void;
 }
 
-export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
+export function FulfillerProfileTab({ profile, onSignOut }: FulfillerProfileTabProps) {
   const { tr, trPhrase } = useFulfillerI18n();
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
   const {
@@ -196,6 +198,33 @@ export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
           </button>
         )}
       </div>
+
+      {/* Log Out / Sign Out */}
+      {onSignOut && (
+        <div
+          className={cn(
+            'mt-auto rounded-3xl border p-4 transition-colors',
+            isLight
+              ? 'border-rose-200 bg-rose-50/70'
+              : 'border-rose-500/25 bg-rose-500/[0.06]',
+          )}
+        >
+          <button
+            type="button"
+            onClick={onSignOut}
+            data-testid="fulfiller-profile-logout-btn"
+            className={cn(
+              'w-full flex items-center justify-center gap-2 rounded-2xl border py-3 px-4 text-sm font-bold transition-all cursor-pointer shadow-xs',
+              isLight
+                ? 'border-rose-300 bg-rose-600 text-white hover:bg-rose-700'
+                : 'border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 hover:text-white',
+            )}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span>{tr('signOut')}</span>
+          </button>
+        </div>
+      )}
 
       {/* Emergency Shift Relief Modal */}
       {emergencyModalOpen && (
