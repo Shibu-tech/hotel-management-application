@@ -529,8 +529,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                   </button>
                 )}
 
-                {/* 4. Profile Button / Avatar (extreme far-right edge; hidden on mobile for Front Desk & GM — moved to sidebar drawer) */}
-                <div className={cn('relative', (isFd || gm) && 'hidden lg:block')} ref={profileRef}>
+                {/* 4. Profile Button / Avatar (extreme far-right edge; hidden on mobile for Front Desk, Supervisor & GM — moved to sidebar drawer) */}
+                <div className={cn('relative', (isFd || isDispatcherSupervisor || gm) && 'hidden lg:block')} ref={profileRef}>
                   <button
                     type="button"
                     onClick={() => {
