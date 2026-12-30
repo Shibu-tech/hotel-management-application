@@ -206,179 +206,124 @@ export function DispatcherEscalationsTab({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
-        <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/25">
-            <Flame className="h-4 w-4" />
-          </span>
-          <div>
-            <h1 className="text-xl font-bold font-display text-white flex items-center gap-2 flex-wrap">
-              <span>{department} Escalations</span>
-              <span className="text-xs font-mono font-normal px-2.5 py-0.5 rounded-full bg-white/[0.06] text-mist-300 border border-white/10">
-                Supervisor
-              </span>
-            </h1>
-          </div>
-        </div>
-      </div>
-
-      {/* Three Sub-Tabs: For Me, From Me, Escalation Log */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-1.5 rounded-3xl bg-ink-950/70 border border-white/10 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('for_me')}
-          className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
-            activeSubTab === 'for_me'
-              ? 'bg-ink-800 text-white border border-rose-500/40 shadow-lg shadow-rose-500/10'
-              : 'text-mist-400 hover:text-white hover:bg-white/[0.02]'
-          }`}
-        >
-          <div className="flex items-center gap-3 text-left">
-            <span
-              className={`grid h-10 w-10 place-items-center rounded-xl border ${
-                activeSubTab === 'for_me'
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                  : 'bg-white/[0.04] text-mist-400 border-white/10'
-              }`}
-            >
-              <AlertTriangle className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-white">For Me</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">
-                  {forMeCount}
-                </span>
-              </div>
-              <p className="text-xs text-mist-400">Blockers reported by fulfillers</p>
-            </div>
-          </div>
-          <ChevronRight className={`h-4 w-4 ${activeSubTab === 'for_me' ? 'text-rose-400' : 'text-mist-600'}`} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('from_me')}
-          className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
-            activeSubTab === 'from_me'
-              ? 'bg-ink-800 text-white border border-amber-400/40 shadow-lg shadow-amber-400/10'
-              : 'text-mist-400 hover:text-white hover:bg-white/[0.02]'
-          }`}
-        >
-          <div className="flex items-center gap-3 text-left">
-            <span
-              className={`grid h-10 w-10 place-items-center rounded-xl border ${
-                activeSubTab === 'from_me'
-                  ? 'bg-amber-400/20 text-amber-300 border-amber-400/30'
-                  : 'bg-white/[0.04] text-mist-400 border-white/10'
-              }`}
-            >
-              <Send className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-white">From Me</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold border border-amber-400/30">
-                  {fromMeCount}
-                </span>
-              </div>
-              <p className="text-xs text-mist-400">Escalated to General Manager</p>
-            </div>
-          </div>
-          <ChevronRight className={`h-4 w-4 ${activeSubTab === 'from_me' ? 'text-amber-400' : 'text-mist-600'}`} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('log')}
-          className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
-            activeSubTab === 'log'
-              ? 'bg-ink-800 text-white border border-purple-400/40 shadow-lg shadow-purple-400/10'
-              : 'text-mist-400 hover:text-white hover:bg-white/[0.02]'
-          }`}
-        >
-          <div className="flex items-center gap-3 text-left">
-            <span
-              className={`grid h-10 w-10 place-items-center rounded-xl border ${
-                activeSubTab === 'log'
-                  ? 'bg-purple-400/20 text-purple-300 border-purple-400/30'
-                  : 'bg-white/[0.04] text-mist-400 border-white/10'
-              }`}
-            >
-              <ShieldAlert className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-white">Escalation Log</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-purple-400/20 text-purple-300 font-bold border border-purple-400/30">
-                  {logCount}
-                </span>
-              </div>
-              <p className="text-xs text-mist-400">Resolved &amp; Escalated history</p>
-            </div>
-          </div>
-          <ChevronRight className={`h-4 w-4 ${activeSubTab === 'log' ? 'text-purple-400' : 'text-mist-600'}`} />
-        </button>
-      </div>
-
-      {/* Search & Filter */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 rounded-2xl bg-ink-900/60 border border-white/10 backdrop-blur-xl">
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by task ref, room, title, fulfiller, or reason..."
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-white/10 bg-white/[0.03] text-xs text-white placeholder-mist-500 focus:border-rose-400 focus:outline-none transition"
-          />
-          {searchQuery && (
+    <div className="space-y-3">
+      {/* Minimal Front-Desk Style Toolbar: Tabs (left) | Search & Filters (right) */}
+      <div className="rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+          {/* Left Side: For Me, From Me, Escalation Log */}
+          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-ink-950/60 border border-white/10 w-full sm:w-fit overflow-x-auto no-scrollbar shrink-0">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
+              onClick={() => setActiveSubTab('for_me')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                activeSubTab === 'for_me'
+                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+              }`}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1.5 bg-ink-950/80 px-2.5 py-1.5 rounded-2xl border border-white/10">
-            <Filter className="h-3.5 w-3.5 text-rose-400" />
-            <div className="relative">
-              <select
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value as 'all' | 'critical' | 'urgent' | 'normal')}
-                className="appearance-none rounded-xl border border-white/10 bg-ink-900 pl-3 pr-7 py-1 text-xs font-bold text-white focus:outline-none cursor-pointer"
+              <span>For Me</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'for_me'
+                    ? 'bg-ink-950/20 text-ink-950'
+                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                }`}
               >
-                <option value="all">All Priorities</option>
-                <option value="critical">Critical</option>
-                <option value="urgent">Urgent</option>
-                <option value="normal">Normal</option>
-              </select>
-              <ChevronDown className="h-3.5 w-3.5 text-mist-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+                {forMeCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('from_me')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                activeSubTab === 'from_me'
+                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <span>From Me</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'from_me'
+                    ? 'bg-ink-950/20 text-ink-950'
+                    : 'bg-amber-400/20 text-amber-300 border border-amber-400/30'
+                }`}
+              >
+                {fromMeCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('log')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                activeSubTab === 'log'
+                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <span>Escalation Log</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'log'
+                    ? 'bg-ink-950/20 text-ink-950'
+                    : 'bg-purple-400/20 text-purple-300 border border-purple-400/30'
+                }`}
+              >
+                {logCount}
+              </span>
+            </button>
           </div>
 
-          {activeSubTab === 'log' && (
-            <div className="flex items-center gap-1.5 bg-ink-950/80 px-2.5 py-1.5 rounded-2xl border border-white/10">
-              <div className="relative">
-                <select
-                  value={logTagFilter}
-                  onChange={(e) => setLogTagFilter(e.target.value as 'all' | 'Resolved' | 'Escalated')}
-                  className="appearance-none rounded-xl border border-white/10 bg-ink-900 pl-3 pr-7 py-1 text-xs font-bold text-white focus:outline-none cursor-pointer"
+          {/* Right Side: Compact Search Bar + Filters */}
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0 lg:justify-end">
+            <div className="relative flex-1 min-w-[140px] lg:flex-none lg:w-56 xl:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-mist-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search room, issue, reason..."
+                className="h-8 w-full pl-8 pr-7 rounded-xl border border-white/10 bg-ink-950/60 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
                 >
-                  <option value="all">All Tags</option>
-                  <option value="Resolved">Resolved</option>
-                  <option value="Escalated">Escalated</option>
-                </select>
-                <ChevronDown className="h-3.5 w-3.5 text-mist-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-          )}
+
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as 'all' | 'critical' | 'urgent' | 'normal')}
+              aria-label="All Priorities"
+              className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+            >
+              <option value="all">All Priorities</option>
+              <option value="critical">Critical</option>
+              <option value="urgent">Urgent</option>
+              <option value="normal">Normal</option>
+            </select>
+
+            {activeSubTab === 'log' && (
+              <select
+                value={logTagFilter}
+                onChange={(e) => setLogTagFilter(e.target.value as 'all' | 'Resolved' | 'Escalated')}
+                aria-label="All Tags"
+                className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">All Tags</option>
+                <option value="Resolved">Resolved</option>
+                <option value="Escalated">Escalated</option>
+              </select>
+            )}
+          </div>
         </div>
       </div>
 

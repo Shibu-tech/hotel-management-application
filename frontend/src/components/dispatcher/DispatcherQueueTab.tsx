@@ -425,7 +425,12 @@ export function DispatcherQueueTab({
             e.stopPropagation();
             setReviewModalTask(task);
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-[#ffffff] font-bold text-xs shadow-sm transition cursor-pointer"
+          className={cn(
+            'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition cursor-pointer',
+            isLight
+              ? 'bg-sky-50 border-sky-300 text-sky-700 hover:bg-sky-100'
+              : 'bg-sky-500/15 border-sky-500/35 text-sky-300 hover:bg-sky-500/25',
+          )}
         >
           <Eye className="h-3.5 w-3.5" />
           <span>Review</span>
@@ -447,7 +452,12 @@ export function DispatcherQueueTab({
               setDecisionNote('');
             }
           }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-[#ffffff] font-bold text-xs shadow-sm transition cursor-pointer"
+          className={cn(
+            'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition cursor-pointer',
+            isLight
+              ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+              : 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25',
+          )}
         >
           <RefreshCw className="h-3.5 w-3.5" />
           <span>Reassign</span>
@@ -456,14 +466,19 @@ export function DispatcherQueueTab({
     }
 
     return (
-      <div className="flex flex-wrap gap-1">
+      <div className="flex flex-wrap gap-1.5">
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
           setAssignModalTask(task);
         }}
-        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] font-bold text-xs shadow-sm transition cursor-pointer"
+        className={cn(
+          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition cursor-pointer',
+          isLight
+            ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+            : 'bg-amber-400/15 border-amber-400/35 text-amber-300 hover:bg-amber-400/25',
+        )}
       >
         <UserCheck className="h-3.5 w-3.5" />
         <span>Assign</span>
@@ -483,7 +498,12 @@ export function DispatcherQueueTab({
         e.stopPropagation();
         openCompleteModal(task);
       }}
-      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] font-bold text-xs shadow-sm transition cursor-pointer"
+      className={cn(
+        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition cursor-pointer',
+        isLight
+          ? 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+          : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25',
+      )}
     >
       <CheckCircle2 className="h-3.5 w-3.5" />
       <span>Mark Complete</span>
@@ -503,15 +523,122 @@ export function DispatcherQueueTab({
           setEscalateError('');
         }}
         className={cn(
-          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-xs shadow-sm transition',
+          'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition',
           alreadyEscalated
-            ? 'bg-rose-500/20 text-rose-500 border border-rose-500/30 cursor-not-allowed'
-            : 'bg-rose-600 hover:bg-rose-700 text-[#ffffff] cursor-pointer',
+            ? 'bg-rose-500/10 text-rose-400 border-rose-500/25 cursor-not-allowed'
+            : isLight
+              ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100 cursor-pointer'
+              : 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25 cursor-pointer',
         )}
       >
         <Flame className="h-3.5 w-3.5" />
         <span>{alreadyEscalated ? 'Escalated' : 'Escalate'}</span>
       </button>
+    );
+  };
+
+  const getPrioritySelectStyle = (priority?: string) => {
+    const p = (priority || 'normal').toLowerCase();
+    if (p === 'critical' || p === 'safety') {
+      return isLight
+        ? { backgroundColor: '#ffe4e6', color: '#be123c', borderColor: '#fda4af' }
+        : { backgroundColor: 'rgba(244,63,94,0.2)', color: '#fda4af', borderColor: 'rgba(244,63,94,0.4)' };
+    }
+    if (p === 'urgent') {
+      return isLight
+        ? { backgroundColor: '#fef3c7', color: '#b45309', borderColor: '#fcd34d' }
+        : { backgroundColor: 'rgba(251,191,36,0.2)', color: '#fcd34d', borderColor: 'rgba(251,191,36,0.4)' };
+    }
+    if (p === 'vip') {
+      return isLight
+        ? { backgroundColor: '#f3e8ff', color: '#7e22ce', borderColor: '#d8b4fe' }
+        : { backgroundColor: 'rgba(168,85,247,0.2)', color: '#d8b4fe', borderColor: 'rgba(168,85,247,0.4)' };
+    }
+    if (p === 'low') {
+      return isLight
+        ? { backgroundColor: '#e0f2fe', color: '#0369a1', borderColor: '#7dd3fc' }
+        : { backgroundColor: 'rgba(14,165,233,0.2)', color: '#7dd3fc', borderColor: 'rgba(14,165,233,0.4)' };
+    }
+    return isLight
+      ? { backgroundColor: '#f1f5f9', color: '#0f172a', borderColor: '#cbd5e1' }
+      : { backgroundColor: '#1e293b', color: '#f1f5f9', borderColor: 'rgba(255,255,255,0.2)' };
+  };
+
+  const renderPrioritySelect = (task: WorkItem) => (
+    <select
+      aria-label="Change task priority"
+      value={task.priority || 'normal'}
+      onChange={(e) => {
+        const nextPriority = e.target.value;
+        if (onUpdateDbTaskPriority) {
+          void onUpdateDbTaskPriority(task.id, nextPriority).then((handled) => {
+            if (!handled) {
+              updateDispatcherTaskPriority(task.id, nextPriority);
+            }
+            notify(`Priority updated to ${nextPriority.toUpperCase()}.`);
+          });
+        } else {
+          updateDispatcherTaskPriority(task.id, nextPriority);
+        }
+      }}
+      style={getPrioritySelectStyle(task.priority)}
+      className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg border focus:outline-none cursor-pointer"
+    >
+      <option value="low" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Low</option>
+      <option value="normal" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Normal</option>
+      <option value="urgent" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Urgent</option>
+      <option value="vip" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>VIP</option>
+      <option value="critical" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Critical</option>
+    </select>
+  );
+
+  const renderStatusAssignee = (task: WorkItem, inline = false) => {
+    const isUnassigned = task.status === 'Unassigned' || task.status === 'Received';
+    const blocked = isTaskBlocked(task);
+    const awaitingReview = isTaskAwaitingReview(task);
+
+    const badge = blocked ? (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+        <AlertTriangle className="h-3 w-3" />
+        {task.blockerDecision === 'ACCEPTED' && !task.assignee ? 'Awaiting Reassign' : 'Blocked'}
+      </span>
+    ) : awaitingReview ? (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-bold">
+        Ready for Review
+      </span>
+    ) : isUnassigned ? (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+        <AlertTriangle className="h-3 w-3" />
+        Unassigned
+      </span>
+    ) : (
+      <span className="inline-block text-[10px] font-semibold text-emerald-300">
+        {task.status}
+      </span>
+    );
+
+    if (inline) {
+      return (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {badge}
+          {task.assignee && (
+            <span className="text-[11px] font-bold text-white truncate max-w-[140px]">
+              · {task.assignee}
+            </span>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {badge}
+        {task.assignee && (
+          <p className="text-[11px] font-bold text-white truncate max-w-[140px]">
+            {task.assignee}
+          </p>
+        )}
+      </>
     );
   };
 
@@ -524,189 +651,217 @@ export function DispatcherQueueTab({
     : 'bg-white/[0.04] border-white/10';
 
   return (
-    <div className="space-y-6">
-      {/* Subtab Navigation Switcher */}
-      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-ink-900/90 border border-white/10 backdrop-blur-xl w-fit shadow-lg">
-        <button
-          type="button"
-          onClick={() => setTaskSubTab('queue')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            taskSubTab === 'queue'
-              ? 'bg-amber-400 text-ink-950 shadow-md shadow-amber-400/20'
-              : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
-          }`}
-        >
-          <Layers className="h-4 w-4" />
-          <span>Task Queue</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+    <div
+      className={cn(
+        taskSubTab === 'queue'
+          ? 'flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden'
+          : 'flex-1 min-h-0 overflow-y-auto space-y-4 pb-2',
+      )}
+    >
+      {/* Sticky Upper Controls: Subtabs + Filters/Search/Actions */}
+      <div className={cn('shrink-0 space-y-2', taskSubTab === 'completed' && 'sticky top-0 z-20 pt-0.5')}>
+        {/* Subtab Navigation Switcher */}
+        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-ink-900/90 border border-white/10 backdrop-blur-xl w-fit shadow-sm">
+          <button
+            type="button"
+            onClick={() => setTaskSubTab('queue')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               taskSubTab === 'queue'
-                ? 'bg-ink-950/20 text-ink-950'
-                : 'bg-white/10 text-mist-300'
+                ? 'bg-amber-400 text-ink-950 shadow-sm shadow-amber-400/20'
+                : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
             }`}
           >
-            {activeQueueCount}
-          </span>
-        </button>
+            <Layers className="h-3.5 w-3.5" />
+            <span>Task Queue</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                taskSubTab === 'queue'
+                  ? 'bg-ink-950/20 text-ink-950'
+                  : 'bg-white/10 text-mist-300'
+              }`}
+            >
+              {activeQueueCount}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setTaskSubTab('completed')}
-          className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-            taskSubTab === 'completed'
-              ? 'bg-amber-400 text-ink-950 shadow-md shadow-amber-400/20'
-              : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
-          }`}
-        >
-          <CheckCircle2 className="h-4 w-4" />
-          <span>Completed Task</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+          <button
+            type="button"
+            onClick={() => setTaskSubTab('completed')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
               taskSubTab === 'completed'
-                ? 'bg-ink-950/20 text-ink-950'
-                : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                ? 'bg-amber-400 text-ink-950 shadow-sm shadow-amber-400/20'
+                : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
             }`}
           >
-            {completedCount}
-          </span>
-        </button>
-      </div>
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>Completed Task</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                taskSubTab === 'completed'
+                  ? 'bg-ink-950/20 text-ink-950'
+                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+              }`}
+            >
+              {completedCount}
+            </span>
+          </button>
+        </div>
 
-      {taskSubTab === 'queue' ? (
-        <>
-          {/* Top Header */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-400 animate-pulse" />
-              <h1 className="text-xl font-bold font-display text-white">
-                Live Inbound Requests &amp; Dispatch Queue
-              </h1>
-            </div>
+        {taskSubTab === 'queue' && (
+          /* Minimal Front-Desk Style Toolbar: Filters + Search (left) | Create Task (right) */
+          <div className="rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
+            <div className="flex flex-col lg:flex-row lg:items-center gap-2">
+              {/* Mobile row 1 / Desktop search: Small search bar (+ Create Task on mobile) */}
+              <div className="flex items-center gap-1.5 lg:order-2 lg:flex-none">
+                <div className="relative flex-1 min-w-0 lg:flex-none lg:w-56 xl:w-64">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-mist-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search room, issue, assignee..."
+                    className="h-8 w-full rounded-xl border border-white/10 bg-ink-950/60 pl-8 pr-7 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(true)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-lg shadow-amber-500/20 active:scale-95 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Create Task</span>
-              </button>
-
-              <div className="flex items-center rounded-2xl border border-white/10 bg-ink-950/60 p-1">
+                {/* Mobile Create Task (< lg) */}
                 <button
                   type="button"
-                  onClick={() => setViewMode('table')}
-                  className={`p-1.5 rounded-xl transition cursor-pointer ${
-                    viewMode === 'table' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
-                  }`}
-                  title="Table View"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="lg:hidden h-8 inline-flex items-center justify-center gap-1 px-3 rounded-xl bg-amber-400 text-ink-950 text-[11px] font-bold hover:bg-amber-300 transition active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Table className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('cards')}
-                  className={`p-1.5 rounded-xl transition cursor-pointer ${
-                    viewMode === 'cards' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
-                  }`}
-                  title="Cards View"
-                >
-                  <LayoutGrid className="h-4 w-4" />
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Create Task</span>
                 </button>
               </div>
-            </div>
-          </div>
 
-          {/* Filter & Search Bar */}
-          <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-4 backdrop-blur-md shadow-lg space-y-3">
-            <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-              <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search by ticket ref, room number, guest, issue description..."
-                  className="w-full rounded-2xl border border-white/10 bg-ink-950/60 pl-10 pr-4 py-2 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
+              {/* Mobile row 2 / Desktop left: All Priorities, All Statuses, All Floors */}
+              <div className="flex items-center gap-1.5 lg:order-1 shrink-0">
+                <div className="grid grid-cols-3 lg:flex items-center gap-1.5 flex-1">
+                  <select
+                    value={selectedPriority}
+                    onChange={(e) => setSelectedPriority(e.target.value)}
+                    aria-label="All Priorities"
+                    className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2 lg:px-2.5 text-[11px] lg:text-xs text-mist-200 focus:border-amber-400 focus:outline-none min-w-0 w-full lg:w-auto"
                   >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
+                    <option value="all">All Priorities</option>
+                    <option value="critical">Critical</option>
+                    <option value="safety">Safety</option>
+                    <option value="urgent">Urgent</option>
+                    <option value="vip">VIP</option>
+                    <option value="normal">Normal</option>
+                  </select>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <select
-                  value={selectedPriority}
-                  onChange={(e) => setSelectedPriority(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
-                >
-                  <option value="all">All Priorities</option>
-                  <option value="critical">Critical</option>
-                  <option value="safety">Safety</option>
-                  <option value="urgent">Urgent</option>
-                  <option value="vip">VIP</option>
-                  <option value="normal">Normal</option>
-                </select>
+                  <select
+                    value={selectedStatus}
+                    onChange={(e) => setSelectedStatus(e.target.value)}
+                    aria-label="All Statuses"
+                    className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2 lg:px-2.5 text-[11px] lg:text-xs text-mist-200 focus:border-amber-400 focus:outline-none min-w-0 w-full lg:w-auto"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="unassigned">Unassigned</option>
+                    <option value="assigned">Assigned</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="review">Ready for Review</option>
+                    <option value="blocked">Blocked / Reassign</option>
+                  </select>
 
-                <select
-                  value={selectedStatus}
-                  onChange={(e) => setSelectedStatus(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
-                >
-                  <option value="all">All Statuses</option>
-                  <option value="unassigned">Unassigned</option>
-                  <option value="assigned">Assigned</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="review">Ready for Review</option>
-                  <option value="blocked">Blocked / Reassign</option>
-                </select>
-
-                <select
-                  value={selectedFloor}
-                  onChange={(e) => setSelectedFloor(e.target.value)}
-                  className="rounded-xl border border-white/10 bg-ink-950/80 px-3 py-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none"
-                >
-                  <option value="all">All Floors</option>
-                  <option value="1">Level 1</option>
-                  <option value="2">Level 2</option>
-                  <option value="3">Level 3</option>
-                  <option value="4">Level 4</option>
-                  <option value="5">Level 5 (VIP)</option>
-                </select>
+                  <select
+                    value={selectedFloor}
+                    onChange={(e) => setSelectedFloor(e.target.value)}
+                    aria-label="All Floors"
+                    className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2 lg:px-2.5 text-[11px] lg:text-xs text-mist-200 focus:border-amber-400 focus:outline-none min-w-0 w-full lg:w-auto"
+                  >
+                    <option value="all">All Floors</option>
+                    <option value="1">Level 1</option>
+                    <option value="2">Level 2</option>
+                    <option value="3">Level 3</option>
+                    <option value="4">Level 4</option>
+                    <option value="5">Level 5 (VIP)</option>
+                  </select>
+                </div>
 
                 {hasActiveFilters && (
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-white/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                    className="lg:hidden h-8 inline-flex items-center justify-center gap-1 px-2 rounded-xl border border-white/10 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
                   >
                     <X className="h-3 w-3" />
                     <span>Reset</span>
                   </button>
                 )}
               </div>
-            </div>
 
-            <div className="flex items-center justify-between text-[11px] text-mist-400 pt-1">
-              <span>
-                Showing <strong className="text-white">{filteredTasks.length}</strong> of {activeQueueCount} active tasks
-              </span>
-              <span className="font-mono">
-                {unassignedCount} unassigned · {completedCount} completed
-              </span>
+              {/* Desktop right: Reset (if active) + Create Task + View Toggle (desktop only) */}
+              <div className="hidden lg:flex items-center justify-end gap-2 lg:order-3 lg:ml-auto shrink-0">
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="h-8 inline-flex items-center justify-center gap-1 px-2.5 rounded-xl border border-white/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                  >
+                    <X className="h-3 w-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(true)}
+                  className="h-8 inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-sm active:scale-95 whitespace-nowrap cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Create Task</span>
+                </button>
+
+                <div className="flex items-center h-8 rounded-xl border border-white/10 bg-ink-950/60 p-0.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('table')}
+                    className={`h-7 w-7 inline-flex items-center justify-center rounded-lg transition cursor-pointer ${
+                      viewMode === 'table' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
+                    }`}
+                    title="Table View"
+                    aria-label="Table View"
+                    aria-pressed={viewMode === 'table'}
+                  >
+                    <Table className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('cards')}
+                    className={`h-7 w-7 inline-flex items-center justify-center rounded-lg transition cursor-pointer ${
+                      viewMode === 'cards' ? 'bg-amber-400 text-ink-950' : 'text-mist-400 hover:text-white'
+                    }`}
+                    title="Cards View"
+                    aria-label="Cards View"
+                    aria-pressed={viewMode === 'cards'}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
+        )}
+      </div>
 
-          {/* Main Task List */}
+      {taskSubTab === 'queue' ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          {/* Scrollable Task List Only */}
           {filteredTasks.length === 0 ? (
-            <div className="rounded-3xl border border-white/10 bg-ink-900/60 p-12 text-center text-mist-400 space-y-3">
+            <div className="flex-1 min-h-0 overflow-y-auto rounded-2xl border border-white/10 bg-ink-900/60 p-10 text-center text-mist-400 space-y-3">
               <Clock className="h-8 w-8 mx-auto text-mist-500" />
               <p className="font-semibold text-white text-base">No active tasks match your filters</p>
               {hasActiveFilters && (
@@ -719,226 +874,218 @@ export function DispatcherQueueTab({
                 </button>
               )}
             </div>
-          ) : viewMode === 'table' ? (
-            <div className="rounded-3xl border border-white/10 bg-ink-900/90 backdrop-blur-xl shadow-xl overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] uppercase font-bold tracking-wider text-mist-400">
-                    <tr>
-                      <th className="py-3.5 pl-6 pr-3">Priority</th>
-                      <th className="py-3.5 px-3">Room / Location</th>
-                      <th className="py-3.5 px-3">Task Details</th>
-                      <th className="py-3.5 px-3">Dual SLAs (Ack / Res)</th>
-                      <th className="py-3.5 px-3">Status &amp; Assignee</th>
-                      <th className="py-3.5 pl-3 pr-6 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
+          ) : (
+            <>
+              {/* Mobile (< md): Spacious Cards View only (no table view on mobile) */}
+              <div className={cn('md:hidden flex-1 min-h-0 overflow-y-auto pr-0.5', viewMode === 'cards' && 'hidden')}>
+                <div className="grid grid-cols-1 gap-3 pb-2">
+                  {filteredTasks.map((task) => {
+                    const blocked = isTaskBlocked(task);
+                    const awaitingReview = isTaskAwaitingReview(task);
+
+                    return (
+                      <div
+                        key={task.id}
+                        onClick={() => setDetailModalTask(task)}
+                        className="rounded-2xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-sm flex flex-col justify-between space-y-3 hover:border-white/25 transition cursor-pointer"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                              <span className="font-bold text-white truncate">
+                                {task.room ? `Room ${task.room}` : 'Property'}
+                              </span>
+                              <span className="text-[11px] text-mist-400 shrink-0">
+                                · {task.floor ? `Level ${task.floor}` : task.room ? `Level ${task.room[0]}` : 'General'}
+                              </span>
+                            </div>
+                            <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                              {renderPrioritySelect(task)}
+                            </div>
+                          </div>
+
+                          <h3 className="font-semibold text-sm text-white leading-snug break-words">{task.title}</h3>
+                          {task.ref?.startsWith('RS-') && <p className="text-xs opacity-75">{task.meta}</p>}
+
+                          {blocked && task.blockerReason && (
+                            <p className="text-[11px] text-rose-300 line-clamp-2">Blocker: {task.blockerReason}</p>
+                          )}
+                          {awaitingReview && (
+                            <p className="text-[11px] text-sky-300">Ready for supervisor review</p>
+                          )}
+
+                          <div className="pt-0.5">{renderStatusAssignee(task, true)}</div>
+                        </div>
+
+                        <div
+                          className="border-t border-white/[0.08] pt-3 flex items-center justify-end gap-2 flex-wrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {renderPrimaryAction(task)}
+                          {renderMarkCompleteAction(task)}
+                          {renderEscalateAction(task)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Desktop (md+): Table View */}
+              <div className={cn('hidden flex-1 min-h-0 flex-col rounded-3xl border border-white/10 bg-ink-900/90 backdrop-blur-xl shadow-xl overflow-hidden', viewMode === 'table' && 'md:flex')}>
+                <div className="flex-1 min-h-0 overflow-auto pb-2">
+                  <table className="w-full text-left text-xs">
+                    <thead className="sticky top-0 z-10 border-b border-white/[0.08] bg-ink-900/95 backdrop-blur-md text-[10px] uppercase font-bold tracking-wider text-mist-400">
+                      <tr>
+                        <th className="py-3.5 pl-6 pr-3 whitespace-nowrap">Priority</th>
+                        <th className="py-3.5 px-3 whitespace-nowrap">Room / Location</th>
+                        <th className="py-3.5 px-3 whitespace-nowrap">Task Details</th>
+                        <th className="py-3.5 px-3 whitespace-nowrap">Dual SLAs (Ack / Res)</th>
+                        <th className="py-3.5 px-3 whitespace-nowrap">Status &amp; Assignee</th>
+                        <th className="py-3.5 pl-3 pr-6 text-right whitespace-nowrap">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.06]">
+                      {filteredTasks.map((task) => {
+                        const isUnassigned = task.status === 'Unassigned' || task.status === 'Received';
+                        const blocked = isTaskBlocked(task);
+                        const awaitingReview = isTaskAwaitingReview(task);
+
+                        return (
+                          <tr
+                            key={task.id}
+                            onClick={() => setDetailModalTask(task)}
+                            className="hover:bg-white/[0.04] transition cursor-pointer"
+                          >
+                            <td className="py-4 pl-6 pr-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                              {renderPrioritySelect(task)}
+                            </td>
+
+                            <td className="py-4 px-3 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5 font-semibold text-white">
+                                <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                                <span>{task.room ? `Room ${task.room}` : 'Property'}</span>
+                              </div>
+                              <span className="text-[10px] text-mist-400">
+                                {task.floor ? `Level ${task.floor}` : task.room ? `Level ${task.room[0]}` : 'General'}
+                              </span>
+                            </td>
+
+                            <td className="py-4 px-3 min-w-[180px] max-w-xs">
+                              <p className="font-semibold text-white truncate">{task.title}</p>
+                              {task.ref?.startsWith('RS-') && <p className="text-xs opacity-75">{task.meta}</p>}
+                              {blocked && task.blockerReason && (
+                                <p className="text-[10px] text-rose-400 truncate mt-0.5">
+                                  Blocker: {task.blockerReason}
+                                </p>
+                              )}
+                              {awaitingReview && (
+                                <p className="text-[10px] text-sky-400 truncate mt-0.5">
+                                  Submitted for supervisor review
+                                </p>
+                              )}
+                            </td>
+
+                            <td className="py-4 px-3 space-y-1 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`h-2 w-2 rounded-full ${
+                                    task.ackStatus === 'overdue'
+                                      ? 'bg-rose-400 animate-pulse'
+                                      : isUnassigned
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400'
+                                  }`}
+                                />
+                                <span className="text-[11px] font-mono font-medium">
+                                  Ack: {task.ackSlaDue || '5m'}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-mist-400 font-mono">
+                                Res: {task.slaDue || '30m'}
+                              </div>
+                            </td>
+
+                            <td className="py-4 px-3 space-y-1 whitespace-nowrap">
+                              {renderStatusAssignee(task)}
+                            </td>
+
+                            <td className="py-4 pl-3 pr-6 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end gap-2 flex-nowrap">
+                                {renderPrimaryAction(task)}
+                                {renderMarkCompleteAction(task)}
+                                {renderEscalateAction(task)}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Cards View when explicitly selected */}
+              {viewMode === 'cards' && (
+                <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 pb-2">
                     {filteredTasks.map((task) => {
-                      const isUnassigned = task.status === 'Unassigned' || task.status === 'Received';
                       const blocked = isTaskBlocked(task);
                       const awaitingReview = isTaskAwaitingReview(task);
 
                       return (
-                        <tr
+                        <div
                           key={task.id}
                           onClick={() => setDetailModalTask(task)}
-                          className="hover:bg-white/[0.04] transition cursor-pointer"
+                          className="rounded-2xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-sm flex flex-col justify-between space-y-3 hover:border-white/25 transition cursor-pointer"
                         >
-                          <td className="py-4 pl-6 pr-3" onClick={(e) => e.stopPropagation()}>
-                            <select
-                              aria-label="Change task priority"
-                              value={task.priority || 'normal'}
-                              onChange={(e) => {
-                                const nextPriority = e.target.value;
-                                if (onUpdateDbTaskPriority) {
-                                  void onUpdateDbTaskPriority(task.id, nextPriority).then((handled) => {
-                                    if (!handled) {
-                                      updateDispatcherTaskPriority(task.id, nextPriority);
-                                    }
-                                    notify(`Priority updated to ${nextPriority.toUpperCase()}.`);
-                                  });
-                                } else {
-                                  updateDispatcherTaskPriority(task.id, nextPriority);
-                                }
-                              }}
-                              style={(() => {
-                                const p = (task.priority || 'normal').toLowerCase();
-                                if (p === 'critical' || p === 'safety') {
-                                  return isLight
-                                    ? { backgroundColor: '#ffe4e6', color: '#be123c', borderColor: '#fda4af' }
-                                    : { backgroundColor: 'rgba(244,63,94,0.2)', color: '#fda4af', borderColor: 'rgba(244,63,94,0.4)' };
-                                }
-                                if (p === 'urgent') {
-                                  return isLight
-                                    ? { backgroundColor: '#fef3c7', color: '#b45309', borderColor: '#fcd34d' }
-                                    : { backgroundColor: 'rgba(251,191,36,0.2)', color: '#fcd34d', borderColor: 'rgba(251,191,36,0.4)' };
-                                }
-                                if (p === 'vip') {
-                                  return isLight
-                                    ? { backgroundColor: '#f3e8ff', color: '#7e22ce', borderColor: '#d8b4fe' }
-                                    : { backgroundColor: 'rgba(168,85,247,0.2)', color: '#d8b4fe', borderColor: 'rgba(168,85,247,0.4)' };
-                                }
-                                if (p === 'low') {
-                                  return isLight
-                                    ? { backgroundColor: '#e0f2fe', color: '#0369a1', borderColor: '#7dd3fc' }
-                                    : { backgroundColor: 'rgba(14,165,233,0.2)', color: '#7dd3fc', borderColor: 'rgba(14,165,233,0.4)' };
-                                }
-                                return isLight
-                                  ? { backgroundColor: '#f1f5f9', color: '#0f172a', borderColor: '#cbd5e1' }
-                                  : { backgroundColor: '#1e293b', color: '#f1f5f9', borderColor: 'rgba(255,255,255,0.2)' };
-                              })()}
-                              className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg border focus:outline-none cursor-pointer"
-                            >
-                              <option value="low" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Low</option>
-                              <option value="normal" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Normal</option>
-                              <option value="urgent" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Urgent</option>
-                              <option value="vip" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>VIP</option>
-                              <option value="critical" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Critical</option>
-                            </select>
-                          </td>
-
-                          <td className="py-4 px-3">
-                            <div className="flex items-center gap-1.5 font-semibold text-white">
-                              <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-                              <span>{task.room ? `Room ${task.room}` : 'Property'}</span>
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between text-xs gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                                <span className="font-bold text-white truncate">
+                                  {task.room ? `Room ${task.room}` : 'Property'}
+                                </span>
+                                <span className="text-[11px] text-mist-400 shrink-0">
+                                  · {task.floor ? `Level ${task.floor}` : task.room ? `Level ${task.room[0]}` : 'General'}
+                                </span>
+                              </div>
+                              <div onClick={(e) => e.stopPropagation()} className="shrink-0">
+                                {renderPrioritySelect(task)}
+                              </div>
                             </div>
-                            <span className="text-[10px] text-mist-400">
-                              {task.floor ? `Level ${task.floor}` : task.room ? `Level ${task.room[0]}` : 'General'}
-                            </span>
-                          </td>
 
-                          <td className="py-4 px-3 max-w-xs">
-                            <p className="font-semibold text-white truncate">{task.title}</p>
+                            <h3 className="font-semibold text-sm text-white leading-snug break-words">{task.title}</h3>
                             {task.ref?.startsWith('RS-') && <p className="text-xs opacity-75">{task.meta}</p>}
+
                             {blocked && task.blockerReason && (
-                              <p className="text-[10px] text-rose-400 truncate mt-0.5">
-                                Blocker: {task.blockerReason}
-                              </p>
+                              <p className="text-[11px] text-rose-300 line-clamp-2">Blocker: {task.blockerReason}</p>
                             )}
                             {awaitingReview && (
-                              <p className="text-[10px] text-sky-400 truncate mt-0.5">
-                                Submitted for supervisor review
-                              </p>
+                              <p className="text-[11px] text-sky-300">Ready for supervisor review</p>
                             )}
-                          </td>
 
-                          <td className="py-4 px-3 space-y-1">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={`h-2 w-2 rounded-full ${
-                                  task.ackStatus === 'overdue'
-                                    ? 'bg-rose-400 animate-pulse'
-                                    : isUnassigned
-                                    ? 'bg-amber-400'
-                                    : 'bg-emerald-400'
-                                }`}
-                              />
-                              <span className="text-[11px] font-mono font-medium">
-                                Ack: {task.ackSlaDue || '5m'}
-                              </span>
-                            </div>
-                            <div className="text-[10px] text-mist-400 font-mono">
-                              Res: {task.slaDue || '30m'}
-                            </div>
-                          </td>
+                            <div className="pt-0.5">{renderStatusAssignee(task, true)}</div>
+                          </div>
 
-                          <td className="py-4 px-3 space-y-1">
-                            {blocked ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
-                                <AlertTriangle className="h-3 w-3" />
-                                {task.blockerDecision === 'ACCEPTED' && !task.assignee ? 'Awaiting Reassign' : 'Blocked'}
-                              </span>
-                            ) : awaitingReview ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px] font-bold">
-                                Ready for Review
-                              </span>
-                            ) : isUnassigned ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
-                                <AlertTriangle className="h-3 w-3" />
-                                Unassigned
-                              </span>
-                            ) : (
-                              <span className="inline-block text-[10px] font-semibold text-emerald-300">
-                                {task.status}
-                              </span>
-                            )}
-                            {task.assignee && (
-                              <p className="text-[11px] font-bold text-white truncate max-w-[140px]">
-                                {task.assignee}
-                              </p>
-                            )}
-                          </td>
-
-                          <td className="py-4 pl-3 pr-6 text-right" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-2 flex-nowrap">
-                              {renderPrimaryAction(task)}
-                              {renderMarkCompleteAction(task)}
-                              {renderEscalateAction(task)}
-                            </div>
-                          </td>
-                        </tr>
+                          <div
+                            className="border-t border-white/[0.08] pt-3 flex items-center justify-end gap-2 flex-wrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {renderPrimaryAction(task)}
+                            {renderMarkCompleteAction(task)}
+                            {renderEscalateAction(task)}
+                          </div>
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-              {filteredTasks.map((task) => {
-                const blocked = isTaskBlocked(task);
-                const awaitingReview = isTaskAwaitingReview(task);
-
-                return (
-                  <div
-                    key={task.id}
-                    onClick={() => setDetailModalTask(task)}
-                    className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-4 hover:border-white/25 transition cursor-pointer"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-white flex items-center gap-1">
-                          <MapPin className="h-3 w-3 text-amber-300" />
-                          {task.room ? `Room ${task.room}` : 'Property'}
-                        </span>
-                        <span className="text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-white/10 text-mist-300">
-                          {task.priority || 'Normal'}
-                        </span>
-                      </div>
-
-                      <h3 className="font-bold text-sm text-white line-clamp-1">{task.title}</h3>
-                            {task.ref?.startsWith('RS-') && <p className="text-xs opacity-75">{task.meta}</p>}
-
-                      {blocked && task.blockerReason && (
-                        <p className="text-[11px] text-rose-300 line-clamp-2">Blocker: {task.blockerReason}</p>
-                      )}
-                      {awaitingReview && (
-                        <p className="text-[11px] text-sky-300">Ready for supervisor review</p>
-                      )}
-
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span className="text-mist-400">Assignee:</span>
-                        <span className={task.assignee ? 'font-bold text-white' : 'text-rose-300 font-bold'}>
-                          {task.assignee || 'Unassigned'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div
-                      className="border-t border-white/[0.08] pt-3 flex items-center justify-end gap-2 flex-wrap"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {renderPrimaryAction(task)}
-                      {renderMarkCompleteAction(task)}
-                      {renderEscalateAction(task)}
-                    </div>
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              )}
+            </>
           )}
-        </>
+        </div>
       ) : (
         <DispatcherCompletedTasksTab
           tasks={rawTasks}

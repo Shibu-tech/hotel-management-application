@@ -1057,7 +1057,7 @@ export function DispatcherSupervisorConsole({
 
   return (
     <div
-      className="w-full pb-16"
+      className="flex-1 min-h-0 w-full flex flex-col overflow-hidden"
       onTouchStart={(event) => {
         const touch = event.touches[0];
         swipeStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
@@ -1076,8 +1076,8 @@ export function DispatcherSupervisorConsole({
         swipeStart.current = null;
       }}
     >
-      {/* Main Layout: Sticky Sidebar + Dynamic View */}
-      <div className="flex flex-col lg:flex-row items-start gap-6">
+      {/* Main Layout: Fixed Sidebar + Dynamic View */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row items-stretch gap-5 overflow-hidden">
         {/* Slide-In Mobile Navigation Drawer (< lg) — matches Front Desk mobile sidebar */}
         {mobileSidebarOpen && (
           <div className="fixed inset-0 z-50 flex lg:hidden">
@@ -1226,11 +1226,11 @@ export function DispatcherSupervisorConsole({
           </div>
         )}
 
-        {/* Desktop Sticky Sidebar Rail (lg+) */}
+        {/* Desktop Fixed Sidebar Rail (lg+) */}
         <aside
-          className={`hidden lg:block shrink-0 transition-all duration-300 ease-in-out z-20 lg:sticky lg:top-20 self-start ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
+          className={`hidden lg:block shrink-0 h-full transition-all duration-300 ease-in-out z-20 ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
         >
-          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-3 backdrop-blur-xl shadow-2xl space-y-2 max-h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-3 backdrop-blur-xl shadow-2xl space-y-2 max-h-full overflow-y-auto no-scrollbar">
             <div className="flex items-center justify-between px-3 py-2 border-b border-white/[0.06]">
               {!sidebarCollapsed && (
                 <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400">
@@ -1313,7 +1313,14 @@ export function DispatcherSupervisorConsole({
         </aside>
 
         {/* Dynamic Tab Content Area */}
-        <div className="flex-1 min-w-0 w-full space-y-6">
+        <div
+          className={cn(
+            'flex-1 min-w-0 min-h-0 w-full',
+            activeTab === 'queue' && deptPrimaryServiceOn && pendingInspections.length === 0
+              ? 'flex flex-col overflow-hidden'
+              : 'overflow-y-auto space-y-6 pb-2',
+          )}
+        >
           {!deptPrimaryServiceOn && (
             <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 flex items-center gap-3 text-xs text-amber-200">
               <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
