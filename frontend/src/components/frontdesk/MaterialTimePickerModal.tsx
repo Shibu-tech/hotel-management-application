@@ -27,6 +27,8 @@ interface MaterialTimePickerModalProps {
   maxTime?: string;
   /** Hide the "Guest Time:" pill badge when reusing this picker outside Reminders. */
   hideGuestTimeBadge?: boolean;
+  /** Show an AM / PM pill toggle beside the clock display while keeping 24h onConfirm output. */
+  showAmPmToggle?: boolean;
 }
 
 export function MaterialTimePickerModal({
@@ -40,6 +42,7 @@ export function MaterialTimePickerModal({
   isLight: propIsLight,
   maxTime,
   hideGuestTimeBadge = false,
+  showAmPmToggle = false,
 }: MaterialTimePickerModalProps) {
   const { state } = useDemo();
   // Support both Dark and Light theme dynamically
@@ -648,6 +651,53 @@ export function MaterialTimePickerModal({
                   aria-label="Minute (00 to 59)"
                   title="Minute (00-59)"
                 />
+
+                {showAmPmToggle && (
+                  <div
+                    className="flex flex-col gap-1.5 ml-1"
+                    role="group"
+                    aria-label="AM or PM"
+                  >
+                    {(['AM', 'PM'] as const).map((period) => {
+                      const isPm = hour >= 12;
+                      const active = period === 'PM' ? isPm : !isPm;
+                      return (
+                        <button
+                          key={period}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (period === 'AM' && hour >= 12) {
+                              applyTime(hour - 12, minute);
+                            } else if (period === 'PM' && hour < 12) {
+                              applyTime(hour + 12, minute);
+                            }
+                          }}
+                          className="w-12 py-2 rounded-xl border text-xs font-bold transition cursor-pointer"
+                          style={{
+                            background: active
+                              ? '#0b57d0'
+                              : isLight
+                                ? '#f1f5f9'
+                                : '#282a30',
+                            color: active
+                              ? '#ffffff'
+                              : isLight
+                                ? '#334155'
+                                : '#cbd5e1',
+                            borderColor: active
+                              ? '#38bdf8'
+                              : isLight
+                                ? '#cbd5e1'
+                                : 'rgba(255, 255, 255, 0.12)',
+                          }}
+                        >
+                          {period}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* VIEW 1: Circular Clock Dial View */}

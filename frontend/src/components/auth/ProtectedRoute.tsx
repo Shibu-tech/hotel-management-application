@@ -103,10 +103,10 @@ export function ProtectedRoute({
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#040810] text-slate-200 p-6">
+      <div className="min-h-screen flex items-center justify-center bg-ink-950 text-mist-100 p-6">
         <div className="flex flex-col items-center gap-3 text-center">
-          <RefreshCw className="w-7 h-7 animate-spin text-amber-400" />
-          <p className="text-sm font-medium text-slate-300">Verifying authenticated session...</p>
+          <RefreshCw className="w-7 h-7 animate-spin text-amber-500" />
+          <p className="text-sm font-medium text-mist-300">Verifying authenticated session...</p>
         </div>
       </div>
     );
@@ -114,10 +114,10 @@ export function ProtectedRoute({
 
   if (!user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#040810] text-slate-200 p-6">
+      <div className="min-h-screen flex items-center justify-center bg-ink-950 text-mist-100 p-6">
         <div className="flex flex-col items-center gap-3 text-center">
-          <Lock className="w-7 h-7 text-amber-400" />
-          <p className="text-sm text-slate-300">Redirecting to portal login...</p>
+          <Lock className="w-7 h-7 text-amber-500" />
+          <p className="text-sm text-mist-300">Redirecting to portal login...</p>
         </div>
       </div>
     );
@@ -133,8 +133,8 @@ export function ProtectedRoute({
 
   if (!roleAllowed || !tenantAllowed) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#040810] text-slate-100 p-6">
-        <div className="max-w-md w-full rounded-3xl border border-rose-500/30 bg-[#0b1326] p-8 text-center shadow-2xl space-y-5">
+      <div className="min-h-screen flex items-center justify-center bg-ink-950 text-mist-100 p-6">
+        <div className="max-w-md w-full rounded-3xl border border-rose-500/30 bg-ink-900 p-8 text-center shadow-2xl space-y-5">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
             <ShieldAlert className="w-7 h-7" />
           </div>

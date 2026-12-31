@@ -172,6 +172,15 @@ public class FrontDeskRequestController {
         return ResponseEntity.ok(frontDeskRequestService.applyStaffAction(slug, staff, id, input));
     }
 
+    @DeleteMapping("/hotels/{slug}/front-desk-requests/{id}")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<Void> deleteCompletedFrontDeskRequest(
+            @PathVariable String slug,
+            @PathVariable Long id) {
+        frontDeskRequestService.deleteCompletedRequest(slug, id);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping(value = "/hotels/{slug}/front-desk-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
     public SseEmitter streamHotelUpdates(@PathVariable String slug) {
