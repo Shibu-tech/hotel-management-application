@@ -590,7 +590,7 @@ export function DispatcherPoliciesTab({ department }: DispatcherPoliciesTabProps
   return (
     <div className="space-y-6">
       {/* Top Banner */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl">
         <div className="space-y-1">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-300">
@@ -626,7 +626,7 @@ export function DispatcherPoliciesTab({ department }: DispatcherPoliciesTabProps
       {/* Operational Authority vs Strict Negative Boundaries */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Allowed Operational Authority */}
-        <div className="rounded-3xl border border-emerald-500/30 bg-emerald-500/[0.03] p-5 backdrop-blur-xl shadow-xl space-y-3.5">
+        <div className="rounded-3xl border border-emerald-500/30 bg-emerald-500/[0.03] p-5 shadow-xl space-y-3.5">
           <div className="flex items-center justify-between border-b border-emerald-500/20 pb-3">
             <div className="flex items-center gap-2 text-emerald-400">
               <CheckCircle2 className="h-4 w-4" />
@@ -650,7 +650,7 @@ export function DispatcherPoliciesTab({ department }: DispatcherPoliciesTabProps
         </div>
 
         {/* Strict Negative Boundaries */}
-        <div className="rounded-3xl border border-rose-500/30 bg-rose-500/[0.03] p-5 backdrop-blur-xl shadow-xl space-y-3.5">
+        <div className="rounded-3xl border border-rose-500/30 bg-rose-500/[0.03] p-5 shadow-xl space-y-3.5">
           <div className="flex items-center justify-between border-b border-rose-500/20 pb-3">
             <div className="flex items-center gap-2 text-rose-400">
               <AlertTriangle className="h-4 w-4" />
@@ -683,7 +683,7 @@ export function DispatcherPoliciesTab({ department }: DispatcherPoliciesTabProps
       </div>
 
       {/* Detailed Policies Header & Filters */}
-      <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 sm:p-6 backdrop-blur-xl shadow-xl space-y-5">
+      <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 sm:p-6 shadow-xl space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
           <div>
             <div className="flex items-center gap-2">
@@ -772,7 +772,7 @@ export function DispatcherPoliciesTab({ department }: DispatcherPoliciesTabProps
                             : pol.category === 'Quality & Safety'
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                             : pol.category === 'Emergency'
-                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30 animate-pulse'
+                            ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
                             : pol.category === 'Guest Recovery'
                             ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                             : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'

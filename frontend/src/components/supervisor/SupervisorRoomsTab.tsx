@@ -94,7 +94,7 @@ export function SupervisorRoomsTab({
   return (
     <div className="space-y-6">
       {/* Header & Filter Controls Strip */}
-      <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-4">
+      <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -306,7 +306,7 @@ export function SupervisorRoomsTab({
 
           if (isPending) {
             cardTheme = 'border-amber-400/50 bg-gradient-to-b from-amber-500/[0.12] to-amber-950/20 hover:border-amber-400 ring-1 ring-amber-400/30 shadow-lg shadow-amber-950/20';
-            badgeTheme = 'bg-amber-400/20 text-amber-300 border-amber-400/40 animate-pulse';
+            badgeTheme = 'bg-amber-400/20 text-amber-300 border-amber-400/40';
             badgeLabel = isMaintenance ? 'Require Inspection' : 'Inspection Due';
             badgeIcon = <Clock className="h-3 w-3 shrink-0" />;
           } else if (isReady) {
@@ -334,7 +334,7 @@ export function SupervisorRoomsTab({
           return (
             <div
               key={rm.no}
-              className={`rounded-3xl border p-4 transition-all duration-200 backdrop-blur-xl shadow-lg flex flex-col justify-between gap-3 min-w-0 overflow-hidden ${cardTheme}`}
+              className={`rounded-3xl border p-4 transition-all duration-200 shadow-lg flex flex-col justify-between gap-3 min-w-0 overflow-hidden ${cardTheme}`}
             >
               {/* Card Top Header */}
               <div className="space-y-2 min-w-0">

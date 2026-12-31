@@ -719,7 +719,7 @@ export function DispatcherSupervisorConsole({
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
         financialLimit: 0,
-        createdAt: emp.createdAt || new Date().toISOString(),
+        createdAt: emp.createdAt || '',
         availability:
           emp.dutyStatus === 'OFF_DUTY'
             ? 'off_duty'
