@@ -114,6 +114,14 @@ export interface WorkItem {
   reassignReason?: string;
   /** whether reassignment request is pending review by supervisor/dispatcher */
   reassignPending?: boolean;
+  /** Maintenance issue reassign request flag */
+  reassignRequested?: boolean;
+  /** Previous assignee ID before reassignment */
+  reassignedFromId?: string;
+  /** Previous assignee name before reassignment */
+  reassignedFromName?: string;
+  /** True once a maintenance task has been reassigned by supervisor */
+  wasReassigned?: boolean;
   /** recorded blocker reason (e.g. DND, Missing parts) */
   blockerReason?: string;
   /** target SLA deadline time string or badge */

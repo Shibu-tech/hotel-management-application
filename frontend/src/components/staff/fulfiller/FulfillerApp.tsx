@@ -531,7 +531,7 @@ function FulfillerAppContent() {
     loadMyReassignNotifs();
     const unsub = subscribeHotelFrontDeskStream(slug, (ev) => {
       const t = (ev?.type || '').toUpperCase();
-      if (!t || t === 'NOTIFICATIONS_UPDATED' || t.startsWith('TASK_REASSIGNMENT_')) {
+      if (!t || t === 'NOTIFICATIONS_UPDATED' || t.startsWith('MAINTENANCE_')) {
         loadMyReassignNotifs();
       }
     });

@@ -1,14 +1,16 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { X, Sparkles, Plus, Clock, UserCheck, AlertTriangle, Layers, MapPin, CheckCircle2, Trash2, Lock } from 'lucide-react';
+import { X, Plus, UserCheck, AlertTriangle, Check } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
+import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
 import {
   createHotelMaintenanceIssue,
   assignHotelMaintenanceIssue,
 } from '@/lib/maintenanceIssuesApi';
 import type { StaffAccount } from '@/types/demo';
+import { cn } from '@/lib/utils';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
@@ -42,15 +44,15 @@ function departmentMatches(deptA: string, deptB: string): boolean {
 }
 
 export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, onTaskCreated }: CreateTaskModalProps) {
-  const { state, currentHotelSlug, createDispatcherTask } = useDemo();
+  const { state, currentHotelSlug: storeHotelSlug, createDispatcherTask } = useDemo();
   const { user } = useAuth();
+  const isLight = state.theme === 'light';
+  const hotelSlug = user?.hotelSlug || storeHotelSlug;
 
   const resolvedDeptId = normalizeDepartmentId(
     lockedDepartment || user?.departmentName || state.activeDispatcherDept || 'Housekeeping',
   );
-  const isDeptLocked = Boolean(lockedDepartment || user?.departmentName || state.activeDispatcherDept);
 
-  const [department, setDepartment] = useState(resolvedDeptId);
   const [customCategoriesByDept, setCustomCategoriesByDept] = useState<Record<string, string[]>>(() => {
     const defaults: Record<string, string[]> = {};
     for (const d of DEPARTMENTS) {
@@ -58,19 +60,19 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
     }
     if (typeof window !== 'undefined') {
       try {
-        const raw = window.localStorage.getItem(`${CATEGORY_STORAGE_KEY}:${currentHotelSlug || 'default'}`);
+        const raw = window.localStorage.getItem(`${CATEGORY_STORAGE_KEY}:${hotelSlug || 'default'}`);
         if (raw) {
           const parsed = JSON.parse(raw) as Record<string, string[]>;
           return { ...defaults, ...parsed };
         }
       } catch {
-        // Use defaults if localStorage is unavailable or corrupted
+        // Ignore corrupt localStorage
       }
     }
     return defaults;
   });
 
-  const currentDept = DEPARTMENTS.find((d) => d.id === department) || DEPARTMENTS[0];
+  const currentDept = DEPARTMENTS.find((d) => d.id === resolvedDeptId) || DEPARTMENTS[0];
   const activeCategories = useMemo(
     () => customCategoriesByDept[currentDept.id] ?? currentDept.categories,
     [customCategoriesByDept, currentDept],
@@ -79,20 +81,47 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
   const [category, setCategory] = useState(activeCategories[0] || '');
   const [showAddCategory, setShowAddCategory] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
+  const [hotelRoomNumbers, setHotelRoomNumbers] = useState<string[]>([]);
   const [room, setRoom] = useState('');
-  const [floor, setFloor] = useState<number>(4);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<'low' | 'standard' | 'urgent' | 'vip'>('standard');
-  const [slaDue, setSlaDue] = useState('30 mins');
-  const [assignmentMode, setAssignmentMode] = useState<'unassigned' | 'assigned'>('unassigned');
+  const [issue, setIssue] = useState('');
+  const [priority, setPriority] = useState<'normal' | 'urgent'>('normal');
   const [selectedStaffId, setSelectedStaffId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  // Load actual rooms belonging to this hotel
   useEffect(() => {
-    setDepartment(resolvedDeptId);
-  }, [resolvedDeptId]);
+    if (!isOpen) return;
+    if (hotelSlug) {
+      let active = true;
+      fetchHotelInventory(hotelSlug)
+        .then((inv) => {
+          if (!active) return;
+          const nums = (inv?.allRooms ?? [])
+            .map((r) => String(r.no || '').trim())
+            .filter(Boolean)
+            .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+          if (nums.length > 0) {
+            setHotelRoomNumbers(Array.from(new Set(nums)));
+          }
+        })
+        .catch(() => {
+          // Fallback to store rooms below
+        });
+      return () => {
+        active = false;
+      };
+    }
+  }, [isOpen, hotelSlug]);
+
+  const roomOptions = useMemo(() => {
+    if (hotelRoomNumbers.length > 0) return hotelRoomNumbers;
+    const fallback = (state.customRooms?.length ? state.customRooms : state.frontDesk?.rooms ?? [])
+      .map((r) => String(r.no || '').trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return Array.from(new Set(fallback));
+  }, [hotelRoomNumbers, state.customRooms, state.frontDesk?.rooms]);
 
   useEffect(() => {
     if (activeCategories.length > 0 && !activeCategories.includes(category)) {
@@ -109,7 +138,7 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(
-          `${CATEGORY_STORAGE_KEY}:${currentHotelSlug || 'default'}`,
+          `${CATEGORY_STORAGE_KEY}:${hotelSlug || 'default'}`,
           JSON.stringify(next),
         );
       } catch {
@@ -133,77 +162,71 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
     setError(null);
   };
 
-  const handleDeleteCategory = (catToRemove: string) => {
-    const nextList = activeCategories.filter((c) => c !== catToRemove);
-    persistCategories({ ...customCategoriesByDept, [currentDept.id]: nextList });
-    if (category === catToRemove) {
-      setCategory(nextList[0] || '');
-    }
-  };
-
+  // Strictly show only ON DUTY task fulfillers for this department
   const staffSource = staffList ?? state.staffAccounts ?? [];
-  const staffAccounts = staffSource.filter(
-    (s) => s.roleId === 'task_fulfiller' && departmentMatches(s.department, department),
+  const onDutyFulfillers = staffSource.filter(
+    (s) =>
+      s.roleId === 'task_fulfiller' &&
+      departmentMatches(s.department, resolvedDeptId) &&
+      (s.availability || 'on_duty').toLowerCase() === 'on_duty',
   );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (isSubmitting) return;
-    if (!title.trim()) {
-      setError('Task title is required.');
+
+    const cleanRoom = room.trim();
+    const cleanIssue = issue.trim();
+    if (!cleanRoom) {
+      setError('Please select a room number.');
+      return;
+    }
+    if (!cleanIssue) {
+      setError('Please enter the issue reported by the guest.');
+      return;
+    }
+    if (!selectedStaffId) {
+      setError('Please select an on-duty task fulfiller to assign this task.');
       return;
     }
 
-    let assigneeName: string | undefined = undefined;
-    let assigneeId: string | undefined = undefined;
-    let matchedStaff: StaffAccount | undefined = undefined;
-
-    if (assignmentMode === 'assigned') {
-      if (!selectedStaffId) {
-        setError('Please select an employee to assign this task to, or choose "Leave Unassigned".');
-        return;
-      }
-      matchedStaff = staffAccounts.find((s) => s.id === selectedStaffId || s.employeeId === selectedStaffId);
-      if (matchedStaff) {
-        assigneeName = matchedStaff.name;
-        assigneeId = matchedStaff.employeeId || matchedStaff.id;
-      }
+    const matchedStaff = onDutyFulfillers.find(
+      (s) => s.id === selectedStaffId || s.employeeId === selectedStaffId,
+    );
+    if (!matchedStaff) {
+      setError('Selected task fulfiller is no longer available.');
+      return;
     }
 
-    if (department === 'Maintenance & Engineering' && currentHotelSlug) {
-      const cleanRoom = room.trim();
-      if (!cleanRoom) {
-        setError('Room number is required for Maintenance & Engineering tasks.');
-        return;
-      }
+    if (resolvedDeptId === 'Maintenance & Engineering' && hotelSlug) {
       setIsSubmitting(true);
       setError(null);
       try {
-        const mappedPriority =
-          priority === 'urgent' || priority === 'vip' ? 'urgent' : 'normal';
-        const created = await createHotelMaintenanceIssue(currentHotelSlug, {
+        const created = await createHotelMaintenanceIssue(hotelSlug, {
           roomNumber: cleanRoom,
-          category,
-          title: title.trim(),
-          description: description.trim() || `Manual dispatch: ${title.trim()}`,
-          priority: mappedPriority,
+          category: category || 'General',
+          title: cleanIssue,
+          description: cleanIssue,
+          priority,
         });
         if (!created.issue) {
-          setError(created.error || 'Failed to save maintenance task to the database.');
+          setError(created.error || 'Failed to create maintenance task.');
           setIsSubmitting(false);
           return;
         }
-        if (assignmentMode === 'assigned' && matchedStaff) {
-          const numericUserId = Number(String(matchedStaff.id).replace(/^emp-/, ''));
-          if (Number.isFinite(numericUserId)) {
-            await assignHotelMaintenanceIssue(
-              currentHotelSlug,
-              created.issue.id,
-              numericUserId,
-              `Assigned to ${matchedStaff.name} on task creation`,
-            );
-          }
+        const numericUserId = Number(String(matchedStaff.id).replace(/^emp-/, ''));
+        if (Number.isFinite(numericUserId)) {
+          await assignHotelMaintenanceIssue(
+            hotelSlug,
+            created.issue.id,
+            numericUserId,
+            `Assigned to ${matchedStaff.name} on task creation`,
+          );
         }
+        setRoom('');
+        setIssue('');
+        setPriority('normal');
+        setSelectedStaffId('');
         onTaskCreated?.();
         setIsSubmitting(false);
         onClose();
@@ -216,374 +239,327 @@ export function CreateTaskModal({ isOpen, onClose, lockedDepartment, staffList, 
     }
 
     createDispatcherTask({
-      title: title.trim(),
-      department,
-      category,
-      room: room.trim() || undefined,
-      floor: room ? parseInt(room[0], 10) || floor : floor,
-      priority,
-      slaDue,
-      description: description.trim() || `Manual dispatch for ${department}`,
-      assigneeId,
-      assigneeName,
+      title: cleanIssue,
+      department: resolvedDeptId,
+      category: category || 'General',
+      room: cleanRoom,
+      floor: parseInt(cleanRoom[0], 10) || 1,
+      priority: priority === 'urgent' ? 'urgent' : 'standard',
+      slaDue: priority === 'urgent' ? '15 mins' : '30 mins',
+      description: cleanIssue,
+      assigneeId: matchedStaff.employeeId || matchedStaff.id,
+      assigneeName: matchedStaff.name,
     });
 
+    setRoom('');
+    setIssue('');
+    setPriority('normal');
+    setSelectedStaffId('');
+    onTaskCreated?.();
     onClose();
   }
 
+  const surface = isLight
+    ? 'bg-[#ffffff] text-[#0f172a] border-[#e2e8f0]'
+    : 'bg-[#0f172a] text-[#f8fafc] border-white/15';
+  const muted = isLight ? 'text-[#64748b]' : 'text-[#94a3b8]';
+  const inputCls = isLight
+    ? 'bg-[#f8fafc] border-[#cbd5e1] text-[#0f172a] placeholder-[#94a3b8]'
+    : 'bg-white/[0.04] border-white/15 text-[#f8fafc] placeholder-[#64748b]';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150">
-      <div className="w-full max-w-xl rounded-3xl border border-white/15 bg-ink-900 p-6 text-white shadow-2xl max-h-[90vh] overflow-y-auto no-scrollbar">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-150"
+      style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+      onClick={() => !isSubmitting && onClose()}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Create task"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={cn(
+          'w-full max-w-lg rounded-3xl border p-5 sm:p-6 shadow-2xl max-h-[90vh] flex flex-col overflow-hidden',
+          surface,
+        )}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center rounded-2xl bg-amber-400/20 text-amber-300 border border-amber-400/30">
-              <Plus className="h-5 w-5" />
+        <div
+          className={cn(
+            'flex items-center justify-between gap-3 pb-3.5 border-b shrink-0',
+            isLight ? 'border-[#e2e8f0]' : 'border-white/10',
+          )}
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/20 text-amber-500 border border-amber-400/30">
+              <Plus className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-white font-display">Create Department Task</h2>
-              <p className="text-xs text-mist-400">Dispatch new manual task to field fulfillers or leave in open pool</p>
-            </div>
+            <h2 className="text-base font-bold">Create Task</h2>
           </div>
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-full bg-white/10 text-mist-300 hover:text-white"
+            className={cn(
+              'grid h-8 w-8 place-items-center rounded-full border transition cursor-pointer',
+              isLight
+                ? 'border-[#e2e8f0] text-[#64748b] hover:bg-[#f1f5f9]'
+                : 'border-white/10 text-[#94a3b8] hover:bg-white/10',
+            )}
+            aria-label="Close modal"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {error && (
-          <div className="mt-4 p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-300 flex items-center gap-2">
+          <div className="mt-3 p-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-500 flex items-center gap-2 shrink-0">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4 text-xs">
-          {/* Department & Category */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300 flex items-center gap-1.5">
-                <span>Department / Service Area</span>
-                {isDeptLocked && <Lock className="h-3 w-3 text-amber-400" />}
-              </label>
-              {isDeptLocked ? (
-                <div className="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-amber-200 font-semibold flex items-center justify-between">
-                  <span>{currentDept.name}</span>
-                  <span className="text-[10px] uppercase tracking-wider text-amber-300">Locked</span>
-                </div>
-              ) : (
-                <select
-                  value={department}
-                  onChange={(e) => {
-                    setDepartment(e.target.value);
-                  }}
-                  className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
-                >
-                  {DEPARTMENTS.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+        <form onSubmit={handleSubmit} className="mt-3 flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
+          {/* Sticky Top Form Fields */}
+          <div className="shrink-0 space-y-3">
+          {/* Task Category + Minimal Add Category */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label className={cn('font-semibold', muted)}>Task Category</label>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddCategory((v) => !v);
+                  setError(null);
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-500 hover:text-amber-400 cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Add Category</span>
+              </button>
             </div>
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className={cn('w-full rounded-xl border px-3 py-1.5 focus:outline-none focus:border-amber-400', inputCls)}
+            >
+              {activeCategories.map((c) => (
+                <option key={c} value={c} style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>
+                  {c}
+                </option>
+              ))}
+            </select>
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label className="font-semibold text-mist-300">Task Category</label>
+            {showAddCategory && (
+              <div className="flex items-center gap-1.5 pt-1">
+                <input
+                  type="text"
+                  value={newCategoryInput}
+                  onChange={(e) => setNewCategoryInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCategory();
+                    }
+                  }}
+                  placeholder="New category..."
+                  className={cn('flex-1 rounded-xl border px-3 py-1.5 text-xs focus:outline-none focus:border-amber-400', inputCls)}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCategory}
+                  className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] font-bold text-xs cursor-pointer"
+                >
+                  Add
+                </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setShowAddCategory((v) => !v);
-                    setError(null);
+                    setShowAddCategory(false);
+                    setNewCategoryInput('');
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+                  className={cn('px-2.5 py-1.5 rounded-xl border text-xs cursor-pointer', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}
                 >
-                  <Plus className="h-3 w-3" />
-                  <span>Add Category</span>
+                  Cancel
                 </button>
-              </div>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
-              >
-                {activeCategories.length === 0 ? (
-                  <option value="">No categories — add one below</option>
-                ) : (
-                  activeCategories.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-          </div>
-
-          {/* Inline Add / Delete Category Manager (shown only when Add Category is clicked) */}
-          {showAddCategory && (
-            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2.5">
-              <div className="flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={newCategoryInput}
-                    onChange={(e) => setNewCategoryInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCategory();
-                      }
-                    }}
-                    placeholder={`New ${currentDept.name} category...`}
-                    className="flex-1 rounded-xl border border-white/10 bg-ink-950 px-3 py-1.5 text-xs text-white placeholder-mist-500 focus:outline-none focus:border-amber-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCategory}
-                    className="px-3 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition cursor-pointer"
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAddCategory(false);
-                      setNewCategoryInput('');
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl border border-white/10 text-mist-400 hover:text-white text-xs cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {activeCategories.map((c) => (
-                  <span
-                    key={c}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] border ${
-                      category === c
-                        ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 font-semibold'
-                        : 'border-white/10 bg-white/[0.03] text-mist-300'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setCategory(c)}
-                      className="cursor-pointer hover:text-white"
-                    >
-                      {c}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCategory(c)}
-                      title={`Delete ${c}`}
-                      className="text-mist-400 hover:text-rose-400 transition cursor-pointer"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Location: Room Number & Floor */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300">Room Number (Optional if General Area)</label>
-              <input
-                type="text"
-                placeholder="e.g. 402, 305, 501"
-                value={room}
-                onChange={(e) => {
-                  setRoom(e.target.value);
-                  if (e.target.value && !isNaN(parseInt(e.target.value[0], 10))) {
-                    setFloor(parseInt(e.target.value[0], 10));
-                  }
-                }}
-                className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white placeholder-mist-600 focus:outline-none focus:border-amber-400"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300">Floor Level</label>
-              <select
-                value={floor}
-                onChange={(e) => setFloor(parseInt(e.target.value, 10))}
-                className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
-              >
-                {[1, 2, 3, 4, 5, 6, 7].map((fl) => (
-                  <option key={fl} value={fl}>
-                    Floor {fl} {fl <= 5 ? '(Fulfiller Eligible Zone)' : '(Executive / Penthouse)'}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Task Title */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-mist-300">Task Title *</label>
-            <input
-              type="text"
-              placeholder="e.g. Extra Towels & Bathrobe, AC Thermostat Inspection, Room Refresh"
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setError(null);
-              }}
-              className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white placeholder-mist-600 focus:outline-none focus:border-amber-400"
-              required
-            />
-          </div>
-
-          {/* Task Description */}
-          <div className="space-y-1.5">
-            <label className="font-semibold text-mist-300">Instructions & Specific Notes</label>
-            <textarea
-              rows={3}
-              placeholder="Provide exact instructions, guest request details, or defect notes..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white placeholder-mist-600 focus:outline-none focus:border-amber-400"
-            />
-          </div>
-
-          {/* Priority & SLA Due */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300">Priority Tier</label>
-              <div className="grid grid-cols-4 gap-1.5">
-                {[
-                  { id: 'low', label: 'Low', color: 'bg-white/10 text-mist-300' },
-                  { id: 'standard', label: 'Standard', color: 'bg-sky-500/20 text-sky-300' },
-                  { id: 'urgent', label: 'Urgent', color: 'bg-orange-500/20 text-orange-300' },
-                  { id: 'vip', label: 'VIP', color: 'bg-amber-400/20 text-amber-300' },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPriority(p.id as any)}
-                    className={`py-1.5 rounded-xl text-[11px] font-semibold border transition ${
-                      priority === p.id
-                        ? 'border-amber-400 bg-amber-400/20 text-white font-bold'
-                        : 'border-white/5 bg-white/[0.02] text-mist-400 hover:text-white'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="font-semibold text-mist-300">Target SLA Turnaround</label>
-              <select
-                value={slaDue}
-                onChange={(e) => setSlaDue(e.target.value)}
-                className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
-              >
-                <option value="15 mins">15 mins (Express / Urgent)</option>
-                <option value="25 mins">25 mins (Standard Housekeeping)</option>
-                <option value="30 mins">30 mins (Standard Engineering)</option>
-                <option value="45 mins">45 mins (Deep Clean / Non-urgent)</option>
-                <option value="60 mins">60 mins (Scheduled Turnover)</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Assignment Option */}
-          <div className="space-y-2 pt-2 border-t border-white/10">
-            <label className="font-semibold text-mist-300 block">Initial Assignment Choice</label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label
-                className={`p-3 rounded-2xl border cursor-pointer transition flex items-start gap-2.5 ${
-                  assignmentMode === 'unassigned'
-                    ? 'border-amber-400 bg-amber-400/10 text-white'
-                    : 'border-white/10 bg-white/[0.02] text-mist-400 hover:border-white/20'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="assignMode"
-                  checked={assignmentMode === 'unassigned'}
-                  onChange={() => setAssignmentMode('unassigned')}
-                  className="mt-0.5 accent-amber-400"
-                />
-                <div>
-                  <span className="font-bold text-white block">Leave Unassigned</span>
-                  <span className="text-[11px] text-mist-300">
-                    Appears in open pool for eligible fulfillers (Floors 1–5) to claim immediately.
-                  </span>
-                </div>
-              </label>
-
-              <label
-                className={`p-3 rounded-2xl border cursor-pointer transition flex items-start gap-2.5 ${
-                  assignmentMode === 'assigned'
-                    ? 'border-emerald-400 bg-emerald-500/10 text-white'
-                    : 'border-white/10 bg-white/[0.02] text-mist-400 hover:border-white/20'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="assignMode"
-                  checked={assignmentMode === 'assigned'}
-                  onChange={() => setAssignmentMode('assigned')}
-                  className="mt-0.5 accent-emerald-400"
-                />
-                <div>
-                  <span className="font-bold text-white block">Assign Immediately</span>
-                  <span className="text-[11px] text-mist-300">
-                    Directly dispatch to selected employee roster member.
-                  </span>
-                </div>
-              </label>
-            </div>
-
-            {assignmentMode === 'assigned' && (
-              <div className="mt-3 space-y-1.5 p-3 rounded-2xl border border-white/10 bg-white/[0.02]">
-                <label className="font-semibold text-mist-300">Select Staff Assignee</label>
-                <select
-                  value={selectedStaffId}
-                  onChange={(e) => {
-                    setSelectedStaffId(e.target.value);
-                    setError(null);
-                  }}
-                  className="w-full rounded-xl border border-white/10 bg-ink-950 px-3 py-2 text-white focus:outline-none focus:border-amber-400"
-                >
-                  <option value="">-- Choose employee from roster --</option>
-                  {staffAccounts.map((staff) => (
-                    <option key={staff.id} value={staff.employeeId || staff.id}>
-                      {staff.name} ({staff.employeeId}) · {staff.department} · {staff.floorZone || 'All Floors'}
-                    </option>
-                  ))}
-                  <option value="EMP-0103">Vikram Singh (EMP-0103) · Housekeeping · Floors 1–5</option>
-                  <option value="EMP-0104">Priya Sharma (EMP-0104) · Housekeeping · Floors 1–3</option>
-                  <option value="EMP-0105">Arjun Nair (EMP-0105) · Maintenance · All Floors</option>
-                </select>
               </div>
             )}
           </div>
 
-          {/* Modal Actions */}
-          <div className="mt-6 flex items-center justify-end gap-3 pt-4 border-t border-white/10">
+          {/* Room Number (Vertical Dropdown from Hotel Rooms) */}
+          <div className="space-y-1">
+            <label className={cn('font-semibold block', muted)}>Room Number</label>
+            <select
+              value={room}
+              onChange={(e) => {
+                setRoom(e.target.value);
+                setError(null);
+              }}
+              className={cn('w-full rounded-xl border px-3 py-1.5 focus:outline-none focus:border-amber-400', inputCls)}
+              required
+            >
+              <option value="" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>
+                Select room
+              </option>
+              {roomOptions.map((no) => (
+                <option key={no} value={no} style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>
+                  Room {no}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Single Issue Field */}
+          <div className="space-y-1">
+            <label className={cn('font-semibold block', muted)}>Issue</label>
+            <textarea
+              rows={2}
+              value={issue}
+              onChange={(e) => {
+                setIssue(e.target.value);
+                setError(null);
+              }}
+              placeholder="Describe the issue reported by the guest..."
+              className={cn('w-full rounded-xl border px-3 py-1.5 focus:outline-none focus:border-amber-400 resize-none', inputCls)}
+              required
+            />
+          </div>
+
+          {/* Priority: Only Normal & Urgent */}
+          <div className="space-y-1">
+            <label className={cn('font-semibold block', muted)}>Priority</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'normal', label: 'Normal' },
+                  { id: 'urgent', label: 'Urgent' },
+                ] as const
+              ).map((p) => {
+                const active = priority === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setPriority(p.id)}
+                    className={cn(
+                      'py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer',
+                      active
+                        ? p.id === 'urgent'
+                          ? 'border-amber-500 bg-amber-400/20 text-amber-500'
+                          : isLight
+                            ? 'border-[#0f172a] bg-[#0f172a] text-[#ffffff]'
+                            : 'border-amber-400 bg-amber-400/20 text-[#f8fafc]'
+                        : isLight
+                          ? 'border-[#e2e8f0] bg-[#f8fafc] text-[#475569] hover:border-[#cbd5e1]'
+                          : 'border-white/10 bg-white/[0.03] text-[#94a3b8] hover:text-white',
+                    )}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          </div>
+
+          {/* Assign Header (Sticky) + Scrollable On-Duty Task Fulfillers List */}
+          <div className="mt-3 pt-2.5 border-t flex flex-col flex-1 min-h-0" style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255,255,255,0.1)' }}>
+            <div className="flex items-center justify-between shrink-0 mb-2">
+              <label className={cn('font-semibold flex items-center gap-1.5', muted)}>
+                <UserCheck className="h-3.5 w-3.5 text-amber-500" />
+                <span>Assign (On-Duty Staff)</span>
+              </label>
+              <span className={cn('text-[10px] font-semibold', muted)}>
+                {onDutyFulfillers.length} on duty
+              </span>
+            </div>
+
+            {onDutyFulfillers.length === 0 ? (
+              <div className={cn('rounded-xl border border-dashed p-4 text-center text-xs shrink-0', isLight ? 'border-[#cbd5e1] text-[#64748b]' : 'border-white/15 text-[#94a3b8]')}>
+                No on-duty task fulfillers available right now.
+              </div>
+            ) : (
+              <div className="flex-1 min-h-[110px] overflow-y-auto space-y-1.5 pr-1">
+                {onDutyFulfillers.map((staff) => {
+                  const value = staff.employeeId || staff.id;
+                  const isSelected = selectedStaffId === value || selectedStaffId === staff.id;
+                  return (
+                    <button
+                      key={staff.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedStaffId(value);
+                        setError(null);
+                      }}
+                      className={cn(
+                        'w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border text-left transition cursor-pointer',
+                        isSelected
+                          ? isLight
+                            ? 'border-amber-500 bg-amber-50 text-[#0f172a] ring-1 ring-amber-400'
+                            : 'border-amber-400 bg-amber-400/15 text-[#f8fafc]'
+                          : isLight
+                            ? 'border-[#e2e8f0] bg-[#ffffff] hover:bg-[#f8fafc] text-[#0f172a]'
+                            : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.07] text-[#f8fafc]',
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div
+                          className={cn(
+                            'h-7 w-7 rounded-lg flex items-center justify-center font-bold text-[11px] shrink-0',
+                            isSelected
+                              ? 'bg-amber-400 text-[#0f172a]'
+                              : isLight
+                                ? 'bg-[#e2e8f0] text-[#334155]'
+                                : 'bg-white/10 text-[#cbd5e1]',
+                          )}
+                        >
+                          {staff.name
+                            .split(' ')
+                            .map((n) => n[0])
+                            .join('')
+                            .slice(0, 2)
+                            .toUpperCase()}
+                        </div>
+                        <span className="font-semibold text-xs truncate">{staff.name}</span>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+                          On Duty
+                        </span>
+                        {isSelected && <Check className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Sticky Footer Actions */}
+          <div
+            className="shrink-0 flex items-center justify-end gap-2 pt-3 mt-2 border-t"
+            style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255,255,255,0.1)' }}
+          >
             <button
               type="button"
+              disabled={isSubmitting}
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-semibold text-mist-300 hover:text-white"
+              className={cn(
+                'px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer',
+                isLight ? 'border-[#e2e8f0] text-[#475569] hover:bg-[#f1f5f9]' : 'border-white/10 text-[#cbd5e1] hover:bg-white/10',
+              )}
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-lg shadow-amber-400/20 active:scale-95 flex items-center gap-1.5"
+              disabled={isSubmitting || onDutyFulfillers.length === 0}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
-              <span>Create & Dispatch Task</span>
+              <UserCheck className="h-3.5 w-3.5" />
+              <span>{isSubmitting ? 'Assigning...' : 'Assign'}</span>
             </button>
           </div>
         </form>

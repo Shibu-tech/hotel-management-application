@@ -24,7 +24,6 @@ import type { SupervisorInspection } from '@/types/demo';
 
 // Tabs
 import { SupervisorOverviewTab } from './SupervisorOverviewTab';
-import { SupervisorRoomsTab } from './SupervisorRoomsTab';
 import { SupervisorTasksTab } from './SupervisorTasksTab';
 import { SupervisorTeamTab } from './SupervisorTeamTab';
 import { SupervisorEscalationsTab } from './SupervisorEscalationsTab';
@@ -39,7 +38,6 @@ import { EscalateIssueModal } from './EscalateIssueModal';
 
 export type SupervisorTab =
   | 'overview'
-  | 'rooms'
   | 'tasks'
   | 'team'
   | 'escalations'
@@ -117,12 +115,6 @@ export function SupervisorConsole() {
       label: 'Supervisor Overview',
       shortLabel: 'Overview',
       icon: LayoutDashboard,
-    },
-    {
-      id: 'rooms',
-      label: 'Room Readiness Board',
-      shortLabel: 'Rooms',
-      icon: BedDouble,
     },
     {
       id: 'tasks',
@@ -320,14 +312,6 @@ export function SupervisorConsole() {
                 setEscalateInitialRoom('');
                 setIsEscalateModalOpen(true);
               }}
-            />
-          )}
-
-          {activeTab === 'rooms' && (
-            <SupervisorRoomsTab
-              rooms={rooms}
-              inspections={inspections}
-              onOpenEscalateForRoom={handleOpenEscalateForRoom}
             />
           )}
 
