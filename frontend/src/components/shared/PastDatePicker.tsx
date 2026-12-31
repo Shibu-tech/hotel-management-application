@@ -140,14 +140,17 @@ export function PastDatePicker({
   const accentText = isGuest ? 'text-cyan-300' : isLight ? 'text-[#0b57d0]' : 'text-[#8ab4f8]';
   const accentBg = isGuest
     ? 'bg-cyan-400 text-ink-950'
-    : 'bg-[#0b57d0] text-white';
+    : 'bg-[#0b57d0] text-[#ffffff]';
 
   const modalNode = open ? (
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Select Date Lost"
-      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+      className={cn(
+        'fixed inset-0 z-[1200] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-150',
+        isLight && !isGuest ? 'bg-slate-900/45' : 'bg-black/70',
+      )}
       onClick={(e) => {
         e.stopPropagation();
         setOpen(false);
@@ -159,8 +162,8 @@ export function PastDatePicker({
           isGuest
             ? 'border-cyan-400/30 bg-ink-950 text-white ring-1 ring-cyan-400/20'
             : isLight
-              ? 'border-slate-200 bg-white text-slate-900'
-              : 'border-white/10 bg-[#1e1f25] text-white',
+              ? 'border-slate-300 bg-[#ffffff] text-slate-900 shadow-[0_25px_50px_-12px_rgba(15,23,42,0.25),0_0_0_1px_rgba(226,232,240,0.8)]'
+              : 'border-white/10 bg-[#1e1f25] text-[#ffffff]',
         )}
         onClick={(e) => e.stopPropagation()}
       >
@@ -296,7 +299,9 @@ export function PastDatePicker({
                   className={cn(
                     'h-8 rounded-xl text-xs font-semibold transition flex items-center justify-center',
                     cell.disabled
-                      ? 'opacity-25 cursor-not-allowed line-through'
+                      ? isLight && !isGuest
+                        ? 'text-slate-400/70 bg-slate-50/70 cursor-not-allowed line-through'
+                        : 'opacity-25 cursor-not-allowed line-through text-mist-500'
                       : 'cursor-pointer',
                     isSelected
                       ? cn(accentBg, 'font-bold shadow-sm')
@@ -311,11 +316,9 @@ export function PastDatePicker({
                           )
                         : !cell.disabled
                           ? isLight && !isGuest
-                            ? 'text-slate-700 hover:bg-slate-100'
+                            ? 'text-slate-800 hover:bg-slate-100'
                             : 'text-mist-200 hover:bg-white/10'
-                          : isLight && !isGuest
-                            ? 'text-slate-400'
-                            : 'text-mist-500',
+                          : '',
                   )}
                 >
                   {cell.day}

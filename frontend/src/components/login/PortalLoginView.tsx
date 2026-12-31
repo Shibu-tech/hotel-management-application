@@ -649,6 +649,35 @@ useEffect(() => {
   router.replace(target);
 }, [authLoading, isSubmitting, authenticatedUser, router]);
 
+// When landing on /login directly after logout, ensure Browser Back goes cleanly
+// to the main public website home page (/) instead of bouncing off stale portal entries.
+useEffect(() => {
+  if (typeof window === 'undefined' || authLoading || authenticatedUser) return;
+  let justLoggedOut = false;
+  try {
+    if (window.sessionStorage.getItem('hr_just_logged_out') === '1') {
+      window.sessionStorage.removeItem('hr_just_logged_out');
+      justLoggedOut = true;
+    }
+  } catch {
+    justLoggedOut = false;
+  }
+
+  if (justLoggedOut) {
+    const loginUrl = window.location.pathname + window.location.search;
+    window.history.replaceState({ ...(window.history.state || {}), hrBackToHome: true }, '', loginUrl);
+    window.history.pushState({ hrPostLogoutLogin: true }, '', loginUrl);
+  }
+
+  const handleBackAfterLogout = (event: PopStateEvent) => {
+    if (event.state?.hrBackToHome === true) {
+      window.location.replace('/');
+    }
+  };
+  window.addEventListener('popstate', handleBackAfterLogout);
+  return () => window.removeEventListener('popstate', handleBackAfterLogout);
+}, [authLoading, authenticatedUser]);
+
 const activeHotelName =
   availableHotels.find((h) => h.slug === selectedHotelSlug)?.name || selectedHotelSlug;
 const showQuickAccessPanel =

@@ -2525,7 +2525,8 @@ export function ActivitySection({
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               placeholder="Type your reply message..."
-              className="guest-field w-full px-3 py-2 text-xs text-white"
+              aria-label="Reply message"
+              className="w-full rounded-xl border border-slate-400 bg-[#ffffff] px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-500 shadow-xs transition-colors focus:border-[#0b57d0] focus:outline-none focus:ring-2 focus:ring-[#0b57d0]/20 dark:border-slate-400/70 dark:bg-white/[0.08] dark:text-[#ffffff] dark:placeholder:text-slate-300/80 dark:focus:border-amber-400 dark:focus:ring-amber-400/25"
             />
           </div>
         </GuestSheet>

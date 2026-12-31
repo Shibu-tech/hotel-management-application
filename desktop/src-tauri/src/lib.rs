@@ -227,13 +227,15 @@ fn show_desktop_toast(
         // Only display the custom floating toast window once its WebView route has loaded.
         // If not ready yet (e.g., offline or older remote deploy), caller falls back to native OS toast.
         if !state.toast_ready.load(Ordering::Relaxed) {
+            log::info!("Floating desktop toast window not ready yet; falling back to native Windows toast.");
             return false;
         }
 
         position_toast_window_bottom_right(&app, &toast_win);
-        let _ = toast_win.emit("desktop-toast-data", payload_json);
-        let _ = toast_win.set_always_on_top(true);
+        let _ = app.emit_to(TOAST_WINDOW_LABEL, "desktop-toast-data", payload_json);
         let _ = toast_win.show();
+        // Re-assert always-on-top after show so the toast stays above maximized/full-screen windows.
+        let _ = toast_win.set_always_on_top(true);
         return true;
     }
 
@@ -275,7 +277,7 @@ fn click_desktop_toast(
         if let Ok(mut guard) = state.pending_notification_action.lock() {
             *guard = Some(payload.clone());
         }
-        let _ = app.emit("desktop-notification-clicked", payload);
+        let _ = app.emit_to("main", "desktop-notification-clicked", payload);
     }
 }
 

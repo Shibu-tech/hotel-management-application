@@ -67,7 +67,6 @@ import {
 import {
   ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
-  isMainWindowAttentionNeeded,
   isTauriApp,
   sendDesktopNotification,
   shouldRunRealtimeWhileHidden,
@@ -299,17 +298,17 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
           const newest = unseen[0];
           const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
           let playedInApp = false;
-          if (!muted && hotelSoundRef.current) {
+          if (!muted) {
+            const cfg = hotelSoundRef.current;
             playedInApp = await playConfiguredNotificationSound(
-              hotelSoundRef.current.soundId,
-              resolveNotificationAudioUrl(hotelSoundRef.current.customSoundUrl),
+              cfg?.soundId || 'chime',
+              resolveNotificationAudioUrl(cfg?.customSoundUrl),
             );
           }
           const escTitle = newest.title || 'SLA Escalation Alert';
           const escBody = newest.message || 'An item has been escalated for General Manager attention.';
           const escTime = formatToastTimestamp(newest.createdAt);
-          const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-          if (!isTauriApp() || needsExternalToast) {
+          if (isTauriApp()) {
             await sendDesktopNotification({
               dedupeKey: `gm-esc-${newest.id}`,
               title: escTitle,
@@ -328,31 +327,32 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                 kind: 'escalation',
               },
             });
+          } else {
+            setHeadsUpNotif({
+              id: `gm-esc-${newest.id}`,
+              title: escTitle,
+              message: escBody,
+              kind: 'escalation',
+              badge: 'Escalation',
+              timestamp: escTime,
+              hotelLogo: resolvedHotelLogo,
+              hotelName: user?.hotelName || currentHotelName || null,
+              onTap: () => {
+                setHeadsUpNotif(null);
+                void markHotelNotificationRead(slug, newest.id).then(() => {
+                  setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
+                }).catch(() => {});
+                window.dispatchEvent(new CustomEvent('gm-open-escalations'));
+              },
+              onDismiss: () => {
+                setHeadsUpNotif(null);
+                void markHotelNotificationRead(slug, newest.id).then(() => {
+                  setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
+                }).catch(() => {});
+              },
+              onMinimize: () => setHeadsUpNotif(null),
+            });
           }
-          setHeadsUpNotif({
-            id: `gm-esc-${newest.id}`,
-            title: escTitle,
-            message: escBody,
-            kind: 'escalation',
-            badge: 'Escalation',
-            timestamp: escTime,
-            hotelLogo: resolvedHotelLogo,
-            hotelName: user?.hotelName || currentHotelName || null,
-            onTap: () => {
-              setHeadsUpNotif(null);
-              void markHotelNotificationRead(slug, newest.id).then(() => {
-                setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
-              }).catch(() => {});
-              window.dispatchEvent(new CustomEvent('gm-open-escalations'));
-            },
-            onDismiss: () => {
-              setHeadsUpNotif(null);
-              void markHotelNotificationRead(slug, newest.id).then(() => {
-                setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
-              }).catch(() => {});
-            },
-            onMinimize: () => setHeadsUpNotif(null),
-          });
         }
       } catch {
         // Ignore transient network errors
@@ -408,14 +408,13 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
         const cfg = hotelSoundRef.current;
         const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
         let playedInApp = false;
-        if (!muted && cfg) {
+        if (!muted) {
           playedInApp = await playConfiguredNotificationSound(
-            cfg.soundId,
-            resolveNotificationAudioUrl(cfg.customSoundUrl),
+            cfg?.soundId || 'chime',
+            resolveNotificationAudioUrl(cfg?.customSoundUrl),
           );
         }
-        const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-        if (!isTauriApp() || needsExternalToast) {
+        if (isTauriApp()) {
           await sendDesktopNotification({
             dedupeKey: `staff-${newest.id}`,
             title: newest.title || (isAlert ? 'Safety Alert' : newest.itemId ? 'Staff Task Update' : 'Operations Update'),
@@ -426,31 +425,33 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             hotelLogo: resolvedHotelLogo,
             hotelName: user?.hotelName || currentHotelName || null,
             theme: isLight ? 'light' : 'dark',
-            silent: muted || playedInApp,
+            silent: muted || isDesktopNotificationsMuted() || playedInApp,
             action: { tab: 'notifications', kind: staffKind },
           });
         }
       })();
-      setHeadsUpNotif({
-        id: `staff-${newest.id}`,
-        title: newest.title,
-        message: newest.message ?? '',
-        kind: staffKind,
-        badge: staffBadge,
-        timestamp: staffTime,
-        hotelLogo: resolvedHotelLogo,
-        hotelName: user?.hotelName || currentHotelName || null,
-        onTap: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-          setNotifDropdownOpen(true);
-        },
-        onDismiss: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-        },
-        onMinimize: () => setHeadsUpNotif(null),
-      });
+      if (!isTauriApp()) {
+        setHeadsUpNotif({
+          id: `staff-${newest.id}`,
+          title: newest.title,
+          message: newest.message ?? '',
+          kind: staffKind,
+          badge: staffBadge,
+          timestamp: staffTime,
+          hotelLogo: resolvedHotelLogo,
+          hotelName: user?.hotelName || currentHotelName || null,
+          onTap: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+            setNotifDropdownOpen(true);
+          },
+          onDismiss: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+          },
+          onMinimize: () => setHeadsUpNotif(null),
+        });
+      }
     }
   }, [isRole, isFd, roleNotifications, markNotificationRead, setNotifDropdownOpen]);
 
