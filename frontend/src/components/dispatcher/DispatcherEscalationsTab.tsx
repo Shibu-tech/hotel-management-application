@@ -206,9 +206,9 @@ export function DispatcherEscalationsTab({
   };
 
   return (
-    <div className="space-y-3">
-      {/* Minimal Front-Desk Style Toolbar: Tabs (left) | Search & Filters (right) */}
-      <div className="rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+      {/* Sticky Minimal Front-Desk Style Toolbar: Tabs (left) | Search & Filters (right) */}
+      <div className="shrink-0 rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
           {/* Left Side: For Me, From Me, Escalation Log */}
           <div className="flex items-center gap-1 p-0.5 rounded-xl bg-ink-950/60 border border-white/10 w-full sm:w-fit overflow-x-auto no-scrollbar shrink-0">
@@ -327,6 +327,8 @@ export function DispatcherEscalationsTab({
         </div>
       </div>
 
+      {/* Scrollable Escalations List */}
+      <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 pb-2">
       {/* TAB 1: FOR ME */}
       {activeSubTab === 'for_me' && (
         forMeItems.length === 0 ? (
@@ -336,18 +338,18 @@ export function DispatcherEscalationsTab({
             <p className="text-xs text-mist-400">All fulfiller blockers in {department} are cleared.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5">
+          <div className="grid grid-cols-1 gap-2.5">
             {forMeItems.map((esc) => (
               <div
                 key={esc.id}
                 onClick={() => setDetailItem(esc)}
-                className="rounded-2xl border border-white/10 bg-ink-900/85 p-4 md:p-5 backdrop-blur-xl hover:border-rose-500/40 transition shadow-md space-y-3 cursor-pointer"
+                className="rounded-2xl border border-white/10 bg-ink-900/85 px-4 py-3.5 backdrop-blur-xl hover:border-rose-500/40 transition shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {esc.roomNumber && (
-                      <span className="text-xs font-bold text-white px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-mist-400" />
+                      <span className="text-xs font-bold text-white flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
                         Room {esc.roomNumber}
                       </span>
                     )}
@@ -355,28 +357,11 @@ export function DispatcherEscalationsTab({
                       {esc.priority || 'normal'}
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono text-mist-400 flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {formatDate(esc.createdAt)}
-                  </span>
-                </div>
-
-                <div className="space-y-1">
-                  <h3 className="font-bold text-sm md:text-base text-white">{esc.title}</h3>
-                  <div className="flex items-center gap-3 text-xs text-mist-300 flex-wrap">
-                    <span className="flex items-center gap-1">
-                      <User className="h-3 w-3 text-mist-400" />
-                      Fulfiller: <strong className="text-white">{esc.fulfillerName || 'Staff'}</strong>
-                    </span>
-                    <span className="text-mist-500">·</span>
-                    <span className="text-rose-300 font-medium">
-                      <strong>Blocker:</strong> {esc.blockerReason}
-                    </span>
-                  </div>
+                  <h3 className="font-semibold text-sm text-white truncate">{esc.title}</h3>
                 </div>
 
                 <div
-                  className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.08]"
+                  className="flex items-center justify-end gap-2 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
@@ -386,7 +371,7 @@ export function DispatcherEscalationsTab({
                       setActionNote('');
                       setActionError('');
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>Resolve</span>
@@ -398,7 +383,7 @@ export function DispatcherEscalationsTab({
                       setActionNote('');
                       setActionError('');
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
                   >
                     <Flame className="h-3.5 w-3.5" />
                     <span>Escalate</span>
@@ -419,54 +404,39 @@ export function DispatcherEscalationsTab({
             <p className="text-xs text-mist-400">Escalated issues from For Me appear here with General Manager updates.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-1 gap-2.5">
             {fromMeItems.map((esc) => (
               <div
                 key={esc.id}
                 onClick={() => setDetailItem(esc)}
-                className="rounded-2xl border border-white/10 bg-ink-900/85 p-5 space-y-3 hover:border-amber-400/40 transition shadow-md cursor-pointer"
+                className="rounded-2xl border border-white/10 bg-ink-900/85 px-4 py-3.5 flex items-center justify-between gap-3 hover:border-amber-400/40 transition shadow-sm cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {esc.roomNumber && (
-                      <span className="text-xs font-bold text-white px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10">
+                      <span className="text-xs font-bold text-white flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
                         Room {esc.roomNumber}
                       </span>
                     )}
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
                       {esc.priority || 'normal'}
                     </span>
-                    <span className="text-xs text-mist-300">{esc.department}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
-                      Escalated
-                    </span>
-                    {esc.status === 'GM_RESOLVED' && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                        GM Resolved
-                      </span>
-                    )}
-                  </div>
+                  <h3 className="font-semibold text-sm text-white truncate">{esc.title}</h3>
                 </div>
 
-                <h3 className="font-bold text-base text-white">{esc.title}</h3>
-                <p className="text-xs text-mist-300">
-                  <strong>Fulfiller:</strong> {esc.fulfillerName || 'Staff'} · <strong>Blocker:</strong> {esc.blockerReason}
-                </p>
-                {esc.supervisorNote && (
-                  <p className="text-xs text-amber-200/90">
-                    <strong>Supervisor Note:</strong> {esc.supervisorNote}
-                  </p>
-                )}
-                {esc.gmNote && (
-                  <p className="text-xs text-emerald-300">
-                    <strong>GM Note:</strong> {esc.gmNote}
-                  </p>
-                )}
-                <p className="text-[11px] text-mist-400 font-mono">
-                  Escalated by {esc.escalatedBy || 'Supervisor'} · {formatDate(esc.escalatedAt || esc.updatedAt)}
-                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                    Escalated
+                  </span>
+                  {esc.status === 'GM_RESOLVED' && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      GM Resolved
+                    </span>
+                  )}
+                  <ChevronRight className="h-4 w-4 text-mist-400" />
+                </div>
               </div>
             ))}
           </div>
@@ -482,44 +452,38 @@ export function DispatcherEscalationsTab({
             <p className="text-xs text-mist-400">Resolved and escalated blockers appear here.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5">
+          <div className="grid grid-cols-1 gap-2.5">
             {logItems.map((esc) => (
               <div
                 key={esc.id}
                 onClick={() => setDetailItem(esc)}
-                className="rounded-2xl border border-white/10 bg-ink-900/85 p-4 md:p-5 space-y-2 hover:border-purple-400/40 transition cursor-pointer"
+                className="rounded-2xl border border-white/10 bg-ink-900/85 px-4 py-3.5 flex items-center justify-between gap-3 hover:border-purple-400/40 transition shadow-sm cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {esc.roomNumber && (
-                      <span className="text-xs font-bold text-white px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10">
+                      <span className="text-xs font-bold text-white flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
                         Room {esc.roomNumber}
                       </span>
                     )}
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
                       {esc.priority || 'normal'}
                     </span>
-                    {renderLogTag(esc.status)}
                   </div>
-                  <span className="text-[11px] font-mono text-mist-400">
-                    {formatDate(esc.resolvedAt || esc.escalatedAt || esc.updatedAt)}
-                  </span>
+                  <h3 className="font-semibold text-sm text-white truncate">{esc.title}</h3>
                 </div>
 
-                <h3 className="font-bold text-sm text-white">{esc.title}</h3>
-                <p className="text-xs text-mist-300">
-                  <strong>Fulfiller:</strong> {esc.fulfillerName || 'Staff'} · <strong>Reason:</strong> {esc.blockerReason}
-                </p>
-                {esc.supervisorNote && (
-                  <p className="text-xs text-mist-400">
-                    <strong>Note:</strong> {esc.supervisorNote}
-                  </p>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {renderLogTag(esc.status)}
+                  <ChevronRight className="h-4 w-4 text-mist-400" />
+                </div>
               </div>
             ))}
           </div>
         )
       )}
+      </div>
 
       {/* Action Confirmation Modal (Resolve / Escalate) */}
       {actionTarget && (
@@ -686,6 +650,15 @@ export function DispatcherEscalationsTab({
                   <img src={detailItem.photoUrl} alt="Evidence" className="w-full max-h-56 object-cover" />
                 </div>
               )}
+
+              <div className={cn('pt-2 border-t text-[11px] font-mono flex items-center justify-between gap-2 flex-wrap', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}>
+                <span>
+                  {detailItem.escalatedBy ? `Escalated by ${detailItem.escalatedBy}` : detailItem.department}
+                </span>
+                <span>
+                  {formatDate(detailItem.resolvedAt || detailItem.escalatedAt || detailItem.updatedAt || detailItem.createdAt)}
+                </span>
+              </div>
             </div>
           </div>
         </div>

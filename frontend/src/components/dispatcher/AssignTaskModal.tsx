@@ -59,6 +59,7 @@ export function AssignTaskModal({
   const staffAccounts = staffList ?? state.staffAccounts ?? [];
   const filteredStaff = staffAccounts.filter((s) => {
     if (s.roleId !== 'task_fulfiller' && s.roleId !== 'department_dispatcher') return false;
+    if ((s.availability || 'on_duty').toLowerCase() === 'off_duty') return false;
     if (lockDepartment && rawDept) return matchDept(rawDept, s.department);
     return true;
   });

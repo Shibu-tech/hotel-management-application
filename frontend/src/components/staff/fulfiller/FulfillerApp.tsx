@@ -33,7 +33,7 @@ import {
   subscribeDesktopMuteChange,
   subscribeDesktopNotificationClicks,
 } from '@/lib/desktopNotifications';
-import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
+import { subscribeHotelFrontDeskStream, fetchHotelNotifications } from '@/lib/frontDeskRequestsApi';
 import {
   fetchHotelNotificationSound,
   resolveNotificationAudioUrl,
@@ -453,14 +453,104 @@ function FulfillerAppContent() {
       isTaskAssignedToProfile(t, profile) &&
       (t.status === 'Assigned' || t.status === 'Accepted' || t.status === 'In progress'),
   ).length;
-  const notifications = (state.notifications ?? []).filter(
-    (n) =>
-      !(isDbBackedDept && seedNotifIds.has(n.id)) &&
-      n.roleId === 'task_fulfiller' &&
-      (n.department
-        ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
-        : true),
-  );
+  const [backendReassignNotifs, setBackendReassignNotifs] = useState<Array<{
+    id: string;
+    title: string;
+    message: string;
+    timestamp: string;
+    createdAtMs?: number;
+    read: boolean;
+    roleId: 'task_fulfiller';
+    department?: string;
+    itemId?: string;
+  }>>([]);
+  const seenBackendNotifIdsRef = useRef<Set<number>>(new Set());
+  const backendNotifInitRef = useRef(false);
+
+  useEffect(() => {
+    const slug = currentHotelSlug || user?.hotelSlug;
+    const myName = (user?.fullName || profile.employeeName || '').trim().toLowerCase();
+    if (!slug || !myName) return;
+    let active = true;
+
+    const loadMyReassignNotifs = () => {
+      void fetchHotelNotifications(slug)
+        .then((rows) => {
+          if (!active || !Array.isArray(rows)) return;
+          const mine = rows.filter((n) => {
+            const cat = (n.category || '').toUpperCase();
+            if (cat !== 'TASK_REASSIGNED_IN' && cat !== 'TASK_REASSIGNED_OUT' && cat !== 'TASK_REASSIGN_REJECTED') {
+              return false;
+            }
+            const target = (n.guestName || '').trim().toLowerCase();
+            return target === myName;
+          });
+
+          const mapped = mine.map((n) => ({
+            id: `db-reassign-notif-${n.id}`,
+            title: n.title,
+            message: n.message,
+            timestamp: n.createdAt
+              ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : 'Just now',
+            createdAtMs: n.createdAt ? new Date(n.createdAt).getTime() : Date.now(),
+            read: false,
+            roleId: 'task_fulfiller' as const,
+            department: user?.departmentName || undefined,
+            itemId: undefined,
+          }));
+          setBackendReassignNotifs(mapped);
+
+          if (!backendNotifInitRef.current) {
+            mine.forEach((n) => seenBackendNotifIdsRef.current.add(n.id));
+            backendNotifInitRef.current = true;
+            return;
+          }
+          const newest = mine.find((n) => !seenBackendNotifIdsRef.current.has(n.id));
+          mine.forEach((n) => seenBackendNotifIdsRef.current.add(n.id));
+          if (newest) {
+            notify(`${newest.title}: ${newest.message}`);
+            setHeadsUpNotif({
+              id: `db-reassign-notif-${newest.id}`,
+              title: newest.title,
+              message: newest.message,
+              kind: newest.category === 'TASK_REASSIGN_REJECTED' ? 'alert' : 'task',
+              onTap: () => {
+                setHeadsUpNotif(null);
+                setActiveTab('tasks');
+              },
+              onDismiss: () => setHeadsUpNotif(null),
+              onMinimize: () => setHeadsUpNotif(null),
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadMyReassignNotifs();
+    const unsub = subscribeHotelFrontDeskStream(slug, (ev) => {
+      const t = (ev?.type || '').toUpperCase();
+      if (!t || t === 'NOTIFICATIONS_UPDATED' || t.startsWith('TASK_REASSIGNMENT_')) {
+        loadMyReassignNotifs();
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [currentHotelSlug, user?.hotelSlug, user?.fullName, user?.departmentName, profile.employeeName, notify]);
+
+  const notifications = [
+    ...backendReassignNotifs,
+    ...(state.notifications ?? []).filter(
+      (n) =>
+        !(isDbBackedDept && seedNotifIds.has(n.id)) &&
+        n.roleId === 'task_fulfiller' &&
+        (n.department
+          ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
+          : true),
+    ),
+  ];
   const safetyAlerts = state.safetyAlerts ?? [];
   const unacknowledgedSafetyAlerts = safetyAlerts.filter(
     (a) =>
@@ -1173,6 +1263,27 @@ function FulfillerAppContent() {
                       <span>{dutyStatusMeta.label}</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSyncAvailability(currentAvail === 'off_duty' ? 'on_duty' : 'off_duty');
+                      }}
+                      className={cn(
+                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap',
+                        currentAvail === 'off_duty'
+                          ? isLight
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                            : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                          : isLight
+                            ? 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                            : 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25',
+                      )}
+                      title={currentAvail === 'off_duty' ? 'Switch to On Duty' : 'Switch to Off Duty'}
+                    >
+                      <span>{currentAvail === 'off_duty' ? 'Go On Duty' : 'Go Off Duty'}</span>
+                    </button>
+
                     {activeLocationLine && (
                       <span
                         className={cn(
@@ -1650,7 +1761,11 @@ function FulfillerAppContent() {
             />
           )}
           {activeTab === 'notifications' && (
-            <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
+            <FulfillerNotificationsTab
+              profile={profile}
+              extraNotifications={backendReassignNotifs}
+              onNavigateToTasks={() => setActiveTab('tasks')}
+            />
           )}
           {activeTab === 'policies' && <FulfillerPoliciesTab />}
           {activeTab === 'profile' && (

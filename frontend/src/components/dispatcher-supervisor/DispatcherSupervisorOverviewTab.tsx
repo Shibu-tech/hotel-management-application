@@ -99,7 +99,7 @@ export function DispatcherSupervisorOverviewTab({
     <div className="space-y-6">
       {/* Reassignment Urgent Notice Banner */}
       {reassignRequests.length > 0 && (
-        <div className="p-4 rounded-3xl border border-amber-400/30 bg-amber-500/[0.08] backdrop-blur-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 animate-pulse">
+        <div className="p-4 rounded-3xl border border-amber-400/30 bg-amber-500/[0.08] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="grid h-9 w-9 place-items-center rounded-2xl bg-amber-400/20 text-amber-300">
               <AlertTriangle className="h-5 w-5" />
@@ -128,7 +128,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 1: Inbound Tickets */}
         <div
           onClick={() => onNavigateTab('queue')}
-          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-white/20 transition cursor-pointer group"
+          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 shadow-lg hover:border-white/20 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-mist-400 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Inbound Today</span>
@@ -144,7 +144,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 2: Unassigned Queue */}
         <div
           onClick={() => onNavigateTab('queue')}
-          className="rounded-3xl border border-amber-400/30 bg-amber-400/[0.04] p-4 backdrop-blur-xl shadow-lg hover:border-amber-400/50 transition cursor-pointer group"
+          className="rounded-3xl border border-amber-400/30 bg-amber-400/[0.04] p-4 shadow-lg hover:border-amber-400/50 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-amber-300 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Unassigned Queue</span>
@@ -160,7 +160,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 3: Active in Field */}
         <div
           onClick={() => onNavigateTab('queue')}
-          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-white/20 transition cursor-pointer group"
+          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 shadow-lg hover:border-white/20 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-mist-400 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Active in Field</span>
@@ -176,7 +176,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 4: Rooms in Turnover */}
         <div
           onClick={() => onNavigateTab('rooms')}
-          className="rounded-3xl border border-amber-400/20 bg-gradient-to-br from-amber-500/[0.08] to-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-amber-400/40 transition cursor-pointer group"
+          className="rounded-3xl border border-amber-400/20 bg-gradient-to-br from-amber-500/[0.08] to-ink-900/90 p-4 shadow-lg hover:border-amber-400/40 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-amber-300 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Rooms Turnover</span>
@@ -194,7 +194,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 5: Ready for Check-In */}
         <div
           onClick={() => onNavigateTab('rooms')}
-          className="rounded-3xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.08] to-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-emerald-400/40 transition cursor-pointer group"
+          className="rounded-3xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.08] to-ink-900/90 p-4 shadow-lg hover:border-emerald-400/40 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-emerald-300 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Ready for Check-In</span>
@@ -210,7 +210,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 6: Overdue SLAs */}
         <div
           onClick={() => onNavigateTab('sla')}
-          className="rounded-3xl border border-rose-500/30 bg-rose-500/[0.05] p-4 backdrop-blur-xl shadow-lg hover:border-rose-500/50 transition cursor-pointer group"
+          className="rounded-3xl border border-rose-500/30 bg-rose-500/[0.05] p-4 shadow-lg hover:border-rose-500/50 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-rose-300 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Overdue SLAs</span>
@@ -226,7 +226,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 7: On-Duty Team */}
         <div
           onClick={() => onNavigateTab('workload')}
-          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-white/20 transition cursor-pointer group"
+          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 shadow-lg hover:border-white/20 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-mist-400 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">On-Duty Roster</span>
@@ -242,7 +242,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Metric 8: Completed & Escalations */}
         <div
           onClick={() => onNavigateTab('queue')}
-          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-lg hover:border-white/20 transition cursor-pointer group"
+          className="rounded-3xl border border-white/10 bg-ink-900/90 p-4 shadow-lg hover:border-white/20 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-mist-400 mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider">Completed Tasks</span>
@@ -258,7 +258,7 @@ export function DispatcherSupervisorOverviewTab({
 
       {/* Room Readiness Pipeline Strip (Supervisor - Housekeeping & Maintenance only) */}
       {(activeDept === 'Housekeeping' || activeDept === 'Maintenance & Engineering') && (
-        <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-3">
+        <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-bold font-display text-white flex items-center gap-2">
@@ -320,10 +320,10 @@ export function DispatcherSupervisorOverviewTab({
 
       {/* Urgent Attention Queue (Dispatcher) */}
       {urgentItems.length > 0 && (
-        <div className="rounded-3xl border border-rose-500/30 bg-rose-500/[0.04] p-5 backdrop-blur-xl shadow-xl space-y-4">
+        <div className="rounded-3xl border border-rose-500/30 bg-rose-500/[0.04] p-5 shadow-xl space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
               <h2 className="text-base font-bold font-display text-white">
                 Urgent Inbound Attention Required ({urgentItems.length})
               </h2>
@@ -379,7 +379,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Left Column (2 Cols): Workload */}
         <div className="lg:col-span-2 space-y-6">
           {/* Department Workload Distribution (Dispatcher) */}
-          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-4">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl space-y-4">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div>
                 <h2 className="text-base font-bold font-display text-white">Department Workload Distribution</h2>
@@ -574,7 +574,7 @@ export function DispatcherSupervisorOverviewTab({
         {/* Right Column (1 Col): Quick Actions, Quality Roster & Live Stream */}
         <div className="space-y-6">
           {/* Quick Operations & Supervisor Actions */}
-          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-3">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl space-y-3">
             <h3 className="text-sm font-bold font-display text-white">Console Operations</h3>
             <div className="space-y-2">
               <button
@@ -610,7 +610,7 @@ export function DispatcherSupervisorOverviewTab({
           </div>
 
           {/* Attendant Quality & Roster Snapshot */}
-          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-3">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold font-display text-white">Attendant Quality Roster</h3>
               <button
@@ -655,14 +655,14 @@ export function DispatcherSupervisorOverviewTab({
           </div>
 
           {/* Live Dispatch Stream Feed */}
-          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-3">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 shadow-xl space-y-3">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
               <div>
                 <h3 className="text-sm font-bold font-display text-white">Live Operations Feed</h3>
                 <p className="text-xs text-mist-400">Real-time property events</p>
               </div>
               <span className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="h-2 w-2 rounded-full bg-emerald-400" />
                 Live
               </span>
             </div>

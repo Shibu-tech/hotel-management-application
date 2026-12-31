@@ -4615,6 +4615,24 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           return false;
         };
         const others = (prev.staffAccounts ?? []).filter((s) => !matchesDept(s.department));
+        const existingDept = (prev.staffAccounts ?? []).filter((s) => matchesDept(s.department));
+        const isSame =
+          existingDept.length === staff.length &&
+          existingDept.every((cur, idx) => {
+            const next = staff[idx];
+            return (
+              next &&
+              cur.id === next.id &&
+              cur.employeeId === next.employeeId &&
+              cur.name === next.name &&
+              cur.email === next.email &&
+              cur.roleId === next.roleId &&
+              cur.department === next.department &&
+              cur.status === next.status &&
+              cur.availability === next.availability
+            );
+          });
+        if (isSame) return prev;
         return {
           ...prev,
           staffAccounts: [...others, ...staff],

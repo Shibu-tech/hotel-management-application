@@ -25,9 +25,24 @@ import { useFulfillerI18n } from './fulfillerI18n';
 interface FulfillerNotificationsTabProps {
   profile?: FulfillerProfile;
   onNavigateToTasks?: (taskId?: string) => void;
+  extraNotifications?: Array<{
+    id: string;
+    title: string;
+    message: string;
+    timestamp: string;
+    read: boolean;
+    roleId: 'task_fulfiller';
+    department?: string;
+    itemId?: string;
+    type?: string;
+  }>;
 }
 
-export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: FulfillerNotificationsTabProps) {
+export function FulfillerNotificationsTab({
+  profile,
+  onNavigateToTasks,
+  extraNotifications = [],
+}: FulfillerNotificationsTabProps) {
   const { tr, trPhrase } = useFulfillerI18n();
   const {
     state,
@@ -46,16 +61,19 @@ export function FulfillerNotificationsTab({ profile, onNavigateToTasks }: Fulfil
   // Unread filter toggle
   const [unreadOnly, setUnreadOnly] = useState<boolean>(false);
 
-  // All notifications routed to this fulfiller
-  const allFulfillerNotifications = (state.notifications ?? []).filter((n) => {
-    const isForFulfiller =
-      n.roleId === 'task_fulfiller' || (n as any).targetRole === 'task_fulfiller';
-    if (!isForFulfiller) return false;
-    if (n.department) {
-      return taskMatchesFulfillerDept({ department: n.department } as any, activeProfile.deptKey);
-    }
-    return true;
-  });
+  // All notifications routed to this fulfiller (including live backend reassignment alerts)
+  const allFulfillerNotifications = [
+    ...extraNotifications,
+    ...(state.notifications ?? []).filter((n) => {
+      const isForFulfiller =
+        n.roleId === 'task_fulfiller' || (n as any).targetRole === 'task_fulfiller';
+      if (!isForFulfiller) return false;
+      if (n.department) {
+        return taskMatchesFulfillerDept({ department: n.department } as any, activeProfile.deptKey);
+      }
+      return true;
+    }),
+  ];
 
   // Updates: task dispatches, assignments, reminders, supervisor notes
   const updateNotifications = allFulfillerNotifications.filter(
