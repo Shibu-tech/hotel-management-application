@@ -63,14 +63,17 @@ function isTaskAwaitingReview(task: WorkItem): boolean {
 
 function isTaskBlocked(task: WorkItem): boolean {
   const s = (task.status || '').toLowerCase();
-  return (
-    s === 'blocked' ||
-    s === 'escalated' ||
-    s === 'reassignment requested' ||
-    task.blockerDecision === 'PENDING' ||
-    task.blockerDecision === 'ACCEPTED' ||
-    Boolean(task.reassignPending)
-  );
+  if (s === 'blocked' || s === 'escalated' || s === 'reassignment requested') {
+    return true;
+  }
+  if (task.blockerDecision === 'PENDING') {
+    return true;
+  }
+  // ACCEPTED only means "awaiting reassignment" while no new assignee has been set yet
+  if (task.blockerDecision === 'ACCEPTED' && !task.assignee) {
+    return true;
+  }
+  return false;
 }
 
 export function DispatcherQueueTab({
@@ -306,6 +309,15 @@ export function DispatcherQueueTab({
     const enriched = base.map((t) => {
       const esc = latestEscalationBySource.get(t.id);
       if (!esc) return t;
+      const statusLower = (t.status || '').toLowerCase();
+      const stillOpenBlocker =
+        statusLower === 'blocked' ||
+        statusLower === 'escalated' ||
+        statusLower === 'reassignment requested' ||
+        esc.status === 'PENDING';
+      if (!stillOpenBlocker) {
+        return t;
+      }
       return {
         ...t,
         blockerReason: t.blockerReason || esc.blockerReason,
@@ -651,15 +663,9 @@ export function DispatcherQueueTab({
     : 'bg-white/[0.04] border-white/10';
 
   return (
-    <div
-      className={cn(
-        taskSubTab === 'queue'
-          ? 'flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden'
-          : 'flex-1 min-h-0 overflow-y-auto space-y-4 pb-2',
-      )}
-    >
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
       {/* Sticky Upper Controls: Subtabs + Filters/Search/Actions */}
-      <div className={cn('shrink-0 space-y-2', taskSubTab === 'completed' && 'sticky top-0 z-20 pt-0.5')}>
+      <div className="shrink-0 space-y-2">
         {/* Subtab Navigation Switcher */}
         <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-ink-900/90 border border-white/10 backdrop-blur-xl w-fit shadow-sm">
           <button
@@ -676,7 +682,7 @@ export function DispatcherQueueTab({
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
                 taskSubTab === 'queue'
-                  ? 'bg-ink-950/20 text-ink-950'
+                  ? 'bg-black/15 text-[#0f172a]'
                   : 'bg-white/10 text-mist-300'
               }`}
             >
@@ -698,7 +704,7 @@ export function DispatcherQueueTab({
             <span
               className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
                 taskSubTab === 'completed'
-                  ? 'bg-ink-950/20 text-ink-950'
+                  ? 'bg-black/15 text-[#0f172a]'
                   : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
               }`}
             >

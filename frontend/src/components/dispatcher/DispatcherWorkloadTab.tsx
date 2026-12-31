@@ -1,6 +1,16 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useAuth } from '@/lib/authContext';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
+import {
+  fetchTaskReassignments,
+  fetchReplacementRecommendations,
+  approveTaskReassignment,
+  rejectTaskReassignment,
+  type TaskReassignmentDto,
+  type ReplacementRecommendationDto,
+} from '@/lib/taskReassignmentsApi';
 import {
   Users,
   Layers,
@@ -51,18 +61,48 @@ interface DispatcherWorkloadTabProps {
   staffList?: StaffAccount[];
   department?: DispatcherDepartment;
   tasks?: WorkItem[];
+  onTaskTransferred?: (updated?: TaskReassignmentDto) => void;
 }
 
-export function DispatcherWorkloadTab({ staffList, department, tasks }: DispatcherWorkloadTabProps = {}) {
+export function DispatcherWorkloadTab({ staffList, department, tasks, onTaskTransferred }: DispatcherWorkloadTabProps = {}) {
+  const { user } = useAuth();
   const {
     state,
+    currentHotelSlug: storeHotelSlug,
     redistributeUnstartedTasks,
     updateStaffCapacity,
     approveDutyStatusRequest,
     rejectDutyStatusRequest,
     approveTaskReassignRequest,
     rejectTaskReassignRequest,
+    notify,
   } = useDemo();
+  const hotelSlug = user?.hotelSlug || storeHotelSlug;
+
+  // Live backend task reassignment requests
+  const [backendReassignments, setBackendReassignments] = useState<TaskReassignmentDto[]>([]);
+  const [recommendations, setRecommendations] = useState<ReplacementRecommendationDto[]>([]);
+  const [recsLoading, setRecsLoading] = useState(false);
+  const [reassignSubmitting, setReassignSubmitting] = useState(false);
+
+  const loadBackendReassignments = useCallback(() => {
+    if (!hotelSlug) return;
+    fetchTaskReassignments(hotelSlug, department ? { department } : undefined)
+      .then((rows) => setBackendReassignments(rows))
+      .catch(() => {});
+  }, [hotelSlug, department]);
+
+  useEffect(() => {
+    if (!hotelSlug) return;
+    loadBackendReassignments();
+    const detach = attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug,
+      eventPrefixes: ['TASK_REASSIGNMENT_', 'MAINTENANCE_', 'ROOM_SERVICE_'],
+      onSync: () => loadBackendReassignments(),
+    });
+    return () => detach();
+  }, [hotelSlug, loadBackendReassignments]);
 
   const isRegisteredOnlyDept =
     department === 'Food & Beverages' ||
@@ -100,6 +140,10 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
   const [rejectingReassignRequest, setRejectingReassignRequest] = useState<TaskReassignRequest | null>(null);
   const [reassignRejectReason, setReassignRejectReason] = useState('');
   const [reassignRejectError, setReassignRejectError] = useState('');
+
+  // Minimal detail review modals (opened on card click or Review button)
+  const [detailReassignRequest, setDetailReassignRequest] = useState<TaskReassignRequest | null>(null);
+  const [detailDutyRequest, setDetailDutyRequest] = useState<DutyStatusRequest | null>(null);
 
   const [actionSuccessNotice, setActionSuccessNotice] = useState<string | null>(null);
 
@@ -182,9 +226,43 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     return true;
   });
 
-  // Filter Task Reassign Requests for this department (exclude dummy seed requests for Dining & Maintenance)
+  // Merge live backend Task Reassign Requests (mapped to TaskReassignRequest shape)
+  const mappedBackendReassignRequests: TaskReassignRequest[] = useMemo(() => {
+    return backendReassignments.map((r) => ({
+      id: `db-reassign-${r.id}`,
+      taskId: r.sourceType === 'MAINTENANCE' && !r.sourceId.startsWith('db-maint-') ? `db-maint-${r.sourceId}` : r.sourceId,
+      taskRef: r.taskRef || r.sourceId,
+      taskTitle: r.taskTitle,
+      room: r.roomNumber || undefined,
+      priority: (r.priority?.toLowerCase() || 'normal') as TaskReassignRequest['priority'],
+      department: r.department as DispatcherDepartment,
+      requesterStaffId: r.requesterId != null ? String(r.requesterId) : '',
+      requesterEmployeeId: r.requesterEmployeeCode || (r.requesterId != null ? `ID-${r.requesterId}` : ''),
+      requesterName: r.requesterName,
+      reason: r.reason,
+      status:
+        r.status === 'REASSIGNED'
+          ? 'reassigned'
+          : r.status === 'REJECTED'
+            ? 'rejected'
+            : 'pending',
+      reassignedToStaffId: r.newAssigneeId != null ? String(r.newAssigneeId) : undefined,
+      reassignedToEmployeeId: r.newAssigneeCode || undefined,
+      reassignedToName: r.newAssigneeName || undefined,
+      supervisorNotes: r.supervisorNote || undefined,
+      reviewedBy: r.reviewedBy || undefined,
+      submittedAt: r.createdAt
+        ? new Date(r.createdAt).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : 'Just now',
+      reviewedAt: r.reviewedAt
+        ? new Date(r.reviewedAt).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+        : undefined,
+    }));
+  }, [backendReassignments]);
+
+  // Filter Task Reassign Requests for this department (backend requests take priority; exclude dummy seed requests for registered-only depts)
   const allTaskReassignRequests = state.taskReassignRequests ?? [];
-  const deptTaskReassignRequests = allTaskReassignRequests.filter((req) => {
+  const localTaskReassignRequests = allTaskReassignRequests.filter((req) => {
     if (isRegisteredOnlyDept && seedReassignReqIds.has(req.id)) return false;
     if (!department) return true;
     const d = req.department.toLowerCase();
@@ -194,6 +272,13 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     if (department === 'Food & Beverages') return d.includes('food') || d.includes('bev') || d.includes('dining') || d.includes('f&b');
     return true;
   });
+  const deptTaskReassignRequests = useMemo(() => {
+    const backendIds = new Set(mappedBackendReassignRequests.map((r) => `${r.taskId}::${r.requesterName}`));
+    return [
+      ...mappedBackendReassignRequests,
+      ...localTaskReassignRequests.filter((r) => !backendIds.has(`${r.taskId}::${r.requesterName}`)),
+    ];
+  }, [mappedBackendReassignRequests, localTaskReassignRequests]);
 
   const pendingDutyCount = deptDutyRequests.filter((r) => r.status === 'pending').length;
   const pendingReassignCount = deptTaskReassignRequests.filter((r) => r.status === 'pending').length;
@@ -263,22 +348,74 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
   // Handlers for Task Reassign Requests
   const handleOpenReassignModal = (req: TaskReassignRequest) => {
     setReassigningRequest(req);
-    // Auto-select first available same-dept colleague (excluding requester)
-    const otherColleagues = fulfillers.filter((s) => s.employeeId !== req.requesterEmployeeId && s.id !== req.requesterStaffId);
-    setSelectedNewAssigneeId(otherColleagues[0]?.id || otherColleagues[0]?.employeeId || '');
     setReassignSupervisorNote('');
     setReassignSelectionError('');
+    setRecommendations([]);
+
+    // Fetch backend-scored replacement recommendations (capacity, duty status, skills, location)
+    if (hotelSlug && req.id.startsWith('db-reassign-')) {
+      const dbId = Number(req.id.replace('db-reassign-', ''));
+      if (Number.isFinite(dbId)) {
+        setRecsLoading(true);
+        setSelectedNewAssigneeId('');
+        fetchReplacementRecommendations(hotelSlug, dbId)
+          .then((recs) => {
+            setRecommendations(recs);
+            const firstRec = recs.find((r) => r.recommended) || recs[0];
+            if (firstRec) setSelectedNewAssigneeId(String(firstRec.userId));
+          })
+          .finally(() => setRecsLoading(false));
+        return;
+      }
+    }
+
+    // Fallback for local-only requests
+    const otherColleagues = fulfillers.filter((s) => s.employeeId !== req.requesterEmployeeId && s.id !== req.requesterStaffId);
+    setSelectedNewAssigneeId(otherColleagues[0]?.id || otherColleagues[0]?.employeeId || '');
   };
 
-  const handleConfirmReassign = () => {
-    if (!reassigningRequest) return;
+  const handleConfirmReassign = async () => {
+    if (!reassigningRequest || reassignSubmitting) return;
     if (!selectedNewAssigneeId) {
       setReassignSelectionError('Please choose a member from the same department.');
       return;
     }
+
+    if (hotelSlug && reassigningRequest.id.startsWith('db-reassign-')) {
+      const dbId = Number(reassigningRequest.id.replace('db-reassign-', ''));
+      const newAssigneeNumericId = Number(selectedNewAssigneeId);
+      if (Number.isFinite(dbId) && Number.isFinite(newAssigneeNumericId)) {
+        setReassignSubmitting(true);
+        setReassignSelectionError('');
+        try {
+          const updated = await approveTaskReassignment(
+            hotelSlug,
+            dbId,
+            newAssigneeNumericId,
+            reassignSupervisorNote.trim() || undefined,
+          );
+          const msg = `Task "${updated.taskTitle}" transferred to ${updated.newAssigneeName || 'colleague'}. Both employees have been notified.`;
+          setActionSuccessNotice(msg);
+          notify(msg);
+          setReassigningRequest(null);
+          setSelectedNewAssigneeId('');
+          setReassignSupervisorNote('');
+          setRecommendations([]);
+          loadBackendReassignments();
+          onTaskTransferred?.(updated);
+          setTimeout(() => setActionSuccessNotice(null), 5000);
+        } catch (err) {
+          setReassignSelectionError(err instanceof Error ? err.message : 'Unable to approve reassignment.');
+        } finally {
+          setReassignSubmitting(false);
+        }
+        return;
+      }
+    }
+
     approveTaskReassignRequest(reassigningRequest.id, selectedNewAssigneeId, reassignSupervisorNote.trim());
     const targetStaff = fulfillers.find((s) => s.id === selectedNewAssigneeId || s.employeeId === selectedNewAssigneeId);
-    setActionSuccessNotice(`Reassigned "${reassigningRequest.taskTitle}" to ${targetStaff?.name || 'department member'}.`);
+    setActionSuccessNotice(`Reassigned "${reassigningRequest.taskTitle}" to ${targetStaff?.name || 'department member'}. Both employees notified.`);
     setReassigningRequest(null);
     setSelectedNewAssigneeId('');
     setReassignSupervisorNote('');
@@ -292,12 +429,34 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     setReassignRejectError('');
   };
 
-  const handleConfirmRejectReassign = () => {
-    if (!rejectingReassignRequest) return;
+  const handleConfirmRejectReassign = async () => {
+    if (!rejectingReassignRequest || reassignSubmitting) return;
     if (!reassignRejectReason.trim()) {
       setReassignRejectError('Please provide a reason for rejecting this reassignment request.');
       return;
     }
+
+    if (hotelSlug && rejectingReassignRequest.id.startsWith('db-reassign-')) {
+      const dbId = Number(rejectingReassignRequest.id.replace('db-reassign-', ''));
+      if (Number.isFinite(dbId)) {
+        setReassignSubmitting(true);
+        setReassignRejectError('');
+        try {
+          await rejectTaskReassignment(hotelSlug, dbId, reassignRejectReason.trim());
+          setActionSuccessNotice(`Declined reassignment for ${rejectingReassignRequest.requesterName}. Employee notified.`);
+          setRejectingReassignRequest(null);
+          setReassignRejectReason('');
+          loadBackendReassignments();
+          setTimeout(() => setActionSuccessNotice(null), 4000);
+        } catch (err) {
+          setReassignRejectError(err instanceof Error ? err.message : 'Unable to reject reassignment.');
+        } finally {
+          setReassignSubmitting(false);
+        }
+        return;
+      }
+    }
+
     rejectTaskReassignRequest(rejectingReassignRequest.id, reassignRejectReason.trim());
     setActionSuccessNotice(`Declined reassignment for ${rejectingReassignRequest.requesterName}. Attendant retained.`);
     setRejectingReassignRequest(null);
@@ -344,150 +503,82 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
   }
 
   return (
-    <div className="space-y-6">
-      {/* Top Header & Section Switcher */}
-      <div className="bg-slate-900/80 backdrop-blur-md rounded-2xl border border-slate-800 p-5 shadow-xl">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-700 flex items-center justify-center text-white shadow-lg shadow-amber-500/20">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                  Team Management
-                  {department && (
-                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-medium">
-                      {department}
-                    </span>
-                  )}
-                </h2>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Review duty status and task reassignment requests from staff, and balance department capacity
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Sub-Tab Navigation Switcher */}
-          <div className="inline-flex items-center p-1.5 bg-slate-950/80 rounded-xl border border-slate-800/80 shadow-inner">
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('requests')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeSubTab === 'requests'
-                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-bold'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              <Inbox className="w-4 h-4" />
-              <span>Requests</span>
-              {totalPendingRequestsCount > 0 && (
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
-                    activeSubTab === 'requests'
-                      ? 'bg-slate-950 text-amber-400'
-                      : 'bg-amber-500 text-slate-950'
-                  }`}
-                >
-                  {totalPendingRequestsCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubTab('workload')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeSubTab === 'workload'
-                  ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/30 font-bold'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-              }`}
-            >
-              <Activity className="w-4 h-4" />
-              <span>Team Workload</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-800 text-slate-300 font-mono">
-                {fulfillers.length} staff
+    <div className="space-y-3">
+      {/* Top 2-Section Switcher: Requests | Team Workload (matches Task Queue / Completed Task) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-ink-900/90 border border-white/10 backdrop-blur-xl w-fit shadow-sm">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('requests')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              activeSubTab === 'requests'
+                ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <Inbox className="w-3.5 h-3.5" />
+            <span>Requests</span>
+            {totalPendingRequestsCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'requests'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-amber-400 text-[#0f172a]'
+                }`}
+              >
+                {totalPendingRequestsCount}
               </span>
-            </button>
-          </div>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab('workload')}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+              activeSubTab === 'workload'
+                ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            <span>Team Workload</span>
+            <span
+              className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono font-bold ${
+                activeSubTab === 'workload'
+                  ? 'bg-black/15 text-[#0f172a]'
+                  : 'bg-white/10 text-mist-300'
+              }`}
+            >
+              {fulfillers.length}
+            </span>
+          </button>
         </div>
 
         {/* Global Notice Toast */}
         {actionSuccessNotice && (
-          <div className="mt-4 p-3 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2.5 text-xs text-emerald-300 animate-fadeIn">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <div className="px-3 py-1.5 bg-emerald-500/15 border border-emerald-500/40 rounded-xl flex items-center gap-2 text-xs text-emerald-400 font-medium animate-fadeIn">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
             <span>{actionSuccessNotice}</span>
           </div>
         )}
       </div>
 
       {/* ========================================================================= */}
-      {/* SECTION 1: REQUESTS (Duty Status + Task Reassignments)                    */}
+      {/* SECTION 1: REQUESTS (Minimal Front-Desk Style)                            */}
       {/* ========================================================================= */}
       {activeSubTab === 'requests' && (
-        <div className="space-y-5 animate-fadeIn">
-          {/* Quick Metrics Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-400">Total Requests</span>
-                <Inbox className="w-4 h-4 text-slate-500" />
-              </div>
-              <p className="text-2xl font-bold text-white mt-2 font-mono">
-                {deptDutyRequests.length + deptTaskReassignRequests.length}
-              </p>
-              <span className="text-[11px] text-slate-500 mt-0.5 block">{department ?? 'All departments'}</span>
-            </div>
-
-            <div className="bg-slate-900/80 border border-amber-500/30 rounded-xl p-4 relative overflow-hidden">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-amber-300 font-medium">Pending Review</span>
-                <Clock className="w-4 h-4 text-amber-400" />
-              </div>
-              <p className="text-2xl font-bold text-amber-400 mt-2 font-mono">{totalPendingRequestsCount}</p>
-              <div className="flex items-center gap-2 mt-0.5 text-[10px] text-amber-400/80">
-                <span>{pendingDutyCount} duty</span>
-                <span>•</span>
-                <span>{pendingReassignCount} reassign</span>
-              </div>
-            </div>
-
-            <div className="bg-slate-900/80 border border-sky-500/30 rounded-xl p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-sky-300 font-medium">Task Reassignments</span>
-                <ArrowRightLeft className="w-4 h-4 text-sky-400" />
-              </div>
-              <p className="text-2xl font-bold text-sky-400 mt-2 font-mono">
-                {deptTaskReassignRequests.length}
-              </p>
-              <span className="text-[11px] text-sky-400/70 mt-0.5 block">From field attendants</span>
-            </div>
-
-            <div className="bg-slate-900/80 border border-emerald-500/30 rounded-xl p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-emerald-300 font-medium">Resolved / Approved</span>
-                <CheckCircle className="w-4 h-4 text-emerald-400" />
-              </div>
-              <p className="text-2xl font-bold text-emerald-400 mt-2 font-mono">
-                {deptDutyRequests.filter((r) => r.status === 'approved').length +
-                  deptTaskReassignRequests.filter((r) => r.status === 'reassigned').length}
-              </p>
-              <span className="text-[11px] text-emerald-400/70 mt-0.5 block">Approved or Reassigned</span>
-            </div>
-          </div>
-
-          {/* Search & Category Tabs & Filters */}
-          <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
-            {/* Category Switcher: All vs Duty Status vs Task Reassignments */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-              <div className="inline-flex items-center p-1 bg-slate-950/80 rounded-xl border border-slate-800">
+        <div className="space-y-3 animate-fadeIn">
+          {/* Single Minimal Toolbar: Left (All Requests, Task Reassignments, Duty Status) | Right (Search & Filters) */}
+          <div className="rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+              {/* Left: Category Tabs */}
+              <div className="flex items-center gap-1 p-0.5 rounded-xl bg-ink-950/60 border border-white/10 w-full sm:w-fit overflow-x-auto no-scrollbar shrink-0">
                 <button
                   type="button"
                   onClick={() => setRequestCategoryFilter('all')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                     requestCategoryFilter === 'all'
-                      ? 'bg-amber-500 text-slate-950 font-bold'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                      : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
                   All Requests ({deptDutyRequests.length + deptTaskReassignRequests.length})
@@ -495,16 +586,15 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                 <button
                   type="button"
                   onClick={() => setRequestCategoryFilter('reassign')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                     requestCategoryFilter === 'reassign'
-                      ? 'bg-sky-500 text-slate-950 font-bold'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                      : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
                   <span>Task Reassignments ({deptTaskReassignRequests.length})</span>
                   {pendingReassignCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950">
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-black/15 text-[#0f172a]">
                       {pendingReassignCount}
                     </span>
                   )}
@@ -512,397 +602,288 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                 <button
                   type="button"
                   onClick={() => setRequestCategoryFilter('duty')}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                     requestCategoryFilter === 'duty'
-                      ? 'bg-amber-500 text-slate-950 font-bold'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                      : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
                   }`}
                 >
-                  <Users className="w-3.5 h-3.5" />
                   <span>Duty Status ({deptDutyRequests.length})</span>
                   {pendingDutyCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950">
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-black/15 text-[#0f172a]">
                       {pendingDutyCount}
                     </span>
                   )}
                 </button>
               </div>
 
-              {/* Status Tabs */}
-              <div className="flex items-center bg-slate-950/80 border border-slate-800 rounded-xl p-1 text-xs">
-                {(['all', 'pending', 'approved', 'rejected'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setRequestStatusFilter(st)}
-                    className={`px-3 py-1.5 rounded-lg font-medium capitalize transition-colors cursor-pointer ${
-                      requestStatusFilter === st
-                        ? 'bg-amber-500 text-slate-950 font-bold'
-                        : 'text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    {st === 'approved' ? 'Resolved' : st}
-                  </button>
-                ))}
-              </div>
-            </div>
+              {/* Right: Search Bar + Search Filters */}
+              <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0 lg:justify-end">
+                <div className="relative flex-1 min-w-[150px] lg:flex-none lg:w-56 xl:w-64">
+                  <Search className="pointer-events-none w-3.5 h-3.5 text-mist-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Search task, staff, reason..."
+                    value={requestSearchQuery}
+                    onChange={(e) => setRequestSearchQuery(e.target.value)}
+                    className="h-8 w-full bg-ink-950/60 border border-white/10 rounded-xl pl-8 pr-7 text-xs text-white placeholder-mist-500 focus:outline-none focus:border-amber-400 transition"
+                  />
+                  {requestSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setRequestSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
 
-            {/* Search Bar + Optional Type Filter */}
-            <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  placeholder="Search by staff name, ID, task title, ref, or reason..."
-                  value={requestSearchQuery}
-                  onChange={(e) => setRequestSearchQuery(e.target.value)}
-                  className="w-full bg-slate-950/70 border border-slate-800 rounded-xl pl-10 pr-4 py-2 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500/60 transition-colors"
-                />
-                {requestSearchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setRequestSearchQuery('')}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+                <select
+                  aria-label="Filter by status"
+                  value={requestStatusFilter}
+                  onChange={(e) => setRequestStatusFilter(e.target.value as 'all' | 'pending' | 'approved' | 'rejected')}
+                  className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="approved">Resolved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
 
-              {requestCategoryFilter !== 'reassign' && (
-                <div className="flex items-center bg-slate-950/80 border border-slate-800 rounded-xl px-2.5 py-1 text-xs text-slate-400 shrink-0">
-                  <Filter className="w-3.5 h-3.5 mr-1.5 text-slate-400" />
-                  <span className="mr-2 text-slate-400">Target Duty:</span>
+                {requestCategoryFilter !== 'reassign' && (
                   <select
                     aria-label="Filter by target duty status"
                     value={dutyTypeFilter}
                     onChange={(e) => setDutyTypeFilter(e.target.value as any)}
-                    className="bg-transparent text-white font-medium focus:outline-none cursor-pointer"
+                    className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
                   >
-                    <option value="all" className="bg-slate-900 text-white">All Duty Types</option>
-                    <option value="break" className="bg-slate-900 text-white">Break</option>
-                    <option value="off_duty" className="bg-slate-900 text-white">Off Duty</option>
-                    <option value="on_duty" className="bg-slate-900 text-white">On Duty</option>
+                    <option value="all">All Duty Types</option>
+                    <option value="break">Break</option>
+                    <option value="off_duty">Off Duty</option>
+                    <option value="on_duty">On Duty</option>
                   </select>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
 
-          {/* List of Requests */}
+          {/* Live Employee Duty Status (shown under Duty Status tab) */}
+          {requestCategoryFilter === 'duty' && (
+            <div className="rounded-2xl border border-white/10 bg-ink-900/90 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-mist-300">
+                  Team Duty Status ({fulfillers.length})
+                </h3>
+                <div className="flex items-center gap-3 text-[11px] font-medium text-mist-400">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                    {fulfillers.filter((s) => !s.availability || s.availability === 'on_duty').length} On Duty
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                    {fulfillers.filter((s) => s.availability === 'off_duty').length} Off Duty
+                  </span>
+                </div>
+              </div>
+
+              {fulfillers.length === 0 ? (
+                <p className="text-xs text-mist-400 py-4 text-center">
+                  No staff members found in this department.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {fulfillers.map((staff) => {
+                    const avail = staff.availability || 'on_duty';
+                    const isOff = avail === 'off_duty';
+                    const isBreak = avail === 'break';
+                    return (
+                      <div
+                        key={staff.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="h-8 w-8 rounded-xl bg-amber-400/15 border border-amber-400/25 text-amber-300 font-bold text-xs flex items-center justify-center shrink-0">
+                            {staff.name
+                              .split(' ')
+                              .map((n) => n[0])
+                              .join('')
+                              .slice(0, 2)}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-white truncate">{staff.name}</p>
+                            <p className="text-[10px] font-mono text-mist-400 truncate">
+                              {staff.employeeId}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${
+                            isOff
+                              ? 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                              : isBreak
+                              ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                              : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                          }`}
+                        >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              isOff ? 'bg-rose-400' : isBreak ? 'bg-amber-400' : 'bg-emerald-400'
+                            }`}
+                          />
+                          {isOff ? 'Off Duty' : isBreak ? 'On Break' : 'On Duty'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Minimal List of Requests (Click any card or Review button to see full details) */}
           {filteredDutyRequests.length === 0 && filteredTaskReassignRequests.length === 0 ? (
-            <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-12 text-center">
-              <Inbox className="w-12 h-12 text-slate-600 mx-auto mb-3" />
-              <h3 className="text-base font-bold text-white">No requests found</h3>
-              <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+            <div className="rounded-2xl border border-white/10 bg-ink-900/60 p-12 text-center">
+              <Inbox className="w-10 h-10 text-mist-500 mx-auto mb-2.5" />
+              <h3 className="text-sm font-bold text-white">No requests found</h3>
+              <p className="text-xs text-mist-400 mt-1">
                 {requestSearchQuery || requestStatusFilter !== 'all' || dutyTypeFilter !== 'all'
-                  ? 'Try adjusting your search query or filters to see more requests.'
-                  : 'All staff duty status and task reassignment requests have been reviewed.'}
+                  ? 'Try adjusting your search or filters.'
+                  : 'All staff requests have been reviewed.'}
               </p>
             </div>
           ) : (
-            <div className="space-y-4">
-              {/* 1. TASK REASSIGNMENT REQUESTS CARDS */}
+            <div className="space-y-2.5">
+              {/* 1. TASK REASSIGNMENT REQUESTS (Minimal Clickable Rows) */}
               {filteredTaskReassignRequests.map((req) => {
                 const isPending = req.status === 'pending';
                 const isReassigned = req.status === 'reassigned';
-                const isRejected = req.status === 'rejected';
 
                 return (
                   <div
                     key={req.id}
-                    className={`bg-slate-900/90 rounded-2xl border transition-all duration-200 p-5 ${
-                      isPending
-                        ? 'border-sky-500/40 shadow-lg shadow-sky-500/5 ring-1 ring-sky-500/20'
-                        : isReassigned
-                        ? 'border-emerald-500/20 hover:border-emerald-500/40'
-                        : 'border-slate-800 hover:border-slate-700'
-                    }`}
+                    onClick={() => setDetailReassignRequest(req)}
+                    className="rounded-2xl border border-white/10 bg-ink-900/90 px-4 py-3.5 shadow-sm hover:border-amber-400/40 transition flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 cursor-pointer"
                   >
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                      {/* Left: Requester & Task Reassign Details */}
-                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                        <div className="w-11 h-11 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
-                          <ArrowRightLeft className="w-5 h-5" />
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                              Task Reassign Request
-                            </span>
-                            <span className="text-[11px] font-mono font-bold text-amber-300">
-                              {req.taskRef || req.taskId}
-                            </span>
-                            <span
-                              className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                                req.priority === 'critical' || req.priority === 'urgent'
-                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                  : req.priority === 'vip'
-                                  ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                  : 'bg-white/10 text-slate-300'
-                              }`}
-                            >
-                              {req.priority}
-                            </span>
-                            {req.room && (
-                              <span className="text-[11px] font-medium text-slate-300 flex items-center gap-1">
-                                <MapPin className="w-3 h-3 text-amber-300" />
-                                {req.room}
-                              </span>
-                            )}
-                          </div>
-
-                          <h3 className="text-sm font-bold text-white mt-1">{req.taskTitle}</h3>
-
-                          {/* Requester Identity Strip */}
-                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-                            <span>Requested by:</span>
-                            <strong className="text-white">{req.requesterName}</strong>
-                            <span className="font-mono text-[11px] text-slate-400 bg-slate-800 px-1.5 py-0.2 rounded">
-                              {req.requesterEmployeeId}
-                            </span>
-                            <span className="text-[11px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-                              {req.department}
-                            </span>
-                            <span className="text-slate-500 text-[11px] ml-auto">
-                              Submitted {req.submittedAt}
-                            </span>
-                          </div>
-
-                          {/* Reassign Reason Note */}
-                          <div className="mt-2.5 p-3 bg-slate-950/70 border border-slate-800/80 rounded-xl">
-                            <div className="flex items-start gap-2">
-                              <MessageSquare className="w-3.5 h-3.5 text-sky-400 mt-0.5 shrink-0" />
-                              <div className="text-xs">
-                                <span className="text-sky-300 font-semibold">Attendant Reassign Reason: </span>
-                                <span className="text-slate-200">{req.reason}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Reassigned Stamp */}
-                          {isReassigned && (
-                            <div className="mt-2.5 p-2.5 bg-emerald-500/10 border border-emerald-500/25 rounded-xl text-xs text-emerald-300 flex items-start gap-2">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                              <div>
-                                <span className="font-bold">Reassigned to same-department member: </span>
-                                <strong className="text-white">{req.reassignedToName || 'Colleague'}</strong>
-                                {req.supervisorNotes && (
-                                  <p className="text-[11px] text-emerald-400/80 mt-0.5 italic">
-                                    "{req.supervisorNotes}"
-                                  </p>
-                                )}
-                                <span className="block text-[10px] text-emerald-400/70 mt-1 font-mono">
-                                  Approved by {req.reviewedBy || 'Supervisor'} · {req.reviewedAt || 'recently'}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Rejected Stamp */}
-                          {isRejected && (
-                            <div className="mt-2.5 p-2.5 bg-rose-500/10 border border-rose-500/25 rounded-xl text-xs text-rose-300 flex items-start gap-2">
-                              <XCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                              <div>
-                                <span className="font-bold">Reassignment Request Declined: </span>
-                                <span className="text-rose-200">{req.supervisorNotes || 'Task retained on attendant.'}</span>
-                                <span className="block text-[10px] text-rose-400/70 mt-1 font-mono">
-                                  Reviewed by {req.reviewedBy || 'Supervisor'} · {req.reviewedAt || 'recently'}
-                                </span>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Right: Actions */}
-                      <div className="shrink-0 flex items-center gap-2 pt-2 lg:pt-0 border-t border-slate-800 lg:border-t-0">
-                        {isPending ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenReassignModal(req)}
-                              className="px-3.5 py-2 bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-slate-950 font-bold text-xs rounded-xl flex items-center gap-1.5 shadow-md shadow-sky-500/20 active:scale-95 transition-all cursor-pointer"
-                              title="Reassign to another colleague from the same department"
-                            >
-                              <ArrowRightLeft className="w-3.5 h-3.5" />
-                              Reassign
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenRejectReassignModal(req)}
-                              className="px-3.5 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 font-semibold text-xs rounded-xl flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                              title="Decline reassignment request and retain current attendant"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              Reject
-                            </button>
-                          </>
-                        ) : isReassigned ? (
-                          <span className="px-3 py-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Reassigned
-                          </span>
-                        ) : (
-                          <span className="px-3 py-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                            <XCircle className="w-4 h-4" />
-                            Declined
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-white truncate">{req.taskTitle}</span>
+                        {req.room && (
+                          <span className="text-[11px] font-medium text-mist-300 inline-flex items-center gap-1 shrink-0">
+                            <MapPin className="w-3 h-3 text-amber-300" />
+                            Room {req.room}
                           </span>
                         )}
+                        <span
+                          className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0 ${
+                            req.priority === 'critical' || req.priority === 'urgent'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25'
+                              : req.priority === 'vip'
+                              ? 'bg-purple-500/15 text-purple-400 border border-purple-500/25'
+                              : 'bg-white/[0.06] text-mist-300 border border-white/10'
+                          }`}
+                        >
+                          {req.priority || 'normal'}
+                        </span>
                       </div>
+
+                      <div className="flex items-center gap-2 flex-wrap text-xs text-mist-400">
+                        <span>
+                          Assigned: <strong className="text-white">{req.requesterName}</strong>
+                        </span>
+                        {isReassigned && req.reassignedToName && (
+                          <>
+                            <span>→</span>
+                            <span className="text-emerald-400 font-semibold">
+                              Reassigned to {req.reassignedToName}
+                            </span>
+                          </>
+                        )}
+                        <span>·</span>
+                        <span className="font-mono text-[11px]">{req.submittedAt}</span>
+                      </div>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-end gap-2 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isPending ? (
+                        <button
+                          type="button"
+                          onClick={() => setDetailReassignRequest(req)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] font-bold text-xs transition cursor-pointer"
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5" />
+                          <span>Review</span>
+                        </button>
+                      ) : isReassigned ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{req.reassignedToName ? `Reassigned · ${req.reassignedToName}` : 'Reassigned'}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[11px] font-bold">
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Declined</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
               })}
 
-              {/* 2. DUTY STATUS REQUESTS CARDS */}
+              {/* 2. DUTY STATUS REQUESTS (Minimal Clickable Rows) */}
               {filteredDutyRequests.map((req) => {
                 const isPending = req.status === 'pending';
                 const isApproved = req.status === 'approved';
-                const isRejected = req.status === 'rejected';
 
                 return (
                   <div
                     key={req.id}
-                    className={`bg-slate-900/90 rounded-2xl border transition-all duration-200 p-5 ${
-                      isPending
-                        ? 'border-amber-500/40 shadow-lg shadow-amber-500/5 ring-1 ring-amber-500/20'
-                        : isApproved
-                        ? 'border-emerald-500/20 hover:border-emerald-500/40'
-                        : 'border-slate-800 hover:border-slate-700'
-                    }`}
+                    onClick={() => setDetailDutyRequest(req)}
+                    className="rounded-2xl border border-white/10 bg-ink-900/90 px-4 py-3.5 shadow-sm hover:border-amber-400/40 transition flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 cursor-pointer"
                   >
-                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                      {/* Left: Employee Info & Request Transition */}
-                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                        <div className="relative shrink-0">
-                          {req.avatar ? (
-                            <img
-                              src={req.avatar}
-                              alt={req.employeeName}
-                              className="w-12 h-12 rounded-xl object-cover border border-slate-700 bg-slate-800"
-                            />
-                          ) : (
-                            <div className="w-12 h-12 rounded-xl bg-amber-400/10 border border-amber-400/25 text-amber-300 font-extrabold flex items-center justify-center text-sm">
-                              {req.employeeName
-                                .split(' ')
-                                .map((n) => n[0])
-                                .join('')}
-                            </div>
-                          )}
-                          <span
-                            className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-slate-900 ${
-                              req.currentStatus === 'on_duty'
-                                ? 'bg-emerald-500'
-                                : req.currentStatus === 'break'
-                                ? 'bg-amber-500'
-                                : 'bg-slate-500'
-                            }`}
-                          />
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                              Duty Status Change
-                            </span>
-                            <h3 className="text-sm font-bold text-white">{req.employeeName}</h3>
-                            <span className="text-[11px] font-mono text-slate-400 bg-slate-800 px-2 py-0.5 rounded-md">
-                              {req.employeeId}
-                            </span>
-                            <span className="text-[11px] text-slate-400 bg-slate-800/80 px-2 py-0.5 rounded-md">
-                              {req.role}
-                            </span>
-                            <span className="text-[11px] text-amber-400/90 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-md">
-                              {req.department}
-                            </span>
-                          </div>
-
-                          {/* Status Transition Row */}
-                          <div className="mt-2.5 flex items-center flex-wrap gap-2 text-xs">
-                            <span className="text-slate-400">Current:</span>
-                            {getDutyStatusBadge(req.currentStatus)}
-                            <span className="text-amber-400 font-bold">→</span>
-                            <span className="text-slate-400 font-medium">Requested:</span>
-                            {getDutyStatusBadge(req.requestedStatus)}
-                            <span className="text-slate-500 text-[11px] ml-auto">
-                              Submitted {req.submittedAt}
-                            </span>
-                          </div>
-
-                          {/* Reason Box */}
-                          <div className="mt-3 p-3 bg-slate-950/70 border border-slate-800/80 rounded-xl">
-                            <div className="flex items-start gap-2">
-                              <MessageSquare className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
-                              <div className="text-xs">
-                                <span className="text-slate-400 font-medium">Employee note: </span>
-                                <span className="text-slate-200">{req.reason}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Supervisor Rejection Feedback (if rejected) */}
-                          {isRejected && req.supervisorReviewNotes && (
-                            <div className="mt-2.5 p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl">
-                              <div className="flex items-start gap-2">
-                                <AlertCircle className="w-3.5 h-3.5 text-rose-400 mt-0.5 shrink-0" />
-                                <div className="text-xs">
-                                  <span className="text-rose-400 font-bold">Rejection Reason from Supervisor: </span>
-                                  <span className="text-rose-200">{req.supervisorReviewNotes}</span>
-                                  {req.reviewedBy && (
-                                    <span className="block text-[10px] text-rose-400/70 mt-1 font-mono">
-                                      Reviewed by {req.reviewedBy} at {req.reviewedAt}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Approved Stamp */}
-                          {isApproved && (
-                            <div className="mt-2 text-[11px] text-emerald-400/90 font-mono flex items-center gap-1.5">
-                              <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-                              Approved by {req.reviewedBy ?? 'Supervisor'} at {req.reviewedAt ?? 'recently'}
-                            </div>
-                          )}
-                        </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-semibold text-white truncate">{req.employeeName}</span>
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-400 border border-amber-400/30">
+                          Duty Status
+                        </span>
                       </div>
-
-                      {/* Right: Actions */}
-                      <div className="shrink-0 flex items-center gap-2 pt-2 lg:pt-0 border-t border-slate-800 lg:border-t-0">
-                        {isPending ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleApproveDuty(req)}
-                              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs rounded-xl flex items-center gap-1.5 shadow-md shadow-emerald-600/20 active:scale-95 transition-all cursor-pointer"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Accept
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenRejectDutyModal(req)}
-                              className="px-3.5 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 font-semibold text-xs rounded-xl flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              Reject
-                            </button>
-                          </>
-                        ) : isApproved ? (
-                          <span className="px-3 py-1.5 bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4" />
-                            Approved
-                          </span>
-                        ) : (
-                          <span className="px-3 py-1.5 bg-rose-500/10 text-rose-400 border border-rose-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5">
-                            <XCircle className="w-4 h-4" />
-                            Rejected
-                          </span>
-                        )}
+                      <div className="flex items-center gap-2 flex-wrap text-xs text-mist-400">
+                        {getDutyStatusBadge(req.currentStatus)}
+                        <span>→</span>
+                        {getDutyStatusBadge(req.requestedStatus)}
+                        <span>·</span>
+                        <span className="font-mono text-[11px]">{req.submittedAt}</span>
                       </div>
+                    </div>
+
+                    <div
+                      className="flex items-center justify-end gap-2 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {isPending ? (
+                        <button
+                          type="button"
+                          onClick={() => setDetailDutyRequest(req)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] font-bold text-xs transition cursor-pointer"
+                        >
+                          <span>Review</span>
+                        </button>
+                      ) : isApproved ? (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-bold">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Approved</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 text-[11px] font-bold">
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Rejected</span>
+                        </span>
+                      )}
                     </div>
                   </div>
                 );
@@ -912,42 +893,221 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* SECTION 2: TEAM WORKLOAD (Preserved Workload Board)                       */}
-      {/* ========================================================================= */}
-      {activeSubTab === 'workload' && (
-        <div className="space-y-6 animate-fadeIn">
-          {/* Top Banner & Rebalance Action */}
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                <h1 className="text-xl font-bold font-display text-white">
-                  Field Team Workload & Capacity Board
-                </h1>
+      {/* Request Details Modal: Task Reassignment (Step 5 & 6 — shows details + Reassign button) */}
+      {detailReassignRequest && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => setDetailReassignRequest(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Reassignment request details"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-3xl border border-white/15 bg-ink-900 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+              <div className="min-w-0">
+                <h3 className="text-base font-bold text-white">Task Reassignment Details</h3>
+                <p className="text-[11px] font-mono text-mist-400 mt-0.5">
+                  Requested {detailReassignRequest.submittedAt}
+                </p>
               </div>
-              <p className="text-xs text-mist-300 mt-1">
-                Configure individual attendant task capacities (1–20), monitor saturation in real-time, and balance queues dynamically.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={handleRebalance}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-400 text-ink-950 text-xs font-bold hover:bg-amber-300 transition shadow-lg shadow-amber-500/20 active:scale-95 cursor-pointer"
+                onClick={() => setDetailReassignRequest(null)}
+                className="h-8 w-8 rounded-full border border-white/10 flex items-center justify-center text-mist-400 hover:text-white cursor-pointer"
+                aria-label="Close details"
               >
-                <Sparkles className="h-4 w-4" />
-                <span>1-Click Rebalance Workload</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </div>
 
-          {/* Filter and Overview Metrics */}
-          <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-4 backdrop-blur-md shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-3 text-xs">
+              <div className="p-3 rounded-2xl border border-white/10 bg-white/[0.03] space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
+                  Task Details
+                </span>
+                <p className="text-sm font-semibold text-white">{detailReassignRequest.taskTitle}</p>
+                <p className="text-[11px] text-mist-300 font-mono">
+                  {detailReassignRequest.room ? `Room ${detailReassignRequest.room} · ` : ''}
+                  {(detailReassignRequest.priority || 'normal').toUpperCase()}
+                  {detailReassignRequest.department ? ` · ${detailReassignRequest.department}` : ''}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3 rounded-2xl border border-white/10 bg-white/[0.03] space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
+                    Assigned To
+                  </span>
+                  <p className="text-sm font-bold text-white">{detailReassignRequest.requesterName}</p>
+                  <p className="text-[11px] font-mono text-mist-400">
+                    {detailReassignRequest.requesterEmployeeId}
+                  </p>
+                </div>
+
+                <div className="p-3 rounded-2xl border border-white/10 bg-white/[0.03] space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
+                    Reassigned To
+                  </span>
+                  {detailReassignRequest.status === 'reassigned' && detailReassignRequest.reassignedToName ? (
+                    <>
+                      <p className="text-sm font-bold text-emerald-400">{detailReassignRequest.reassignedToName}</p>
+                      {detailReassignRequest.reviewedAt && (
+                        <p className="text-[11px] font-mono text-mist-400">
+                          {detailReassignRequest.reviewedAt}
+                        </p>
+                      )}
+                    </>
+                  ) : detailReassignRequest.status === 'rejected' ? (
+                    <p className="text-sm font-semibold text-rose-400">Declined</p>
+                  ) : (
+                    <p className="text-sm font-semibold text-amber-400">Pending decision</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
+                  Reassign Reason
+                </span>
+                <p className="text-xs text-white leading-relaxed whitespace-pre-wrap break-words">
+                  {detailReassignRequest.reason}
+                </p>
+              </div>
+
+              {detailReassignRequest.supervisorNotes && (
+                <div className="p-3 rounded-2xl border border-white/10 bg-white/[0.03] space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
+                    Supervisor Note
+                  </span>
+                  <p className="text-xs text-mist-200">{detailReassignRequest.supervisorNotes}</p>
+                </div>
+              )}
+            </div>
+
+            {detailReassignRequest.status === 'pending' && (
+              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailReassignRequest;
+                    setDetailReassignRequest(null);
+                    handleOpenRejectReassignModal(target);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 text-xs font-bold cursor-pointer transition"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailReassignRequest;
+                    setDetailReassignRequest(null);
+                    handleOpenReassignModal(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] text-xs font-bold cursor-pointer transition"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
+                  <span>Reassign</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Request Details Modal: Duty Status */}
+      {detailDutyRequest && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => setDetailDutyRequest(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Duty status request details"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-white/15 bg-ink-900 p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/10">
+              <div>
+                <h3 className="text-base font-bold text-white">{detailDutyRequest.employeeName}</h3>
+                <p className="text-[11px] font-mono text-mist-400 mt-0.5">
+                  {detailDutyRequest.employeeId} · {detailDutyRequest.submittedAt}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailDutyRequest(null)}
+                className="h-8 w-8 rounded-full border border-white/10 flex items-center justify-center text-mist-400 hover:text-white cursor-pointer"
+                aria-label="Close details"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center gap-2 flex-wrap">
+                {getDutyStatusBadge(detailDutyRequest.currentStatus)}
+                <span className="text-amber-400 font-bold">→</span>
+                {getDutyStatusBadge(detailDutyRequest.requestedStatus)}
+              </div>
+              <div className="p-3 rounded-2xl border border-white/10 bg-white/[0.03] space-y-0.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">Reason</span>
+                <p className="text-white">{detailDutyRequest.reason}</p>
+              </div>
+              {detailDutyRequest.supervisorReviewNotes && (
+                <div className="p-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-400 block">Supervisor Note</span>
+                  <p className="text-mist-200">{detailDutyRequest.supervisorReviewNotes}</p>
+                </div>
+              )}
+            </div>
+
+            {detailDutyRequest.status === 'pending' && (
+              <div className="pt-3 border-t border-white/10 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailDutyRequest;
+                    setDetailDutyRequest(null);
+                    handleOpenRejectDutyModal(target);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-rose-500/30 bg-rose-500/15 text-rose-400 text-xs font-bold cursor-pointer"
+                >
+                  Reject
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailDutyRequest;
+                    setDetailDutyRequest(null);
+                    handleApproveDuty(target);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold cursor-pointer"
+                >
+                  Accept
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* SECTION 2: TEAM WORKLOAD (Minimal View)                                   */}
+      {/* ========================================================================= */}
+      {activeSubTab === 'workload' && (
+        <div className="space-y-4 animate-fadeIn">
+          {/* Minimal Filter / Overview Bar */}
+          <div className="rounded-2xl border border-white/10 bg-ink-900/80 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="px-3.5 py-1.5 rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-200 text-xs font-semibold flex items-center gap-2">
-                <span>{department ? `${department} Field Attendants` : 'Field Attendants'}</span>
+              <span className="px-3 py-1 rounded-xl border border-amber-400/30 bg-amber-400/10 text-amber-200 text-xs font-semibold flex items-center gap-2">
+                <span>Available Attendants</span>
                 <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold text-amber-100">
                   {fulfillers.length}
                 </span>
@@ -961,215 +1121,96 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-amber-400" />
-                Moderate (60-80%)
+                Moderate (60–80%)
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full bg-rose-400" />
-                Overloaded / At Cap (&gt;80%)
+                Overloaded (&gt;80%)
               </span>
             </div>
           </div>
 
-          {/* Staff Grid Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {/* Minimal Staff Grid Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {filteredFulfillers.map((staff) => {
               const activeTasks = getFulfillerTasks(staff.employeeId, staff.name);
               const maxLoad = staff.maxWorkload || 5;
-              const remainingCapacity = Math.max(0, maxLoad - activeTasks.length);
               const percentage = Math.round((activeTasks.length / maxLoad) * 100);
               const isFull = activeTasks.length >= maxLoad;
               const isHeavy = percentage >= 80;
               const isModerate = percentage >= 60 && percentage < 80;
-              const isUnavailable = staff.availability && staff.availability !== 'on_duty';
 
               return (
                 <div
                   key={staff.id}
                   onClick={() => setSelectedStaffModal(staff)}
-                  className={`rounded-3xl border bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl flex flex-col justify-between space-y-4 transition cursor-pointer hover:border-amber-400/50 hover:shadow-2xl hover:scale-[1.01] ${
-                    isFull
-                      ? 'border-rose-500/30 ring-1 ring-rose-500/10'
-                      : 'border-white/10'
+                  className={`rounded-2xl border bg-ink-900/90 p-4 shadow-sm flex flex-col gap-3 transition cursor-pointer hover:border-amber-400/45 ${
+                    isFull ? 'border-rose-500/30' : 'border-white/10'
                   }`}
                   title="Click to view employee details and assigned tasks"
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-10 w-10 rounded-2xl bg-amber-400/10 border border-amber-400/20 text-amber-300 font-extrabold flex items-center justify-center text-xs">
-                          {staff.name
-                            .split(' ')
-                            .map((n) => n[0])
-                            .join('')}
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <h3 className="font-bold text-sm text-white">{staff.name}</h3>
-                            {isFull && (
-                              <span className="rounded-full bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[9px] font-extrabold px-1.5 py-0.2 uppercase">
-                                Overloaded
-                              </span>
-                            )}
-                            {isUnavailable && (
-                              <span className="rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[9px] font-extrabold px-1.5 py-0.2 uppercase">
-                                Unavailable
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] font-mono text-mist-400">
-                            {staff.employeeId} · {staff.department}
-                          </p>
-                        </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="h-9 w-9 rounded-xl bg-amber-400/10 border border-amber-400/20 text-amber-300 font-bold flex items-center justify-center text-xs shrink-0">
+                        {staff.name
+                          .split(' ')
+                          .map((n) => n[0])
+                          .join('')
+                          .slice(0, 2)}
                       </div>
+                      <h3 className="font-bold text-sm text-white truncate">{staff.name}</h3>
+                    </div>
 
-                      <div
-                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold select-none cursor-default ${
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                        staff.availability === 'break'
+                          ? 'border-amber-400/40 bg-amber-400/10 text-amber-300'
+                          : staff.availability === 'off_duty'
+                          ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                          : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
                           staff.availability === 'break'
-                            ? 'border-amber-400/40 bg-amber-400/10 text-amber-300'
+                            ? 'bg-amber-400'
                             : staff.availability === 'off_duty'
-                            ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                            : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                            ? 'bg-rose-400'
+                            : 'bg-emerald-400'
                         }`}
-                        title="Duty status is managed directly by the employee"
+                      />
+                      {staff.availability === 'break'
+                        ? 'On Break'
+                        : staff.availability === 'off_duty'
+                        ? 'Off Duty'
+                        : 'On Duty'}
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 pt-2.5 border-t border-white/[0.06]">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-mist-400">Shift</span>
+                      <span className="font-semibold text-white">{staff.shift} Shift</span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-mist-400">Current Workload</span>
+                      <strong
+                        className={`font-mono ${
+                          isFull ? 'text-rose-400' : isModerate ? 'text-amber-300' : 'text-emerald-400'
+                        }`}
                       >
-                        <span
-                          className={`h-1.5 w-1.5 rounded-full ${
-                            staff.availability === 'break'
-                              ? 'bg-amber-400'
-                              : staff.availability === 'off_duty'
-                              ? 'bg-rose-400'
-                              : 'bg-emerald-400 animate-pulse'
-                          }`}
-                        />
-                        <span>
-                          {staff.availability === 'break'
-                            ? 'On Break'
-                            : staff.availability === 'off_duty'
-                            ? 'Off Duty'
-                            : 'On Duty'}
-                        </span>
-                      </div>
+                        {activeTasks.length} / {maxLoad} Tasks
+                      </strong>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between text-xs text-mist-400 border-t border-white/[0.04] pt-2">
-                      <span className="flex items-center gap-1 font-medium text-white">
-                        <MapPin className="h-3.5 w-3.5 text-amber-300" />
-                        {staff.floorZone}
-                      </span>
-                      <span>{staff.shift} Shift</span>
-                    </div>
-
-                    {staff.skills && staff.skills.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 pt-0.5">
-                        {staff.skills.map((sk) => (
-                          <span
-                            key={sk}
-                            className="rounded-lg bg-white/[0.04] border border-white/[0.08] text-[10px] text-mist-300 px-2 py-0.5"
-                          >
-                            {sk}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-                      <div className="flex items-center justify-between text-xs">
-                        <div>
-                          <span className="text-mist-400">Current Workload: </span>
-                          <strong
-                            className={`font-mono ${
-                              isFull ? 'text-rose-400' : isModerate ? 'text-amber-300' : 'text-emerald-400'
-                            }`}
-                          >
-                            {activeTasks.length} / {maxLoad} Tasks
-                          </strong>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openCapacityModal(staff);
-                          }}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-white/10 bg-white/[0.04] text-[10px] font-semibold text-mist-200 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                          title="Configure individual max concurrent task capacity"
-                        >
-                          <SlidersHorizontal className="h-3 w-3 text-amber-300" />
-                          <span>Edit Limit</span>
-                        </button>
-                      </div>
-
-                      <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isFull ? 'bg-rose-500' : isHeavy ? 'bg-rose-400' : isModerate ? 'bg-amber-400' : 'bg-emerald-400'
-                          }`}
-                          style={{ width: `${Math.min(100, percentage)}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between text-[11px] text-mist-400 font-mono">
-                        <span>Remaining capacity:</span>
-                        <strong className={remainingCapacity === 0 ? 'text-rose-400 font-bold' : 'text-emerald-300'}>
-                          {remainingCapacity === 0 ? '0 slots (Full)' : `${remainingCapacity} available`}
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 pt-2 border-t border-white/[0.04]">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
-                        Active Tasks in Queue ({activeTasks.length})
-                      </span>
-                      {activeTasks.length === 0 ? (
-                        <p className="text-[11px] text-mist-500 italic py-1">
-                          No active tasks currently assigned. Ready for immediate dispatch.
-                        </p>
-                      ) : (
-                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1 custom-scrollbar">
-                          {activeTasks.map((t) => (
-                            <div
-                              key={t.id}
-                              className="flex items-center justify-between p-2 rounded-xl bg-ink-950/60 border border-white/[0.04] text-xs hover:border-white/10 transition"
-                            >
-                              <div className="truncate pr-2">
-                                <p className="font-semibold text-white truncate text-[11px]">{t.title}</p>
-                                <span className="text-[10px] text-mist-400 font-mono">
-                                  {t.ref} · {t.status}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setReassignModalTask(t);
-                                }}
-                                className="px-2.5 py-1 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[10px] font-bold text-amber-300 hover:bg-amber-400/20 transition shrink-0 flex items-center gap-1 cursor-pointer"
-                                title="Reassign this task"
-                              >
-                                <UserCheck className="h-3 w-3" />
-                                <span>Reassign</span>
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="pt-2.5 border-t border-white/[0.06] flex items-center justify-between">
-                      <span className="text-[11px] text-mist-400 font-mono">
-                        {activeTasks.length} {activeTasks.length === 1 ? 'task' : 'tasks'} assigned
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedStaffModal(staff);
-                        }}
-                        className="text-xs font-bold text-amber-300 hover:text-amber-200 transition flex items-center gap-1 cursor-pointer"
-                      >
-                        <span>View Details & Tasks</span>
-                        <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
+                    <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          isFull ? 'bg-rose-500' : isHeavy ? 'bg-rose-400' : isModerate ? 'bg-amber-400' : 'bg-emerald-400'
+                        }`}
+                        style={{ width: `${Math.min(100, percentage)}%` }}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1210,40 +1251,141 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               </div>
             </div>
 
-            {/* Task Info Summary */}
-            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800/80 mb-4 text-xs space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Task Title:</span>
-                <span className="text-white font-bold">{reassigningRequest.taskTitle}</span>
+            {/* Review Summary: Employee Details, Task Details & Reason */}
+            <div className="p-3.5 bg-slate-950 rounded-xl border border-slate-800/80 mb-4 text-xs space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="rounded-lg bg-slate-900/80 border border-slate-800 p-2.5 space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Employee Details
+                  </span>
+                  <p className="text-white font-bold">{reassigningRequest.requesterName}</p>
+                  <p className="text-[11px] font-mono text-slate-400">
+                    {reassigningRequest.requesterEmployeeId} · {reassigningRequest.department}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-slate-900/80 border border-slate-800 p-2.5 space-y-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
+                    Task Details
+                  </span>
+                  <p className="text-white font-bold">{reassigningRequest.taskTitle}</p>
+                  <p className="text-[11px] text-slate-400 font-mono">
+                    {reassigningRequest.room ? `Room ${reassigningRequest.room} · ` : ''}
+                    {(reassigningRequest.priority || 'normal').toUpperCase()}
+                    {reassigningRequest.taskRef ? ` · ${reassigningRequest.taskRef}` : ''}
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Current Assignee:</span>
-                <span className="text-slate-200">
-                  {reassigningRequest.requesterName} ({reassigningRequest.requesterEmployeeId})
+              <div className="rounded-lg bg-sky-500/10 border border-sky-500/25 p-2.5 space-y-0.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300 block">
+                  Reason Provided by Employee
                 </span>
-              </div>
-              <div className="flex items-start justify-between">
-                <span className="text-slate-400 shrink-0">Reason:</span>
-                <span className="text-sky-300 italic text-right max-w-xs truncate">
-                  "{reassigningRequest.reason}"
-                </span>
+                <p className="text-sky-100 leading-relaxed whitespace-pre-wrap break-words">
+                  &ldquo;{reassigningRequest.reason}&rdquo;
+                </p>
               </div>
             </div>
 
-            {/* Same Department Staff List */}
+            {/* Recommended & Eligible Replacement Staff List */}
             <div className="space-y-2 mb-4">
-              <label className="block text-xs font-semibold text-slate-200">
-                Choose Same-Department Attendant <span className="text-rose-400">*</span>
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-xs font-semibold text-slate-200">
+                  Replacement Employees <span className="text-rose-400">*</span>
+                </label>
+                {recommendations.length > 0 && (
+                  <span className="text-[10px] font-medium text-sky-300">
+                    Ranked by capacity, duty, skills &amp; location
+                  </span>
+                )}
+              </div>
 
-              {fulfillers.filter((s) => s.employeeId !== reassigningRequest.requesterEmployeeId).length === 0 ? (
+              {recsLoading ? (
                 <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-xs text-slate-400">
-                  No other staff members found in this department.
+                  Calculating recommended replacements...
+                </div>
+              ) : recommendations.filter((r) => (r.dutyStatus || 'ON_DUTY').toUpperCase() !== 'OFF_DUTY').length > 0 ? (
+                <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                  {(['recommended', 'other'] as const).map((group) => {
+                    const eligibleRecs = recommendations.filter(
+                      (r) => (r.dutyStatus || 'ON_DUTY').toUpperCase() !== 'OFF_DUTY',
+                    );
+                    const items =
+                      group === 'recommended'
+                        ? eligibleRecs.filter((r) => r.recommended)
+                        : eligibleRecs.filter((r) => !r.recommended);
+                    if (items.length === 0) return null;
+                    return (
+                      <div key={group} className="space-y-1.5">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-0.5">
+                          {group === 'recommended' ? 'Recommended Replacements' : 'Other Eligible Staff'}
+                        </p>
+                        {items.map((rec) => {
+                          const isSelected = selectedNewAssigneeId === String(rec.userId);
+                          return (
+                            <div
+                              key={rec.userId}
+                              onClick={() => {
+                                setSelectedNewAssigneeId(String(rec.userId));
+                                if (reassignSelectionError) setReassignSelectionError('');
+                              }}
+                              className={`p-3 rounded-xl border cursor-pointer transition-all space-y-2 ${
+                                isSelected
+                                  ? 'bg-sky-500/15 border-sky-400 ring-1 ring-sky-400 text-white'
+                                  : 'bg-slate-950/80 border-slate-800 hover:border-slate-700 text-slate-300'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-300 font-bold text-xs flex items-center justify-center shrink-0">
+                                    {rec.fullName.split(' ').map((n) => n[0]).join('').slice(0, 2)}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <p className="text-xs font-bold text-white truncate">{rec.fullName}</p>
+                                      {rec.recommended && (
+                                        <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                                          Recommended
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] text-slate-400 font-mono truncate">
+                                      {rec.employeeCode || `ID-${rec.userId}`} · {rec.locationSummary}
+                                    </p>
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                                    {rec.score}% Match
+                                  </span>
+                                  <span className="block text-[10px] font-mono text-slate-400 mt-0.5">
+                                    {rec.activeTasks}/{rec.maxWorkload} active
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {rec.matchReasons.map((reason, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="px-2 py-0.5 rounded-md text-[10px] bg-white/[0.06] text-slate-200 border border-white/10"
+                                  >
+                                    {reason}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : fulfillers.filter((s) => s.employeeId !== reassigningRequest.requesterEmployeeId && (s.availability || 'on_duty').toLowerCase() !== 'off_duty').length === 0 ? (
+                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 text-center text-xs text-slate-400">
+                  No other on-duty staff members found in this department.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
                   {fulfillers
-                    .filter((s) => s.employeeId !== reassigningRequest.requesterEmployeeId)
+                    .filter((s) => s.employeeId !== reassigningRequest.requesterEmployeeId && (s.availability || 'on_duty').toLowerCase() !== 'off_duty')
                     .map((colleague) => {
                       const activeCount = getFulfillerTasks(colleague.employeeId, colleague.name).length;
                       const isSelected = selectedNewAssigneeId === colleague.id || selectedNewAssigneeId === colleague.employeeId;
@@ -1332,11 +1474,12 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               </button>
               <button
                 type="button"
+                disabled={reassignSubmitting}
                 onClick={handleConfirmReassign}
-                className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-sky-500/30 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+                className="px-4 py-2 bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs rounded-xl shadow-lg shadow-sky-500/30 flex items-center gap-1.5 cursor-pointer transition-all active:scale-95 disabled:opacity-50"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" />
-                Confirm Reassign
+                {reassignSubmitting ? 'Transferring...' : 'Approve & Transfer'}
               </button>
             </div>
           </div>
@@ -1674,12 +1817,6 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
       {selectedStaffModal && (() => {
         const staff = selectedStaffModal;
         const tasks = getFulfillerTasks(staff.employeeId, staff.name);
-        const maxLoad = staff.maxWorkload || 5;
-        const remainingCapacity = Math.max(0, maxLoad - tasks.length);
-        const percentage = Math.round((tasks.length / maxLoad) * 100);
-        const isFull = tasks.length >= maxLoad;
-        const isHeavy = percentage >= 80;
-        const isModerate = percentage >= 60 && percentage < 80;
 
         return (
           <div
@@ -1687,23 +1824,29 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
             role="dialog"
             aria-modal="true"
             aria-labelledby="employee-modal-title"
+            onClick={() => setSelectedStaffModal(null)}
           >
-            <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-3xl border border-white/10 bg-ink-900/95 shadow-2xl backdrop-blur-2xl text-white overflow-hidden">
-              <div className="flex items-start justify-between border-b border-white/[0.08] p-5 sm:p-6 bg-white/[0.02]">
-                <div className="flex items-center gap-3.5">
-                  <div className="h-12 w-12 rounded-2xl bg-amber-400/10 border border-amber-400/25 text-amber-300 font-extrabold flex items-center justify-center text-sm shadow-inner">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-xl max-h-[85vh] flex flex-col rounded-3xl border border-white/10 bg-ink-900/95 shadow-2xl backdrop-blur-2xl text-white overflow-hidden"
+            >
+              {/* Minimal Header: Name, Duty Status, Department & Shift */}
+              <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] p-5 bg-white/[0.02]">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="h-11 w-11 rounded-2xl bg-amber-400/10 border border-amber-400/25 text-amber-300 font-bold flex items-center justify-center text-sm shrink-0">
                     {staff.name
                       .split(' ')
                       .map((n) => n[0])
-                      .join('')}
+                      .join('')
+                      .slice(0, 2)}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <h2 id="employee-modal-title" className="text-lg font-bold font-display text-white">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 id="employee-modal-title" className="text-lg font-bold font-display text-white truncate">
                         {staff.name}
                       </h2>
                       <span
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-bold shrink-0 ${
                           staff.availability === 'break'
                             ? 'border-amber-400/40 bg-amber-400/10 text-amber-300'
                             : staff.availability === 'off_duty'
@@ -1717,7 +1860,7 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                               ? 'bg-amber-400'
                               : staff.availability === 'off_duty'
                               ? 'bg-rose-400'
-                              : 'bg-emerald-400 animate-pulse'
+                              : 'bg-emerald-400'
                           }`}
                         />
                         {staff.availability === 'break'
@@ -1727,8 +1870,8 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                           : 'On Duty'}
                       </span>
                     </div>
-                    <p className="text-xs text-mist-400 font-mono mt-0.5">
-                      {staff.employeeId} · {staff.department} · {staff.shift} Shift · Zone: {staff.floorZone}
+                    <p className="text-xs text-mist-400 mt-0.5">
+                      {staff.department} · {staff.shift} Shift
                     </p>
                   </div>
                 </div>
@@ -1736,158 +1879,59 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                 <button
                   type="button"
                   onClick={() => setSelectedStaffModal(null)}
-                  className="rounded-xl border border-white/10 p-2 text-mist-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+                  className="rounded-xl border border-white/10 p-2 text-mist-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer shrink-0"
                   aria-label="Close dialog"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="p-5 sm:p-6 overflow-y-auto space-y-6">
-                <div className="rounded-2xl border border-white/[0.08] bg-white/[0.02] p-4 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <div>
-                      <span className="text-mist-400">Current Workload: </span>
-                      <strong
-                        className={`font-mono text-sm ${
-                          isFull ? 'text-rose-400' : isModerate ? 'text-amber-300' : 'text-emerald-400'
-                        }`}
+              {/* Minimal Assigned Tasks: Room No + Issue + Reassign */}
+              <div className="p-5 overflow-y-auto space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-mist-300 flex items-center gap-2">
+                  <Briefcase className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Assigned Tasks ({tasks.length})</span>
+                </h3>
+
+                {tasks.length === 0 ? (
+                  <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-6 text-center text-mist-400 text-xs">
+                    No active tasks assigned.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {tasks.map((t) => (
+                      <div
+                        key={t.id}
+                        className="rounded-2xl border border-white/[0.08] bg-ink-950/70 px-4 py-3 hover:border-white/20 transition flex items-center justify-between gap-3"
                       >
-                        {tasks.length} / {maxLoad} Tasks ({percentage}%)
-                      </strong>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`text-xs font-mono font-semibold ${remainingCapacity === 0 ? 'text-rose-400' : 'text-emerald-300'}`}>
-                        {remainingCapacity === 0 ? 'Capacity Full' : `${remainingCapacity} slots remaining`}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openCapacityModal(staff)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-[11px] font-semibold text-mist-200 hover:text-white hover:bg-white/[0.08] transition cursor-pointer"
-                      >
-                        <SlidersHorizontal className="h-3 w-3 text-amber-300" />
-                        <span>Edit Limit</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ${
-                        isFull ? 'bg-rose-500' : isHeavy ? 'bg-rose-400' : isModerate ? 'bg-amber-400' : 'bg-emerald-400'
-                      }`}
-                      style={{ width: `${Math.min(100, percentage)}%` }}
-                    />
-                  </div>
-
-                  {staff.skills && staff.skills.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-[10px] uppercase font-bold text-mist-400 mr-1">Skills:</span>
-                      {staff.skills.map((sk) => (
-                        <span
-                          key={sk}
-                          className="rounded-lg bg-white/[0.04] border border-white/[0.08] text-[10px] text-mist-300 px-2 py-0.5"
-                        >
-                          {sk}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-bold uppercase tracking-wider text-mist-300 flex items-center gap-2">
-                      <Briefcase className="h-4 w-4 text-amber-300" />
-                      <span>Assigned Tasks ({tasks.length})</span>
-                    </h3>
-                    <span className="text-xs text-mist-400">
-                      Reassign any task to another attendant
-                    </span>
-                  </div>
-
-                  {tasks.length === 0 ? (
-                    <div className="rounded-2xl border border-white/[0.06] bg-white/[0.01] p-8 text-center text-mist-400 space-y-2">
-                      <CheckCircle2 className="h-8 w-8 mx-auto text-emerald-400/60" />
-                      <p className="font-semibold text-white text-sm">No Active Tasks Assigned</p>
-                      <p className="text-xs text-mist-500 max-w-xs mx-auto">
-                        This attendant currently has no queued tasks and is ready for immediate work orders.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {tasks.map((t) => (
-                        <div
-                          key={t.id}
-                          className="rounded-2xl border border-white/[0.08] bg-ink-950/70 p-3.5 sm:p-4 hover:border-white/20 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md"
-                        >
-                          <div className="space-y-1.5 min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-mono font-bold text-xs text-amber-300">
-                                {t.ref || t.id.slice(0, 8)}
-                              </span>
-                              <span
-                                className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
-                                  t.priority === 'critical' || t.priority === 'safety' || t.priority === 'urgent'
-                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                    : t.priority === 'vip'
-                                    ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                    : 'bg-white/10 text-mist-300'
-                                }`}
-                              >
-                                {t.priority || 'Normal'}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/10 text-[10px] font-mono text-mist-300">
-                                {t.status}
-                              </span>
-                            </div>
-
-                            <h4 className="font-bold text-sm text-white truncate">{t.title}</h4>
-
-                            {(t.description || t.meta) && (
-                              <p className="text-xs text-mist-400 line-clamp-2">
-                                {t.description || t.meta}
-                              </p>
-                            )}
-
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-mist-400 pt-1 font-mono">
-                              <span className="flex items-center gap-1 text-white">
-                                <MapPin className="h-3 w-3 text-amber-300" />
-                                {t.room ? `Room ${t.room}` : 'Property'}
-                              </span>
-                              {t.slaDue && (
-                                <span className="flex items-center gap-1">
-                                  <Clock className="h-3 w-3 text-mist-400" />
-                                  Target SLA: {t.slaDue}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="sm:pl-3 sm:border-l border-white/[0.08] flex items-center shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setReassignModalTask(t)}
-                              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-400/40 bg-amber-400/10 text-xs font-bold text-amber-300 hover:bg-amber-400/20 hover:border-amber-400/70 transition cursor-pointer shadow-sm active:scale-95"
-                              title="Reassign this task to another attendant"
-                            >
-                              <UserCheck className="h-3.5 w-3.5" />
-                              <span>Reassign Task</span>
-                            </button>
-                          </div>
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300">
+                            <MapPin className="h-3 w-3 shrink-0" />
+                            {t.room ? `Room ${t.room}` : 'Property'}
+                          </span>
+                          <h4 className="font-semibold text-sm text-white truncate">{t.title}</h4>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setReassignModalTask(t)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/40 bg-amber-400/10 text-xs font-bold text-amber-300 hover:bg-amber-400/20 hover:border-amber-400/70 transition cursor-pointer shrink-0 active:scale-95"
+                          title="Reassign this task to another attendant"
+                        >
+                          <UserCheck className="h-3.5 w-3.5" />
+                          <span>Reassign</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="border-t border-white/[0.08] p-4 bg-white/[0.02] flex items-center justify-between text-xs text-mist-400">
-                <span>{tasks.length} active work orders</span>
+              <div className="border-t border-white/[0.08] px-5 py-3 bg-white/[0.02] flex items-center justify-end">
                 <button
                   type="button"
                   onClick={() => setSelectedStaffModal(null)}
-                  className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/10 text-white font-semibold transition cursor-pointer"
+                  className="px-4 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/10 text-white text-xs font-semibold transition cursor-pointer"
                 >
                   Close
                 </button>

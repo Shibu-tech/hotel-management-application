@@ -40,6 +40,7 @@ import {
 } from '@/lib/maintenanceIssuesApi';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 import { useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
+import { createTaskReassignment } from '@/lib/taskReassignmentsApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
@@ -188,7 +189,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     };
     const unsubscribe = subscribeHotelFrontDeskStream(slug, (ev) => {
       const t = (ev?.type || '').toUpperCase();
-      if (!t || t.startsWith('MAINTENANCE_')) {
+      if (!t || t.startsWith('MAINTENANCE_') || t.startsWith('TASK_REASSIGNMENT_')) {
         onVisible();
       }
     });
@@ -767,18 +768,51 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
     }
   }
 
-  function handleReassignSubmit() {
+  async function handleReassignSubmit() {
     if (!reassignModalTask) return;
     const finalReason =
       reassignReason === 'Others'
         ? (customReassignReason.trim() ? tr('othersPrefix', { text: customReassignReason.trim() }) : tr('otherReason'))
         : reassignReason;
-    requestTaskReassignment(reassignModalTask.id, finalReason);
+    const task = reassignModalTask;
     setReassignModalTask(null);
     setCustomReassignReason('');
-    if (selectedTask?.id === reassignModalTask.id) {
+    if (selectedTask?.id === task.id) {
       setSelectedTask(null);
     }
+
+    // Persist to backend when authenticated inside a hotel
+    if (user?.hotelSlug) {
+      const sourceType: 'MAINTENANCE' | 'ROOM_SERVICE' | 'GENERAL' =
+        task.id.startsWith('db-maint-')
+          ? 'MAINTENANCE'
+          : (task.ref?.startsWith('RS-') || /^[0-9a-f-]{36}$/i.test(task.id))
+            ? 'ROOM_SERVICE'
+            : 'GENERAL';
+      const sourceId = task.id.startsWith('db-maint-')
+        ? task.id.replace('db-maint-', '')
+        : task.id;
+      try {
+        await createTaskReassignment(user.hotelSlug, {
+          sourceType,
+          sourceId,
+          taskRef: task.ref || task.id,
+          taskTitle: task.title,
+          category: task.category,
+          department: task.department || user.departmentName || 'Operations',
+          roomNumber: task.room,
+          floorLabel: task.floor ? `Floor ${task.floor}` : undefined,
+          priority: task.priority,
+          reason: finalReason,
+        });
+        notify('Reassignment request sent to Supervisor.');
+        return;
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Unable to send reassignment request to server.');
+      }
+    }
+
+    requestTaskReassignment(task.id, finalReason);
   }
 
   return (

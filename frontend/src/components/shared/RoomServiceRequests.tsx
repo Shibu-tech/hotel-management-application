@@ -236,7 +236,7 @@ export function useRoomServiceRequests(hotelSlug?: string, enabled = true, stayR
     window.addEventListener('focus', onVisible);
     window.addEventListener('online', onVisible);
     const handleEvent = (ev?: { type?: string }) => {
-      if (matchesRealtimeEvent(ev, ['ROOM_SERVICE_', 'CLEANING_'])) {
+      if (matchesRealtimeEvent(ev, ['ROOM_SERVICE_', 'CLEANING_', 'TASK_REASSIGNMENT_'])) {
         void refresh();
       }
     };
