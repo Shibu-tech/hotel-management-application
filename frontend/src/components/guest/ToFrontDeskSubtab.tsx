@@ -343,7 +343,7 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
         )}
       </div>
 
-      {/* Request Details Modal: Upper = Request Details, Lower = Messages */}
+      {/* Request Details Modal: Upper = Scrollable Details & Messages, Bottom = Pinned Reply Bar */}
       {selectedRequest && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[1100] w-screen h-screen flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
@@ -354,14 +354,14 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
             role="dialog"
             aria-modal="true"
             aria-label={selectedRequest.category}
-            className="relative z-10 w-full sm:max-w-lg max-h-[90vh] rounded-t-3xl sm:rounded-3xl border border-white/15 bg-ink-950 flex flex-col overflow-hidden shadow-2xl"
+            className="relative z-10 w-full sm:max-w-lg max-h-[90dvh] sm:max-h-[86dvh] rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-white/15 bg-[#ffffff] dark:bg-ink-950 text-slate-900 dark:text-white flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-white/10 shrink-0">
+            <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-white/10 shrink-0">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-white truncate">{selectedRequest.category}</h3>
-                <div className="flex items-center gap-2 flex-wrap mt-0.5 text-[11px] text-mist-400">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">{selectedRequest.category}</h3>
+                <div className="flex items-center gap-2 flex-wrap mt-0.5 text-[11px] text-slate-500 dark:text-mist-400">
                   {selectedRequest.preferredDateTime && (
-                    <span className="text-amber-300 flex items-center gap-1">
+                    <span className="text-amber-600 dark:text-amber-300 flex items-center gap-1">
                       <Calendar className="h-3 w-3 shrink-0" />
                       <span>{selectedRequest.preferredDateTime}</span>
                     </span>
@@ -375,27 +375,27 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
               <button
                 type="button"
                 onClick={() => setSelectedRequest(null)}
-                className="p-2 rounded-xl text-mist-400 hover:text-white hover:bg-white/10 cursor-pointer shrink-0"
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-mist-400 dark:hover:text-white dark:hover:bg-white/10 cursor-pointer shrink-0"
                 aria-label="Close request details"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            {/* UPPER SECTION: Request Details */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
-              <div className="p-3 rounded-2xl bg-white/[0.04] border border-white/10 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 block">
+            {/* SCROLLABLE BODY: Request Details + Attachments + Messages History */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5 text-xs">
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 dark:bg-white/[0.04] dark:border-white/10 space-y-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400 block">
                   Request Details · Description
                 </span>
-                <p className="text-white whitespace-pre-wrap break-words leading-relaxed">
+                <p className="text-slate-800 dark:text-white whitespace-pre-wrap break-words leading-relaxed">
                   {selectedRequest.description}
                 </p>
               </div>
 
               {selectedRequest.attachments && selectedRequest.attachments.length > 0 && (
                 <div className="space-y-2">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400 flex items-center gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-mist-400 flex items-center gap-1">
                     <Paperclip className="h-3 w-3" /> Attachments ({selectedRequest.attachments.length})
                   </span>
                   <div className="grid grid-cols-2 gap-2">
@@ -406,23 +406,23 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
                           key={att.id || idx}
                           href={att.url || '#'}
                           download={att.name}
-                          className="rounded-xl border border-white/10 bg-white/[0.03] p-2 space-y-1.5 hover:border-cyan-400/40 transition block"
+                          className="rounded-xl border border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-white/[0.03] p-2 space-y-1.5 hover:border-cyan-400/50 transition block"
                         >
                           {isImg ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={att.url}
                               alt={att.name}
-                              className="h-24 w-full rounded-lg object-cover border border-white/10"
+                              className="h-24 w-full rounded-lg object-cover border border-slate-200 dark:border-white/10"
                             />
                           ) : (
-                            <div className="h-24 w-full rounded-lg bg-sky-500/15 text-sky-300 grid place-items-center">
+                            <div className="h-24 w-full rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-300 grid place-items-center">
                               <FileText className="h-6 w-6" />
                             </div>
                           )}
-                          <div className="flex items-center justify-between gap-1 text-[10px] text-white">
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-slate-800 dark:text-white">
                             <span className="truncate">{att.name}</span>
-                            <Download className="h-3 w-3 shrink-0 text-mist-400" />
+                            <Download className="h-3 w-3 shrink-0 text-slate-400 dark:text-mist-400" />
                           </div>
                         </a>
                       );
@@ -432,74 +432,81 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
               )}
 
               {selectedRequest.routedTo && (
-                <p className="text-[11px] text-sky-300">
+                <p className="text-[11px] text-sky-700 dark:text-sky-300">
                   Forwarded to <strong>{selectedRequest.routedTo}</strong>
                   {selectedRequest.assigneeName ? ` (${selectedRequest.assigneeName})` : ''}
                 </p>
               )}
 
               {selectedRequest.resolutionNotes && (
-                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-200 text-xs">
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-500/10 dark:border-emerald-500/20 dark:text-emerald-200 text-xs">
                   <strong>Resolution:</strong> {selectedRequest.resolutionNotes}
                 </div>
               )}
+
+              {/* Messages Thread */}
+              <div className="pt-2 border-t border-slate-200 dark:border-white/10 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-cyan-300 flex items-center gap-1.5">
+                    <MessageSquare className="h-3.5 w-3.5" /> Messages ({(selectedRequest.replies ?? []).length})
+                  </span>
+                </div>
+
+                {(selectedRequest.replies ?? []).length === 0 ? (
+                  <p className="text-[11px] text-slate-500 dark:text-mist-400 py-1">No messages yet.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(selectedRequest.replies ?? []).map((rep) => (
+                      <div
+                        key={rep.id}
+                        className={cn(
+                          'p-2.5 rounded-xl text-xs border',
+                          rep.sender === 'front_desk'
+                            ? 'bg-sky-50 border-sky-200 text-slate-900 dark:bg-sky-500/15 dark:border-sky-400/30 dark:text-white mr-4'
+                            : 'bg-slate-100 border-slate-200 text-slate-900 dark:bg-white/[0.06] dark:border-white/10 dark:text-white ml-4',
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-mist-400 mb-0.5">
+                          <span className="font-bold text-sky-700 dark:text-cyan-300">
+                            {rep.sender === 'front_desk' ? 'Front Desk' : 'You'}
+                          </span>
+                          <span>{rep.at}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap break-words">{rep.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            {/* LOWER SECTION: Separated Messages Thread & Reply */}
-            <div className="border-t border-white/15 bg-white/[0.03] px-4 py-3.5 space-y-2.5 shrink-0">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                  <MessageSquare className="h-3.5 w-3.5" /> Messages ({(selectedRequest.replies ?? []).length})
-                </span>
-              </div>
-
-              {(selectedRequest.replies ?? []).length === 0 ? (
-                <p className="text-[11px] text-mist-400 py-1">No messages yet.</p>
-              ) : (
-                <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
-                  {(selectedRequest.replies ?? []).map((rep) => (
-                    <div
-                      key={rep.id}
-                      className={cn(
-                        'p-2.5 rounded-xl text-xs border',
-                        rep.sender === 'front_desk'
-                          ? 'bg-sky-500/15 border-sky-400/30 text-white mr-4'
-                          : 'bg-white/[0.06] border-white/10 text-white ml-4',
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-[10px] text-mist-400 mb-0.5">
-                        <span className="font-bold text-cyan-300">
-                          {rep.sender === 'front_desk' ? 'Front Desk' : 'You'}
-                        </span>
-                        <span>{rep.at}</span>
-                      </div>
-                      <p className="whitespace-pre-wrap break-words">{rep.text}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
+            {/* PINNED BOTTOM FOOTER: Read-Only Notice OR High-Contrast Active Message Composer */}
+            <div
+              className="border-t border-slate-200 dark:border-white/15 bg-slate-50 dark:bg-ink-950 px-4 pt-3 shrink-0"
+              style={{ paddingBottom: 'calc(0.875rem + env(safe-area-inset-bottom, 0px))' }}
+            >
               {isFrontDeskRequestDone(selectedRequest.status) ? (
-                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11px] font-medium text-emerald-300">
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/[0.07] dark:text-emerald-300 px-3 py-2 text-[11px] font-medium">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>This request is completed. Past messages are read-only.</span>
                 </div>
               ) : (
-                <form onSubmit={handleSendReply} className="flex items-center gap-2 pt-1">
+                <form onSubmit={handleSendReply} className="flex items-center gap-2">
                   <input
                     type="text"
                     value={replyInput}
                     onChange={(e) => setReplyInput(e.target.value)}
                     placeholder="Message Front Desk..."
-                    className="guest-field min-h-[38px] flex-1 min-w-0 px-3 py-1.5 text-xs text-white"
+                    aria-label="Message Front Desk"
+                    className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-slate-400 bg-[#ffffff] px-3.5 py-2 text-xs text-slate-900 placeholder:text-slate-500 shadow-xs transition-colors focus:border-[#0b57d0] focus:outline-none focus:ring-2 focus:ring-[#0b57d0]/20 dark:border-slate-400/70 dark:bg-white/[0.08] dark:text-[#ffffff] dark:placeholder:text-slate-300/80 dark:focus:border-cyan-400 dark:focus:ring-cyan-400/25"
                     disabled={replyBusy}
                   />
                   <button
                     type="submit"
                     disabled={!replyInput.trim() || replyBusy}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-indigo-500 text-white font-bold text-xs hover:bg-indigo-400 disabled:opacity-40 flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-[#ffffff] font-bold text-xs disabled:opacity-45 flex items-center gap-1.5 shrink-0 cursor-pointer shadow-sm transition-colors"
                   >
-                    <Send className="h-3 w-3" />
+                    <Send className="h-3.5 w-3.5" />
                     <span>{replyBusy ? '...' : 'Send'}</span>
                   </button>
                 </form>

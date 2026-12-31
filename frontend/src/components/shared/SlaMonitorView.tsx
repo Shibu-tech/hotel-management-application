@@ -37,7 +37,7 @@ type RangeKey = 'today' | '7d' | '30d' | 'all';
 
 interface SlaMonitorViewProps {
   hotelSlug: string;
-  mode: 'gm' | 'fulfiller';
+  mode: 'gm' | 'supervisor' | 'fulfiller';
   isLight?: boolean;
   onNotify?: (message: string) => void;
 }
@@ -139,6 +139,9 @@ function opRank(status: SlaOperationalStatus): number {
 
 export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: SlaMonitorViewProps) {
   const isFulfiller = mode === 'fulfiller';
+  const isSupervisor = mode === 'supervisor';
+  const isDeptScoped = isFulfiller || isSupervisor;
+  const canEditTargets = !isDeptScoped;
 
   const [range, setRange] = useState<RangeKey>('today');
   const [departmentFilter, setDepartmentFilter] = useState<string>('all');
@@ -174,7 +177,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
       try {
         const res = await fetchHotelSla(hotelSlug, {
           range,
-          department: isFulfiller ? undefined : departmentFilter,
+          department: isDeptScoped ? undefined : departmentFilter,
           scope: isFulfiller ? scope : 'all',
           signal,
         });
@@ -195,7 +198,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
         }
       }
     },
-    [hotelSlug, range, departmentFilter, scope, isFulfiller],
+    [hotelSlug, range, departmentFilter, scope, isFulfiller, isDeptScoped],
   );
 
   // Initial load + reload when filters change + 15s sync backup
@@ -390,6 +393,45 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
     });
   }, [data, liveRequests]);
 
+  const fulfillerRows = useMemo(() => {
+    if (!isSupervisor) return [];
+    const map = new Map<string, { key: string; name: string; unassigned: boolean; items: SlaRequestItemDto[] }>();
+    for (const item of liveRequests) {
+      const cleanName = (item.assigneeName || '').trim();
+      const key = item.assigneeId != null
+        ? `id-${item.assigneeId}`
+        : cleanName
+          ? `name-${cleanName.toLowerCase()}`
+          : 'unassigned';
+      const entry = map.get(key);
+      if (entry) {
+        entry.items.push(item);
+      } else {
+        map.set(key, {
+          key,
+          name: cleanName || 'Unassigned queue',
+          unassigned: !cleanName && item.assigneeId == null,
+          items: [item],
+        });
+      }
+    }
+    return Array.from(map.values())
+      .map((entry) => ({
+        key: entry.key,
+        name: entry.name,
+        unassigned: entry.unassigned,
+        activeCount: entry.items.filter((i) => !i.delivered).length,
+        breachCount: entry.items.filter((i) => i.breached).length,
+        completedCount: entry.items.filter((i) => i.delivered).length,
+        metrics: recomputeSlaMetrics(entry.items, goalPercent),
+      }))
+      .sort((a, b) => {
+        if (a.unassigned !== b.unassigned) return a.unassigned ? 1 : -1;
+        if (b.breachCount !== a.breachCount) return b.breachCount - a.breachCount;
+        return a.name.localeCompare(b.name);
+      });
+  }, [isSupervisor, liveRequests, goalPercent]);
+
   const reviewItem = useMemo(
     () => (reviewItemId ? liveRequests.find((i) => i.id === reviewItemId) ?? null : null),
     [liveRequests, reviewItemId],
@@ -519,7 +561,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
             <option value="all">All time</option>
           </select>
 
-          {!isFulfiller && (
+          {!isDeptScoped && (
             <select
               aria-label="Filter by department"
               value={departmentFilter}
@@ -535,7 +577,23 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
             </select>
           )}
 
-          {!isFulfiller && data?.canManageTargets && (
+          {isSupervisor && data?.targets?.[0] && (
+            <div
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-semibold',
+                inputSurface,
+              )}
+              title="Acceptance and Fulfillment SLA timers are configured by the General Manager"
+            >
+              <Clock className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <span>
+                Accept {formatSlaDurationCompact(data.targets[0].responseTargetSeconds)} · Fulfil{' '}
+                {formatSlaDurationCompact(data.targets[0].fulfilmentTargetSeconds)} · Read-only
+              </span>
+            </div>
+          )}
+
+          {canEditTargets && data?.canManageTargets && (
             <button
               type="button"
               onClick={openTargetsModal}
@@ -650,7 +708,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
               { id: 'active', label: 'Active', count: activeItems.length },
               { id: 'breaches', label: 'Breaches', count: breachedItems.length },
               { id: 'completed', label: 'Completed', count: completedItems.length },
-              { id: 'teams', label: isFulfiller ? 'My target' : 'SLA by team', count: undefined },
+              { id: 'teams', label: isFulfiller ? 'My target' : isSupervisor ? 'Fulfiller SLA' : 'SLA by team', count: isSupervisor ? fulfillerRows.length : undefined },
             ] as const
           ).map((t) => {
             const selected = activeTab === t.id;
@@ -991,9 +1049,86 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
           </div>
         )}
 
-        {/* SLA By Team Tab */}
+        {/* SLA By Team Tab (or Fulfiller SLA Breakdown for Supervisors) */}
         {activeTab === 'teams' && (
-          <div className="p-4 sm:p-5 overflow-x-auto">
+          <div className="p-4 sm:p-5 overflow-x-auto space-y-4">
+            {isSupervisor && data?.targets?.[0] && (
+              <div
+                className={cn(
+                  'flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-xs',
+                  subtleBorder,
+                  isLight ? 'bg-[#f8faf8]' : 'bg-white/[0.03]',
+                )}
+              >
+                <span className="font-semibold">
+                  {data.targets[0].displayName} SLA Targets (managed by General Manager)
+                </span>
+                <span className={cn('font-mono tabular-nums', mutedText)}>
+                  Acceptance: {formatSlaDurationCompact(data.targets[0].responseTargetSeconds)} · Fulfillment:{' '}
+                  {formatSlaDurationCompact(data.targets[0].fulfilmentTargetSeconds)} · Goal:{' '}
+                  {data.targets[0].goalPercent}%
+                </span>
+              </div>
+            )}
+
+            {isSupervisor ? (
+              fulfillerRows.length === 0 ? (
+                <div className={cn('py-10 text-center text-xs', mutedText)}>
+                  No fulfiller SLA activity recorded for this department in the selected range.
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className={cn('border-b text-[11px] font-semibold', subtleBorder, mutedText)}>
+                      <th className="py-2.5 pr-4">Task Fulfiller</th>
+                      <th className="py-2.5 pr-4">Response SLA</th>
+                      <th className="py-2.5 pr-4">Fulfilment SLA</th>
+                      <th className="py-2.5 pr-4">Avg. response</th>
+                      <th className="py-2.5 pr-4">Avg. fulfilment</th>
+                      <th className="py-2.5 pr-4">Avg. overrun</th>
+                      <th className="py-2.5 pr-4 text-right">Active / Breaches / Done</th>
+                    </tr>
+                  </thead>
+                  <tbody className={cn('divide-y text-xs tabular-nums', isLight ? 'divide-[#eef1ee]' : 'divide-white/5')}>
+                    {fulfillerRows.map((row) => (
+                      <tr key={row.key} className={isLight ? 'hover:bg-[#fafbf9]' : 'hover:bg-white/[0.03]'}>
+                        <td className="py-3.5 pr-4 font-semibold whitespace-nowrap">{row.name}</td>
+                        <td className="py-3.5 pr-4 font-semibold whitespace-nowrap">
+                          {formatSlaPercent(row.metrics.responseSlaPercent)}
+                          <span className={cn('ml-1 text-[10px] font-normal', mutedText)}>
+                            ({row.metrics.responseMetCount}/{row.metrics.responseAssessedCount})
+                          </span>
+                        </td>
+                        <td className="py-3.5 pr-4 font-semibold whitespace-nowrap">
+                          {formatSlaPercent(row.metrics.fulfilmentSlaPercent)}
+                          <span className={cn('ml-1 text-[10px] font-normal', mutedText)}>
+                            ({row.metrics.fulfilmentMetCount}/{row.metrics.fulfilmentAssessedCount})
+                          </span>
+                        </td>
+                        <td className="py-3.5 pr-4 whitespace-nowrap">{formatSlaDuration(row.metrics.avgResponseSeconds)}</td>
+                        <td className="py-3.5 pr-4 whitespace-nowrap">{formatSlaDuration(row.metrics.avgFulfilmentSeconds)}</td>
+                        <td className="py-3.5 pr-4 whitespace-nowrap">
+                          <span className={row.metrics.missedDeadlineCount > 0 ? 'text-[#b42318] dark:text-rose-400 font-semibold' : ''}>
+                            {formatSlaDuration(row.metrics.avgOverrunSeconds)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 pr-4 text-right whitespace-nowrap">
+                          <span>{row.activeCount}</span>
+                          <span className={mutedText}> / </span>
+                          <span className={row.breachCount > 0 ? 'text-[#b42318] dark:text-rose-400 font-semibold' : mutedText}>
+                            {row.breachCount}
+                          </span>
+                          <span className={mutedText}> / </span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                            {row.completedCount}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )
+            ) : (
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className={cn('border-b text-[11px] font-semibold', subtleBorder, mutedText)}>
@@ -1044,6 +1179,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
                 ))}
               </tbody>
             </table>
+            )}
           </div>
         )}
       </div>
@@ -1058,7 +1194,7 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
       )}
 
       {/* GM SLA Targets Modal */}
-      {targetsModalOpen && (
+      {targetsModalOpen && canEditTargets && data?.canManageTargets && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
           onClick={() => setTargetsModalOpen(false)}

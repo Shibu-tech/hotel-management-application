@@ -151,8 +151,8 @@ public class SlaService {
                 && (principal.getRole() == Role.ADMIN || principal.getRole() == Role.GENERAL_MANAGER);
 
         String forcedDeptKey = isDeptScopedRole ? normalizeDepartmentKey(principal.getDepartmentName()) : null;
-        String effectiveDeptFilter = forcedDeptKey != null
-                ? forcedDeptKey
+        String effectiveDeptFilter = isDeptScopedRole
+                ? (forcedDeptKey != null ? forcedDeptKey : "__none__")
                 : normalizeDepartmentKeyOrAll(departmentFilterParam);
 
         Map<Long, String> departmentNamesById = new HashMap<>();
@@ -197,6 +197,12 @@ public class SlaService {
         int breachCount = (int) evaluated.stream().filter(SlaRequestItemDto::breached).count();
         int completedCount = (int) evaluated.stream().filter(SlaRequestItemDto::delivered).count();
 
+        List<SlaTarget> responseTargets = isDeptScopedRole
+                ? targets.stream()
+                        .filter(t -> effectiveDeptFilter.equals(t.getDepartmentKey()))
+                        .toList()
+                : targets;
+
         return new SlaMonitorResponse(
                 hotel.getSlug(),
                 hotel.getName(),
@@ -206,7 +212,7 @@ public class SlaService {
                 range,
                 canManageTargets,
                 overallMetrics,
-                targets.stream().map(SlaService::toTargetDto).toList(),
+                responseTargets.stream().map(SlaService::toTargetDto).toList(),
                 teams,
                 evaluated,
                 activeCount,

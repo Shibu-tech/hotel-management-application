@@ -28,7 +28,6 @@ import { registerFulfillerPushNotifications } from '@/lib/pushNotifications';
 import {
   ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
-  isMainWindowAttentionNeeded,
   isTauriApp,
   sendDesktopNotification,
   subscribeDesktopMuteChange,
@@ -627,14 +626,13 @@ function FulfillerAppContent() {
         const cfg = hotelSoundRef.current;
         const allowSound = isSoundOn && !isDesktopNotificationsMuted();
         let playedInApp = false;
-        if (allowSound && cfg) {
+        if (allowSound) {
           playedInApp = await playConfiguredNotificationSound(
-            cfg.soundId,
-            resolveNotificationAudioUrl(cfg.customSoundUrl),
+            cfg?.soundId || 'chime',
+            resolveNotificationAudioUrl(cfg?.customSoundUrl),
           );
         }
-        const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-        if (!isTauriApp() || needsExternalToast) {
+        if (isTauriApp()) {
           await sendDesktopNotification({
             dedupeKey: `fulfiller-${newest.id}`,
             title: trPhrase(newest.title) || (isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update'),
@@ -645,31 +643,33 @@ function FulfillerAppContent() {
             hotelLogo: fulfillerLogo,
             hotelName: fulfillerHotelName,
             theme: state.theme === 'light' ? 'light' : 'dark',
-            silent: !allowSound || playedInApp,
+            silent: !allowSound || isDesktopNotificationsMuted() || playedInApp,
             action: { tab: newest.itemId ? 'tasks' : 'notifications', kind: fulfillerKind },
           });
         }
       })();
-      setHeadsUpNotif({
-        id: `fulfiller-${newest.id}`,
-        title: trPhrase(newest.title),
-        message: trPhrase(newest.message),
-        kind: fulfillerKind,
-        badge: fulfillerBadge,
-        timestamp: fulfillerTime,
-        hotelLogo: fulfillerLogo,
-        hotelName: fulfillerHotelName,
-        onTap: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-          setActiveTab(newest.itemId ? 'tasks' : 'notifications');
-        },
-        onDismiss: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-        },
-        onMinimize: () => setHeadsUpNotif(null),
-      });
+      if (!isTauriApp()) {
+        setHeadsUpNotif({
+          id: `fulfiller-${newest.id}`,
+          title: trPhrase(newest.title),
+          message: trPhrase(newest.message),
+          kind: fulfillerKind,
+          badge: fulfillerBadge,
+          timestamp: fulfillerTime,
+          hotelLogo: fulfillerLogo,
+          hotelName: fulfillerHotelName,
+          onTap: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+            setActiveTab(newest.itemId ? 'tasks' : 'notifications');
+          },
+          onDismiss: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+          },
+          onMinimize: () => setHeadsUpNotif(null),
+        });
+      }
     }
   }, [notifications, markNotificationRead, trPhrase, isSoundOn]);
 

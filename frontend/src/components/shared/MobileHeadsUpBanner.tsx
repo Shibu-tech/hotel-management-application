@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, MessageSquare, ListChecks, ShieldAlert } from 'lucide-react';
+import { isTauriApp } from '@/lib/desktopNotifications';
 import { cn } from '@/lib/utils';
 
 export interface HeadsUpNotification {
@@ -162,7 +163,8 @@ export function MobileHeadsUpBanner({
     };
   }, [rendered, phase, isDragging, autoHideMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (typeof document === 'undefined' || !rendered) return null;
+  // Inside Tauri desktop, suppress in-page HTML heads-up banners to avoid duplicate pop-ups.
+  if (typeof document === 'undefined' || !rendered || isTauriApp()) return null;
 
   const handleTouchStart = (e: React.TouchEvent) => {
     const touch = e.touches[0];

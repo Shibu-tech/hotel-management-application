@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react';
+import { isTauriApp } from '@/lib/desktopNotifications';
 import type { HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { isCustomImageLogo } from '@/components/shared/HotelLogo';
 
@@ -474,7 +475,9 @@ export function DesktopFloatingToast({
     };
   }, [rendered, phase, hovered, autoHideMs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (typeof document === 'undefined' || !rendered) return null;
+  // Inside the Tauri desktop app, suppress in-page HTML toasts completely so ONLY
+  // the single custom-branded bottom-right Tauri floating toast window appears.
+  if (typeof document === 'undefined' || !rendered || isTauriApp()) return null;
 
   const isVisible = phase === 'visible';
 

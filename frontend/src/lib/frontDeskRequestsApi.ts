@@ -120,6 +120,9 @@ export interface RoutingStaffDto {
   employeeCode: string;
   role: string;
   departmentName: string;
+  dutyStatus?: 'ON_DUTY' | 'ON_BREAK' | 'OFF_DUTY' | string;
+  onDuty?: boolean;
+  activeTasks?: number;
 }
 
 export interface StaffFrontDeskActionPayload {
@@ -131,6 +134,19 @@ export interface StaffFrontDeskActionPayload {
   slaWindow?: string;
   routingInstructions?: string;
   replyText?: string;
+}
+
+export async function deleteFrontDeskRequest(
+  slug: string,
+  requestId: number,
+): Promise<void> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/front-desk-requests/${requestId}`,
+    { method: 'DELETE' },
+  );
+  if (!res.ok) {
+    await parseApiJson(res);
+  }
 }
 
 export async function fetchRoutingStaff(

@@ -799,6 +799,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       {isReportLostModalOpen && (
         <FrontDeskReportLostItemModal
           hotelSlug={currentHotelSlug}
+          isLight={isLight}
           stays={(state.frontDesk?.stays ?? []).filter((s) => s.status !== 'checked_out')}
           onClose={() => setIsReportLostModalOpen(false)}
           onSubmit={async (payload) => {
@@ -1027,11 +1028,13 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
 
 function FrontDeskReportLostItemModal({
   hotelSlug,
+  isLight = false,
   stays,
   onClose,
   onSubmit,
 }: {
   hotelSlug?: string | null;
+  isLight?: boolean;
   stays: Array<{
     id: string;
     room: string;
@@ -1323,6 +1326,7 @@ function FrontDeskReportLostItemModal({
               id="fd-lf-date"
               value={dateLostIso}
               variant="frontdesk"
+              isLight={isLight}
               onChange={(nextIso) => {
                 setDateLostIso(nextIso);
                 if (nextIso === toLocalDateIso(new Date())) {
@@ -1358,6 +1362,7 @@ function FrontDeskReportLostItemModal({
           isOpen={timePickerOpen}
           initialTime={timeLost24}
           title="Select Approximate Time Lost"
+          isLight={isLight}
           hideGuestTimeBadge
           maxTime={
             dateLostIso === toLocalDateIso(new Date())

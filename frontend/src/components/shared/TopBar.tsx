@@ -54,6 +54,7 @@ import {
   Mail,
   CreditCard,
   QrCode,
+  Settings,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
@@ -67,7 +68,6 @@ import {
 import {
   ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
-  isMainWindowAttentionNeeded,
   isTauriApp,
   sendDesktopNotification,
   shouldRunRealtimeWhileHidden,
@@ -88,6 +88,7 @@ import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { HotelQrCodeModal } from '@/components/executive/HotelQrCodeModal';
+import { FrontDeskSettingsModal } from '@/components/frontdesk/FrontDeskSettingsModal';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { useI18n } from '@/lib/i18n';
@@ -117,6 +118,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   const [policiesModalOpen, setPoliciesModalOpen] = useGmPopup('policiesModalOpen', false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useGmPopup('notifDropdownOpen', false);
   const [gmQrModalOpen, setGmQrModalOpen] = useState(false);
+  const [fdSettingsModalOpen, setFdSettingsModalOpen] = useState(false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
   const [profileCardOpen, setProfileCardOpen] = useGmPopup('profileCardOpen', false);
@@ -299,17 +301,17 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
           const newest = unseen[0];
           const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
           let playedInApp = false;
-          if (!muted && hotelSoundRef.current) {
+          if (!muted) {
+            const cfg = hotelSoundRef.current;
             playedInApp = await playConfiguredNotificationSound(
-              hotelSoundRef.current.soundId,
-              resolveNotificationAudioUrl(hotelSoundRef.current.customSoundUrl),
+              cfg?.soundId || 'chime',
+              resolveNotificationAudioUrl(cfg?.customSoundUrl),
             );
           }
           const escTitle = newest.title || 'SLA Escalation Alert';
           const escBody = newest.message || 'An item has been escalated for General Manager attention.';
           const escTime = formatToastTimestamp(newest.createdAt);
-          const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-          if (!isTauriApp() || needsExternalToast) {
+          if (isTauriApp()) {
             await sendDesktopNotification({
               dedupeKey: `gm-esc-${newest.id}`,
               title: escTitle,
@@ -328,31 +330,32 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                 kind: 'escalation',
               },
             });
+          } else {
+            setHeadsUpNotif({
+              id: `gm-esc-${newest.id}`,
+              title: escTitle,
+              message: escBody,
+              kind: 'escalation',
+              badge: 'Escalation',
+              timestamp: escTime,
+              hotelLogo: resolvedHotelLogo,
+              hotelName: user?.hotelName || currentHotelName || null,
+              onTap: () => {
+                setHeadsUpNotif(null);
+                void markHotelNotificationRead(slug, newest.id).then(() => {
+                  setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
+                }).catch(() => {});
+                window.dispatchEvent(new CustomEvent('gm-open-escalations'));
+              },
+              onDismiss: () => {
+                setHeadsUpNotif(null);
+                void markHotelNotificationRead(slug, newest.id).then(() => {
+                  setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
+                }).catch(() => {});
+              },
+              onMinimize: () => setHeadsUpNotif(null),
+            });
           }
-          setHeadsUpNotif({
-            id: `gm-esc-${newest.id}`,
-            title: escTitle,
-            message: escBody,
-            kind: 'escalation',
-            badge: 'Escalation',
-            timestamp: escTime,
-            hotelLogo: resolvedHotelLogo,
-            hotelName: user?.hotelName || currentHotelName || null,
-            onTap: () => {
-              setHeadsUpNotif(null);
-              void markHotelNotificationRead(slug, newest.id).then(() => {
-                setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
-              }).catch(() => {});
-              window.dispatchEvent(new CustomEvent('gm-open-escalations'));
-            },
-            onDismiss: () => {
-              setHeadsUpNotif(null);
-              void markHotelNotificationRead(slug, newest.id).then(() => {
-                setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
-              }).catch(() => {});
-            },
-            onMinimize: () => setHeadsUpNotif(null),
-          });
         }
       } catch {
         // Ignore transient network errors
@@ -408,14 +411,13 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
         const cfg = hotelSoundRef.current;
         const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
         let playedInApp = false;
-        if (!muted && cfg) {
+        if (!muted) {
           playedInApp = await playConfiguredNotificationSound(
-            cfg.soundId,
-            resolveNotificationAudioUrl(cfg.customSoundUrl),
+            cfg?.soundId || 'chime',
+            resolveNotificationAudioUrl(cfg?.customSoundUrl),
           );
         }
-        const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-        if (!isTauriApp() || needsExternalToast) {
+        if (isTauriApp()) {
           await sendDesktopNotification({
             dedupeKey: `staff-${newest.id}`,
             title: newest.title || (isAlert ? 'Safety Alert' : newest.itemId ? 'Staff Task Update' : 'Operations Update'),
@@ -426,31 +428,33 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             hotelLogo: resolvedHotelLogo,
             hotelName: user?.hotelName || currentHotelName || null,
             theme: isLight ? 'light' : 'dark',
-            silent: muted || playedInApp,
+            silent: muted || isDesktopNotificationsMuted() || playedInApp,
             action: { tab: 'notifications', kind: staffKind },
           });
         }
       })();
-      setHeadsUpNotif({
-        id: `staff-${newest.id}`,
-        title: newest.title,
-        message: newest.message ?? '',
-        kind: staffKind,
-        badge: staffBadge,
-        timestamp: staffTime,
-        hotelLogo: resolvedHotelLogo,
-        hotelName: user?.hotelName || currentHotelName || null,
-        onTap: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-          setNotifDropdownOpen(true);
-        },
-        onDismiss: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-        },
-        onMinimize: () => setHeadsUpNotif(null),
-      });
+      if (!isTauriApp()) {
+        setHeadsUpNotif({
+          id: `staff-${newest.id}`,
+          title: newest.title,
+          message: newest.message ?? '',
+          kind: staffKind,
+          badge: staffBadge,
+          timestamp: staffTime,
+          hotelLogo: resolvedHotelLogo,
+          hotelName: user?.hotelName || currentHotelName || null,
+          onTap: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+            setNotifDropdownOpen(true);
+          },
+          onDismiss: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+          },
+          onMinimize: () => setHeadsUpNotif(null),
+        });
+      }
     }
   }, [isRole, isFd, roleNotifications, markNotificationRead, setNotifDropdownOpen]);
 
@@ -899,6 +903,26 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                           </button>
                         )}
 
+                        {/* Front Desk Desktop Only: Settings button directly above Sign Out */}
+                        {isFd && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileCardOpen(false);
+                              setFdSettingsModalOpen(true);
+                            }}
+                            className={cn(
+                              'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
+                              isLight
+                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
+                            )}
+                          >
+                            <Settings className="h-3.5 w-3.5" aria-hidden />
+                            <span>Settings</span>
+                          </button>
+                        )}
+
                         {/* General Manager Desktop: My Hotel QR Code button directly above Sign Out */}
                         {gm && (
                           <button
@@ -1145,6 +1169,12 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
         <HotelQrCodeModal
           isOpen={gmQrModalOpen}
           onClose={() => setGmQrModalOpen(false)}
+        />
+      )}
+      {isFd && (
+        <FrontDeskSettingsModal
+          isOpen={fdSettingsModalOpen}
+          onClose={() => setFdSettingsModalOpen(false)}
         />
       )}
       {policiesModalOpen && myPolicies.length > 0 && (

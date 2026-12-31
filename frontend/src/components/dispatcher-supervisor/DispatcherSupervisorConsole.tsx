@@ -79,12 +79,11 @@ import { DispatcherSupervisorOverviewTab } from './DispatcherSupervisorOverviewT
 import { DispatcherQueueTab } from '@/components/dispatcher/DispatcherQueueTab';
 import { DispatcherWorkloadTab } from '@/components/dispatcher/DispatcherWorkloadTab';
 import { DispatcherRoutingTab } from '@/components/dispatcher/DispatcherRoutingTab';
-import { DispatcherSlaTab } from '@/components/dispatcher/DispatcherSlaTab';
+import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
 import { DispatcherReportsTab } from '@/components/dispatcher/DispatcherReportsTab';
 import { DispatcherBlockersTab } from '@/components/dispatcher/DispatcherBlockersTab';
 import { DispatcherEscalationsTab } from '@/components/dispatcher/DispatcherEscalationsTab';
 import { DispatcherMenuOrdersTab } from '@/components/dispatcher/DispatcherMenuOrdersTab';
-import { DispatcherPoliciesTab } from '@/components/dispatcher/DispatcherPoliciesTab';
 
 // Supervisor Tabs
 import { SupervisorMedicalTherapyTab } from '@/components/supervisor/SupervisorMedicalTherapyTab';
@@ -106,7 +105,6 @@ export type DispatcherSupervisorTab =
   | 'menu_orders'
   | 'routing'
   | 'sla'
-  | 'policies'
   | 'reports'
   | 'audit'
   | 'notifications';
@@ -1017,12 +1015,6 @@ export function DispatcherSupervisorConsole({
       badgeTone: 'danger',
     },
     {
-      id: 'policies',
-      label: 'Policies & Authority',
-      shortLabel: 'Policies',
-      icon: ShieldCheck,
-    },
-    {
       id: 'reports',
       label: 'Operational Analytics',
       shortLabel: 'Analytics',
@@ -1401,9 +1393,13 @@ export function DispatcherSupervisorConsole({
 
           {activeTab === 'routing' && <DispatcherRoutingTab />}
 
-          {activeTab === 'sla' && <DispatcherSlaTab tasks={allTasks} department={currentDept} />}
-
-          {activeTab === 'policies' && <DispatcherPoliciesTab department={currentDept} />}
+          {activeTab === 'sla' && (
+            <SlaMonitorView
+              hotelSlug={currentHotelSlug || user?.hotelSlug || ''}
+              mode="supervisor"
+              isLight={state.theme === 'light'}
+            />
+          )}
 
           {activeTab === 'reports' && <DispatcherReportsTab department={currentDept} tasks={allTasks} />}
 
