@@ -54,6 +54,7 @@ import {
   Mail,
   CreditCard,
   QrCode,
+  Settings,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
@@ -87,6 +88,7 @@ import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { HotelQrCodeModal } from '@/components/executive/HotelQrCodeModal';
+import { FrontDeskSettingsModal } from '@/components/frontdesk/FrontDeskSettingsModal';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { useI18n } from '@/lib/i18n';
@@ -116,6 +118,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   const [policiesModalOpen, setPoliciesModalOpen] = useGmPopup('policiesModalOpen', false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useGmPopup('notifDropdownOpen', false);
   const [gmQrModalOpen, setGmQrModalOpen] = useState(false);
+  const [fdSettingsModalOpen, setFdSettingsModalOpen] = useState(false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
   const [profileCardOpen, setProfileCardOpen] = useGmPopup('profileCardOpen', false);
@@ -900,6 +903,26 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                           </button>
                         )}
 
+                        {/* Front Desk Desktop Only: Settings button directly above Sign Out */}
+                        {isFd && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileCardOpen(false);
+                              setFdSettingsModalOpen(true);
+                            }}
+                            className={cn(
+                              'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
+                              isLight
+                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
+                            )}
+                          >
+                            <Settings className="h-3.5 w-3.5" aria-hidden />
+                            <span>Settings</span>
+                          </button>
+                        )}
+
                         {/* General Manager Desktop: My Hotel QR Code button directly above Sign Out */}
                         {gm && (
                           <button
@@ -1146,6 +1169,12 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
         <HotelQrCodeModal
           isOpen={gmQrModalOpen}
           onClose={() => setGmQrModalOpen(false)}
+        />
+      )}
+      {isFd && (
+        <FrontDeskSettingsModal
+          isOpen={fdSettingsModalOpen}
+          onClose={() => setFdSettingsModalOpen(false)}
         />
       )}
       {policiesModalOpen && myPolicies.length > 0 && (

@@ -141,8 +141,20 @@ public final class FrontDeskRequestDtos {
             String fullName,
             String employeeCode,
             String role,
-            String departmentName
-    ) {}
+            String departmentName,
+            String dutyStatus,
+            boolean onDuty,
+            int activeTasks
+    ) {
+        public RoutingStaffDto(
+                Long id,
+                String fullName,
+                String employeeCode,
+                String role,
+                String departmentName) {
+            this(id, fullName, employeeCode, role, departmentName, "ON_DUTY", true, 0);
+        }
+    }
 
     public record StaffActionInput(
             @NotBlank(message = "Action is required.")

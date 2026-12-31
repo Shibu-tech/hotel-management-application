@@ -21,7 +21,7 @@ import { DispatcherOverviewTab } from '@/components/dispatcher/DispatcherOvervie
 import { DispatcherQueueTab } from '@/components/dispatcher/DispatcherQueueTab';
 import { DispatcherWorkloadTab } from '@/components/dispatcher/DispatcherWorkloadTab';
 import { DispatcherRoutingTab } from '@/components/dispatcher/DispatcherRoutingTab';
-import { DispatcherSlaTab } from '@/components/dispatcher/DispatcherSlaTab';
+import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
 import { DispatcherReportsTab } from '@/components/dispatcher/DispatcherReportsTab';
 
 export type DispatcherTab = 'overview' | 'queue' | 'workload' | 'routing' | 'sla' | 'reports';
@@ -36,7 +36,7 @@ interface NavItem {
 }
 
 export function DispatcherConsole() {
-  const { state } = useDemo();
+  const { state, currentHotelSlug } = useDemo();
   const [activeTab, setActiveTab] = useState<DispatcherTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -191,7 +191,13 @@ export function DispatcherConsole() {
           {activeTab === 'queue' && <DispatcherQueueTab />}
           {activeTab === 'workload' && <DispatcherWorkloadTab />}
           {activeTab === 'routing' && <DispatcherRoutingTab />}
-          {activeTab === 'sla' && <DispatcherSlaTab />}
+          {activeTab === 'sla' && (
+            <SlaMonitorView
+              hotelSlug={currentHotelSlug || ''}
+              mode="supervisor"
+              isLight={state.theme === 'light'}
+            />
+          )}
           {activeTab === 'reports' && <DispatcherReportsTab />}
         </main>
       </div>

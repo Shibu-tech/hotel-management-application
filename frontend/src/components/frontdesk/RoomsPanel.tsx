@@ -42,11 +42,13 @@ import { useDemo } from '@/lib/store';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { cn, money } from '@/lib/utils';
 import { getComputedRoomsAndFloors, getRoomActiveBadges, isScheduledForToday } from '@/lib/inventoryRooms';
+import { getOverdueCheckoutConflict, loadHotelCutoffTime, subscribeHotelCutoffTime } from '@/lib/hotelCutoff';
 import { copyHotelLoginUrl } from '@/lib/hotelQrApi';
 import { ManageRoomsModal } from '@/components/frontdesk/ManageRoomsModal';
 import { confirmFolioLinesPayment, parseStayDateIso, resolveStayFolioLines } from '@/lib/frontDesk';
 import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomServiceApi';
-import { updateHotelFolioBalance } from '@/lib/hotelStaysApi';
+import { fetchFolioPayments, recordFolioPayment, updateHotelFolioBalance, type FolioPaymentDto } from '@/lib/hotelStaysApi';
+import { summarizeStayFolio } from '@/lib/stayReport';
 import { RoomBookingCalendar } from '@/components/frontdesk/RoomBookingCalendar';
 import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
@@ -136,7 +138,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   // Room Details Modal State
   const [drawerRoomNo, setDrawerRoomNo] = useGmPopup<string | null>('drawerRoomNo', null);
-  const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'timeline' | 'calendar'>('overview');
+  const [drawerTab, setDrawerTab] = useState<'overview' | 'folio' | 'calendar'>('overview');
   const [copiedField, setCopiedField] = useState<'phone' | 'email' | null>(null);
   const [selectedFolioIds, setSelectedFolioIds] = useState<Record<string, boolean>>({});
   const [serviceCharges, setServiceCharges] = useState<RoomServiceCharge[]>([]);
@@ -209,6 +211,47 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
     };
   }, [drawerRoomNo, drawerTab, currentHotelSlug]);
 
+  const [dbFolioPayments, setDbFolioPayments] = useState<FolioPaymentDto[]>([]);
+  const [extraDesc, setExtraDesc] = useState('');
+  const [extraAmountInput, setExtraAmountInput] = useState('');
+  const [folioPayModalOpen, setFolioPayModalOpen] = useState(false);
+  const [folioPayMethod, setFolioPayMethod] = useState<'Cash' | 'UPI' | 'Cash + UPI'>('Cash');
+  const [folioCashInput, setFolioCashInput] = useState('');
+  const [folioUpiInput, setFolioUpiInput] = useState('');
+  const [folioUpiTxnId, setFolioUpiTxnId] = useState('');
+  const [folioPayError, setFolioPayError] = useState<string | null>(null);
+  const [folioPaySaving, setFolioPaySaving] = useState(false);
+
+  // Load persisted folio payments when Room Details drawer is on Folio Details tab
+  useEffect(() => {
+    if (!drawerRoomNo || drawerTab !== 'folio' || !currentHotelSlug) {
+      setDbFolioPayments([]);
+      return;
+    }
+    let active = true;
+    const roomObj = (state.frontDesk?.stays ?? []).find((st) => st.room === drawerRoomNo && st.status !== 'checked_out');
+    const loadPayments = () => {
+      fetchFolioPayments(currentHotelSlug, drawerRoomNo, roomObj?.bookingRef)
+        .then((rows) => {
+          if (active) setDbFolioPayments(Array.isArray(rows) ? rows : []);
+        })
+        .catch(() => {
+          if (active) setDbFolioPayments([]);
+        });
+    };
+    loadPayments();
+    const detach = attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug: currentHotelSlug,
+      eventPrefixes: ['ROOM_UPDATED', 'STAY_'],
+      onSync: loadPayments,
+    });
+    return () => {
+      active = false;
+      detach();
+    };
+  }, [drawerRoomNo, drawerTab, currentHotelSlug]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Quick Task Modal
   const [showAssignTaskModal, setShowAssignTaskModal] = useGmPopup('showAssignTaskModal', false);
   const [taskType, setTaskType] = useState('Turnover Deep Clean');
@@ -226,6 +269,12 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
 
   const stays = state.frontDesk?.stays ?? [];
   const stateRooms = state.frontDesk?.rooms ?? [];
+  const [cutoffTime, setCutoffTime] = useState<string>(() => loadHotelCutoffTime(currentHotelSlug));
+
+  useEffect(() => {
+    setCutoffTime(loadHotelCutoffTime(currentHotelSlug));
+    return subscribeHotelCutoffTime(currentHotelSlug, setCutoffTime);
+  }, [currentHotelSlug]);
 
   // Compute live rooms and floors dynamically from store scoped to current hotel
   const { allRooms, floors: activeFloors, floorInfo: activeFloorInfo } = useMemo(() => {
@@ -778,6 +827,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
               {filteredRooms.map((room) => {
                 const isSelected = selectedRoomNo === room.no;
                 const isOccupied = room.badgeStatus === 'OCCUPIED' || room.occupied;
+                const overdueConflict = getOverdueCheckoutConflict(stays, room.stay, cutoffTime);
                 const hasAssignedGuest = Boolean(
                   (isOccupied || room.stay?.status === 'in_house' || room.stay?.status === 'expected') &&
                   room.guestName,
@@ -800,11 +850,19 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     }}
                     className={cn(
                       'rounded-xl lg:rounded-2xl p-2 sm:p-2.5 lg:p-4 text-left transition-all duration-200 cursor-pointer flex flex-col justify-between min-h-[100px] lg:min-h-[148px] relative group',
-                      isSelected
-                        ? 'bg-[#fffbeb] border-2 border-amber-400 ring-1 lg:ring-2 ring-amber-300/50 shadow-md dark:bg-amber-500/10 dark:border-amber-400 dark:ring-amber-400/30'
-                        : 'bg-[#ffffff] border border-slate-200/90 hover:border-slate-300 shadow-xs hover:shadow-md dark:bg-[#0c1424]/90 dark:border-white/10 dark:hover:border-white/25 dark:hover:bg-[#111c33]'
+                      overdueConflict
+                        ? 'bg-rose-50/90 border-2 border-rose-500 ring-1 lg:ring-2 ring-rose-500/35 shadow-md dark:bg-rose-500/15 dark:border-rose-500 dark:ring-rose-500/40'
+                        : isSelected
+                          ? 'bg-[#fffbeb] border-2 border-amber-400 ring-1 lg:ring-2 ring-amber-300/50 shadow-md dark:bg-amber-500/10 dark:border-amber-400 dark:ring-amber-400/30'
+                          : 'bg-[#ffffff] border border-slate-200/90 hover:border-slate-300 shadow-xs hover:shadow-md dark:bg-[#0c1424]/90 dark:border-white/10 dark:hover:border-white/25 dark:hover:bg-[#111c33]'
                     )}
                   >
+                    {overdueConflict && (
+                      <div className="mb-1 inline-flex w-fit items-center gap-1 rounded-md bg-rose-600 px-1.5 py-0.5 text-[8px] lg:text-[10px] font-bold uppercase tracking-wide text-[#ffffff]">
+                        <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">Overdue / Conflict</span>
+                      </div>
+                    )}
                     {/* Top: Room No & Room Type */}
                     <div>
                       <div className="text-base sm:text-lg lg:text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-none group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
@@ -932,8 +990,8 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 </button>
               )}
 
-              {/* 4 Sub-Tabs inside Centered Modal */}
-              <div className="mt-2 sm:mt-3 grid grid-cols-4 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
+              {/* Full-Width Sub-Tabs inside Centered Modal */}
+              <div className="mt-2 sm:mt-3 w-full grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-black/30 p-1 text-xs font-semibold">
                 <button
                   type="button"
                   onClick={() => setDrawerTab('overview')}
@@ -953,16 +1011,6 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   )}
                 >
                   Folio Details
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDrawerTab('timeline')}
-                  className={cn(
-                    'py-1.5 px-1.5 rounded-xl text-center transition cursor-pointer truncate',
-                    drawerTab === 'timeline' ? 'accent-soft text-white' : 'text-mist-400 hover:text-white',
-                  )}
-                >
-                  Timeline
                 </button>
                 <button
                   type="button"
@@ -1412,25 +1460,37 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   stayLines.push(...resolveStayFolioLines(state, drawerRoom.no, drawerRoom.stay));
                 }
 
-                const lines: FolioLine[] = [...stayLines, ...dbOrderLines];
-                const dbOrderLineIds = new Set(dbOrderLines.map((l) => l.id));
+                const rawMergedLines: FolioLine[] = [...stayLines, ...dbOrderLines];
 
                 const formatInr = (n: number) =>
                   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-                const totalCharges = lines.reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                const paidFromLines = lines
-                  .filter((l) => l.paid)
-                  .reduce((sum, l) => sum + (Number.isFinite(l.amount) ? l.amount : 0), 0);
-                const stayPaid = drawerRoom.stay?.paid ?? 0;
-                const paidAmount = Math.max(paidFromLines, stayPaid);
-                const allSettled = totalCharges > 0 && paidAmount >= totalCharges;
-                const unpaidLines = allSettled ? [] : lines.filter((l) => !l.paid);
-                const paidLines = allSettled ? lines : lines.filter((l) => l.paid);
+                const { lines, totalCharges: baseTotalCharges, paidAmount, unpaidLines } = summarizeStayFolio(
+                  rawMergedLines,
+                  dbFolioPayments,
+                  drawerRoom.stay?.paid ?? 0,
+                );
+                const parsedExtra = Number(extraAmountInput);
+                const validExtraAmount =
+                  Number.isFinite(parsedExtra) && parsedExtra > 0
+                    ? Math.round(parsedExtra * 100) / 100
+                    : 0;
+                const extraLine: FolioLine | null = validExtraAmount > 0
+                  ? {
+                      id: `extra-${drawerRoom.no}-manual`,
+                      label: extraDesc.trim() || 'Additional Payment / Extra Charge',
+                      amount: validExtraAmount,
+                      date: new Date().toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+                      paid: false,
+                    }
+                  : null;
+                const totalCharges = Math.round((baseTotalCharges + validExtraAmount) * 100) / 100;
                 const selectedLines = unpaidLines.filter((l) => selectedFolioIds[l.id]);
-                const selectedAmount = Math.round(selectedLines.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
+                const linesToCollect = extraLine ? [...selectedLines, extraLine] : selectedLines;
+                const selectedAmount = Math.round(linesToCollect.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
                 const outstanding = Math.max(0, Math.round((totalCharges - paidAmount) * 100) / 100);
                 const projectedPaid = Math.min(totalCharges, Math.round((paidAmount + selectedAmount) * 100) / 100);
                 const projectedBalance = Math.max(0, Math.round((totalCharges - projectedPaid) * 100) / 100);
+                const isLightMode = state.theme === 'light';
 
                 const toggleLine = (id: string) => {
                   setSelectedFolioIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -1449,37 +1509,129 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                   }
                 };
 
-                const handleConfirmFolioPayment = () => {
-                  if (selectedLines.length === 0) return;
-                  const ids = selectedLines.map((l) => l.id);
-                  const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                  let balanceForBackend = '';
+                const openPaymentModal = () => {
+                  if (linesToCollect.length === 0) return;
+                  setFolioPayError(null);
+                  setFolioPayMethod('Cash');
+                  setFolioCashInput(selectedAmount.toFixed(2));
+                  setFolioUpiInput('0.00');
+                  setFolioUpiTxnId('');
+                  setFolioPayModalOpen(true);
+                };
 
-                  fdAction((s) => {
-                    const { result, nextBalanceLabel } = confirmFolioLinesPayment(
-                      s,
-                      drawerRoom.no,
-                      lines,
-                      ids,
-                      nowLabel,
-                    );
-                    balanceForBackend = nextBalanceLabel;
-                    return result;
-                  });
+                const handlePayMethodChange = (method: 'Cash' | 'UPI' | 'Cash + UPI') => {
+                  setFolioPayMethod(method);
+                  setFolioPayError(null);
+                  if (method === 'Cash') {
+                    setFolioCashInput(selectedAmount.toFixed(2));
+                    setFolioUpiInput('0.00');
+                  } else if (method === 'UPI') {
+                    setFolioCashInput('0.00');
+                    setFolioUpiInput(selectedAmount.toFixed(2));
+                  } else {
+                    const half = Math.round((selectedAmount / 2) * 100) / 100;
+                    setFolioCashInput(half.toFixed(2));
+                    setFolioUpiInput((Math.round((selectedAmount - half) * 100) / 100).toFixed(2));
+                  }
+                };
 
-                  setSelectedFolioIds({});
-                  if (balanceForBackend) {
-                    setDrawerLiveFolioBalance(balanceForBackend);
+                const handleConfirmFolioPayment = async () => {
+                  if (linesToCollect.length === 0 || folioPaySaving) return;
+                  setFolioPayError(null);
+
+                  const trimmedTxn = folioUpiTxnId.trim();
+                  let cashAmt: number | undefined;
+                  let upiAmt: number | undefined;
+
+                  if (folioPayMethod === 'UPI') {
+                    if (!trimmedTxn) {
+                      setFolioPayError('Enter the UPI Transaction ID to confirm this payment.');
+                      return;
+                    }
+                    upiAmt = selectedAmount;
+                  } else if (folioPayMethod === 'Cash') {
+                    cashAmt = selectedAmount;
+                  } else {
+                    const parsedCash = Number(folioCashInput);
+                    const parsedUpi = Number(folioUpiInput);
+                    if (!Number.isFinite(parsedCash) || !Number.isFinite(parsedUpi) || parsedCash <= 0 || parsedUpi <= 0) {
+                      setFolioPayError('Enter valid positive amounts for both Cash and UPI.');
+                      return;
+                    }
+                    if (Math.abs(parsedCash + parsedUpi - selectedAmount) > 0.01) {
+                      setFolioPayError(`Cash + UPI (${formatInr(parsedCash + parsedUpi)}) must equal the selected total (${formatInr(selectedAmount)}).`);
+                      return;
+                    }
+                    if (!trimmedTxn) {
+                      setFolioPayError('Enter the UPI Transaction ID for the UPI portion of the split payment.');
+                      return;
+                    }
+                    cashAmt = Math.round(parsedCash * 100) / 100;
+                    upiAmt = Math.round(parsedUpi * 100) / 100;
                   }
 
-                  if (currentHotelSlug && balanceForBackend) {
-                    updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch((err: unknown) => {
-                      // Seeded demo rooms that were never saved in the database return 404: nothing to sync.
-                      if (err instanceof ApiError && err.status === 404) return;
-                      notify(
-                        `Payment is shown here but could not be saved to the server: ${err instanceof Error ? err.message : 'please try again.'}`,
+                  const ids = linesToCollect.map((l) => l.id);
+                  const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                  const nextBalanceLabel = projectedBalance > 0 ? formatInr(projectedBalance) : '₹0.00 (Settled)';
+
+                  setFolioPaySaving(true);
+                  try {
+                    if (currentHotelSlug) {
+                      const savedRows = await recordFolioPayment(currentHotelSlug, drawerRoom.no, {
+                        stayRef: drawerRoom.stay?.bookingRef || drawerRoom.bookingRef,
+                        items: linesToCollect.map((l) => ({ label: l.label, amount: l.amount })),
+                        paymentMethod: folioPayMethod,
+                        cashAmount: cashAmt,
+                        upiAmount: upiAmt,
+                        upiTransactionId: trimmedTxn || undefined,
+                        paidAtLabel: nowLabel,
+                        nextFolioBalance: nextBalanceLabel,
+                      });
+                      setDbFolioPayments((prev) => [...prev, ...savedRows]);
+                    }
+
+                    let balanceForBackend = '';
+                    fdAction((s) => {
+                      const withExtra = extraLine ? [...lines, extraLine] : lines;
+                      const { result, nextBalanceLabel: nextBal } = confirmFolioLinesPayment(
+                        s,
+                        drawerRoom.no,
+                        withExtra,
+                        ids,
+                        nowLabel,
+                        {
+                          method: folioPayMethod,
+                          cashAmount: cashAmt,
+                          upiAmount: upiAmt,
+                          upiTransactionId: trimmedTxn || undefined,
+                        },
                       );
+                      balanceForBackend = nextBal;
+                      return result;
                     });
+
+                    setSelectedFolioIds({});
+                    setExtraDesc('');
+                    setExtraAmountInput('');
+                    setFolioPayModalOpen(false);
+                    setFolioUpiTxnId('');
+                    if (balanceForBackend) {
+                      setDrawerLiveFolioBalance(balanceForBackend);
+                    }
+
+                    if (currentHotelSlug && balanceForBackend) {
+                      updateHotelFolioBalance(currentHotelSlug, drawerRoom.no, balanceForBackend).catch((err: unknown) => {
+                        if (err instanceof ApiError && err.status === 404) return;
+                        notify(
+                          `Payment is shown here but could not be saved to the server: ${err instanceof Error ? err.message : 'please try again.'}`,
+                        );
+                      });
+                    }
+                    notify(`Payment of ${formatInr(selectedAmount)} recorded for Room ${drawerRoom.no}.`);
+                  } catch (err: unknown) {
+                    setFolioPayError(err instanceof Error ? err.message : 'Unable to save payment record.');
+                  } finally {
+                    setFolioPaySaving(false);
                   }
                 };
 
@@ -1524,7 +1676,7 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                     {/* Summary Stat Boxes */}
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className="p-2.5 rounded-xl border border-white/10 bg-white/[0.02]">
-                        <div className="text-[10px] text-mist-400 uppercase font-semibold">Total Charges</div>
+                        <div className="text-[10px] text-mist-400 uppercase font-semibold">Charges</div>
                         <div className="text-xs sm:text-sm font-bold text-white tabular-nums mt-0.5">
                           {formatInr(totalCharges)}
                         </div>
@@ -1555,15 +1707,15 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                       </div>
                     </div>
 
-                    {/* Unpaid Itemized Folio Charge Lines (Check separately to add to Paid) */}
-                    <div className="rounded-2xl border border-white/10 bg-white/[0.02] overflow-hidden">
-                      <div className="px-3.5 py-2.5 border-b border-white/10 bg-white/[0.02] flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-mist-400">
-                        <span>Unpaid Items (Check to Pay)</span>
-                        {unpaidLines.length > 1 ? (
+                    {/* Single Unified Folio Bills List (Unpaid & Paid together with checkboxes) */}
+                    <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.02]">
+                      <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-mist-400">
+                        <span>Folio Bills &amp; Charges</span>
+                        {unpaidLines.length > 0 ? (
                           <button
                             type="button"
                             onClick={toggleSelectAllUnpaid}
-                            className="text-amber-300 hover:text-amber-200 transition cursor-pointer normal-case font-semibold"
+                            className="cursor-pointer font-semibold normal-case text-amber-300 transition hover:text-amber-200"
                           >
                             {unpaidLines.every((l) => selectedFolioIds[l.id]) ? 'Clear All' : 'Select All'}
                           </button>
@@ -1578,170 +1730,267 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                         </div>
                       ) : lines.length === 0 ? (
                         <div className="p-5 text-center text-mist-400 text-xs">
-                          No itemized folio charges posted for Room {drawerRoom.no} yet.
+                          No charges on this folio.
                         </div>
-                      ) : unpaidLines.length === 0 ? (
-                        <div className="p-4 text-center text-emerald-400 text-xs font-semibold">
-                          All folio items are paid and settled.
-                        </div>
-                      ) : (() => {
-                        const unpaidStayLines = unpaidLines.filter((l) => !dbOrderLineIds.has(l.id));
-                        const unpaidOrderLines = unpaidLines.filter((l) => dbOrderLineIds.has(l.id));
-                        const renderFolioRow = (line: FolioLine) => {
-                          const isChecked = Boolean(selectedFolioIds[line.id]);
-                          return (
-                            <li key={line.id}>
-                              <label
-                                className={cn(
-                                  'px-3.5 py-3 flex items-start justify-between gap-3 cursor-pointer transition',
-                                  isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
-                                )}
-                              >
-                                <div className="flex items-start gap-2.5 min-w-0">
-                                  <input
-                                    type="checkbox"
-                                    checked={isChecked}
-                                    onChange={() => toggleLine(line.id)}
-                                    className="mt-0.5 h-4 w-4 rounded border-white/25 bg-white/5 text-emerald-500 focus:ring-emerald-400 cursor-pointer accent-emerald-500"
-                                  />
-                                  <div className="min-w-0">
-                                    <div className="font-semibold text-white text-xs flex flex-wrap items-center gap-1.5">
-                                      <span>{line.label}</span>
-                                      {line.disputed && <Badge tone="warning">Disputed</Badge>}
+                      ) : (
+                        <ul className="divide-y divide-white/[0.08] text-sm">
+                          {lines.map((l) => {
+                            const isPaid = Boolean(l.paid);
+                            const isChecked = isPaid || Boolean(selectedFolioIds[l.id]);
+                            return (
+                              <li key={l.id}>
+                                <label
+                                  className={cn(
+                                    'flex items-center justify-between gap-3 px-3 py-2.5 transition',
+                                    isPaid
+                                      ? 'bg-emerald-500/[0.04] opacity-80 cursor-default'
+                                      : isChecked
+                                        ? 'bg-emerald-500/[0.08] cursor-pointer'
+                                        : 'hover:bg-white/[0.03] cursor-pointer',
+                                  )}
+                                >
+                                  <div className="flex min-w-0 items-center gap-2.5">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      disabled={isPaid}
+                                      onChange={() => {
+                                        if (!isPaid) toggleLine(l.id);
+                                      }}
+                                      className="h-4 w-4 shrink-0 rounded border-white/25 bg-white/5 accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+                                    />
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5 text-mist-200">
+                                        <span className="min-w-0">{l.label}</span>
+                                        {isPaid && <Badge tone="success">Paid</Badge>}
+                                        {!isPaid && l.disputed && <Badge tone="warning">Disputed</Badge>}
+                                        {isPaid && l.paymentMethod && <Badge tone="info">{l.paymentMethod}</Badge>}
+                                      </div>
+                                      <div className="text-[11px] text-mist-400 mt-0.5">
+                                        {isPaid
+                                          ? (l.paidAt ? `Confirmed at ${l.paidAt}` : 'Paid')
+                                          : l.date}
+                                        {isPaid && l.paymentMethod === 'Cash + UPI' && l.cashAmount !== undefined && l.upiAmount !== undefined && (
+                                          <span> · Cash {formatInr(l.cashAmount)} + UPI {formatInr(l.upiAmount)}</span>
+                                        )}
+                                        {isPaid && l.upiTransactionId && (
+                                          <span className="font-mono"> · TXN: {l.upiTransactionId}</span>
+                                        )}
+                                      </div>
                                     </div>
-                                    <div className="text-[11px] text-mist-400 mt-0.5">{line.date}</div>
                                   </div>
-                                </div>
-                                <span className="font-bold tabular-nums text-xs text-mist-100 shrink-0">
-                                  {line.amount === 0 ? 'Complimentary (₹0.00)' : formatInr(line.amount)}
-                                </span>
-                              </label>
-                            </li>
-                          );
-                        };
-                        return (
-                          <div className="divide-y divide-white/[0.08]">
-                            {unpaidStayLines.length > 0 && (
-                              <div>
-                                <div className="px-3.5 py-1.5 bg-white/[0.03] text-[10px] font-bold uppercase tracking-wider text-mist-400">
-                                  Room Stay &amp; Check-In Tariff
-                                </div>
-                                <ul className="divide-y divide-white/[0.07]">
-                                  {unpaidStayLines.map(renderFolioRow)}
-                                </ul>
-                              </div>
-                            )}
-                            {unpaidOrderLines.length > 0 && (
-                              <div>
-                                <div className="px-3.5 py-1.5 bg-amber-500/[0.06] text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                                  Dining &amp; Service Orders ({unpaidOrderLines.length})
-                                </div>
-                                <ul className="divide-y divide-white/[0.07]">
-                                  {unpaidOrderLines.map(renderFolioRow)}
-                                </ul>
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })()}
+                                  <span
+                                    className={cn(
+                                      'shrink-0 font-medium tabular-nums',
+                                      isPaid ? 'text-emerald-400 font-semibold' : 'text-white',
+                                    )}
+                                  >
+                                    {l.amount === 0 ? '₹0.00' : formatInr(l.amount)}
+                                  </span>
+                                </label>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                     </div>
 
-                    {/* Paid Section & Confirm Payment */}
-                    {(paidLines.length > 0 || selectedLines.length > 0) && (
-                      <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.04] overflow-hidden">
-                        <div className="px-3.5 py-2.5 border-b border-emerald-500/20 flex items-center justify-between text-[10px] uppercase tracking-wider font-bold text-emerald-300">
-                          <span>Paid Section</span>
-                          <span>
-                            {formatInr(projectedPaid)} / {formatInr(totalCharges)}
+                    {/* Optional Additional Payment / Extra Charge Row */}
+                    <div className={cn(
+                      'rounded-xl border p-3 space-y-2',
+                      isLightMode ? 'border-slate-200 bg-slate-50/80' : 'border-white/10 bg-white/[0.03]',
+                    )}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className={cn('text-[10px] font-bold uppercase tracking-wider', isLightMode ? 'text-slate-600' : 'text-mist-400')}>
+                          Additional Payment / Extra Charge (Optional)
+                        </span>
+                        {validExtraAmount > 0 && (
+                          <span className="text-[11px] font-bold text-amber-500 tabular-nums">
+                            + {formatInr(validExtraAmount)}
                           </span>
-                        </div>
-                        <ul className="divide-y divide-emerald-500/15">
-                          {selectedLines.map((line) => (
-                            <li key={`sel-${line.id}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-amber-500/[0.06]">
-                              <div className="min-w-0">
-                                <div className="font-semibold text-white text-xs flex items-center gap-1.5">
-                                  <span>{line.label}</span>
-                                  <Badge tone="warning">Selected</Badge>
-                                </div>
-                                <div className="text-[11px] text-mist-400">{line.date}</div>
-                              </div>
-                              <span className="font-bold tabular-nums text-xs text-amber-300 shrink-0">
-                                +{formatInr(line.amount)}
-                              </span>
-                            </li>
-                          ))}
-                          {paidLines.map((line) => (
-                            <li key={`paid-${line.id}`} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className="font-semibold text-mist-200 text-xs flex items-center gap-1.5">
-                                  <span>{line.label}</span>
-                                  <Badge tone="success">Paid</Badge>
-                                </div>
-                                <div className="text-[11px] text-mist-400">
-                                  {line.paidAt ? `Confirmed at ${line.paidAt}` : line.date}
-                                </div>
-                              </div>
-                              <span className="font-bold tabular-nums text-xs text-emerald-300 shrink-0">
-                                {formatInr(line.amount)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-
-                        {selectedLines.length > 0 && (
-                          <div className="p-3 border-t border-emerald-500/20 bg-white/[0.02] flex items-center justify-between gap-3">
-                            <div className="text-xs text-mist-200">
-                              Adding <strong className="text-emerald-300">{formatInr(selectedAmount)}</strong> ({selectedLines.length} item{selectedLines.length === 1 ? '' : 's'}) to Paid
-                            </div>
-                            <Button
-                              variant="accent"
-                              size="sm"
-                              iconLeft={CheckCircle2}
-                              onClick={handleConfirmFolioPayment}
-                            >
-                              Confirm Payment
-                            </Button>
-                          </div>
                         )}
                       </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-[1fr_8.5rem] gap-2">
+                        <input
+                          type="text"
+                          value={extraDesc}
+                          onChange={(e) => setExtraDesc(e.target.value)}
+                          placeholder="Description / Reason (optional)"
+                          aria-label="Additional payment description"
+                          className="field w-full text-xs"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={extraAmountInput}
+                          onChange={(e) => setExtraAmountInput(e.target.value)}
+                          placeholder="Amount (₹)"
+                          aria-label="Additional payment amount"
+                          className="field w-full text-xs tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Full-Width Confirm Payment Button -> Opens Payment Method Modal */}
+                    {linesToCollect.length > 0 && (
+                      <Button
+                        variant="accent"
+                        iconLeft={CheckCircle2}
+                        onClick={openPaymentModal}
+                        className="w-full justify-center py-3 text-sm font-bold whitespace-nowrap"
+                      >
+                        Confirm Payment ({formatInr(selectedAmount)})
+                      </Button>
+                    )}
+
+                    {/* Payment Method Confirmation Modal (Cash / UPI / Cash + UPI) */}
+                    {folioPayModalOpen && (
+                      <Modal
+                        title={`Confirm Payment · Room ${drawerRoom.no}`}
+                        onClose={() => !folioPaySaving && setFolioPayModalOpen(false)}
+                        footer={
+                          <div className="flex w-full flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
+                            <Button variant="subtle" onClick={() => setFolioPayModalOpen(false)} disabled={folioPaySaving}>
+                              Back
+                            </Button>
+                            <Button
+                              variant="accent"
+                              iconLeft={CheckCircle2}
+                              onClick={() => void handleConfirmFolioPayment()}
+                              disabled={folioPaySaving}
+                              className="w-full justify-center py-3 text-sm font-bold whitespace-nowrap"
+                            >
+                              {folioPaySaving ? 'Saving...' : 'Confirm & Settle Payment'}
+                            </Button>
+                          </div>
+                        }
+                      >
+                        <div className="space-y-4">
+                          <div className={cn(
+                            'rounded-2xl border p-3.5 flex items-center justify-between gap-3',
+                            isLightMode ? 'border-emerald-200 bg-emerald-50/70' : 'border-emerald-500/30 bg-emerald-500/10',
+                          )}>
+                            <div>
+                              <p className={cn('text-[11px] font-bold uppercase tracking-wider', isLightMode ? 'text-emerald-700' : 'text-emerald-300')}>
+                                Total to Collect
+                              </p>
+                              <p className={cn('text-xs mt-0.5', isLightMode ? 'text-slate-600' : 'text-mist-300')}>
+                                {linesToCollect.length} selected bill item{linesToCollect.length === 1 ? '' : 's'} · {drawerRoom.guestName || drawerRoom.stay?.guest || `Room ${drawerRoom.no}`}
+                              </p>
+                            </div>
+                            <p className={cn('text-xl font-black tabular-nums', isLightMode ? 'text-emerald-800' : 'text-emerald-300')}>
+                              {formatInr(selectedAmount)}
+                            </p>
+                          </div>
+
+                          <div className="space-y-2">
+                            <span className="block text-xs font-medium text-mist-300">Select Payment Method</span>
+                            <div className="grid grid-cols-3 gap-2">
+                              {(['Cash', 'UPI', 'Cash + UPI'] as const).map((method) => {
+                                const active = folioPayMethod === method;
+                                return (
+                                  <button
+                                    key={method}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => handlePayMethodChange(method)}
+                                    className={cn(
+                                      'rounded-xl border px-3 py-2.5 text-xs font-bold transition cursor-pointer text-center',
+                                      active
+                                        ? 'chip-accent border-amber-400 shadow-sm'
+                                        : isLightMode
+                                          ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                                          : 'border-white/10 bg-white/[0.03] text-mist-200 hover:bg-white/[0.07]',
+                                    )}
+                                  >
+                                    {method}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          {folioPayMethod === 'Cash + UPI' && (
+                            <div className={cn(
+                              'grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl border p-3.5',
+                              isLightMode ? 'border-slate-200 bg-slate-50' : 'border-white/10 bg-white/[0.03]',
+                            )}>
+                              <div>
+                                <label htmlFor="rd-cash-amount" className="mb-1 block text-xs font-medium text-mist-300">Cash Amount (₹) *</label>
+                                <input
+                                  id="rd-cash-amount"
+                                  type="number"
+                                  min={0.01}
+                                  step="0.01"
+                                  value={folioCashInput}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setFolioCashInput(val);
+                                    const n = Number(val);
+                                    if (Number.isFinite(n) && n >= 0 && n <= selectedAmount) {
+                                      setFolioUpiInput((Math.round((selectedAmount - n) * 100) / 100).toFixed(2));
+                                    }
+                                    setFolioPayError(null);
+                                  }}
+                                  placeholder="0.00"
+                                  className="field w-full"
+                                />
+                              </div>
+                              <div>
+                                <label htmlFor="rd-upi-amount" className="mb-1 block text-xs font-medium text-mist-300">UPI Amount (₹) *</label>
+                                <input
+                                  id="rd-upi-amount"
+                                  type="number"
+                                  min={0.01}
+                                  step="0.01"
+                                  value={folioUpiInput}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setFolioUpiInput(val);
+                                    const n = Number(val);
+                                    if (Number.isFinite(n) && n >= 0 && n <= selectedAmount) {
+                                      setFolioCashInput((Math.round((selectedAmount - n) * 100) / 100).toFixed(2));
+                                    }
+                                    setFolioPayError(null);
+                                  }}
+                                  placeholder="0.00"
+                                  className="field w-full"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {(folioPayMethod === 'UPI' || folioPayMethod === 'Cash + UPI') && (
+                            <div className="space-y-1.5">
+                              <label htmlFor="rd-upi-txn" className="mb-1 block text-xs font-medium text-mist-300">UPI Transaction ID *</label>
+                              <input
+                                id="rd-upi-txn"
+                                type="text"
+                                value={folioUpiTxnId}
+                                onChange={(e) => {
+                                  setFolioUpiTxnId(e.target.value);
+                                  setFolioPayError(null);
+                                }}
+                                placeholder="e.g. 435612345678 / UPI Ref No."
+                                className="field w-full font-mono"
+                              />
+                            </div>
+                          )}
+
+                          {folioPayError && (
+                            <p role="alert" className="text-xs font-semibold text-rose-400">
+                              {folioPayError}
+                            </p>
+                          )}
+                        </div>
+                      </Modal>
                     )}
 
                     {drawerRoom.stay?.cardMask && (
                       <p className="text-[11px] text-mist-400 text-right font-mono">
                         Tokenized Card on File: {drawerRoom.stay.cardMask}
                       </p>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* TAB 3: TIMELINE */}
-              {drawerTab === 'timeline' && (() => {
-                const escapedNo = drawerRoom.no.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                const roomRegex = new RegExp(`\\b${escapedNo}\\b`);
-                const roomFeed = (state.feed ?? []).filter((entry) => roomRegex.test(entry.text));
-                return (
-                  <div className="space-y-3">
-                    <p className="text-[10px] uppercase font-bold tracking-wider text-mist-400">
-                      Room {drawerRoom.no} Activity Log
-                    </p>
-
-                    {roomFeed.length === 0 ? (
-                      <div className="p-4 rounded-xl border border-dashed border-white/10 text-center text-mist-400 text-[11px]">
-                        No activity logged yet for Room {drawerRoom.no}.
-                      </div>
-                    ) : (
-                      <div className="relative pl-5 space-y-4 border-l border-white/10 ml-2 text-xs">
-                        {roomFeed.map((entry) => (
-                          <div key={entry.id} className="relative">
-                            <span className="absolute -left-[25px] top-1 h-2.5 w-2.5 rounded-full bg-cyan-400 border-2 border-ink-950" />
-                            <p className="font-semibold text-white">{entry.text}</p>
-                            <p className="text-mist-400 text-[11px]">
-                              {entry.at} · {entry.role}
-                            </p>
-                          </div>
-                        ))}
-                      </div>
                     )}
                   </div>
                 );

@@ -95,6 +95,17 @@ import {
 } from '@/lib/frontDeskRequestsApi';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
 import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
+import {
+  addDaysToIso,
+  estimateNightlyRoomRate,
+  findConflictingNextBooking,
+  formatIsoToShortDate,
+  formatTime24To12,
+  isPastCheckoutCutoff,
+  loadHotelCutoffTime,
+  subscribeHotelCutoffTime,
+} from '@/lib/hotelCutoff';
+import { syncHotelStay } from '@/lib/hotelStaysApi';
 import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
@@ -162,7 +173,165 @@ export function FrontDeskConsole({
     updateGuestReminder,
     updateGuestReminderStatus,
     setSoundEnabled,
+    fdAction,
+    notify,
   } = useDemo();
+  const [cutoffTime, setCutoffTime] = useState<string>(() => loadHotelCutoffTime(currentHotelSlug));
+  const conflictAlertedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setCutoffTime(loadHotelCutoffTime(currentHotelSlug));
+    return subscribeHotelCutoffTime(currentHotelSlug, setCutoffTime);
+  }, [currentHotelSlug]);
+
+  // Automated Overstay Auto-Extension vs. Next-Booking Conflict Alert (runs based on hotel cutoff time)
+  useEffect(() => {
+    const runOverstayCheck = () => {
+      const stays = state.frontDesk?.stays ?? [];
+      if (stays.length === 0) return;
+      const now = new Date();
+      const pendingExtensions: Array<{
+        stayId: string;
+        room: string;
+        guest: string;
+        newDeparture: string;
+        newNights: number;
+        chargeId: string;
+        rate: number;
+        bookingRef?: string;
+        guestEmail?: string;
+        guestPhone?: string;
+        roomType: string;
+        checkInDate?: string;
+        vip?: boolean;
+        idDocType?: string;
+        idDocNumber?: string;
+      }> = [];
+
+      for (const stay of stays) {
+        if (stay.status !== 'in_house' || !stay.departureDate) continue;
+        if (!isPastCheckoutCutoff(stay.departureDate, cutoffTime, now)) continue;
+
+        const conflict = findConflictingNextBooking(stays, stay);
+        if (conflict) {
+          const alertKey = `${stay.id}-${stay.departureDate}-${cutoffTime}-${conflict.id}`;
+          if (!conflictAlertedKeysRef.current.has(alertKey)) {
+            conflictAlertedKeysRef.current.add(alertKey);
+            const title = `Overdue Check-Out Conflict — Room ${stay.room}`;
+            const message = `${stay.guest} is past ${formatTime24To12(cutoffTime)} checkout while ${conflict.guest} is booked next.`;
+            notify(`${title}: ${message}`);
+            if (isTauriApp()) {
+              void sendDesktopNotification({
+                dedupeKey: `overstay-${alertKey}`,
+                title,
+                body: message,
+                kind: 'alert',
+                badge: 'Conflict Alert',
+                timestamp: formatToastTimestamp(now),
+                hotelLogo: currentHotelLogo,
+                hotelName: currentHotelName,
+                theme: state.theme === 'light' ? 'light' : 'dark',
+                action: { slug: currentHotelSlug || undefined, tab: 'stays', kind: 'alert' },
+              });
+            }
+          }
+          continue;
+        }
+
+        // Case A: Room is free for subsequent days — auto-extend +1 day & add +1 day room rate
+        const nextDeparture = addDaysToIso(stay.departureDate, 1);
+        const chargeId = `overstay-${stay.id}-${nextDeparture}`;
+        const existingLines = state.folios?.[stay.room] ?? [];
+        if (existingLines.some((l) => l.id === chargeId)) continue;
+
+        const nightlyRate = estimateNightlyRoomRate(state, stay);
+        pendingExtensions.push({
+          stayId: stay.id,
+          room: stay.room,
+          guest: stay.guest,
+          newDeparture: nextDeparture,
+          newNights: (stay.nights || 1) + 1,
+          chargeId,
+          rate: nightlyRate,
+          bookingRef: stay.bookingRef,
+          guestEmail: stay.guestEmail,
+          guestPhone: stay.guestPhone,
+          roomType: stay.roomType,
+          checkInDate: stay.arrivalDate,
+          vip: stay.vip,
+          idDocType: stay.idDocType,
+          idDocNumber: stay.idDocNumber,
+        });
+      }
+
+      if (pendingExtensions.length === 0) return;
+
+      fdAction((s) => {
+        const nextStays = (s.frontDesk?.stays ?? []).map((st) => {
+          const ext = pendingExtensions.find((e) => e.stayId === st.id);
+          if (!ext) return st;
+          return {
+            ...st,
+            departureDate: ext.newDeparture,
+            nights: ext.newNights,
+          };
+        });
+        const nextFolios = { ...(s.folios ?? {}) };
+        for (const ext of pendingExtensions) {
+          const currentLines = [...(nextFolios[ext.room] ?? [])];
+          if (!currentLines.some((l) => l.id === ext.chargeId) && ext.rate > 0) {
+            currentLines.push({
+              id: ext.chargeId,
+              label: `Overstay extension (+1 night · ${formatIsoToShortDate(ext.newDeparture)})`,
+              amount: ext.rate,
+              date: formatIsoToShortDate(ext.newDeparture),
+              paid: false,
+            });
+          }
+          nextFolios[ext.room] = currentLines;
+        }
+        return {
+          next: {
+            ...s,
+            folios: nextFolios,
+            frontDesk: {
+              ...s.frontDesk!,
+              stays: nextStays,
+            },
+          },
+          message: `${pendingExtensions.length} overdue stay${pendingExtensions.length === 1 ? '' : 's'} auto-extended.`,
+        };
+      });
+
+      for (const ext of pendingExtensions) {
+        notify(
+          `Room ${ext.room} (${ext.guest}) auto-extended +1 day to ${formatIsoToShortDate(ext.newDeparture)}${ext.rate > 0 ? ` (+₹${ext.rate} room rate added to folio).` : '.'}`,
+        );
+        if (currentHotelSlug) {
+          void syncHotelStay(currentHotelSlug, {
+            roomNumber: ext.room,
+            typeFull: ext.roomType,
+            guestName: ext.guest,
+            guestEmail: ext.guestEmail,
+            guestPhone: ext.guestPhone,
+            category: 'in_house',
+            checkInDate: ext.checkInDate ? formatIsoToShortDate(ext.checkInDate) : undefined,
+            checkOutDate: formatIsoToShortDate(ext.newDeparture),
+            nights: ext.newNights,
+            duration: `${ext.newNights} Night${ext.newNights === 1 ? '' : 's'} · 1 Guest`,
+            bookingRef: ext.bookingRef,
+            vip: Boolean(ext.vip),
+            idDocType: ext.idDocType,
+            idDocNumber: ext.idDocNumber,
+          }).catch(() => {});
+        }
+      }
+    };
+
+    runOverstayCheck();
+    const timer = window.setInterval(runOverstayCheck, 60_000);
+    return () => window.clearInterval(timer);
+  }, [state, cutoffTime, fdAction, notify, currentHotelSlug, currentHotelLogo, currentHotelName]);
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
@@ -1794,6 +1963,7 @@ export function FrontDeskConsole({
       <PortalSettingsModal
         isOpen={sidebarSettingsOpen}
         onClose={() => setSidebarSettingsOpen(false)}
+        showCutoffTimeSetting
       />
 
       {/* Centered Policy Viewer Modal (opened from the Profile modal "Policy" button) */}

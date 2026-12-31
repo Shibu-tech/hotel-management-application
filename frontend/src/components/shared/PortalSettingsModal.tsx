@@ -1,9 +1,16 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Globe, Moon, QrCode, Settings, Sun, X } from 'lucide-react';
+import { Clock, Globe, Moon, QrCode, Settings, Sun, X } from 'lucide-react';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
+import { MaterialTimePickerModal } from '@/components/frontdesk/MaterialTimePickerModal';
+import {
+  formatTime24To12,
+  loadHotelCutoffTime,
+  saveHotelCutoffTime,
+  subscribeHotelCutoffTime,
+} from '@/lib/hotelCutoff';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 
@@ -12,28 +19,40 @@ export interface PortalSettingsModalProps {
   onClose: () => void;
   /** Shown only for General Manager mobile Settings view. */
   onOpenQrCode?: () => void;
+  /** Shown only for Front Desk Settings view to configure daily Check-In / Check-Out cutoff time. */
+  showCutoffTimeSetting?: boolean;
 }
 
 /**
  * Clean, compact mobile Settings sub-view opened from the staff Profile modal.
- * Contains Light/Dark Mode toggle, full 22-language selector, and (for GM) My Hotel QR Code.
+ * Contains Light/Dark Mode toggle, full 22-language selector, optional cutoff time (FD),
+ * and (for GM) My Hotel QR Code.
  */
 export function PortalSettingsModal({
   isOpen,
   onClose,
   onOpenQrCode,
+  showCutoffTimeSetting = false,
 }: PortalSettingsModalProps) {
-  const { state, setTheme } = useDemo();
+  const { state, setTheme, currentHotelSlug, notify } = useDemo();
   const isLight = state.theme === 'light';
+  const [cutoffTime, setCutoffTime] = useState<string>(() => loadHotelCutoffTime(currentHotelSlug));
+  const [clockOpen, setClockOpen] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!showCutoffTimeSetting) return;
+    setCutoffTime(loadHotelCutoffTime(currentHotelSlug));
+    return subscribeHotelCutoffTime(currentHotelSlug, setCutoffTime);
+  }, [showCutoffTimeSetting, currentHotelSlug]);
+
+  useEffect(() => {
+    if (!isOpen || clockOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, clockOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -144,6 +163,41 @@ export function PortalSettingsModal({
           <LanguageSelector isLight={isLight} variant="compact" />
         </div>
 
+        {/* 2.5 Front Desk: Check-In / Check-Out Cutoff Time */}
+        {showCutoffTimeSetting && (
+          <div
+            className={cn(
+              'rounded-2xl border px-3.5 py-3 space-y-2',
+              isLight ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10',
+            )}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Clock className={cn('h-4 w-4 shrink-0', isLight ? 'text-[#0b57d0]' : 'text-[#8ab4f8]')} />
+              <div className="min-w-0">
+                <p className="text-xs font-bold truncate">Check-In / Check-Out Cutoff</p>
+                <p className={cn('text-[10px] truncate', isLight ? 'text-slate-500' : 'text-slate-400')}>
+                  Daily stay rollover &amp; overdue cutoff
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setClockOpen(true)}
+              className={cn(
+                'w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition cursor-pointer',
+                isLight
+                  ? 'bg-[#ffffff] border-slate-300 text-slate-900 hover:border-[#0b57d0]'
+                  : 'bg-[#1e1f25] border-white/15 text-[#ffffff] hover:border-[#8ab4f8]',
+              )}
+            >
+              <span className="font-mono font-bold">{formatTime24To12(cutoffTime)}</span>
+              <span className={cn('text-[10px] font-bold uppercase tracking-wider', isLight ? 'text-[#0b57d0]' : 'text-[#8ab4f8]')}>
+                Change
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* 3. General Manager Mobile Only: My Hotel QR Code */}
         {onOpenQrCode && (
           <button
@@ -167,8 +221,35 @@ export function PortalSettingsModal({
     </div>
   );
 
+  const pickerNode = showCutoffTimeSetting ? (
+    <MaterialTimePickerModal
+      isOpen={clockOpen}
+      initialTime={cutoffTime}
+      title="Check-In / Check-Out Cutoff Time"
+      isLight={isLight}
+      hideGuestTimeBadge
+      showAmPmToggle
+      onClose={() => setClockOpen(false)}
+      onConfirm={(next24) => {
+        const saved = saveHotelCutoffTime(currentHotelSlug, next24);
+        setCutoffTime(saved);
+        notify(`Check-In / Check-Out cutoff time updated to ${formatTime24To12(saved)}.`);
+      }}
+    />
+  ) : null;
+
   if (typeof document !== 'undefined') {
-    return createPortal(modalNode, document.body);
+    return (
+      <>
+        {createPortal(modalNode, document.body)}
+        {pickerNode}
+      </>
+    );
   }
-  return modalNode;
+  return (
+    <>
+      {modalNode}
+      {pickerNode}
+    </>
+  );
 }

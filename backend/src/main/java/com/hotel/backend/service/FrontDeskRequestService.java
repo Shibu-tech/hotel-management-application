@@ -334,19 +334,87 @@ public class FrontDeskRequestService {
         }
         String canonicalDept = normalizeRoutingDepartment(departmentKey);
         Role requiredRole = requiredRoleForRoutingDepartment(canonicalDept);
+
+        // Count live active tasks assigned per staff member (by user ID and/or name)
+        java.util.Map<Long, Integer> workloadById = new java.util.HashMap<>();
+        java.util.Map<String, Integer> workloadByName = new java.util.HashMap<>();
+        for (FrontDeskRequest r : requestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId())) {
+            if (isDoneStatus(r.getStatus())) continue;
+            String assignee = r.getAssigneeName();
+            if (assignee != null && !assignee.isBlank()) {
+                workloadByName.merge(assignee.trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
+            }
+        }
+        if (roomServiceRequestRepository != null) {
+            for (var rsr : roomServiceRequestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId())) {
+                String status = rsr.getStatus() == null ? "" : rsr.getStatus().name().trim().toLowerCase(Locale.ROOT);
+                if (status.equals("completed") || status.equals("delivered") || status.equals("cancelled") || status.equals("rejected")) {
+                    continue;
+                }
+                if (rsr.getAssigneeId() != null) {
+                    workloadById.merge(rsr.getAssigneeId(), 1, Integer::sum);
+                } else if (rsr.getAssigneeName() != null && !rsr.getAssigneeName().isBlank()) {
+                    workloadByName.merge(rsr.getAssigneeName().trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
+                }
+            }
+        }
+        if (maintenanceIssueRepository != null) {
+            for (var mi : maintenanceIssueRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId())) {
+                String status = mi.getStatus() == null ? "" : mi.getStatus().trim().toLowerCase(Locale.ROOT);
+                if (status.equals("completed") || status.equals("resolved") || status.equals("closed") || status.equals("cancelled")) {
+                    continue;
+                }
+                if (mi.getAssigneeId() != null) {
+                    workloadById.merge(mi.getAssigneeId(), 1, Integer::sum);
+                } else if (mi.getAssigneeName() != null && !mi.getAssigneeName().isBlank()) {
+                    workloadByName.merge(mi.getAssigneeName().trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
+                }
+            }
+        }
+
         return userRepository.findByHotelIdWithDepartment(hotel.getId()).stream()
                 .filter(User::isActive)
                 .filter(u -> u.getRole() == requiredRole)
                 .filter(u -> u.getDepartment() != null && matchesRoutingDepartment(u.getDepartment().getName(), canonicalDept))
-                .sorted(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER))
-                .map(u -> new RoutingStaffDto(
-                        u.getId(),
-                        u.getFullName(),
-                        u.getEmployeeCode(),
-                        u.getRole().name(),
-                        u.getDepartment().getName()
-                ))
+                .sorted(Comparator
+                        .comparing((User u) -> !u.isOnDuty())
+                        .thenComparing(User::getFullName, String.CASE_INSENSITIVE_ORDER))
+                .map(u -> {
+                    String duty = (u.getDutyStatus() != null && !u.getDutyStatus().isBlank())
+                            ? u.getDutyStatus().trim().toUpperCase(Locale.ROOT)
+                            : "ON_DUTY";
+                    int activeCount = workloadById.getOrDefault(u.getId(), 0)
+                            + workloadByName.getOrDefault(u.getFullName().trim().toLowerCase(Locale.ROOT), 0);
+                    return new RoutingStaffDto(
+                            u.getId(),
+                            u.getFullName(),
+                            u.getEmployeeCode(),
+                            u.getRole().name(),
+                            u.getDepartment().getName(),
+                            duty,
+                            u.isOnDuty(),
+                            activeCount
+                    );
+                })
                 .toList();
+    }
+
+    private static boolean isDoneStatus(String status) {
+        if (status == null) return false;
+        String norm = status.trim().toLowerCase(Locale.ROOT);
+        return norm.equals("completed") || norm.equals("resolved") || norm.equals("closed") || norm.equals("finished");
+    }
+
+    @Transactional
+    public void deleteCompletedRequest(String slug, Long requestId) {
+        Hotel hotel = findHotelOrThrow(slug);
+        FrontDeskRequest entity = requestRepository.findByIdAndHotelId(requestId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Front Desk request not found."));
+        if (!isDoneStatus(entity.getStatus())) {
+            throw new IllegalStateException("Only completed requests can be deleted.");
+        }
+        requestRepository.delete(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_DELETED", requestId);
     }
 
     @Transactional(readOnly = true)
@@ -427,7 +495,7 @@ public class FrontDeskRequestService {
         boolean isVip = matchedRoom != null && matchedRoom.isVip();
         entity.setLastReplySender("front_desk");
         entity.setFdUnread(false);
-        entity.setGuestUnread(false);
+        entity.setGuestUnread(matchedRoom != null && matchedRoom.isOccupied());
         entity.setVip(isVip);
         entity.setPriority(isVip ? "HIGH" : "NORMAL");
         entity.setSeen(true);
