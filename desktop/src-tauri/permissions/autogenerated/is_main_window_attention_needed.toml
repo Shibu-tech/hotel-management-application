@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-is-main-window-attention-needed"
+description = "Enables the is_main_window_attention_needed command without any pre-configured scope."
+commands.allow = ["is_main_window_attention_needed"]
+
+[[permission]]
+identifier = "deny-is-main-window-attention-needed"
+description = "Denies the is_main_window_attention_needed command without any pre-configured scope."
+commands.deny = ["is_main_window_attention_needed"]

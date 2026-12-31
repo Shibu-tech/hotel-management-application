@@ -6,6 +6,12 @@ fn main() {
                 "take_pending_notification_action",
                 "get_windows_notification_status",
                 "get_desktop_notifications_muted",
+                "show_desktop_toast",
+                "hide_desktop_toast",
+                "click_desktop_toast",
+                "take_pending_toast_data",
+                "mark_desktop_toast_ready",
+                "is_main_window_attention_needed",
             ]),
         ),
     )

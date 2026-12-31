@@ -1155,9 +1155,7 @@ export function StaffRosterTab() {
               </div>
 
               <div>
-                <label className={modalLabelCls}>
-                  Gender (Used for Spa therapist routing)
-                </label>
+                <label className={modalLabelCls}>Gender</label>
                 <select
                   aria-label="Gender of new employee"
                   value={newGender}
@@ -1186,21 +1184,6 @@ export function StaffRosterTab() {
                 <p className={`text-[11px] mt-1 ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                   Stored with BCrypt hashing. Employee will be required to set a personal password on first login.
                 </p>
-              </div>
-
-              <div>
-                <label className={modalLabelCls}>Gender</label>
-                <select
-                  aria-label="Gender for editing employee"
-                  value={editGender}
-                  onChange={(e) => setEditGender(e.target.value as EmployeeGender)}
-                  className={modalFieldCls}
-                >
-                  <option value="">Not specified</option>
-                  <option value="FEMALE">Female</option>
-                  <option value="MALE">Male</option>
-                  <option value="OTHER">Other</option>
-                </select>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

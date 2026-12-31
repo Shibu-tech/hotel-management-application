@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Calendar,
   CheckCircle2,
@@ -18,6 +19,7 @@ import {
   fetchGuestFrontDeskRequests,
   fetchGuestRequestCategories,
   fetchPublicHotelRequestCategories,
+  isFrontDeskRequestDone,
   markGuestFrontDeskRequestRead,
   matchesRealtimeEvent,
   replyToGuestFrontDeskRequest,
@@ -169,6 +171,7 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
   async function handleSendReply(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedRequest) return;
+    if (isFrontDeskRequestDone(selectedRequest.status)) return;
     const text = replyInput.trim();
     if (!text || replyBusy) return;
 
@@ -341,8 +344,11 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
       </div>
 
       {/* Request Details Modal: Upper = Request Details, Lower = Messages */}
-      {selectedRequest && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm">
+      {selectedRequest && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[1100] w-screen h-screen flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+        >
           <div className="fixed inset-0" onClick={() => setSelectedRequest(null)} aria-hidden="true" />
           <div
             role="dialog"
@@ -473,27 +479,35 @@ export function ToFrontDeskSubtab({ room }: GuestTabProps) {
                 </div>
               )}
 
-              <form onSubmit={handleSendReply} className="flex items-center gap-2 pt-1">
-                <input
-                  type="text"
-                  value={replyInput}
-                  onChange={(e) => setReplyInput(e.target.value)}
-                  placeholder="Message Front Desk..."
-                  className="guest-field min-h-[38px] flex-1 min-w-0 px-3 py-1.5 text-xs text-white"
-                  disabled={replyBusy}
-                />
-                <button
-                  type="submit"
-                  disabled={!replyInput.trim() || replyBusy}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-indigo-500 text-white font-bold text-xs hover:bg-indigo-400 disabled:opacity-40 flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <Send className="h-3 w-3" />
-                  <span>{replyBusy ? '...' : 'Send'}</span>
-                </button>
-              </form>
+              {isFrontDeskRequestDone(selectedRequest.status) ? (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11px] font-medium text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>This request is completed. Past messages are read-only.</span>
+                </div>
+              ) : (
+                <form onSubmit={handleSendReply} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={replyInput}
+                    onChange={(e) => setReplyInput(e.target.value)}
+                    placeholder="Message Front Desk..."
+                    className="guest-field min-h-[38px] flex-1 min-w-0 px-3 py-1.5 text-xs text-white"
+                    disabled={replyBusy}
+                  />
+                  <button
+                    type="submit"
+                    disabled={!replyInput.trim() || replyBusy}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-indigo-500 text-white font-bold text-xs hover:bg-indigo-400 disabled:opacity-40 flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Send className="h-3 w-3" />
+                    <span>{replyBusy ? '...' : 'Send'}</span>
+                  </button>
+                </form>
+              )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

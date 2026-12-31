@@ -83,3 +83,12 @@ export function money(amount: number): string {
     maximumFractionDigits: 2,
   })}`;
 }
+
+/** Formats a stored gender enum ('MALE' | 'FEMALE' | 'OTHER') for Profile display, or null when unspecified. */
+export function formatGenderLabel(raw?: string | null): string | null {
+  const clean = (raw || '').trim().toUpperCase();
+  if (clean === 'MALE') return 'Male';
+  if (clean === 'FEMALE') return 'Female';
+  if (clean === 'OTHER') return 'Other';
+  return null;
+}

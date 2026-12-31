@@ -18,6 +18,7 @@ export interface FulfillerProfile {
   supervisorCode: string; // "EMP-0105"
   zone: string; // "Floors 1–5 · Level 4 Primary"
   email: string;
+  gender?: string | null;
 }
 
 export const FULFILLER_PROFILES: Record<FulfillerDeptKey, FulfillerProfile> = {

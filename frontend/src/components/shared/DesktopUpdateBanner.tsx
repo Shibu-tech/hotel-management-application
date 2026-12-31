@@ -8,6 +8,7 @@ import { checkForDesktopUpdate, type AvailableDesktopUpdate } from '@/lib/deskto
 
 function isGuestPath(pathname: string | null): boolean {
   if (!pathname) return false;
+  if (pathname.startsWith('/desktop-toast')) return true;
   if (pathname.startsWith('/guest')) return true;
   if (/^\/hotel\/[^/]+\/guest(?:\/|$)/.test(pathname)) return true;
   if (/^\/\d+(?:\/|$)/.test(pathname)) return true;

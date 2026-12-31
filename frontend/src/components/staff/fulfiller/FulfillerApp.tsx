@@ -26,7 +26,10 @@ import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
 import { registerFulfillerPushNotifications } from '@/lib/pushNotifications';
 import {
+  ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
+  isMainWindowAttentionNeeded,
+  isTauriApp,
   sendDesktopNotification,
   subscribeDesktopMuteChange,
   subscribeDesktopNotificationClicks,
@@ -44,6 +47,7 @@ import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
@@ -369,6 +373,7 @@ function FulfillerAppContent() {
       supervisorCode: dbSupervisorCode || '',
       zone: '',
       email: user.email || '',
+      gender: user.gender || null,
     }
     : {
       ...baseProfile,
@@ -585,6 +590,7 @@ function FulfillerAppContent() {
   }, [currentHotelSlug, user?.hotelSlug]);
 
   useEffect(() => {
+    void ensureDesktopNotificationPermission();
     return subscribeDesktopNotificationClicks((action) => {
       if (action.tab === 'tasks' || action.tab === 'notifications') {
         setActiveTab(action.tab);
@@ -603,6 +609,18 @@ function FulfillerAppContent() {
     if (newest) {
       unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
       const isAlert = /safety|alert|emergency/i.test(newest.title);
+      const isRouting = /rout|assign|transfer/i.test(`${newest.title} ${newest.message}`);
+      const fulfillerKind = isAlert ? 'alert' : isRouting ? 'routing' : newest.itemId ? 'task' : 'request';
+      const fulfillerBadge = isAlert
+        ? 'Urgent Alert'
+        : isRouting
+          ? 'Task Routing'
+          : newest.itemId
+            ? 'Task Assigned'
+            : 'Shift Update';
+      const fulfillerLogo = user?.hotelLogo ?? currentHotelLogo ?? null;
+      const fulfillerHotelName = user?.hotelName || currentHotelName || null;
+      const fulfillerTime = formatToastTimestamp(newest.createdAtMs ?? newest.timestamp);
       void (async () => {
         const cfg = hotelSoundRef.current;
         const allowSound = isSoundOn && !isDesktopNotificationsMuted();
@@ -613,21 +631,32 @@ function FulfillerAppContent() {
             resolveNotificationAudioUrl(cfg.customSoundUrl),
           );
         }
-        await sendDesktopNotification({
-          dedupeKey: `fulfiller-${newest.id}`,
-          title: isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update',
-          body: isAlert
-            ? 'An urgent alert requires immediate attention.'
-            : 'Open HelloReception to view task details.',
-          silent: !allowSound || playedInApp,
-          action: { tab: newest.itemId ? 'tasks' : 'notifications', kind: isAlert ? 'alert' : 'task' },
-        });
+        const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
+        if (!isTauriApp() || needsExternalToast) {
+          await sendDesktopNotification({
+            dedupeKey: `fulfiller-${newest.id}`,
+            title: trPhrase(newest.title) || (isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update'),
+            body: trPhrase(newest.message) || 'Click to view task details.',
+            kind: fulfillerKind,
+            badge: fulfillerBadge,
+            timestamp: fulfillerTime,
+            hotelLogo: fulfillerLogo,
+            hotelName: fulfillerHotelName,
+            theme: state.theme === 'light' ? 'light' : 'dark',
+            silent: !allowSound || playedInApp,
+            action: { tab: newest.itemId ? 'tasks' : 'notifications', kind: fulfillerKind },
+          });
+        }
       })();
       setHeadsUpNotif({
         id: `fulfiller-${newest.id}`,
         title: trPhrase(newest.title),
         message: trPhrase(newest.message),
-        kind: newest.itemId ? 'task' : isAlert ? 'alert' : 'request',
+        kind: fulfillerKind,
+        badge: fulfillerBadge,
+        timestamp: fulfillerTime,
+        hotelLogo: fulfillerLogo,
+        hotelName: fulfillerHotelName,
         onTap: () => {
           setHeadsUpNotif(null);
           markNotificationRead(newest.id);
@@ -1271,8 +1300,8 @@ function FulfillerAppContent() {
 
             {/* Quick Header Actions: Settings Popup, Notification Symbol, Sign Out */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Settings Button + Popup Card (mobile/tablet only; desktop shows individual controls in exact order) */}
-              <div className="relative lg:hidden">
+              {/* Settings Button + Popup Card (hidden on mobile — moved into Profile -> Settings) */}
+              <div className="relative hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1688,12 +1717,12 @@ function FulfillerAppContent() {
                 </span>
               </button>
 
-              {/* Sign Out Button in Navbar (mobile/tablet; desktop uses Profile tab) */}
+              {/* Sign Out Button in Navbar (hidden on mobile — Profile tab has Log Out & Settings) */}
               <button
                 type="button"
                 onClick={() => setLogoutModalOpen(true)}
                 className={cn(
-                  'flex lg:hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
+                  'hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
                   isLight
                     ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400'
                     : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200',
@@ -1860,6 +1889,7 @@ function FulfillerAppContent() {
         />
 
         <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+        <DesktopFloatingToast notification={headsUpNotif} isLight={isLight} />
 
         {/* Navbar Logout Confirmation Modal */}
         {logoutModalOpen && (
