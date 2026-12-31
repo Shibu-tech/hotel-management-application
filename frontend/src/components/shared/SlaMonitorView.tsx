@@ -282,7 +282,10 @@ export function SlaMonitorView({ hotelSlug, mode, isLight = true, onNotify }: Sl
       void sendDesktopNotification({
         dedupeKey: firstNew.key,
         title: firstNew.title,
-        body: 'Open HelloReception SLA Monitor to review.',
+        body: 'Click to open HelloReception SLA Monitor and review.',
+        kind: 'escalation',
+        badge: 'SLA Escalation',
+        theme: isLight ? 'light' : 'dark',
       });
     }
   }, [data, liveRequests]);

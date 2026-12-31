@@ -42,7 +42,7 @@ import { useDemo } from '@/lib/store';
 import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
-import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, matchesRealtimeEvent, type FrontDeskRequestDto, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
+import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, replyToGuestFrontDeskRequest, matchesRealtimeEvent, type FrontDeskRequestDto, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
 import {
   fetchMyActiveMaintenanceIssues,
   mapMaintenanceIssueToWorkItem,
@@ -1217,6 +1217,16 @@ export function ActivitySection({
 
   async function handleSendReply(messageId: string) {
     if (!replyText.trim()) return;
+    const targetMsg = myMessages.find((m) => m.id === messageId);
+    if (
+      targetMsg &&
+      (isFrontDeskRequestDone(targetMsg.status) ||
+        ['completed', 'closed', 'resolved'].includes((targetMsg.status || '').toLowerCase().trim()))
+    ) {
+      setReplyMessageId(null);
+      setReplyText('');
+      return;
+    }
     const numId = Number(messageId);
     if (Number.isFinite(numId) && numId > 0) {
       try {
@@ -2201,7 +2211,9 @@ export function ActivitySection({
           <div className="space-y-2.5">
             {myMessages.map((msg) => {
               const isExpanded = isItemExpanded(msg.id);
-              const isResolved = msg.status === 'Resolved' || msg.status === 'Closed';
+              const isResolved =
+                isFrontDeskRequestDone(msg.status) ||
+                ['resolved', 'closed', 'completed'].includes((msg.status || '').toLowerCase().trim());
 
               return (
                 <div key={msg.id} className="guest-card overflow-hidden border border-white/10 hover:border-indigo-400/30 transition-all">
@@ -2282,16 +2294,23 @@ export function ActivitySection({
                         </div>
                       )}
 
-                      <div className="flex justify-end pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setReplyMessageId(msg.id)}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all"
-                        >
-                          <span>Reply to Front Desk</span>
-                          <Send className="h-3 w-3" />
-                        </button>
-                      </div>
+                      {isResolved ? (
+                        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11px] font-medium text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>This request is completed. Past messages are read-only.</span>
+                        </div>
+                      ) : (
+                        <div className="flex justify-end pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setReplyMessageId(msg.id)}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all"
+                          >
+                            <span>Reply to Front Desk</span>
+                            <Send className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2477,7 +2496,15 @@ export function ActivitySection({
       )}
 
       {/* QUICK REPLY SHEET */}
-      {replyMessageId && (
+      {replyMessageId &&
+        (() => {
+          const target = myMessages.find((m) => m.id === replyMessageId);
+          const closed =
+            target &&
+            (isFrontDeskRequestDone(target.status) ||
+              ['completed', 'closed', 'resolved'].includes((target.status || '').toLowerCase().trim()));
+          return !closed;
+        })() && (
         <GuestSheet
           title="Reply to Front Desk"
           onClose={() => setReplyMessageId(null)}

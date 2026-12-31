@@ -65,7 +65,10 @@ import {
   type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
 import {
+  ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
+  isMainWindowAttentionNeeded,
+  isTauriApp,
   sendDesktopNotification,
   shouldRunRealtimeWhileHidden,
   subscribeDesktopMuteChange,
@@ -80,6 +83,7 @@ import { playConfiguredNotificationSound, stopActiveNotificationAudio } from '@/
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
@@ -301,23 +305,39 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
               resolveNotificationAudioUrl(hotelSoundRef.current.customSoundUrl),
             );
           }
-          await sendDesktopNotification({
-            dedupeKey: `gm-esc-${newest.id}`,
-            title: 'Escalation to General Manager',
-            body: 'Open HelloReception to review the escalated item.',
-            silent: muted || isDesktopNotificationsMuted() || playedInApp,
-            action: {
-              slug,
-              tab: 'front-desk-ops',
-              requestId: newest.requestId ?? undefined,
+          const escTitle = newest.title || 'SLA Escalation Alert';
+          const escBody = newest.message || 'An item has been escalated for General Manager attention.';
+          const escTime = formatToastTimestamp(newest.createdAt);
+          const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
+          if (!isTauriApp() || needsExternalToast) {
+            await sendDesktopNotification({
+              dedupeKey: `gm-esc-${newest.id}`,
+              title: escTitle,
+              body: escBody,
               kind: 'escalation',
-            },
-          });
+              badge: 'Escalation',
+              timestamp: escTime,
+              hotelLogo: resolvedHotelLogo,
+              hotelName: user?.hotelName || currentHotelName || null,
+              theme: isLight ? 'light' : 'dark',
+              silent: muted || isDesktopNotificationsMuted() || playedInApp,
+              action: {
+                slug,
+                tab: 'front-desk-ops',
+                requestId: newest.requestId ?? undefined,
+                kind: 'escalation',
+              },
+            });
+          }
           setHeadsUpNotif({
             id: `gm-esc-${newest.id}`,
-            title: newest.title || 'Escalation to General Manager',
-            message: newest.message || 'An item has been escalated for GM attention.',
-            kind: 'alert',
+            title: escTitle,
+            message: escBody,
+            kind: 'escalation',
+            badge: 'Escalation',
+            timestamp: escTime,
+            hotelLogo: resolvedHotelLogo,
+            hotelName: user?.hotelName || currentHotelName || null,
             onTap: () => {
               setHeadsUpNotif(null);
               void markHotelNotificationRead(slug, newest.id).then(() => {
@@ -356,6 +376,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
 
   useEffect(() => {
     if (!isRole || isFd) return;
+    void ensureDesktopNotificationPermission();
     return subscribeDesktopNotificationClicks((action) => {
       if (action.tab === 'notifications') {
         setNotifDropdownOpen(true);
@@ -375,6 +396,14 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
     if (newest) {
       unread.forEach((n) => seenStaffPopupIdsRef.current.add(n.id));
       const isAlert = isTopBarSafetyAlert(newest);
+      const isRouting = /rout|assign|transfer/i.test(`${newest.title} ${newest.message ?? ''}`);
+      const staffKind = isAlert ? 'alert' : isRouting ? 'routing' : newest.itemId ? 'task' : 'request';
+      const staffBadge = isAlert
+        ? 'Urgent Alert'
+        : isRouting
+          ? 'Routing'
+          : role?.name || 'Operations';
+      const staffTime = formatToastTimestamp(newest.createdAtMs ?? newest.timestamp);
       void (async () => {
         const cfg = hotelSoundRef.current;
         const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
@@ -385,25 +414,32 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
             resolveNotificationAudioUrl(cfg.customSoundUrl),
           );
         }
-        await sendDesktopNotification({
-          dedupeKey: `staff-${newest.id}`,
-          title: isAlert
-            ? 'Safety Alert'
-            : newest.itemId
-              ? 'Staff Task Update'
-              : 'Operations Update',
-          body: isAlert
-            ? 'An urgent alert requires immediate attention.'
-            : 'Open HelloReception to review the update.',
-          silent: muted || playedInApp,
-          action: { tab: 'notifications', kind: isAlert ? 'alert' : 'task' },
-        });
+        const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
+        if (!isTauriApp() || needsExternalToast) {
+          await sendDesktopNotification({
+            dedupeKey: `staff-${newest.id}`,
+            title: newest.title || (isAlert ? 'Safety Alert' : newest.itemId ? 'Staff Task Update' : 'Operations Update'),
+            body: newest.message || 'Click to review the update.',
+            kind: staffKind,
+            badge: staffBadge,
+            timestamp: staffTime,
+            hotelLogo: resolvedHotelLogo,
+            hotelName: user?.hotelName || currentHotelName || null,
+            theme: isLight ? 'light' : 'dark',
+            silent: muted || playedInApp,
+            action: { tab: 'notifications', kind: staffKind },
+          });
+        }
       })();
       setHeadsUpNotif({
         id: `staff-${newest.id}`,
         title: newest.title,
         message: newest.message ?? '',
-        kind: isAlert ? 'alert' : newest.itemId ? 'task' : 'request',
+        kind: staffKind,
+        badge: staffBadge,
+        timestamp: staffTime,
+        hotelLogo: resolvedHotelLogo,
+        hotelName: user?.hotelName || currentHotelName || null,
         onTap: () => {
           setHeadsUpNotif(null);
           markNotificationRead(newest.id);
@@ -1128,7 +1164,10 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
         />
       )}
       {isRole && !isFd && (
-        <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+        <>
+          <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+          <DesktopFloatingToast notification={headsUpNotif} isLight={isLight} />
+        </>
       )}
     </>
   );

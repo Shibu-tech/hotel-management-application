@@ -34,13 +34,13 @@ public class NotificationSoundController {
         this.gridFsAudioService = gridFsAudioService;
     }
 
-    @GetMapping("/admin/hotels/{hotelId}/notification-sound")
+    @GetMapping({"/admin/hotels/{hotelId}/notification-sound", "/admin/hotel/{hotelId}/notification-sound"})
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<NotificationSoundResponse> getAdminHotelSound(@PathVariable Long hotelId) {
         return ResponseEntity.ok(soundService.getForAdmin(hotelId));
     }
 
-    @PutMapping("/admin/hotels/{hotelId}/notification-sound")
+    @PutMapping({"/admin/hotels/{hotelId}/notification-sound", "/admin/hotel/{hotelId}/notification-sound"})
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<NotificationSoundResponse> updateAdminHotelSound(
             @PathVariable Long hotelId,
@@ -48,7 +48,7 @@ public class NotificationSoundController {
         return ResponseEntity.ok(soundService.updateSoundSelection(hotelId, request.soundId()));
     }
 
-    @PostMapping(value = "/admin/hotels/{hotelId}/notification-sound/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = {"/admin/hotels/{hotelId}/notification-sound/upload", "/admin/hotel/{hotelId}/notification-sound/upload"}, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<NotificationSoundResponse> uploadAdminHotelSound(
             @PathVariable Long hotelId,
@@ -58,7 +58,7 @@ public class NotificationSoundController {
         return ResponseEntity.ok(soundService.uploadCustomSound(hotelId, file, actor));
     }
 
-    @PostMapping("/admin/hotels/{hotelId}/notification-sound/reset")
+    @PostMapping({"/admin/hotels/{hotelId}/notification-sound/reset", "/admin/hotel/{hotelId}/notification-sound/reset"})
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<NotificationSoundResponse> restoreAdminHotelDefault(@PathVariable Long hotelId) {
         return ResponseEntity.ok(soundService.restoreDefault(hotelId));

@@ -632,20 +632,21 @@ function RequestCard({
         className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t border-white/5 sm:border-t-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <Button
-          size="sm"
-          variant="subtle"
-          iconLeft={MessageSquare}
-          onClick={onOpenMessages}
-          className={cn(
-            'text-xs rounded-xl',
-            hasUnreadGuestMsg && 'fd-msg-btn-glow !bg-cyan-500/15 !text-cyan-200 !border-cyan-400/50',
-          )}
-        >
-          Msg
-        </Button>
         {!done && (
           <>
+            <Button
+              size="sm"
+              variant="subtle"
+              iconLeft={MessageSquare}
+              onClick={onOpenMessages}
+              className={cn(
+                'text-xs rounded-xl',
+                hasUnreadGuestMsg &&
+                  'fd-msg-btn-glow !bg-cyan-500/20 !text-slate-900 dark:!text-cyan-50 !border-cyan-500/60 font-bold',
+              )}
+            >
+              Msg
+            </Button>
             <Button
               size="sm"
               variant="accent"
@@ -897,18 +898,26 @@ function CaseDetailDrawer({
         </div>
 
         <div className="p-3.5 sm:p-4 border-t border-white/10 bg-white/[0.02] shrink-0 flex flex-wrap items-center justify-between gap-2">
-          <Button
-            size="sm"
-            variant="subtle"
-            iconLeft={MessageSquare}
-            onClick={onOpenMessages}
-            className={cn(
-              'text-xs rounded-xl',
-              hasUnreadGuestMsg && 'fd-msg-btn-glow !bg-cyan-500/15 !text-cyan-200 !border-cyan-400/50',
-            )}
-          >
-            Msg
-          </Button>
+          {!isDone(item) ? (
+            <Button
+              size="sm"
+              variant="subtle"
+              iconLeft={MessageSquare}
+              onClick={onOpenMessages}
+              className={cn(
+                'text-xs rounded-xl',
+                hasUnreadGuestMsg &&
+                  'fd-msg-btn-glow !bg-cyan-500/20 !text-slate-900 dark:!text-cyan-50 !border-cyan-500/60 font-bold',
+              )}
+            >
+              Msg
+            </Button>
+          ) : (
+            <span className="text-[11px] font-medium text-emerald-300 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Completed
+            </span>
+          )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button size="sm" variant="subtle" iconLeft={Route} onClick={onRoute}>
               Route
@@ -1105,7 +1114,12 @@ function MessageModal({
           <div ref={threadEndRef} />
         </div>
 
-        {!(isPostRouting && postRoutePhase === 'done') && (
+        {isDone(item) && !isPostRouting ? (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11px] font-medium text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>This request is completed. Past messages are read-only.</span>
+          </div>
+        ) : !(isPostRouting && postRoutePhase === 'done') && (
           <form onSubmit={handleSubmit} className="space-y-2.5 pt-2 border-t border-white/10">
             <input
               type="text"

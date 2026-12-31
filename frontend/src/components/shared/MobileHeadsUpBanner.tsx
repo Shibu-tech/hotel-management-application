@@ -9,7 +9,11 @@ export interface HeadsUpNotification {
   id: string;
   title: string;
   message: string;
-  kind?: 'message' | 'request' | 'task' | 'alert' | 'default';
+  kind?: 'message' | 'request' | 'task' | 'alert' | 'escalation' | 'routing' | 'reminder' | 'default';
+  badge?: string;
+  timestamp?: string;
+  hotelLogo?: string | null;
+  hotelName?: string | null;
   icon?: ReactNode;
   onTap: () => void;
   onDismiss: () => void;
@@ -28,9 +32,12 @@ function defaultIcon(kind: HeadsUpNotification['kind']) {
     case 'message':
       return <MessageSquare className="h-4 w-4" aria-hidden />;
     case 'task':
+    case 'routing':
       return <ListChecks className="h-4 w-4" aria-hidden />;
     case 'alert':
+    case 'escalation':
       return <ShieldAlert className="h-4 w-4" aria-hidden />;
+    case 'reminder':
     case 'request':
     default:
       return <Bell className="h-4 w-4" aria-hidden />;
@@ -40,6 +47,7 @@ function defaultIcon(kind: HeadsUpNotification['kind']) {
 function iconAccentClass(kind: HeadsUpNotification['kind'], isLight: boolean) {
   switch (kind) {
     case 'alert':
+    case 'escalation':
       return isLight
         ? 'bg-rose-50 text-rose-600 border-rose-200'
         : 'bg-rose-500/20 text-rose-300 border-rose-400/30';
@@ -48,6 +56,7 @@ function iconAccentClass(kind: HeadsUpNotification['kind'], isLight: boolean) {
         ? 'bg-sky-50 text-sky-600 border-sky-200'
         : 'bg-sky-500/20 text-sky-300 border-sky-400/30';
     case 'task':
+    case 'routing':
       return isLight
         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
         : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/30';

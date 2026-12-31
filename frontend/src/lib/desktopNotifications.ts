@@ -20,9 +20,9 @@ export interface DesktopNotificationAction {
 }
 
 export interface DesktopNotificationOptions {
-  /** Short, non-sensitive notification heading (e.g. "New Guest Request"). */
+  /** Short, clear notification heading (e.g. "New Room Service Request — Room 104"). */
   title: string;
-  /** Short, non-sensitive operational summary shown on the OS toast. */
+  /** Short 1-2 line operational summary shown on the floating toast. */
   body: string;
   /** Optional stable key used to suppress duplicate native notifications. */
   dedupeKey?: string;
@@ -30,6 +30,20 @@ export interface DesktopNotificationOptions {
   silent?: boolean;
   /** Optional in-app navigation metadata emitted when the user clicks the OS notification. */
   action?: DesktopNotificationAction;
+  /** Optional visual kind used by the custom-branded Tauri floating toast window. */
+  kind?: 'message' | 'request' | 'task' | 'alert' | 'escalation' | 'routing' | 'reminder' | 'default';
+  /** Optional source/department badge (e.g. "Front Desk", "Escalation", "Guest Message"). */
+  badge?: string;
+  /** Optional formatted timestamp string (e.g. "4:05 PM"). */
+  timestamp?: string;
+  /** Optional hotel logo URL/data URL displayed in the toast avatar slot. */
+  hotelLogo?: string | null;
+  /** Optional hotel name displayed softly next to the badge. */
+  hotelName?: string | null;
+  /** Active Light/Dark theme matching the main desktop window. */
+  theme?: 'light' | 'dark';
+  /** Auto-dismiss timeout in milliseconds (default: 6000ms). */
+  autoHideMs?: number;
 }
 
 const DEDUPE_TTL_MS = 5 * 60_000;
@@ -114,6 +128,23 @@ export function isTauriApp(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+/**
+ * Returns true when running inside Tauri and the main window is hidden, minimized, or unfocused.
+ * Used to avoid showing duplicate in-window + floating toast pop-ups simultaneously when focused.
+ */
+export async function isMainWindowAttentionNeeded(): Promise<boolean> {
+  if (!isTauriApp()) return false;
+  if (typeof document !== 'undefined' && (document.visibilityState !== 'visible' || !document.hasFocus())) {
+    return true;
+  }
+  try {
+    const { invoke } = await import('@tauri-apps/api/core');
+    return await invoke<boolean>('is_main_window_attention_needed');
+  } catch {
+    return false;
+  }
+}
+
 function isWindowsDesktop(): boolean {
   return typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent);
 }
@@ -157,7 +188,7 @@ function markSent(dedupeKey: string): void {
  * and requests permission only when needed.
  */
 export async function ensureDesktopNotificationPermission(): Promise<boolean> {
-  if (!isTauriApp() || permissionDeniedInSession) {
+  if (!isTauriApp()) {
     return false;
   }
 
@@ -166,12 +197,32 @@ export async function ensureDesktopNotificationPermission(): Promise<boolean> {
       const { invoke } = await import('@tauri-apps/api/core');
       const winStatus = await invoke<string>('get_windows_notification_status');
       if (winStatus === 'denied') {
-        permissionDeniedInSession = true;
         return false;
       }
+      // On Windows, native WinRT toasts work directly via the registered AppUserModelID.
+      // Still warm up the plugin permission state best-effort without blocking WinRT toasts.
+      try {
+        const { isPermissionGranted, requestPermission } = await import(
+          '@tauri-apps/plugin-notification'
+        );
+        const granted = await isPermissionGranted();
+        if (!granted && !permissionDeniedInSession) {
+          const result = await requestPermission();
+          if (result === 'denied') {
+            permissionDeniedInSession = true;
+          }
+        }
+      } catch {
+        // Ignore WebView2 permission prompt errors on Windows; WinRT toast still works.
+      }
+      return true;
     } catch {
       // Fall back to plugin permission check below
     }
+  }
+
+  if (permissionDeniedInSession) {
+    return false;
   }
 
   try {
@@ -214,22 +265,56 @@ export async function sendDesktopNotification(
     return false;
   }
 
-  const hasPermission = await ensureDesktopNotificationPermission();
-  if (!hasPermission) {
-    return false;
-  }
-
-  // Re-check after awaiting permission in case a concurrent call already sent the same key.
-  if (key && wasRecentlySent(key)) {
-    return false;
-  }
-
   const silent = Boolean(options.silent) || isDesktopNotificationsMuted();
   const actionPayload = options.action ? JSON.stringify(options.action) : null;
 
   if (isWindowsDesktop()) {
     try {
       const { invoke } = await import('@tauri-apps/api/core');
+
+      // Prefer our custom-branded bottom-right floating Tauri toast window (matches Date/Time Picker UI)
+      // so users see the rich pop-up even when the main window is minimized or hidden in the system tray.
+      const resolvedTheme =
+        options.theme ??
+        (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
+          ? 'dark'
+          : 'light');
+      const toastPayload = JSON.stringify({
+        title: options.title,
+        body: options.body,
+        kind: options.kind ?? 'request',
+        badge: options.badge,
+        timestamp:
+          options.timestamp ||
+          new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }),
+        hotelLogo: options.hotelLogo ?? null,
+        hotelName: options.hotelName ?? null,
+        theme: resolvedTheme,
+        autoHideMs: options.autoHideMs ?? 6000,
+        actionPayload,
+      });
+
+      const shownCustomToast = await invoke<boolean>('show_desktop_toast', {
+        payloadJson: toastPayload,
+      }).catch(() => false);
+
+      if (shownCustomToast) {
+        if (key) {
+          markSent(key);
+        }
+        return true;
+      }
+
+      // Fallback to native WinRT toast if the floating toast window isn't ready yet (e.g. offline/older build).
+      const winStatus = await invoke<string>('get_windows_notification_status').catch(
+        () => 'granted',
+      );
+      if (winStatus === 'denied') {
+        return false;
+      }
+      if (key && wasRecentlySent(key)) {
+        return false;
+      }
       await invoke('send_windows_toast', {
         title: options.title,
         body: options.body,
@@ -246,6 +331,16 @@ export async function sendDesktopNotification(
         err,
       );
     }
+  }
+
+  const hasPermission = await ensureDesktopNotificationPermission();
+  if (!hasPermission) {
+    return false;
+  }
+
+  // Re-check after awaiting permission in case a concurrent call already sent the same key.
+  if (key && wasRecentlySent(key)) {
+    return false;
   }
 
   try {

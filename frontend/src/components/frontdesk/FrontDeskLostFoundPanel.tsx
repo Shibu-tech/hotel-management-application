@@ -25,6 +25,12 @@ import { MaterialTimePickerModal } from '@/components/frontdesk/MaterialTimePick
 import { PastDatePicker, formatPastDateLabel, toLocalDateIso } from '@/components/shared/PastDatePicker';
 import { LostFoundManager } from '@/components/staff/LostFoundManager';
 import { createHotelGuestLostReport } from '@/lib/lostFoundApi';
+import {
+  DEFAULT_LOST_FOUND_LOCATIONS,
+  loadLostFoundLocations,
+  saveLostFoundLocations,
+  subscribeLostFoundLocations,
+} from '@/lib/lostFoundLocations';
 import { useDemo } from '@/lib/store';
 import { lostFoundSeed } from '@/lib/mockData';
 import type {
@@ -48,18 +54,7 @@ const REPORT_ITEM_CATEGORIES = [
   'Other Items',
 ];
 
-const REPORT_PRESET_LOCATIONS = [
-  'Hotel Lobby / Reception',
-  'Grand Restaurant & Terrace',
-  'Lapis Lounge & Bar',
-  'Infinity Pool & Cabanas',
-  'Fitness Center & Spa',
-  'Guest Floor Corridors / Elevators',
-  'In-room / Suite',
-  'Valet / Parking Deck',
-  'Conference & Banquet Halls',
-  'Outside / Hotel Perimeter',
-];
+const REPORT_PRESET_LOCATIONS = DEFAULT_LOST_FOUND_LOCATIONS;
 
 const INITIAL_CLAIMS: LostFoundClaim[] = [
   {
@@ -803,6 +798,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       {/* Report Lost Item Modal (walk-up guest intake on behalf of booked / in-house guest) */}
       {isReportLostModalOpen && (
         <FrontDeskReportLostItemModal
+          hotelSlug={currentHotelSlug}
           stays={(state.frontDesk?.stays ?? []).filter((s) => s.status !== 'checked_out')}
           onClose={() => setIsReportLostModalOpen(false)}
           onSubmit={async (payload) => {
@@ -1030,10 +1026,12 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
 }
 
 function FrontDeskReportLostItemModal({
+  hotelSlug,
   stays,
   onClose,
   onSubmit,
 }: {
+  hotelSlug?: string | null;
   stays: Array<{
     id: string;
     room: string;
@@ -1073,7 +1071,53 @@ function FrontDeskReportLostItemModal({
   const [dateLostIso, setDateLostIso] = useState(todayIso);
   const [timeLost24, setTimeLost24] = useState(currentTime24);
   const [timePickerOpen, setTimePickerOpen] = useState(false);
-  const [lastLocation, setLastLocation] = useState(REPORT_PRESET_LOCATIONS[0]);
+  const [locations, setLocations] = useState<string[]>(() => loadLostFoundLocations(hotelSlug));
+  const [lastLocation, setLastLocation] = useState<string>(() => loadLostFoundLocations(hotelSlug)[0] ?? REPORT_PRESET_LOCATIONS[0]);
+  const [manageLocationsOpen, setManageLocationsOpen] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocations(loadLostFoundLocations(hotelSlug));
+    return subscribeLostFoundLocations(hotelSlug, (next) => {
+      setLocations(next);
+      setLastLocation((prev) => (next.includes(prev) ? prev : next[0] ?? ''));
+    });
+  }, [hotelSlug]);
+
+  const handleAddLocation = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newLocationName.trim();
+    if (!trimmed) {
+      setLocationError('Enter a location name.');
+      return;
+    }
+    if (locations.some((loc) => loc.toLowerCase() === trimmed.toLowerCase())) {
+      setLocationError('This location already exists.');
+      return;
+    }
+    setLocationError(null);
+    const updated = saveLostFoundLocations(hotelSlug, [...locations, trimmed]);
+    setLocations(updated);
+    setLastLocation(trimmed);
+    setNewLocationName('');
+  };
+
+  const handleDeleteLocation = (target: string) => {
+    if (locations.length <= 1) {
+      setLocationError('Keep at least one location option.');
+      return;
+    }
+    setLocationError(null);
+    const updated = saveLostFoundLocations(
+      hotelSlug,
+      locations.filter((loc) => loc !== target),
+    );
+    setLocations(updated);
+    if (lastLocation === target) {
+      setLastLocation(updated[0] ?? '');
+    }
+  };
   const [description, setDescription] = useState('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -1326,20 +1370,80 @@ function FrontDeskReportLostItemModal({
 
         {/* Last Known Location */}
         <div>
-          <FieldLabel htmlFor="fd-lf-location">Last Known Location</FieldLabel>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <FieldLabel htmlFor="fd-lf-location">Last Known Location</FieldLabel>
+            <button
+              type="button"
+              onClick={() => {
+                setLocationError(null);
+                setManageLocationsOpen(true);
+              }}
+              className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2 cursor-pointer transition"
+            >
+              Edit
+            </button>
+          </div>
           <select
             id="fd-lf-location"
             value={lastLocation}
             onChange={(e) => setLastLocation(e.target.value)}
             className="field w-full"
           >
-            {REPORT_PRESET_LOCATIONS.map((loc) => (
+            {locations.map((loc) => (
               <option key={loc} value={loc}>
                 {loc}
               </option>
             ))}
           </select>
         </div>
+
+        {manageLocationsOpen && (
+          <Modal
+            title="Manage Last Known Locations"
+            description="Changes persist and immediately update both Front Desk and Guest Portal."
+            onClose={() => setManageLocationsOpen(false)}
+          >
+            <div className="space-y-4 text-xs">
+              <form onSubmit={handleAddLocation} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newLocationName}
+                  onChange={(e) => setNewLocationName(e.target.value)}
+                  placeholder="Add location (e.g. Spa Reception)"
+                  className="field flex-1 text-xs"
+                />
+                <Button type="submit" size="sm" variant="accent" iconLeft={Plus}>
+                  Add
+                </Button>
+              </form>
+
+              {locationError && (
+                <p role="alert" className="text-[11px] font-semibold text-rose-400">
+                  {locationError}
+                </p>
+              )}
+
+              <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+                {locations.map((loc) => (
+                  <div
+                    key={loc}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                  >
+                    <span className="truncate font-medium text-white">{loc}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLocation(loc)}
+                      aria-label={`Delete location ${loc}`}
+                      className="p-1 rounded-lg text-mist-400 hover:text-rose-400 hover:bg-white/5 cursor-pointer transition shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Modal>
+        )}
 
         {/* Detailed Description (Optional) */}
         <div>

@@ -26,6 +26,11 @@ import {
   MessageSquare,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import {
+  DEFAULT_LOST_FOUND_LOCATIONS,
+  loadLostFoundLocations,
+  subscribeLostFoundLocations,
+} from '@/lib/lostFoundLocations';
 import { GuestEmptyState, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
 import { GuestAlarmTimePicker } from '@/components/guest/GuestAlarmTimePicker';
 import { PastDatePicker, formatPastDateLabel, toLocalDateIso } from '@/components/shared/PastDatePicker';
@@ -44,18 +49,7 @@ const ITEM_CATEGORIES = [
   'Other Items',
 ];
 
-const PRESET_LOCATIONS = [
-  'Hotel Lobby / Reception',
-  'Grand Restaurant & Terrace',
-  'Lapis Lounge & Bar',
-  'Infinity Pool & Cabanas',
-  'Fitness Center & Spa',
-  'Guest Floor Corridors / Elevators',
-  'In-room / Suite',
-  'Valet / Parking Deck',
-  'Conference & Banquet Halls',
-  'Outside / Hotel Perimeter',
-];
+const PRESET_LOCATIONS = DEFAULT_LOST_FOUND_LOCATIONS;
 
 const STATUS_CONFIG: Record<LostItemStatus, { label: string; tone: string; desc: string }> = {
   Reported: {
@@ -185,6 +179,7 @@ function buildReportTimelineSteps(report: GuestLostItemRecord): TimelineStep[] {
 export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }: GuestTabProps) {
   const {
     state,
+    currentHotelSlug,
     lostFoundBackendConnected,
     syncLostFound,
     submitGuestLostItemReport,
@@ -229,8 +224,21 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
     const h12 = h % 12 === 0 ? 12 : h % 12;
     return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
   });
-  const [reportLastLocation, setReportLastLocation] = useState(PRESET_LOCATIONS[0]);
+  const [locationOptions, setLocationOptions] = useState<string[]>(() =>
+    loadLostFoundLocations(currentHotelSlug),
+  );
+  const [reportLastLocation, setReportLastLocation] = useState<string>(
+    () => loadLostFoundLocations(currentHotelSlug)[0] ?? PRESET_LOCATIONS[0],
+  );
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocationOptions(loadLostFoundLocations(currentHotelSlug));
+    return subscribeLostFoundLocations(currentHotelSlug, (next) => {
+      setLocationOptions(next);
+      setReportLastLocation((prev) => (next.includes(prev) ? prev : next[0] ?? ''));
+    });
+  }, [currentHotelSlug]);
 
   // Expandable items state
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
@@ -850,7 +858,7 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                 onChange={(e) => setReportLastLocation(e.target.value)}
                 className="guest-field w-full px-3 py-2.5 text-xs"
               >
-                {PRESET_LOCATIONS.map((loc) => (
+                {locationOptions.map((loc) => (
                   <option key={loc} value={loc}>
                     {loc}
                   </option>

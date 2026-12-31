@@ -53,7 +53,10 @@ import {
   type AlarmToneId,
 } from '@/lib/alarmTone';
 import {
+  ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
+  isMainWindowAttentionNeeded,
+  isTauriApp,
   sendDesktopNotification,
   shouldRunRealtimeWhileHidden,
   subscribeDesktopMuteChange,
@@ -92,6 +95,7 @@ import {
   type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
 import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
@@ -305,6 +309,7 @@ export function FrontDeskConsole({
 
   // Restore & navigate directly to the clicked conversation or reminder from Windows toast
   useEffect(() => {
+    void ensureDesktopNotificationPermission();
     return subscribeDesktopNotificationClicks((action) => {
       if (action.tab === 'reminders') {
         handleNavigateRef.current('reminders');
@@ -437,17 +442,28 @@ export function FrontDeskConsole({
                   playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
                 }
               }
-              await sendDesktopNotification({
-                dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
-                title: 'Operational Reminder Due',
-                body: 'A scheduled hotel reminder requires attention.',
-                silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
-                action: {
-                  slug: currentHotelSlug || undefined,
-                  tab: 'reminders',
+              const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
+              if (!isTauriApp() || needsExternalToast) {
+                await sendDesktopNotification({
+                  dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
+                  title: rem.title ? `Reminder — ${rem.title}` : 'Operational Reminder Due',
+                  body: rem.room
+                    ? `Room ${rem.room} scheduled reminder requires attention.`
+                    : 'A scheduled hotel reminder requires attention.',
                   kind: 'reminder',
-                },
-              });
+                  badge: 'Reminder',
+                  timestamp: formatToastTimestamp(alertAtMs),
+                  hotelLogo: currentHotelLogo,
+                  hotelName: currentHotelName,
+                  theme: state.theme === 'light' ? 'light' : 'dark',
+                  silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
+                  action: {
+                    slug: currentHotelSlug || undefined,
+                    tab: 'reminders',
+                    kind: 'reminder',
+                  },
+                });
+              }
             })();
           }
           if (remindersBackendConnected && !notifiedRingIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
@@ -632,20 +648,42 @@ export function FrontDeskConsole({
             };
             const targetTab = (newestUnseen.actionTab || 'requests') as TabId;
             const hasAlert = unseenList.some((n) => /safety|alert|emergency/i.test(n.category || ''));
-            const notifKind = hasAlert
-              ? 'alert'
-              : /message|reply/i.test(newestUnseen.category || '')
-                ? 'message'
-                : 'request';
+            const hasRouting = unseenList.some((n) => /rout|assign|transfer/i.test(`${n.category || ''} ${n.title || ''}`));
+            const hasEscalation = unseenList.some((n) => /escalat|sla/i.test(`${n.category || ''} ${n.title || ''}`));
+            const notifKind = hasEscalation
+              ? 'escalation'
+              : hasAlert
+                ? 'alert'
+                : hasRouting
+                  ? 'routing'
+                  : /message|reply/i.test(newestUnseen.category || '')
+                    ? 'message'
+                    : 'request';
             const batchKey = unseenList.map((n) => n.id).sort((a, b) => a - b).join('-');
-            const desktopTitle =
-              hasAlert
+            const badgeLabel = hasEscalation
+              ? 'Escalation'
+              : hasAlert
+                ? 'Urgent Alert'
+                : hasRouting
+                  ? 'Routing'
+                  : notifKind === 'message'
+                    ? 'Guest Message'
+                    : 'Front Desk';
+            const toastTitle =
+              newestUnseen.title ||
+              (hasAlert
                 ? 'Urgent Hotel Alert'
                 : unseenList.length > 1
                   ? `${unseenList.length} New Front Desk Updates`
                   : notifKind === 'message'
                     ? 'New Guest Message'
-                    : 'New Guest Service Request';
+                    : 'New Guest Service Request');
+            const toastBody =
+              newestUnseen.message ||
+              (newestUnseen.roomNumber
+                ? `Room ${newestUnseen.roomNumber} — click to open details.`
+                : 'Click to review the update in Front Desk.');
+            const toastTimestamp = formatToastTimestamp(newestUnseen.createdAt);
 
             void (async () => {
               let playedInApp = false;
@@ -656,28 +694,39 @@ export function FrontDeskConsole({
                 const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
                 playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
               }
-              await sendDesktopNotification({
-                dedupeKey: `fd-${batchKey}`,
-                title: desktopTitle,
-                body: hasAlert
-                  ? 'An urgent alert requires immediate Front Desk attention.'
-                  : 'Open HelloReception to review the guest message.',
-                // Avoid double sound: play custom/configured tone when WebView audio succeeds,
-                // otherwise fall back to native Windows sound.
-                silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
-                action: {
-                  slug,
-                  tab: targetTab,
-                  requestId: newestUnseen.requestId ?? undefined,
+              const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
+              if (!isTauriApp() || needsExternalToast) {
+                await sendDesktopNotification({
+                  dedupeKey: `fd-${batchKey}`,
+                  title: toastTitle,
+                  body: toastBody,
                   kind: notifKind,
-                },
-              });
+                  badge: badgeLabel,
+                  timestamp: toastTimestamp,
+                  hotelLogo: currentHotelLogo,
+                  hotelName: currentHotelName,
+                  theme: state.theme === 'light' ? 'light' : 'dark',
+                  // Avoid double sound: play custom/configured tone when WebView audio succeeds,
+                  // otherwise fall back to native Windows sound.
+                  silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
+                  action: {
+                    slug,
+                    tab: targetTab,
+                    requestId: newestUnseen.requestId ?? undefined,
+                    kind: notifKind,
+                  },
+                });
+              }
             })();
             setHeadsUpNotif({
               id: `fd-${newestUnseen.id}`,
-              title: newestUnseen.title || 'Front Desk Update',
-              message: newestUnseen.message || (newestUnseen.roomNumber ? `Room ${newestUnseen.roomNumber}` : 'New alert received'),
+              title: toastTitle,
+              message: toastBody,
               kind: notifKind,
+              badge: badgeLabel,
+              timestamp: toastTimestamp,
+              hotelLogo: currentHotelLogo,
+              hotelName: currentHotelName,
               onTap: () => {
                 setHeadsUpNotif(null);
                 dismissFdNotif();
@@ -2145,6 +2194,7 @@ export function FrontDeskConsole({
           )
           : null)}
       <MobileHeadsUpBanner notification={headsUpNotif} isLight={state.theme === 'light'} />
+      <DesktopFloatingToast notification={headsUpNotif} isLight={state.theme === 'light'} />
     </div>
   );
 }
