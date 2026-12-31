@@ -3,16 +3,29 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{Emitter, Manager};
 
 #[cfg(desktop)]
+use tauri::{PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+#[cfg(desktop)]
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 #[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(desktop)]
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
 
+#[cfg(desktop)]
+const TOAST_WINDOW_LABEL: &str = "toast";
+#[cfg(desktop)]
+const TOAST_WIDTH_LOGICAL: f64 = 404.0;
+#[cfg(desktop)]
+const TOAST_HEIGHT_LOGICAL: f64 = 168.0;
+#[cfg(desktop)]
+const TOAST_MARGIN_LOGICAL: f64 = 12.0;
+
 struct DesktopState {
     quitting: AtomicBool,
     notifications_muted: AtomicBool,
+    toast_ready: AtomicBool,
     pending_notification_action: Mutex<Option<String>>,
+    pending_toast_data: Mutex<Option<String>>,
 }
 
 impl Default for DesktopState {
@@ -20,7 +33,9 @@ impl Default for DesktopState {
         Self {
             quitting: AtomicBool::new(false),
             notifications_muted: AtomicBool::new(false),
+            toast_ready: AtomicBool::new(false),
             pending_notification_action: Mutex::new(None),
+            pending_toast_data: Mutex::new(None),
         }
     }
 }
@@ -118,6 +133,150 @@ fn take_pending_notification_action(state: tauri::State<'_, DesktopState>) -> Op
 #[tauri::command]
 fn get_desktop_notifications_muted(state: tauri::State<'_, DesktopState>) -> bool {
     state.notifications_muted.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn mark_desktop_toast_ready(state: tauri::State<'_, DesktopState>) {
+    state.toast_ready.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn take_pending_toast_data(state: tauri::State<'_, DesktopState>) -> Option<String> {
+    if let Ok(mut guard) = state.pending_toast_data.lock() {
+        return guard.take();
+    }
+    None
+}
+
+#[tauri::command]
+fn is_main_window_attention_needed(app: tauri::AppHandle) -> bool {
+    if let Some(window) = app.get_webview_window("main") {
+        let visible = window.is_visible().unwrap_or(false);
+        let minimized = window.is_minimized().unwrap_or(false);
+        let focused = window.is_focused().unwrap_or(false);
+        return !visible || minimized || !focused;
+    }
+    true
+}
+
+#[cfg(desktop)]
+fn position_toast_window_bottom_right(app: &tauri::AppHandle, toast_win: &tauri::WebviewWindow) {
+    if let Ok(Some(monitor)) = app.primary_monitor() {
+        let work_area = monitor.work_area();
+        let scale = monitor.scale_factor();
+        let toast_w = (TOAST_WIDTH_LOGICAL * scale).round() as i32;
+        let toast_h = (TOAST_HEIGHT_LOGICAL * scale).round() as i32;
+        let margin = (TOAST_MARGIN_LOGICAL * scale).round() as i32;
+
+        let x = work_area.position.x + work_area.size.width as i32 - toast_w - margin;
+        let y = work_area.position.y + work_area.size.height as i32 - toast_h - margin;
+        let _ = toast_win.set_position(PhysicalPosition::new(x, y));
+    }
+}
+
+#[cfg(desktop)]
+fn ensure_toast_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(existing) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+        return Some(existing);
+    }
+
+    let builder = WebviewWindowBuilder::new(
+        app,
+        TOAST_WINDOW_LABEL,
+        WebviewUrl::App("desktop-toast".into()),
+    )
+    .title("HelloReception Notification")
+    .inner_size(TOAST_WIDTH_LOGICAL, TOAST_HEIGHT_LOGICAL)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .focused(false)
+    .visible(false)
+    .shadow(false);
+
+    match builder.build() {
+        Ok(win) => {
+            position_toast_window_bottom_right(app, &win);
+            Some(win)
+        }
+        Err(err) => {
+            log::warn!("Failed to create floating desktop toast window: {err}");
+            None
+        }
+    }
+}
+
+#[tauri::command]
+fn show_desktop_toast(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DesktopState>,
+    payload_json: String,
+) -> bool {
+    #[cfg(desktop)]
+    {
+        let Some(toast_win) = ensure_toast_window(&app) else {
+            return false;
+        };
+
+        if let Ok(mut guard) = state.pending_toast_data.lock() {
+            *guard = Some(payload_json.clone());
+        }
+
+        // Only display the custom floating toast window once its WebView route has loaded.
+        // If not ready yet (e.g., offline or older remote deploy), caller falls back to native OS toast.
+        if !state.toast_ready.load(Ordering::Relaxed) {
+            return false;
+        }
+
+        position_toast_window_bottom_right(&app, &toast_win);
+        let _ = toast_win.emit("desktop-toast-data", payload_json);
+        let _ = toast_win.set_always_on_top(true);
+        let _ = toast_win.show();
+        return true;
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, state, payload_json);
+        false
+    }
+}
+
+#[tauri::command]
+fn hide_desktop_toast(app: tauri::AppHandle) {
+    #[cfg(desktop)]
+    {
+        if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            let _ = toast_win.hide();
+        }
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+    }
+}
+
+#[tauri::command]
+fn click_desktop_toast(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DesktopState>,
+    action_payload: Option<String>,
+) {
+    #[cfg(desktop)]
+    {
+        if let Some(toast_win) = app.get_webview_window(TOAST_WINDOW_LABEL) {
+            let _ = toast_win.hide();
+        }
+    }
+    show_main_window(&app);
+    if let Some(payload) = action_payload {
+        if let Ok(mut guard) = state.pending_notification_action.lock() {
+            *guard = Some(payload.clone());
+        }
+        let _ = app.emit("desktop-notification-clicked", payload);
+    }
 }
 
 #[cfg(desktop)]
@@ -311,7 +470,13 @@ pub fn run() {
             send_windows_toast,
             take_pending_notification_action,
             get_windows_notification_status,
-            get_desktop_notifications_muted
+            get_desktop_notifications_muted,
+            show_desktop_toast,
+            hide_desktop_toast,
+            click_desktop_toast,
+            take_pending_toast_data,
+            mark_desktop_toast_ready,
+            is_main_window_attention_needed
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -323,7 +488,10 @@ pub fn run() {
                 if !is_quitting {
                     api.prevent_close();
                     let _ = window.hide();
-                    log::info!("HelloReception window hidden to system tray.");
+                    #[cfg(desktop)]
+                    if window.label() == "main" {
+                        log::info!("HelloReception window hidden to system tray.");
+                    }
                 }
             }
         })
@@ -348,7 +516,10 @@ pub fn run() {
             }
 
             #[cfg(desktop)]
-            setup_system_tray(app.handle())?;
+            {
+                setup_system_tray(app.handle())?;
+                let _ = ensure_toast_window(app.handle());
+            }
 
             log::info!(
                 "HelloReception desktop ready (single-instance, notifications, system tray, autostart, updater)."

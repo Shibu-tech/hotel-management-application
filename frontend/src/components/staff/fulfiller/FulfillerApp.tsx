@@ -26,7 +26,10 @@ import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
 import { registerFulfillerPushNotifications } from '@/lib/pushNotifications';
 import {
+  ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
+  isMainWindowAttentionNeeded,
+  isTauriApp,
   sendDesktopNotification,
   subscribeDesktopMuteChange,
   subscribeDesktopNotificationClicks,
@@ -44,6 +47,7 @@ import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
@@ -498,6 +502,7 @@ function FulfillerAppContent() {
   }, [currentHotelSlug, user?.hotelSlug]);
 
   useEffect(() => {
+    void ensureDesktopNotificationPermission();
     return subscribeDesktopNotificationClicks((action) => {
       if (action.tab === 'tasks' || action.tab === 'notifications') {
         setActiveTab(action.tab);
@@ -516,6 +521,18 @@ function FulfillerAppContent() {
     if (newest) {
       unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
       const isAlert = /safety|alert|emergency/i.test(newest.title);
+      const isRouting = /rout|assign|transfer/i.test(`${newest.title} ${newest.message}`);
+      const fulfillerKind = isAlert ? 'alert' : isRouting ? 'routing' : newest.itemId ? 'task' : 'request';
+      const fulfillerBadge = isAlert
+        ? 'Urgent Alert'
+        : isRouting
+          ? 'Task Routing'
+          : newest.itemId
+            ? 'Task Assigned'
+            : 'Shift Update';
+      const fulfillerLogo = user?.hotelLogo ?? currentHotelLogo ?? null;
+      const fulfillerHotelName = user?.hotelName || currentHotelName || null;
+      const fulfillerTime = formatToastTimestamp(newest.createdAtMs ?? newest.timestamp);
       void (async () => {
         const cfg = hotelSoundRef.current;
         const allowSound = isSoundOn && !isDesktopNotificationsMuted();
@@ -526,21 +543,32 @@ function FulfillerAppContent() {
             resolveNotificationAudioUrl(cfg.customSoundUrl),
           );
         }
-        await sendDesktopNotification({
-          dedupeKey: `fulfiller-${newest.id}`,
-          title: isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update',
-          body: isAlert
-            ? 'An urgent alert requires immediate attention.'
-            : 'Open HelloReception to view task details.',
-          silent: !allowSound || playedInApp,
-          action: { tab: newest.itemId ? 'tasks' : 'notifications', kind: isAlert ? 'alert' : 'task' },
-        });
+        const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
+        if (!isTauriApp() || needsExternalToast) {
+          await sendDesktopNotification({
+            dedupeKey: `fulfiller-${newest.id}`,
+            title: trPhrase(newest.title) || (isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update'),
+            body: trPhrase(newest.message) || 'Click to view task details.',
+            kind: fulfillerKind,
+            badge: fulfillerBadge,
+            timestamp: fulfillerTime,
+            hotelLogo: fulfillerLogo,
+            hotelName: fulfillerHotelName,
+            theme: state.theme === 'light' ? 'light' : 'dark',
+            silent: !allowSound || playedInApp,
+            action: { tab: newest.itemId ? 'tasks' : 'notifications', kind: fulfillerKind },
+          });
+        }
       })();
       setHeadsUpNotif({
         id: `fulfiller-${newest.id}`,
         title: trPhrase(newest.title),
         message: trPhrase(newest.message),
-        kind: newest.itemId ? 'task' : isAlert ? 'alert' : 'request',
+        kind: fulfillerKind,
+        badge: fulfillerBadge,
+        timestamp: fulfillerTime,
+        hotelLogo: fulfillerLogo,
+        hotelName: fulfillerHotelName,
         onTap: () => {
           setHeadsUpNotif(null);
           markNotificationRead(newest.id);
@@ -1748,6 +1776,7 @@ function FulfillerAppContent() {
         />
 
         <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+        <DesktopFloatingToast notification={headsUpNotif} isLight={isLight} />
 
         {/* Navbar Logout Confirmation Modal */}
         {logoutModalOpen && (

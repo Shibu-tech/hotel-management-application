@@ -147,7 +147,7 @@ export function PastDatePicker({
       role="dialog"
       aria-modal="true"
       aria-label="Select Date Lost"
-      className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={(e) => {
         e.stopPropagation();
         setOpen(false);
