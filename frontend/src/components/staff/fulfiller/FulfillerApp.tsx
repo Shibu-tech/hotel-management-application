@@ -459,6 +459,7 @@ function FulfillerAppContent() {
     title: string;
     message: string;
     timestamp: string;
+    createdAtMs?: number;
     read: boolean;
     roleId: 'task_fulfiller';
     department?: string;
@@ -493,6 +494,7 @@ function FulfillerAppContent() {
             timestamp: n.createdAt
               ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
               : 'Just now',
+            createdAtMs: n.createdAt ? new Date(n.createdAt).getTime() : Date.now(),
             read: false,
             roleId: 'task_fulfiller' as const,
             department: user?.departmentName || undefined,
