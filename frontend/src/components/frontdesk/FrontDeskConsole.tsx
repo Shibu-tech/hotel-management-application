@@ -5,6 +5,7 @@ import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type 
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { PortalSettingsModal } from '@/components/shared/PortalSettingsModal';
 import {
   Activity,
   BedDouble,
@@ -33,6 +34,7 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
+  Settings,
   Sparkles,
   Volume2,
   VolumeX,
@@ -95,7 +97,7 @@ import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
-import { cn } from '@/lib/utils';
+import { cn, formatGenderLabel } from '@/lib/utils';
 
 export type TabId =
   | 'dashboard'
@@ -142,6 +144,7 @@ export function FrontDeskConsole({
   const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
   const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
   const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
+  const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(false);
   const [sidebarLogoutModalOpen, setSidebarLogoutModalOpen] = useState(false);
 
   const {
@@ -1697,6 +1700,12 @@ export function FrontDeskConsole({
                   <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.departmentName}</span>
                 </div>
               )}
+              {formatGenderLabel(user?.gender) && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Gender</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{formatGenderLabel(user?.gender)}</span>
+                </div>
+              )}
               {user?.email && (
                 <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
                   <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Work Email</span>
@@ -1705,9 +1714,9 @@ export function FrontDeskConsole({
               )}
             </div>
 
-            {/* Minimal Policy Button (opens centered Policy modal) */}
-            {sidebarPolicies.length > 0 && (
-              <div className={cn('pt-3 border-t', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+            {/* Minimal Policy & Settings Buttons (Policies if assigned, Settings always for Mobile Profile) */}
+            <div className={cn('pt-3 border-t space-y-2', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              {sidebarPolicies.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSidebarPolicyViewerOpen(true)}
@@ -1721,11 +1730,31 @@ export function FrontDeskConsole({
                   <BookOpen className="h-4 w-4 shrink-0" />
                   <span>Policy</span>
                 </button>
-              </div>
-            )}
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSidebarSettingsOpen(true)}
+                className={cn(
+                  'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                  state.theme === 'light'
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                )}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      {/* Mobile Profile Settings Modal */}
+      <PortalSettingsModal
+        isOpen={sidebarSettingsOpen}
+        onClose={() => setSidebarSettingsOpen(false)}
+      />
 
       {/* Centered Policy Viewer Modal (opened from the Profile modal "Policy" button) */}
       {sidebarPolicyViewerOpen && (

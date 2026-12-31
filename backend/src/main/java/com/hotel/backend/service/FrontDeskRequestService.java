@@ -550,6 +550,16 @@ public class FrontDeskRequestService {
                 entity.setGuestUnread(true);
                 entity.setEscalationReason(reason);
                 history.add(new HistoryEntryDto(nowLabel(), "Escalated", actor, "Escalated to General Manager: " + reason));
+                notificationService.createNotification(
+                        hotel,
+                        entity.getId(),
+                        "GM_ESCALATION",
+                        "Escalated to GM · " + (entity.getRoomNumber() != null ? "Room " + entity.getRoomNumber() : entity.getCategory()),
+                        reason,
+                        entity.getRoomNumber(),
+                        entity.getGuestName(),
+                        "escalations"
+                );
             }
             case "REPLY" -> {
                 String replyText = cleanOptional(input != null ? input.replyText() : null, 2000);
@@ -580,7 +590,9 @@ public class FrontDeskRequestService {
 
         entity.setHistoryJson(serializeList(history));
         FrontDeskRequest saved = requestRepository.save(entity);
-        notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
+        if (!"ESCALATE".equals(action)) {
+            notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
+        }
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_" + action, saved.getId());
         return toDto(saved);
     }

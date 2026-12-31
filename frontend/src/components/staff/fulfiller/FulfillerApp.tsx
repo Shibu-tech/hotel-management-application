@@ -369,6 +369,7 @@ function FulfillerAppContent() {
       supervisorCode: dbSupervisorCode || '',
       zone: '',
       email: user.email || '',
+      gender: user.gender || null,
     }
     : {
       ...baseProfile,
@@ -1162,8 +1163,8 @@ function FulfillerAppContent() {
 
             {/* Quick Header Actions: Settings Popup, Notification Symbol, Sign Out */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Settings Button + Popup Card (mobile/tablet only; desktop shows individual controls in exact order) */}
-              <div className="relative lg:hidden">
+              {/* Settings Button + Popup Card (hidden on mobile — moved into Profile -> Settings) */}
+              <div className="relative hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1579,12 +1580,12 @@ function FulfillerAppContent() {
                 </span>
               </button>
 
-              {/* Sign Out Button in Navbar (mobile/tablet; desktop uses Profile tab) */}
+              {/* Sign Out Button in Navbar (hidden on mobile — Profile tab has Log Out & Settings) */}
               <button
                 type="button"
                 onClick={() => setLogoutModalOpen(true)}
                 className={cn(
-                  'flex lg:hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
+                  'hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
                   isLight
                     ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400'
                     : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200',

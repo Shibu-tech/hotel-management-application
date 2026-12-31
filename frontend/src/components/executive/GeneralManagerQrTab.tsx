@@ -8,6 +8,8 @@ import {
   ExternalLink,
   AlertTriangle,
   RefreshCw,
+  Copy,
+  Check,
 } from 'lucide-react';
 import {
   fetchHotelQrDestinationUrl,
@@ -19,7 +21,7 @@ import { useAuth } from '@/lib/authContext';
 import { useDemo } from '@/lib/store';
 import { HotelQrImage } from '@/components/shared/HotelQrImage';
 
-export function GeneralManagerQrTab() {
+export function GeneralManagerQrTab({ compact = false }: { compact?: boolean } = {}) {
   const { state } = useDemo();
   const { user } = useAuth();
   const isLight = state.theme === 'light';
@@ -30,6 +32,19 @@ export function GeneralManagerQrTab() {
   const [assignedHotel, setAssignedHotel] = useState<GmAssignedHotel | null>(null);
   const [destinationUrl, setDestinationUrl] = useState<string>('');
   const [downloading, setDownloading] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyLink = async () => {
+    const link = destinationUrl || (assignedHotel ? `/${assignedHotel.hotelId}` : '');
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignored if clipboard blocked
+    }
+  };
 
   const loadGmHotelData = useCallback(async () => {
     setLoading(true);
@@ -100,14 +115,14 @@ export function GeneralManagerQrTab() {
 
   if (loading) {
     return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center text-center space-y-4">
-        <div className="w-14 h-14 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 animate-pulse">
-          <QrCode className="w-7 h-7" />
+      <div className={`${compact ? 'py-10' : 'min-h-[60vh]'} flex flex-col items-center justify-center text-center space-y-3`}>
+        <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 animate-pulse">
+          <QrCode className="w-6 h-6" />
         </div>
-        <h3 className={`text-base font-semibold ${isLight ? 'text-slate-800' : 'text-white'}`}>
+        <h3 className="text-sm font-semibold" style={{ color: isLight ? '#0f172a' : '#ffffff' }}>
           Generating Property QR Code...
         </h3>
-        <RefreshCw className="w-5 h-5 animate-spin text-amber-500" />
+        <RefreshCw className="w-4 h-4 animate-spin text-amber-500" />
       </div>
     );
   }
@@ -152,6 +167,111 @@ export function GeneralManagerQrTab() {
             <span>Try Again</span>
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (compact) {
+    return (
+      <div className="w-full flex flex-col items-center gap-4 text-center">
+        {/* Top: Hotel Name */}
+        <div
+          className="w-full flex items-center justify-center gap-2 pb-3 border-b"
+          style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.12)' }}
+        >
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
+            <Building2 className="w-4 h-4" />
+          </div>
+          <h3
+            className="text-base font-serif font-bold tracking-tight truncate"
+            style={{ color: isLight ? '#0f172a' : '#ffffff' }}
+          >
+            {assignedHotel.hotelName}
+          </h3>
+        </div>
+
+        {/* Prominent Centered QR Code */}
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            borderColor: isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.18)',
+          }}
+          className="p-4 rounded-2xl border shadow-sm flex items-center justify-center"
+        >
+          <HotelQrImage
+            hotelId={assignedHotel.hotelId}
+            destinationUrl={destinationUrl}
+            size={212}
+            showBadge={false}
+          />
+        </div>
+
+        {/* Middle: Guest Portal URL / Link with Copy action */}
+        <div className="w-full space-y-2 text-left">
+          <div className="flex items-center justify-between px-0.5">
+            <span
+              className="text-[10px] font-bold uppercase tracking-wider"
+              style={{ color: isLight ? '#64748b' : '#94a3b8' }}
+            >
+              Guest Portal Link
+            </span>
+            <a
+              href={destinationUrl || `/${assignedHotel.hotelId}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 hover:text-amber-500"
+              title="Open Guest Portal link"
+            >
+              <span>Open</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div
+            style={{
+              backgroundColor: isLight ? '#f8fafc' : '#0f172a',
+              borderColor: isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.16)',
+              color: isLight ? '#0f172a' : '#f1f5f9',
+            }}
+            className="flex items-center gap-2 rounded-xl border px-3 py-2"
+          >
+            <span className="min-w-0 flex-1 truncate font-mono text-[11px] select-all">
+              {destinationUrl}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleCopyLink()}
+              aria-label="Copy guest portal link"
+              style={{
+                backgroundColor: copied
+                  ? isLight ? '#ecfdf5' : 'rgba(16, 185, 129, 0.2)'
+                  : isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)',
+                color: copied
+                  ? isLight ? '#047857' : '#6ee7b7'
+                  : isLight ? '#0f172a' : '#f8fafc',
+              }}
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer hover:opacity-90"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom: Download QR Code */}
+        {downloadError && (
+          <p role="alert" className="text-xs text-rose-500 w-full text-center">
+            {downloadError}
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={handleDownload}
+          disabled={downloading}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs text-slate-950 bg-gradient-to-r from-[#dfb96c] to-[#c79a40] hover:from-[#e8c57b] hover:to-[#d8a84a] shadow-md active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60"
+        >
+          <Download className="w-4 h-4" />
+          <span>{downloading ? 'Downloading...' : 'Download QR Code'}</span>
+        </button>
       </div>
     );
   }

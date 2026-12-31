@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { GuestEmptyState, GuestSectionHeader, GuestSheet } from '@/components/guest/guestUi';
+import { GuestAlarmTimePicker } from '@/components/guest/GuestAlarmTimePicker';
+import { PastDatePicker, formatPastDateLabel, toLocalDateIso } from '@/components/shared/PastDatePicker';
 import type { GuestTabProps, GuestLostFoundSubtab } from '@/components/guest/types';
 import type { GuestLostItemRecord, LostItemStatus } from '@/types/demo';
 
@@ -218,8 +220,15 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
   const [reportItemName, setReportItemName] = useState('');
   const [reportCategory, setReportCategory] = useState(ITEM_CATEGORIES[0]);
   const [reportDescription, setReportDescription] = useState('');
-  const [reportDateLost, setReportDateLost] = useState('Today');
-  const [reportTimeLost, setReportTimeLost] = useState('Afternoon (12:00 - 16:00)');
+  const [reportDateLostIso, setReportDateLostIso] = useState(() => toLocalDateIso(new Date()));
+  const [reportTimeLost, setReportTimeLost] = useState(() => {
+    const n = new Date();
+    const h = n.getHours();
+    const m = n.getMinutes();
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+  });
   const [reportLastLocation, setReportLastLocation] = useState(PRESET_LOCATIONS[0]);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
@@ -290,11 +299,31 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
     reader.readAsDataURL(file);
   }
 
+  function format12To24(val: string): string | null {
+    const match = val.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!match) return null;
+    let h = Number(match[1]) % 12;
+    if (match[3].toUpperCase() === 'PM') h += 12;
+    return `${String(h).padStart(2, '0')}:${match[2]}`;
+  }
+
+  function getCurrentTimePair() {
+    const n = new Date();
+    const h = n.getHours();
+    const m = n.getMinutes();
+    const t24 = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    const period = h >= 12 ? 'PM' : 'AM';
+    const h12 = h % 12 === 0 ? 12 : h % 12;
+    const t12 = `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+    return { t24, t12, todayIso: toLocalDateIso(n) };
+  }
+
   // Submit Lost Report
   function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
     if (!reportItemName.trim() || !reportDescription.trim()) return;
 
+    const dateLabel = formatPastDateLabel(reportDateLostIso);
     const ref = submitGuestLostItemReport({
       room,
       guestName,
@@ -302,8 +331,8 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
       category: reportCategory,
       description: reportDescription.trim(),
       dateLost: reportTimeLost.trim()
-        ? `${reportDateLost.trim() || 'Today'} · ${reportTimeLost.trim()}`
-        : reportDateLost.trim() || 'Today',
+        ? `${dateLabel} · ${reportTimeLost.trim()}`
+        : dateLabel,
       timeLost: reportTimeLost.trim() || undefined,
       lastLocation: reportLastLocation,
       photoUrl: photoPreview || undefined,
@@ -769,19 +798,26 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
               </select>
             </div>
 
-            {/* Date & Time Lost */}
-            <div className="grid grid-cols-2 gap-3">
+            {/* Date & Time Lost (Past dates & past times only when Today is selected) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label htmlFor="lf-date" className="guest-muted font-semibold block">
                   Date Lost
                 </label>
-                <input
+                <PastDatePicker
                   id="lf-date"
-                  type="text"
-                  value={reportDateLost}
-                  onChange={(e) => setReportDateLost(e.target.value)}
-                  placeholder="e.g. Today or Nov 1"
-                  className="guest-field w-full px-3 py-2.5 text-xs"
+                  value={reportDateLostIso}
+                  variant="guest"
+                  onChange={(nextIso) => {
+                    setReportDateLostIso(nextIso);
+                    const { t24, t12, todayIso } = getCurrentTimePair();
+                    if (nextIso === todayIso) {
+                      const sel24 = format12To24(reportTimeLost);
+                      if (!sel24 || sel24 > t24) {
+                        setReportTimeLost(t12);
+                      }
+                    }
+                  }}
                 />
               </div>
 
@@ -789,13 +825,16 @@ export function LostFoundSection({ room, guestName, onNavigate, initialSubtab }:
                 <label htmlFor="lf-time" className="guest-muted font-semibold block">
                   Approx. Time
                 </label>
-                <input
+                <GuestAlarmTimePicker
                   id="lf-time"
-                  type="text"
                   value={reportTimeLost}
-                  onChange={(e) => setReportTimeLost(e.target.value)}
-                  placeholder="e.g. 14:00 - 16:00"
-                  className="guest-field w-full px-3 py-2.5 text-xs"
+                  showImmediately={false}
+                  maxTime={
+                    reportDateLostIso === getCurrentTimePair().todayIso
+                      ? getCurrentTimePair().t24
+                      : undefined
+                  }
+                  onChange={(newTime) => setReportTimeLost(newTime)}
                 />
               </div>
             </div>

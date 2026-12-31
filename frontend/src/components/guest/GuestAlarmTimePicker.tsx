@@ -192,6 +192,27 @@ export function GuestAlarmTimePicker({
   }
 
   const selected24 = to24HourTime(selectedHour, selectedMinute, selectedAmPm);
+  const maxTimeParts = maxTime ? maxTime.split(':').map(Number) : null;
+  const maxHour24 = maxTimeParts && !Number.isNaN(maxTimeParts[0]) ? maxTimeParts[0] : null;
+  const maxMinute24 = maxTimeParts && !Number.isNaN(maxTimeParts[1]) ? maxTimeParts[1] : null;
+
+  const isHour12Disabled = (h12: number, ampm: 'AM' | 'PM') => {
+    if (maxHour24 === null) return false;
+    let h24 = h12 % 12;
+    if (ampm === 'PM') h24 += 12;
+    return h24 > maxHour24;
+  };
+
+  const isMinuteDisabled = (m: number) => {
+    if (maxHour24 === null || maxMinute24 === null) return false;
+    let h24 = selectedHour % 12;
+    if (selectedAmPm === 'PM') h24 += 12;
+    if (h24 > maxHour24) return true;
+    return h24 === maxHour24 && m > maxMinute24;
+  };
+
+  const isPmDisabled = maxHour24 !== null && maxHour24 < 12;
+
   const timeBoundError =
     minTime && selected24 < minTime
       ? `Choose a time at or after ${format24To12Label(minTime)}.`
@@ -338,20 +359,25 @@ export function GuestAlarmTimePicker({
               >
                 {hours.map((h) => {
                   const isSel = selectedHour === h;
+                  const disabled = isHour12Disabled(h, selectedAmPm);
                   return (
                     <button
                       key={h}
                       type="button"
                       data-wheel-val={h}
+                      disabled={disabled}
                       onClick={() => {
+                        if (disabled) return;
                         setSelectedHour(h);
                         setIsImmediately(false);
                         scrollValueIntoCenter(hourScrollRef.current, h, 'smooth');
                       }}
                       className={`w-full h-10 flex items-center justify-center rounded-lg text-sm font-mono font-bold transition-all snap-center ${
-                        isSel
-                          ? 'text-cyan-300 scale-110'
-                          : 'text-mist-500 hover:text-mist-300 opacity-60 hover:opacity-100'
+                        disabled
+                          ? 'text-mist-600 opacity-25 cursor-not-allowed line-through'
+                          : isSel
+                            ? 'text-cyan-300 scale-110'
+                            : 'text-mist-500 hover:text-mist-300 opacity-60 hover:opacity-100'
                       }`}
                     >
                       {String(h).padStart(2, '0')}
@@ -368,20 +394,25 @@ export function GuestAlarmTimePicker({
               >
                 {minutes.map((m) => {
                   const isSel = selectedMinute === m;
+                  const disabled = isMinuteDisabled(m);
                   return (
                     <button
                       key={m}
                       type="button"
                       data-wheel-val={m}
+                      disabled={disabled}
                       onClick={() => {
+                        if (disabled) return;
                         setSelectedMinute(m);
                         setIsImmediately(false);
                         scrollValueIntoCenter(minuteScrollRef.current, m, 'smooth');
                       }}
                       className={`w-full h-10 flex items-center justify-center rounded-lg text-sm font-mono font-bold transition-all snap-center ${
-                        isSel
-                          ? 'text-cyan-300 scale-110'
-                          : 'text-mist-500 hover:text-mist-300 opacity-60 hover:opacity-100'
+                        disabled
+                          ? 'text-mist-600 opacity-25 cursor-not-allowed line-through'
+                          : isSel
+                            ? 'text-cyan-300 scale-110'
+                            : 'text-mist-500 hover:text-mist-300 opacity-60 hover:opacity-100'
                       }`}
                     >
                       {String(m).padStart(2, '0')}
@@ -409,14 +440,18 @@ export function GuestAlarmTimePicker({
               </button>
               <button
                 type="button"
+                disabled={isPmDisabled}
                 onClick={() => {
+                  if (isPmDisabled) return;
                   setSelectedAmPm('PM');
                   setIsImmediately(false);
                 }}
                 className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all ${
-                  selectedAmPm === 'PM'
-                    ? 'bg-amber-400 text-ink-950 shadow-md ring-1 ring-amber-300 font-black'
-                    : 'bg-white/5 text-mist-400 hover:text-white border border-white/10'
+                  isPmDisabled
+                    ? 'bg-white/5 text-mist-600 border border-white/5 opacity-30 cursor-not-allowed'
+                    : selectedAmPm === 'PM'
+                      ? 'bg-amber-400 text-ink-950 shadow-md ring-1 ring-amber-300 font-black'
+                      : 'bg-white/5 text-mist-400 hover:text-white border border-white/10'
                 }`}
               >
                 PM
@@ -433,25 +468,37 @@ export function GuestAlarmTimePicker({
 
         {/* Quick Time Presets */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-white/10">
-          {['07:00 AM', '08:30 AM', '12:00 PM', '06:30 PM'].map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => {
-                const [t, p] = preset.split(' ');
-                const [h, m] = t.split(':').map(Number);
-                setSelectedHour(h);
-                setSelectedMinute(m);
-                setSelectedAmPm(p as 'AM' | 'PM');
-                setIsImmediately(false);
-                scrollValueIntoCenter(hourScrollRef.current, h, 'smooth');
-                scrollValueIntoCenter(minuteScrollRef.current, m, 'smooth');
-              }}
-              className="min-w-0 px-1.5 sm:px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-mono text-mist-300 border border-white/5"
-            >
-              {preset}
-            </button>
-          ))}
+          {['07:00 AM', '08:30 AM', '12:00 PM', '06:30 PM'].map((preset) => {
+            const [t, p] = preset.split(' ');
+            const [h, m] = t.split(':').map(Number);
+            const preset24 = to24HourTime(h, m, p as 'AM' | 'PM');
+            const presetDisabled = Boolean(
+              (minTime && preset24 < minTime) || (maxTime && preset24 > maxTime),
+            );
+            return (
+              <button
+                key={preset}
+                type="button"
+                disabled={presetDisabled}
+                onClick={() => {
+                  if (presetDisabled) return;
+                  setSelectedHour(h);
+                  setSelectedMinute(m);
+                  setSelectedAmPm(p as 'AM' | 'PM');
+                  setIsImmediately(false);
+                  scrollValueIntoCenter(hourScrollRef.current, h, 'smooth');
+                  scrollValueIntoCenter(minuteScrollRef.current, m, 'smooth');
+                }}
+                className={`min-w-0 px-1.5 sm:px-2 py-1 rounded-lg text-[10px] font-mono border ${
+                  presetDisabled
+                    ? 'bg-white/[0.02] text-mist-600 border-white/5 opacity-30 cursor-not-allowed line-through'
+                    : 'bg-white/5 hover:bg-white/10 text-mist-300 border-white/5 cursor-pointer'
+                }`}
+              >
+                {preset}
+              </button>
+            );
+          })}
         </div>
 
         {/* Action Buttons */}
