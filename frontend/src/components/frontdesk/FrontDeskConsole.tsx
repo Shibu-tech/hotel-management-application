@@ -55,7 +55,6 @@ import {
 import {
   ensureDesktopNotificationPermission,
   isDesktopNotificationsMuted,
-  isMainWindowAttentionNeeded,
   isTauriApp,
   sendDesktopNotification,
   shouldRunRealtimeWhileHidden,
@@ -442,8 +441,7 @@ export function FrontDeskConsole({
                   playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
                 }
               }
-              const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-              if (!isTauriApp() || needsExternalToast) {
+              if (isTauriApp()) {
                 await sendDesktopNotification({
                   dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
                   title: rem.title ? `Reminder — ${rem.title}` : 'Operational Reminder Due',
@@ -694,8 +692,7 @@ export function FrontDeskConsole({
                 const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
                 playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
               }
-              const needsExternalToast = isTauriApp() ? await isMainWindowAttentionNeeded() : false;
-              if (!isTauriApp() || needsExternalToast) {
+              if (isTauriApp()) {
                 await sendDesktopNotification({
                   dedupeKey: `fd-${batchKey}`,
                   title: toastTitle,
@@ -718,29 +715,31 @@ export function FrontDeskConsole({
                 });
               }
             })();
-            setHeadsUpNotif({
-              id: `fd-${newestUnseen.id}`,
-              title: toastTitle,
-              message: toastBody,
-              kind: notifKind,
-              badge: badgeLabel,
-              timestamp: toastTimestamp,
-              hotelLogo: currentHotelLogo,
-              hotelName: currentHotelName,
-              onTap: () => {
-                setHeadsUpNotif(null);
-                dismissFdNotif();
-                handleNavigate(targetTab, {
-                  reqSourceTab: 'guest_requests',
-                  focusRequestId: newestUnseen.requestId ?? undefined,
-                });
-              },
-              onDismiss: () => {
-                setHeadsUpNotif(null);
-                dismissFdNotif();
-              },
-              onMinimize: () => setHeadsUpNotif(null),
-            });
+            if (!isTauriApp()) {
+              setHeadsUpNotif({
+                id: `fd-${newestUnseen.id}`,
+                title: toastTitle,
+                message: toastBody,
+                kind: notifKind,
+                badge: badgeLabel,
+                timestamp: toastTimestamp,
+                hotelLogo: currentHotelLogo,
+                hotelName: currentHotelName,
+                onTap: () => {
+                  setHeadsUpNotif(null);
+                  dismissFdNotif();
+                  handleNavigate(targetTab, {
+                    reqSourceTab: 'guest_requests',
+                    focusRequestId: newestUnseen.requestId ?? undefined,
+                  });
+                },
+                onDismiss: () => {
+                  setHeadsUpNotif(null);
+                  dismissFdNotif();
+                },
+                onMinimize: () => setHeadsUpNotif(null),
+              });
+            }
           }
         }
       } else if (!fdPopupInitializedRef.current) {
@@ -936,17 +935,9 @@ export function FrontDeskConsole({
           if (st.staysFilter) setStaysFilter(st.staysFilter);
           if (st.reqSourceTab) setReqSourceTab(st.reqSourceTab);
         }
-      } else {
-        // If the browser would otherwise pop out to /login,
-        // preserve authenticated session and return to Front Desk dashboard on mobile, stays on desktop
-        const isMob = window.innerWidth < 1024;
-        const defaultTab: TabId = isMob ? 'dashboard' : 'stays';
-        window.history.pushState(
-          { staffRole: 'front-desk', tab: defaultTab, staysFilter: 'all' },
-          ''
-        );
-        setTab(defaultTab);
       }
+      // Allow browser Back to naturally exit the portal back to `/` (main website home page)
+      // so Forward cleanly returns straight back to the active logged-in portal.
     };
 
     window.addEventListener('popstate', handlePopState);

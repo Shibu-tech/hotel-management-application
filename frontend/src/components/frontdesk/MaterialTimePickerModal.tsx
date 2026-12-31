@@ -1156,7 +1156,7 @@ export function MaterialTimePickerModal({
               type="button"
               disabled={timeExceedsMax}
               onClick={handleConfirm}
-              className="px-5 py-2 text-xs font-bold text-white rounded-xl shadow-lg transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="px-5 py-2 text-xs font-bold text-[#ffffff] rounded-xl shadow-lg transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 background: '#0b57d0',
               }}
