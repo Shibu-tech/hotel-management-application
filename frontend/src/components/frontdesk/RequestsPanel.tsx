@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -13,6 +14,7 @@ import {
   Download,
   Eye,
   FileText,
+  Flower2,
   Inbox,
   Maximize2,
   MessageSquare,
@@ -22,9 +24,12 @@ import {
   Search,
   Send,
   ShieldAlert,
+  Sparkles,
   Tag,
   Trash2,
   User,
+  UtensilsCrossed,
+  Wrench,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
@@ -1329,7 +1334,7 @@ export function RouteModal({
 }) {
   const { state } = useDemo();
   const isLight = state.theme === 'light';
-  const [dept, setDept] = useState<RouteDept>('housekeeping');
+  const [dept, setDept] = useState<RouteDept | null>(null);
   const [staffList, setStaffList] = useState<RoutingStaffDto[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
@@ -1363,7 +1368,7 @@ export function RouteModal({
   const diningTotals = computeDiningTotals(diningDraft.cartLines, diningGstPercent);
 
   useEffect(() => {
-    if (dept === 'room_service') {
+    if (dept !== 'maintenance') {
       setStaffList([]);
       setStaffLoading(false);
       setStaffError(null);
@@ -1371,11 +1376,10 @@ export function RouteModal({
       return;
     }
     let active = true;
-    const deptParam = dept;
     setStaffLoading(true);
     setStaffError(null);
     setSelectedStaff(null);
-    fetchRoutingStaff(slug, deptParam)
+    fetchRoutingStaff(slug, 'maintenance')
       .then((rows) => {
         if (!active) return;
         const list = Array.isArray(rows) ? rows : [];
@@ -1407,7 +1411,7 @@ export function RouteModal({
   }, [slug, dept]);
 
   async function submitRoute() {
-    if (submitting) return;
+    if (submitting || !dept) return;
     const validSelected =
       selectedStaff &&
       selectedStaff.onDuty !== false &&
@@ -1534,41 +1538,164 @@ export function RouteModal({
     onClose();
   }
 
+  const baseTitle = title ?? `Route Request · ${item?.category ?? 'Request'}`;
+  const modalTitle = isMaintenance
+    ? `Maintenance · ${effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'Request'}`
+    : isDining
+      ? `Food & Beverage · ${effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'Order'}`
+      : baseTitle;
+
+  const backToPicker = () => {
+    if (submitting) return;
+    setDept(null);
+    setMaintError(null);
+    setMaintShowErrors(false);
+    setDiningError(null);
+  };
+
+  const deptCards: {
+    key: RouteDept;
+    label: string;
+    subtitle: string;
+    icon: typeof Wrench;
+    enabled: boolean;
+    accentLight: string;
+    accentDark: string;
+  }[] = [
+    {
+      key: 'housekeeping',
+      label: ROUTE_LABEL.housekeeping,
+      subtitle: 'Dedicated form coming soon',
+      icon: Sparkles,
+      enabled: false,
+      accentLight: 'bg-slate-100 text-slate-400 border-slate-200',
+      accentDark: 'bg-white/5 text-slate-500 border-white/10',
+    },
+    {
+      key: 'maintenance',
+      label: ROUTE_LABEL.maintenance,
+      subtitle: 'AC, plumbing, electrical & repairs',
+      icon: Wrench,
+      enabled: true,
+      accentLight: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+      accentDark: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30',
+    },
+    {
+      key: 'room_service',
+      label: ROUTE_LABEL.room_service,
+      subtitle: 'Live dining menu & order routing',
+      icon: UtensilsCrossed,
+      enabled: true,
+      accentLight: 'bg-amber-50 text-amber-700 border-amber-200',
+      accentDark: 'bg-amber-500/15 text-amber-300 border-amber-400/30',
+    },
+    {
+      key: 'spa',
+      label: ROUTE_LABEL.spa,
+      subtitle: 'Dedicated form coming soon',
+      icon: Flower2,
+      enabled: false,
+      accentLight: 'bg-slate-100 text-slate-400 border-slate-200',
+      accentDark: 'bg-white/5 text-slate-500 border-white/10',
+    },
+  ];
+
   return (
     <Modal
-      title={title ?? `Route Request · ${item?.category ?? 'Request'}`}
+      title={modalTitle}
+      description={
+        !dept
+          ? effectiveRoomNo
+            ? `Select a department for Room ${effectiveRoomNo}${effectiveGuestName ? ` (${effectiveGuestName})` : ''}`
+            : 'Select a department to continue'
+          : undefined
+      }
       onClose={onClose}
-      maxWidthClassName={isDining ? 'max-w-3xl' : isMaintenance ? 'max-w-2xl' : 'max-w-lg'}
+      maxWidthClassName={isDining ? 'max-w-3xl' : isMaintenance ? 'max-w-2xl' : 'max-w-md'}
       dismissible={!submitting}
+      headerLeft={
+        dept ? (
+          <button
+            type="button"
+            onClick={backToPicker}
+            disabled={submitting}
+            aria-label="Back to department selection"
+            title="Back to departments"
+            className={cn(
+              'grid h-8 w-8 shrink-0 place-items-center rounded-xl border transition cursor-pointer disabled:opacity-50',
+              isLight
+                ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                : 'border-white/10 bg-white/[0.05] text-mist-200 hover:bg-white/10 hover:text-[#ffffff]',
+            )}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+          </button>
+        ) : undefined
+      }
       footer={
-        isDining ? (
+        !dept ? (
+          <div className="flex w-full items-center justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className={cn(
+                'px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer',
+                isLight
+                  ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                  : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10 hover:text-[#ffffff]',
+              )}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : isDining ? (
           <div className="flex w-full items-center justify-between gap-2">
             {diningDraft.step === 1 ? (
-              <Button variant="subtle" onClick={onClose} disabled={submitting}>
-                Cancel
-              </Button>
+              <button
+                type="button"
+                onClick={backToPicker}
+                disabled={submitting}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50',
+                  isLight
+                    ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                    : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10',
+                )}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Departments</span>
+              </button>
             ) : (
-              <Button
-                variant="subtle"
+              <button
+                type="button"
                 onClick={() => setDiningDraft({ ...diningDraft, step: (diningDraft.step - 1) as 1 | 2 })}
                 disabled={submitting}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50',
+                  isLight
+                    ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                    : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10',
+                )}
               >
-                Back
-              </Button>
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back</span>
+              </button>
             )}
 
             {diningDraft.step === 1 && (
-              <Button
-                variant="accent"
+              <button
+                type="button"
                 disabled={diningTotals.totalQty === 0}
                 onClick={() => setDiningDraft({ ...diningDraft, step: 2 })}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#040d1a] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                Continue to Cart{diningTotals.totalQty > 0 ? ` (${diningTotals.totalQty})` : ''}
-              </Button>
+                <span>Continue to Cart{diningTotals.totalQty > 0 ? ` (${diningTotals.totalQty})` : ''}</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
             )}
             {diningDraft.step === 2 && (
-              <Button
-                variant="accent"
+              <button
+                type="button"
                 disabled={diningTotals.totalQty === 0}
                 onClick={() => {
                   const { error } = buildDiningOrderSubmission(
@@ -1584,64 +1711,118 @@ export function RouteModal({
                   setDiningError(null);
                   setDiningDraft({ ...diningDraft, step: 3 });
                 }}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#040d1a] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
               >
-                Review Order · ₹{diningTotals.finalAmount}
-              </Button>
+                <span>Review Order · ₹{diningTotals.finalAmount}</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
             )}
             {diningDraft.step === 3 && (
-              <Button
-                variant="accent"
-                iconLeft={Route}
+              <button
+                type="button"
                 onClick={() => void submitRoute()}
                 disabled={submitting || diningTotals.totalQty === 0}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[#ffffff] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               >
-                {submitting ? 'Routing...' : `Confirm Routing · ₹${diningTotals.finalAmount}`}
-              </Button>
+                <Route className="h-3.5 w-3.5" />
+                <span>{submitting ? 'Routing...' : `Confirm Order · ₹${diningTotals.finalAmount}`}</span>
+              </button>
             )}
           </div>
         ) : (
-          <div className="flex w-full items-center justify-between">
-            <Button variant="subtle" onClick={onClose} disabled={submitting}>
-              Cancel
-            </Button>
-            <Button variant="accent" iconLeft={Route} onClick={() => void submitRoute()} disabled={submitting}>
-              {submitting ? 'Routing...' : 'Confirm Routing'}
-            </Button>
+          <div className="flex w-full items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={backToPicker}
+              disabled={submitting}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50',
+                isLight
+                  ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                  : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10',
+              )}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Departments</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitRoute()}
+              disabled={submitting}
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-[#ffffff] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Route className="h-3.5 w-3.5" />
+              <span>{submitting ? 'Routing...' : 'Confirm Routing'}</span>
+            </button>
           </div>
         )
       }
     >
       <div className="space-y-4 text-xs">
-        <div>
-          <FieldLabel>Department</FieldLabel>
-          <div className="grid grid-cols-2 gap-2 mt-1.5">
-            {(Object.keys(ROUTE_LABEL) as RouteDept[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  setDept(d);
-                  setMaintError(null);
-                  setMaintShowErrors(false);
-                  setDiningError(null);
-                }}
-                className={cn(
-                  'flex items-center justify-between p-2.5 rounded-xl border text-left font-semibold transition cursor-pointer',
-                  dept === d
-                    ? isLight
-                      ? 'border-cyan-600 bg-cyan-50 text-cyan-900 ring-1 ring-cyan-500/30'
-                      : 'border-cyan-400/50 bg-cyan-500/20 text-[#ffffff]'
-                    : isLight
-                      ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-slate-50'
-                      : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5',
-                )}
-              >
-                <span>{ROUTE_LABEL[d]}</span>
-                <span className={cn('h-2 w-2 rounded-full', dept === d ? (isLight ? 'bg-cyan-600' : 'bg-cyan-400') : 'bg-transparent')} />
-              </button>
-            ))}
+        {/* Compact Initial 4-Department Picker Card ONLY */}
+        {!dept && (
+          <div className="grid grid-cols-1 gap-2.5">
+            {deptCards.map((card) => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  disabled={!card.enabled}
+                  aria-disabled={!card.enabled}
+                  onClick={() => {
+                    if (!card.enabled) return;
+                    setDept(card.key);
+                    setMaintError(null);
+                    setMaintShowErrors(false);
+                    setDiningError(null);
+                  }}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition',
+                    !card.enabled
+                      ? isLight
+                        ? 'opacity-60 cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
+                        : 'opacity-50 cursor-not-allowed border-white/10 bg-white/[0.02] text-slate-400'
+                      : isLight
+                        ? 'cursor-pointer border-slate-200 bg-[#ffffff] text-slate-900 hover:border-cyan-500/60 hover:bg-slate-50 hover:shadow-sm'
+                        : 'cursor-pointer border-white/10 bg-white/[0.03] text-[#ffffff] hover:border-cyan-400/50 hover:bg-white/[0.07]',
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={cn(
+                        'grid h-10 w-10 shrink-0 place-items-center rounded-xl border',
+                        isLight ? card.accentLight : card.accentDark,
+                      )}
+                    >
+                      <Icon className="h-4.5 w-4.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{card.label}</p>
+                      <p className={cn('text-[11px] truncate', isLight ? 'text-slate-500' : 'text-mist-400')}>
+                        {card.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  {card.enabled ? (
+                    <ChevronRight className={cn('h-4 w-4 shrink-0', isLight ? 'text-slate-400' : 'text-mist-400')} />
+                  ) : (
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold shrink-0',
+                        isLight
+                          ? 'border-slate-200 bg-slate-100 text-slate-500'
+                          : 'border-white/10 bg-white/5 text-slate-400',
+                      )}
+                    >
+                      Coming Soon
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-        </div>
+        )}
 
         {/* Inline Maintenance Form (Strictly when Maintenance is selected) */}
         {isMaintenance && (
@@ -1750,11 +1931,11 @@ export function RouteModal({
           </div>
         )}
 
-        {!isDining && (
+        {isMaintenance && (
         <>
         <div>
           <FieldLabel>
-            Assign Staff · {ROUTE_ROLE_LABEL[dept]}
+            Assign Staff · {ROUTE_ROLE_LABEL.maintenance}
           </FieldLabel>
 
           {staffError && (
@@ -1772,7 +1953,7 @@ export function RouteModal({
               <p className="px-3 py-3 text-[11px] text-slate-500 dark:text-mist-400">
                 {staffError
                   ? staffError
-                  : `No active ${ROUTE_ROLE_LABEL[dept]} accounts found for this hotel. Request will route to the department queue.`}
+                  : `No active ${ROUTE_ROLE_LABEL.maintenance} accounts found for this hotel. Request will route to the department queue.`}
               </p>
             ) : (
               staffList.map((member) => {

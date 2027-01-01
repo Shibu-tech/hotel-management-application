@@ -378,12 +378,16 @@ export function ExecutiveConsole({
       shortLabel: 'Spa Pricing',
       icon: Flower2,
     },
-    {
-      id: 'sla-monitor',
-      label: 'SLA Monitor',
-      shortLabel: 'SLA Monitor',
-      icon: Gauge,
-    },
+    ...(isServiceEnabled('SLA_MONITOR')
+      ? [
+          {
+            id: 'sla-monitor' as ExecutiveTabId,
+            label: 'SLA Monitor',
+            shortLabel: 'SLA Monitor',
+            icon: Gauge,
+          },
+        ]
+      : []),
     ...(isServiceEnabled('FRONT_DESK_REQUEST')
       ? [
           {
@@ -409,6 +413,8 @@ export function ExecutiveConsole({
         (activeTab === 'dining-menu' && !isServiceEnabled('DINING'))) {
       setActiveTab('overview');
     } else if (activeTab === 'front-desk-ops' && !isServiceEnabled('FRONT_DESK_REQUEST')) {
+      setActiveTab('overview');
+    } else if (activeTab === 'sla-monitor' && !isServiceEnabled('SLA_MONITOR')) {
       setActiveTab('overview');
     }
   }, [activeTab, isServiceEnabled]);
@@ -808,10 +814,11 @@ export function ExecutiveConsole({
         </div>
       )}
 
-      {/* Mobile Profile Settings Modal (Light/Dark + Language + GM My Hotel QR Code) */}
+      {/* Mobile Profile Settings Modal (Light/Dark + Language + Cutoff Time + GM My Hotel QR Code) */}
       <PortalSettingsModal
         isOpen={sidebarSettingsOpen}
         onClose={() => setSidebarSettingsOpen(false)}
+        showCutoffTimeSetting
         onOpenQrCode={() => setQrModalOpen(true)}
       />
 
@@ -1012,7 +1019,7 @@ export function ExecutiveConsole({
           {activeTab === 'spa-pricing' && <AdminSpaTab />}
 
           {/* LIVE SLA MONITOR (Backend-calculated Response & Fulfilment SLAs) */}
-          {activeTab === 'sla-monitor' && (
+          {activeTab === 'sla-monitor' && isServiceEnabled('SLA_MONITOR') && (
             <SlaMonitorView
               hotelSlug={slug}
               mode="gm"

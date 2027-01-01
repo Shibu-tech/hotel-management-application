@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -245,7 +246,8 @@ export function InlineDiningOrderFlow({
   const [excludedAllergens, setExcludedAllergens] = useState<AllergenType[]>([]);
   const [allergensExpanded, setAllergensExpanded] = useState(false);
 
-  // Inline dish info & customization (NO overlapping popups)
+  // Inline dish info & centered customization pop-up (only on initial Add click)
+  const [mounted, setMounted] = useState(false);
   const [expandedInfoDishId, setExpandedInfoDishId] = useState<string | null>(null);
   const [customizingDish, setCustomizingDish] = useState<DiningMenuItem | null>(null);
   const [selectedPortion, setSelectedPortion] = useState<PortionOption | undefined>(undefined);
@@ -253,6 +255,22 @@ export function InlineDiningOrderFlow({
   const [selectedAddons, setSelectedAddons] = useState<MenuItemAddon[]>([]);
   const [prepNote, setPrepNote] = useState('');
   const [scheduleError, setScheduleError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!customizingDish) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setCustomizingDish(null);
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [customizingDish]);
 
   const availableDishes = useMemo(() => menu.filter((d) => d.isAvailable), [menu]);
 
@@ -755,163 +773,6 @@ export function InlineDiningOrderFlow({
             })}
           </div>
 
-          {/* Inline Customization Panel (replaces overlapping modal) */}
-          {customizingDish && (
-            <div
-              className={cn(
-                'rounded-2xl border p-3.5 space-y-3',
-                isLight
-                  ? 'border-amber-300 bg-amber-50/70 text-slate-900'
-                  : 'border-amber-400/40 bg-amber-400/[0.06] text-[#ffffff]',
-              )}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className={cn('text-[10px] font-bold uppercase tracking-wider', isLight ? 'text-amber-700' : 'text-amber-300')}>
-                    Customise Dish
-                  </p>
-                  <h4 className="text-xs sm:text-sm font-bold">{customizingDish.name}</h4>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCustomizingDish(null)}
-                  className={cn('p-1 rounded-lg cursor-pointer', isLight ? 'text-slate-500 hover:bg-amber-100' : 'text-mist-300 hover:bg-white/10')}
-                  aria-label="Cancel customization"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              {customizingDish.supportsPortionSize && customizingDish.portionOptions && customizingDish.portionOptions.length > 0 && (
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-bold">Portion Size</span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {customizingDish.portionOptions.map((opt) => {
-                      const active = selectedPortion?.name === opt.name;
-                      return (
-                        <button
-                          key={opt.name}
-                          type="button"
-                          onClick={() => setSelectedPortion(opt)}
-                          className={cn(
-                            'flex items-center justify-between rounded-xl border px-2.5 py-2 text-[11px] cursor-pointer',
-                            active
-                              ? isLight
-                                ? 'border-amber-500 bg-[#ffffff] text-amber-900 font-bold'
-                                : 'border-amber-400 bg-amber-400/20 text-[#ffffff] font-bold'
-                              : cardSurface,
-                          )}
-                        >
-                          <span>{opt.name}</span>
-                          <span className="font-mono text-amber-600 dark:text-amber-300">
-                            {opt.priceDelta > 0 ? `+₹${opt.priceDelta}` : 'Incl.'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {customizingDish.supportsSpiceLevel && (
-                <div className="space-y-1.5">
-                  <span className="flex items-center gap-1 text-[11px] font-bold">
-                    <Flame className="h-3.5 w-3.5 text-amber-500" />
-                    <span>Spice Level</span>
-                  </span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {['Mild', 'Medium', 'Spicy'].map((level) => (
-                      <button
-                        key={level}
-                        type="button"
-                        onClick={() => setSelectedSpice(level)}
-                        className={cn(
-                          'rounded-xl border py-1.5 text-[11px] font-bold cursor-pointer',
-                          selectedSpice === level
-                            ? 'border-amber-400 bg-amber-400 text-[#040d1a]'
-                            : cardSurface,
-                        )}
-                      >
-                        {level}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {customizingDish.availableAddons && customizingDish.availableAddons.length > 0 && (
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-bold">Add-ons (Optional)</span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {customizingDish.availableAddons.map((addon) => {
-                      const active = selectedAddons.some((a) => a.id === addon.id);
-                      return (
-                        <button
-                          key={addon.id}
-                          type="button"
-                          onClick={() =>
-                            setSelectedAddons((prev) =>
-                              active ? prev.filter((a) => a.id !== addon.id) : [...prev, addon],
-                            )
-                          }
-                          className={cn(
-                            'flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 text-[11px] cursor-pointer',
-                            active
-                              ? isLight
-                                ? 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
-                                : 'border-emerald-400 bg-emerald-500/15 text-[#ffffff] font-semibold'
-                              : cardSurface,
-                          )}
-                        >
-                          <span className="truncate">{addon.name}</span>
-                          <span className="font-mono font-bold text-amber-600 dark:text-amber-300 shrink-0">
-                            +₹{addon.price}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {customizingDish.prepNotesAllowed && (
-                <div className="space-y-1">
-                  <span className="text-[11px] font-bold">Cooking / Preparation Note</span>
-                  <textarea
-                    rows={2}
-                    value={prepNote}
-                    onChange={(e) => setPrepNote(e.target.value)}
-                    placeholder="e.g. Less oil, dressing on the side, extra crispy..."
-                    className={cn('w-full rounded-xl border px-2.5 py-1.5 text-xs focus:outline-none resize-none', inputSurface)}
-                  />
-                </div>
-              )}
-
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setCustomizingDish(null)}
-                  className={cn(
-                    'rounded-xl border px-3 py-1.5 text-[11px] font-semibold cursor-pointer',
-                    isLight ? 'border-slate-300 bg-[#ffffff] text-slate-600' : 'border-white/15 text-mist-300',
-                  )}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveCustomization}
-                  className="rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-1.5 text-[11px] font-bold text-[#ffffff] cursor-pointer"
-                >
-                  Add to Cart · ₹
-                  {customizingDish.price +
-                    (selectedPortion?.priceDelta ?? 0) +
-                    selectedAddons.reduce((sum, a) => sum + a.price, 0)}
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Dishes Grid */}
           {loadingMenu && availableDishes.length === 0 ? (
             <div className={cn('rounded-2xl border p-6 text-center text-xs', cardSurface, mutedText)}>
@@ -1016,7 +877,7 @@ export function InlineDiningOrderFlow({
                             <span>{qty}</span>
                             <button
                               type="button"
-                              onClick={() => (customizable ? handleAddDish(dish) : handleIncrementDish(dish))}
+                              onClick={() => handleIncrementDish(dish)}
                               className="px-1.5 py-1 hover:bg-emerald-500/20 rounded-r-xl cursor-pointer"
                               aria-label={`Add one ${dish.name}`}
                             >
@@ -1362,6 +1223,199 @@ export function InlineDiningOrderFlow({
           </p>
         </div>
       )}
+
+      {/* Centered Cooking Preference & Customisation Pop-Up (Initial Add Only) */}
+      {mounted &&
+        customizingDish &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[1300] h-screen w-screen flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setCustomizingDish(null);
+            }}
+            role="presentation"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Customise ${customizingDish.name}`}
+              className={cn(
+                'w-full max-w-sm rounded-2xl border p-4 sm:p-5 shadow-2xl space-y-4 max-h-[85dvh] overflow-y-auto',
+                isLight
+                  ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                  : 'border-white/15 bg-ink-900 text-[#ffffff]',
+              )}
+            >
+              <div
+                className={cn(
+                  'flex items-start justify-between gap-2 pb-3 border-b',
+                  isLight ? 'border-slate-200' : 'border-white/10',
+                )}
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    {renderDietaryIcon(customizingDish.dietary)}
+                    <h4 className="text-sm font-bold truncate">{customizingDish.name}</h4>
+                  </div>
+                  <p className={cn('mt-0.5 text-xs font-mono font-bold', isLight ? 'text-amber-700' : 'text-amber-300')}>
+                    ₹{customizingDish.price}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomizingDish(null)}
+                  aria-label="Close preference pop-up"
+                  className={cn(
+                    'grid h-7 w-7 shrink-0 place-items-center rounded-lg border cursor-pointer transition',
+                    isLight
+                      ? 'border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                      : 'border-white/10 text-mist-300 hover:bg-white/10 hover:text-[#ffffff]',
+                  )}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {customizingDish.supportsPortionSize && customizingDish.portionOptions && customizingDish.portionOptions.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className={cn('text-[11px] font-bold block', isLight ? 'text-slate-700' : 'text-mist-200')}>
+                    Portion Size
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {customizingDish.portionOptions.map((opt) => {
+                      const active = selectedPortion?.name === opt.name;
+                      return (
+                        <button
+                          key={opt.name}
+                          type="button"
+                          onClick={() => setSelectedPortion(opt)}
+                          className={cn(
+                            'flex items-center justify-between rounded-xl border px-2.5 py-2 text-[11px] cursor-pointer transition',
+                            active
+                              ? isLight
+                                ? 'border-amber-500 bg-amber-50 text-amber-900 font-bold'
+                                : 'border-amber-400 bg-amber-400/20 text-[#ffffff] font-bold'
+                              : cardSurface,
+                          )}
+                        >
+                          <span>{opt.name}</span>
+                          <span className="font-mono text-amber-600 dark:text-amber-300">
+                            {opt.priceDelta > 0 ? `+₹${opt.priceDelta}` : 'Incl.'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {customizingDish.supportsSpiceLevel && (
+                <div className="space-y-1.5">
+                  <span className={cn('flex items-center gap-1.5 text-[11px] font-bold', isLight ? 'text-slate-700' : 'text-mist-200')}>
+                    <Flame className="h-3.5 w-3.5 text-amber-500" />
+                    <span>Spicy Level</span>
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {['Mild', 'Medium', 'Spicy'].map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        aria-pressed={selectedSpice === level}
+                        onClick={() => setSelectedSpice(level)}
+                        className={cn(
+                          'rounded-xl border py-2 text-[11px] font-bold cursor-pointer transition',
+                          selectedSpice === level
+                            ? 'border-amber-400 bg-amber-400 text-[#040d1a] shadow-sm'
+                            : cardSurface,
+                        )}
+                      >
+                        {level}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {customizingDish.availableAddons && customizingDish.availableAddons.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className={cn('text-[11px] font-bold block', isLight ? 'text-slate-700' : 'text-mist-200')}>
+                    Add-ons (Optional)
+                  </span>
+                  <div className="space-y-1.5">
+                    {customizingDish.availableAddons.map((addon) => {
+                      const active = selectedAddons.some((a) => a.id === addon.id);
+                      return (
+                        <button
+                          key={addon.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedAddons((prev) =>
+                              active ? prev.filter((a) => a.id !== addon.id) : [...prev, addon],
+                            )
+                          }
+                          className={cn(
+                            'w-full flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px] cursor-pointer transition',
+                            active
+                              ? isLight
+                                ? 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
+                                : 'border-emerald-400 bg-emerald-500/15 text-[#ffffff] font-semibold'
+                              : cardSurface,
+                          )}
+                        >
+                          <span className="truncate">{addon.name}</span>
+                          <span className="font-mono font-bold text-amber-600 dark:text-amber-300 shrink-0">
+                            +₹{addon.price}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {customizingDish.prepNotesAllowed && (
+                <div className="space-y-1.5">
+                  <label className={cn('text-[11px] font-bold block', isLight ? 'text-slate-700' : 'text-mist-200')}>
+                    Cooking Preference Note
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={prepNote}
+                    onChange={(e) => setPrepNote(e.target.value)}
+                    placeholder="e.g. Less oil, no onion, extra crispy..."
+                    className={cn('w-full rounded-xl border px-3 py-2 text-xs focus:outline-none resize-none', inputSurface)}
+                  />
+                </div>
+              )}
+
+              <div className={cn('flex items-center justify-end gap-2 pt-3 border-t', isLight ? 'border-slate-200' : 'border-white/10')}>
+                <button
+                  type="button"
+                  onClick={() => setCustomizingDish(null)}
+                  className={cn(
+                    'rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer transition',
+                    isLight
+                      ? 'border-slate-300 bg-[#ffffff] text-slate-600 hover:bg-slate-50'
+                      : 'border-white/15 bg-white/[0.04] text-mist-300 hover:text-[#ffffff]',
+                  )}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveCustomization}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-[#ffffff] shadow-sm cursor-pointer transition active:scale-[0.98]"
+                >
+                  Add to Cart · ₹
+                  {customizingDish.price +
+                    (selectedPortion?.priceDelta ?? 0) +
+                    selectedAddons.reduce((sum, a) => sum + a.price, 0)}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

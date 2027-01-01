@@ -345,11 +345,15 @@ function FulfillerAppContent() {
           ? isServiceEnabled('DINING') || isServiceEnabled('EVENT_CELEBRATION')
           : isServiceEnabled('ROOM_SERVICE');
 
+  const slaMonitorEnabled = isServiceEnabled('SLA_MONITOR');
+
   useEffect(() => {
     if (!tasksServiceEnabled && activeTab === 'tasks') {
       setActiveTab('policies');
+    } else if (!slaMonitorEnabled && activeTab === 'sla') {
+      setActiveTab(tasksServiceEnabled ? 'tasks' : 'policies');
     }
-  }, [tasksServiceEnabled, activeTab]);
+  }, [tasksServiceEnabled, slaMonitorEnabled, activeTab]);
   const profile: FulfillerProfile = user
     ? {
       deptKey: activeDeptKey,
@@ -1752,7 +1756,7 @@ function FulfillerAppContent() {
           {activeTab === 'tasks' && tasksServiceEnabled && (
             <FulfillerTasksTab profile={profile} serviceEnabled={tasksServiceEnabled} />
           )}
-          {activeTab === 'sla' && (
+          {activeTab === 'sla' && slaMonitorEnabled && (
             <SlaMonitorView
               hotelSlug={user?.hotelSlug || currentHotelSlug || 'grand-adp'}
               mode="fulfiller"
@@ -1786,7 +1790,16 @@ function FulfillerAppContent() {
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#d9cebe]',
           )}
         >
-          <div className={cn('grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto', tasksServiceEnabled ? 'grid-cols-4' : 'grid-cols-3')}>
+          <div
+            className={cn(
+              'grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto',
+              tasksServiceEnabled && slaMonitorEnabled
+                ? 'grid-cols-4'
+                : tasksServiceEnabled || slaMonitorEnabled
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2',
+            )}
+          >
             {/* My Tasks */}
             {tasksServiceEnabled && (
             <button
@@ -1821,6 +1834,7 @@ function FulfillerAppContent() {
             )}
 
             {/* SLA Monitor */}
+            {slaMonitorEnabled && (
             <button
               type="button"
               onClick={() => setActiveTab('sla')}
@@ -1838,6 +1852,7 @@ function FulfillerAppContent() {
               <Gauge className="h-4 w-4" />
               <span className="text-[9px] leading-tight">SLA</span>
             </button>
+            )}
 
             {/* Policies */}
             <button
