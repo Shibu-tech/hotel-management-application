@@ -31,6 +31,15 @@ import { Button } from '@/components/ui/Button';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
 import { MaintenanceTaskFields } from '@/components/shared/MaintenanceTaskFields';
 import {
+  InlineDiningOrderFlow,
+  buildDiningOrderSubmission,
+  computeDiningTotals,
+  createInitialDiningOrderDraft,
+  useDiningMenuData,
+  type DiningOrderDraftState,
+  type DiningOrderSubmission,
+} from '@/components/shared/InlineDiningOrderFlow';
+import {
   RequestAttachmentUploader,
 } from '@/components/shared/RequestFormFields';
 import {
@@ -1287,6 +1296,7 @@ export function RouteModal({
   checkoutRaw,
   onConfirmRoute,
   onConfirmMaintenanceTask,
+  onConfirmDiningOrder,
   onClose,
 }: {
   item?: FrontDeskRequestDto;
@@ -1308,8 +1318,13 @@ export function RouteModal({
     maintenancePhotoUrl?: string;
     maintenanceVisitTime?: string;
     maintenanceRoomAccess?: string;
+    diningItems?: { dishId?: string; name: string; qty: number; price: number }[];
+    diningTaxAmount?: number;
+    diningNotes?: string;
+    diningRequestedServiceAt?: string;
   }) => void;
   onConfirmMaintenanceTask?: (payload: MaintenanceRouteSubmission) => Promise<void>;
+  onConfirmDiningOrder?: (payload: DiningOrderSubmission) => Promise<void>;
   onClose: () => void;
 }) {
   const { state } = useDemo();
@@ -1328,15 +1343,35 @@ export function RouteModal({
   );
   const [maintShowErrors, setMaintShowErrors] = useState(false);
   const [maintError, setMaintError] = useState<string | null>(null);
+  const [diningDraft, setDiningDraft] = useState<DiningOrderDraftState>(() =>
+    createInitialDiningOrderDraft(item?.description || ''),
+  );
+  const [diningError, setDiningError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const effectiveRoomNo = (roomNumber || item?.roomNumber || '').trim();
   const effectiveGuestName = (guestName || item?.guestName || '').trim();
   const isMaintenance = dept === 'maintenance';
+  const isDining = dept === 'room_service';
+
+  const {
+    menu: diningMenu,
+    categories: diningCategories,
+    gstPercent: diningGstPercent,
+    loading: diningMenuLoading,
+  } = useDiningMenuData(slug, isDining);
+  const diningTotals = computeDiningTotals(diningDraft.cartLines, diningGstPercent);
 
   useEffect(() => {
+    if (dept === 'room_service') {
+      setStaffList([]);
+      setStaffLoading(false);
+      setStaffError(null);
+      setSelectedStaff(null);
+      return;
+    }
     let active = true;
-    const deptParam = dept === 'room_service' ? 'fnb' : dept;
+    const deptParam = dept;
     setStaffLoading(true);
     setStaffError(null);
     setSelectedStaff(null);
@@ -1449,6 +1484,46 @@ export function RouteModal({
       return;
     }
 
+    if (isDining) {
+      setDiningError(null);
+      const { submission, error } = buildDiningOrderSubmission(
+        diningDraft,
+        effectiveRoomNo,
+        effectiveGuestName,
+        diningGstPercent,
+      );
+      if (error || !submission) {
+        setDiningError(error || 'Please add at least one dish to route to Dining.');
+        return;
+      }
+
+      if (onConfirmDiningOrder) {
+        setSubmitting(true);
+        try {
+          await onConfirmDiningOrder(submission);
+          onClose();
+        } catch (err) {
+          setDiningError(err instanceof Error ? err.message : 'Could not place dining order.');
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
+      onConfirmRoute({
+        action: 'ROUTE',
+        routedTo: ROUTE_LABEL[dept],
+        assigneeName: '',
+        routingInstructions: diningDraft.kitchenInstructions.trim(),
+        diningItems: submission.items,
+        diningTaxAmount: submission.taxAmount,
+        diningNotes: submission.notes,
+        diningRequestedServiceAt: submission.requestedServiceAt,
+      });
+      onClose();
+      return;
+    }
+
     onConfirmRoute({
       action: 'ROUTE',
       routedTo: ROUTE_LABEL[dept],
@@ -1463,17 +1538,77 @@ export function RouteModal({
     <Modal
       title={title ?? `Route Request · ${item?.category ?? 'Request'}`}
       onClose={onClose}
-      maxWidthClassName={isMaintenance ? 'max-w-2xl' : 'max-w-lg'}
+      maxWidthClassName={isDining ? 'max-w-3xl' : isMaintenance ? 'max-w-2xl' : 'max-w-lg'}
       dismissible={!submitting}
       footer={
-        <div className="flex w-full items-center justify-between">
-          <Button variant="subtle" onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button variant="accent" iconLeft={Route} onClick={() => void submitRoute()} disabled={submitting}>
-            {submitting ? 'Routing...' : 'Confirm Routing'}
-          </Button>
-        </div>
+        isDining ? (
+          <div className="flex w-full items-center justify-between gap-2">
+            {diningDraft.step === 1 ? (
+              <Button variant="subtle" onClick={onClose} disabled={submitting}>
+                Cancel
+              </Button>
+            ) : (
+              <Button
+                variant="subtle"
+                onClick={() => setDiningDraft({ ...diningDraft, step: (diningDraft.step - 1) as 1 | 2 })}
+                disabled={submitting}
+              >
+                Back
+              </Button>
+            )}
+
+            {diningDraft.step === 1 && (
+              <Button
+                variant="accent"
+                disabled={diningTotals.totalQty === 0}
+                onClick={() => setDiningDraft({ ...diningDraft, step: 2 })}
+              >
+                Continue to Cart{diningTotals.totalQty > 0 ? ` (${diningTotals.totalQty})` : ''}
+              </Button>
+            )}
+            {diningDraft.step === 2 && (
+              <Button
+                variant="accent"
+                disabled={diningTotals.totalQty === 0}
+                onClick={() => {
+                  const { error } = buildDiningOrderSubmission(
+                    diningDraft,
+                    effectiveRoomNo,
+                    effectiveGuestName,
+                    diningGstPercent,
+                  );
+                  if (error) {
+                    setDiningError(error);
+                    return;
+                  }
+                  setDiningError(null);
+                  setDiningDraft({ ...diningDraft, step: 3 });
+                }}
+              >
+                Review Order · ₹{diningTotals.finalAmount}
+              </Button>
+            )}
+            {diningDraft.step === 3 && (
+              <Button
+                variant="accent"
+                iconLeft={Route}
+                onClick={() => void submitRoute()}
+                disabled={submitting || diningTotals.totalQty === 0}
+              >
+                {submitting ? 'Routing...' : `Confirm Routing · ₹${diningTotals.finalAmount}`}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="flex w-full items-center justify-between">
+            <Button variant="subtle" onClick={onClose} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button variant="accent" iconLeft={Route} onClick={() => void submitRoute()} disabled={submitting}>
+              {submitting ? 'Routing...' : 'Confirm Routing'}
+            </Button>
+          </div>
+        )
       }
     >
       <div className="space-y-4 text-xs">
@@ -1488,6 +1623,7 @@ export function RouteModal({
                   setDept(d);
                   setMaintError(null);
                   setMaintShowErrors(false);
+                  setDiningError(null);
                 }}
                 className={cn(
                   'flex items-center justify-between p-2.5 rounded-xl border text-left font-semibold transition cursor-pointer',
@@ -1566,6 +1702,56 @@ export function RouteModal({
           </div>
         )}
 
+        {/* Inline Dining Order Flow (Strictly when Food & Beverage / Dining is selected — NO Task Fulfiller selector) */}
+        {isDining && (
+          <div
+            className={cn(
+              'rounded-2xl border p-3.5 sm:p-4 space-y-3.5',
+              isLight
+                ? 'border-amber-200/80 bg-slate-50/70'
+                : 'border-amber-400/20 bg-white/[0.02]',
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-white/10">
+              <span
+                className={cn(
+                  'text-[11px] font-bold uppercase tracking-wider',
+                  isLight ? 'text-amber-800' : 'text-amber-300',
+                )}
+              >
+                Dining Order · Supervisor Queue
+              </span>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold',
+                  isLight
+                    ? 'border-slate-200 bg-[#ffffff] text-slate-700'
+                    : 'border-white/10 bg-ink-950 text-mist-200',
+                )}
+              >
+                {effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'General Area'}
+                {effectiveGuestName ? ` (${effectiveGuestName})` : ''}
+              </span>
+            </div>
+
+            <InlineDiningOrderFlow
+              draft={diningDraft}
+              onChange={setDiningDraft}
+              menu={diningMenu}
+              categories={diningCategories}
+              gstPercent={diningGstPercent}
+              loadingMenu={diningMenuLoading}
+              roomNumber={effectiveRoomNo}
+              guestName={effectiveGuestName}
+              isLight={isLight}
+              error={diningError}
+              onClearError={() => setDiningError(null)}
+            />
+          </div>
+        )}
+
+        {!isDining && (
+        <>
         <div>
           <FieldLabel>
             Assign Staff · {ROUTE_ROLE_LABEL[dept]}
@@ -1668,6 +1854,8 @@ export function RouteModal({
             className="field w-full mt-1.5 resize-none text-xs"
           />
         </div>
+        </>
+        )}
       </div>
     </Modal>
   );
