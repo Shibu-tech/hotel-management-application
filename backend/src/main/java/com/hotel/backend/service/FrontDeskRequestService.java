@@ -72,6 +72,8 @@ public class FrontDeskRequestService {
     private RoomServiceRequestRepository roomServiceRequestRepository;
     private MaintenanceIssueRepository maintenanceIssueRepository;
     private GuestOrderRepository guestOrderRepository;
+    private GridFsImageService gridFsImageService;
+    private PushNotificationService pushNotificationService;
 
     public FrontDeskRequestService(
             HotelRepository hotelRepository,
@@ -104,6 +106,16 @@ public class FrontDeskRequestService {
         this.roomServiceRequestRepository = roomServiceRequestRepository;
         this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.guestOrderRepository = guestOrderRepository;
+    }
+
+    @Autowired(required = false)
+    public void setGridFsImageService(GridFsImageService gridFsImageService) {
+        this.gridFsImageService = gridFsImageService;
+    }
+
+    @Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
     }
 
     public Long resolveHotelIdForStaff(String slug) {
@@ -603,7 +615,7 @@ public class FrontDeskRequestService {
                 entity.setSlaWindow(sla);
                 entity.setRoutingInstructions(routingInst);
 
-                routeToDepartmentQueue(hotel, entity, canonicalDept, assigneeUser, assignee, routingInst, actor);
+                routeToDepartmentQueue(hotel, entity, canonicalDept, assigneeUser, assignee, routingInst, actor, input);
 
                 String routeNote = "Forwarded to " + routedTo
                         + (assignee != null ? " (" + assignee + ")" : "")
@@ -672,7 +684,8 @@ public class FrontDeskRequestService {
             User assigneeUser,
             String assigneeName,
             String routingInstructions,
-            String actor) {
+            String actor,
+            StaffActionInput input) {
         String roomNo = entity.getRoomNumber() != null && !entity.getRoomNumber().isBlank()
                 ? entity.getRoomNumber().trim()
                 : "General";
@@ -728,6 +741,64 @@ public class FrontDeskRequestService {
             }
             case "maintenance" -> {
                 if (maintenanceIssueRepository == null) return;
+                String maintCategory = cleanOptional(input != null ? input.maintenanceCategory() : null, 100);
+                if (maintCategory == null) {
+                    maintCategory = entity.getCategory() != null && !entity.getCategory().isBlank()
+                            ? entity.getCategory().trim()
+                            : "Maintenance";
+                }
+                String maintSubcategory = cleanOptional(input != null ? input.maintenanceSubcategory() : null, 120);
+                String maintDescRaw = cleanOptional(input != null ? input.maintenanceDescription() : null, 2000);
+                String maintPriorityRaw = cleanOptional(input != null ? input.maintenancePriority() : null, 20);
+                String maintPriority = (maintPriorityRaw != null && maintPriorityRaw.equalsIgnoreCase("urgent"))
+                        ? "urgent"
+                        : (maintPriorityRaw != null && maintPriorityRaw.equalsIgnoreCase("normal"))
+                                ? "normal"
+                                : (entity.isVip() ? "urgent" : "normal");
+                String maintVisitTime = cleanOptional(input != null ? input.maintenanceVisitTime() : null, 120);
+                String maintRoomAccess = cleanOptional(input != null ? input.maintenanceRoomAccess() : null, 160);
+                String maintPhotoUrlRaw = input != null ? cleanOptional(input.maintenancePhotoUrl(), 3_000_000) : null;
+
+                String issueRef = "MT-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+                String resolvedPhotoUrl = null;
+                if (maintPhotoUrlRaw != null) {
+                    if (maintPhotoUrlRaw.startsWith("data:image/") && gridFsImageService != null) {
+                        resolvedPhotoUrl = gridFsImageService.storeBase64Image(maintPhotoUrlRaw, issueRef, actor).url();
+                    } else {
+                        resolvedPhotoUrl = maintPhotoUrlRaw;
+                    }
+                }
+
+                String issueTitle;
+                if ("Others".equalsIgnoreCase(maintCategory) && maintDescRaw != null) {
+                    issueTitle = "Others · " + (maintDescRaw.length() > 35 ? maintDescRaw.substring(0, 35) : maintDescRaw);
+                } else if (maintSubcategory != null) {
+                    issueTitle = maintCategory + " · " + maintSubcategory;
+                } else {
+                    issueTitle = maintCategory + " · Room " + roomNo;
+                }
+                if (issueTitle.length() > 240) issueTitle = issueTitle.substring(0, 240);
+
+                StringBuilder maintDesc = new StringBuilder();
+                if (maintDescRaw != null) {
+                    maintDesc.append("Issue: ").append(maintDescRaw);
+                } else {
+                    maintDesc.append(combinedDesc);
+                }
+                if (maintVisitTime != null) {
+                    maintDesc.append("\n\nPreferred Visit Time: ").append(maintVisitTime);
+                }
+                if (maintRoomAccess != null) {
+                    maintDesc.append("\n\nRoom Access Permission: ").append(maintRoomAccess);
+                }
+                if (resolvedPhotoUrl != null) {
+                    maintDesc.append("\n\nAttached Evidence: Photo attached");
+                }
+                if (routingInstructions != null && !routingInstructions.isBlank()) {
+                    maintDesc.append("\n\nFront Desk Instructions: ").append(routingInstructions.trim());
+                }
+                String finalMaintDesc = maintDesc.length() > 2000 ? maintDesc.substring(0, 2000) : maintDesc.toString();
+
                 MaintenanceIssue issue = new MaintenanceIssue();
                 issue.setHotel(hotel);
                 issue.setRoomNumber(roomNo);
@@ -735,20 +806,33 @@ public class FrontDeskRequestService {
                 issue.setGuestName(entity.getGuestName());
                 issue.setGuestEmail(entity.getGuestEmail());
                 issue.setGuestPhone(entity.getGuestPhone());
-                issue.setIssueRef("MT-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
-                issue.setCategory(entity.getCategory() != null ? entity.getCategory() : "Maintenance");
-                issue.setTitle(entity.getCategory() + " · Room " + roomNo);
-                issue.setDescription(combinedDesc);
-                issue.setPriority(entity.isVip() ? "high" : "normal");
-                issue.setStatus("Unassigned");
+                issue.setIssueRef(issueRef);
+                issue.setCategory(maintCategory);
+                issue.setSubcategory(maintSubcategory);
+                issue.setTitle(issueTitle);
+                issue.setDescription(finalMaintDesc);
+                issue.setPriority(maintPriority);
+                issue.setPhotoUrl(resolvedPhotoUrl);
                 issue.setActiveForGuest(true);
-                String note = "Routed from Front Desk (" + entity.getRequestRef() + ")"
-                        + (assigneeName != null ? " to Supervisor " + assigneeName : "")
-                        + (routingInstructions != null ? ": " + routingInstructions : "");
-                issue.setTimelineJson(serializeList(List.of(
-                        new HistoryEntryDto(nowLabel(), "Submitted", actor, note)
-                )));
-                maintenanceIssueRepository.save(issue);
+
+                String maintAt = java.time.Instant.now().toString();
+                List<HistoryEntryDto> maintTimeline = new ArrayList<>();
+                String submitNote = "Routed from Front Desk (" + entity.getRequestRef() + ")"
+                        + " (" + maintPriority.toUpperCase(Locale.ROOT) + ")";
+                maintTimeline.add(new HistoryEntryDto(maintAt, "Submitted", actor, submitNote));
+                if (assigneeUser != null) {
+                    issue.setAssigneeId(assigneeUser.getId());
+                    issue.setAssigneeEmployeeCode(assigneeUser.getEmployeeCode());
+                    issue.setAssigneeName(assigneeUser.getFullName());
+                    issue.setStatus("Assigned");
+                    maintTimeline.add(new HistoryEntryDto(maintAt, "Assigned", actor,
+                            "Assigned to " + assigneeUser.getFullName()
+                                    + (routingInstructions != null ? ": " + routingInstructions : "")));
+                } else {
+                    issue.setStatus("Unassigned");
+                }
+                issue.setTimelineJson(serializeList(maintTimeline));
+                MaintenanceIssue savedIssue = maintenanceIssueRepository.save(issue);
                 if (!"General".equalsIgnoreCase(roomNo)) {
                     roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
                         room.setMaintenanceReadiness("need_to_repair");
@@ -757,6 +841,17 @@ public class FrontDeskRequestService {
                     });
                 }
                 realtimeService.publishHotelEventAfterCommit(hotel.getId(), "MAINTENANCE_UPDATED", null);
+                if (assigneeUser != null && pushNotificationService != null) {
+                    pushNotificationService.notifyUser(
+                            assigneeUser.getId(),
+                            "New Maintenance Task · Room " + savedIssue.getRoomNumber(),
+                            savedIssue.getCategory() + ": " + savedIssue.getTitle(),
+                            java.util.Map.of(
+                                    "type", "maintenance_task",
+                                    "department", "maintenance",
+                                    "roomNumber", savedIssue.getRoomNumber(),
+                                    "taskId", "db-maint-" + savedIssue.getId()));
+                }
             }
             case "fnb" -> {
                 if (guestOrderRepository == null) return;
@@ -832,7 +927,7 @@ public class FrontDeskRequestService {
 
     private static Role requiredRoleForRoutingDepartment(String canonicalDept) {
         return switch (canonicalDept) {
-            case "maintenance", "fnb" -> Role.SUPERVISOR;
+            case "fnb" -> Role.SUPERVISOR;
             default -> Role.FULFILLER;
         };
     }

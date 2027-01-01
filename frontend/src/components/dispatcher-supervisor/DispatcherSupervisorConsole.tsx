@@ -1338,6 +1338,8 @@ export function DispatcherSupervisorConsole({
               tasks={allTasks}
               activeDept={currentDept}
               staffList={staffList}
+              rooms={dbRooms}
+              maintenanceIssues={dbMaintenanceIssues}
               taskEscalations={taskEscalations}
               onAssignDbTask={handleAssignDbMaintenanceTask}
               onReassignDbTask={handleReassignDbMaintenanceTask}
@@ -1353,6 +1355,17 @@ export function DispatcherSupervisorConsole({
               }}
               onBlockerDecision={handleBlockerDecision}
               onEscalateTask={handleDirectEscalateTask}
+              onTaskCreated={() => {
+                if (!currentHotelSlug) return;
+                if (currentDept === 'Maintenance & Engineering') {
+                  fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
+                    setDbMaintenanceIssues(issues);
+                  });
+                  fetchHotelInventory(currentHotelSlug).then((inv) => {
+                    if (inv?.allRooms) setDbRooms(inv.allRooms);
+                  });
+                }
+              }}
             />
           )}
 
@@ -1443,6 +1456,8 @@ export function DispatcherSupervisorConsole({
         onClose={() => setIsCreateTaskModalOpen(false)}
         lockedDepartment={currentDept}
         staffList={staffList}
+        rooms={dbRooms}
+        maintenanceIssues={dbMaintenanceIssues}
         onTaskCreated={() => {
           if (!currentHotelSlug) return;
           if (currentDept === 'Maintenance & Engineering') {

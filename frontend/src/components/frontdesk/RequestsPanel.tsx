@@ -29,9 +29,20 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
+import { MaintenanceTaskFields } from '@/components/shared/MaintenanceTaskFields';
 import {
   RequestAttachmentUploader,
 } from '@/components/shared/RequestFormFields';
+import {
+  buildMaintenanceDescription,
+  buildMaintenanceTitle,
+  createInitialMaintenanceFormValue,
+  getMaintenanceCategoryById,
+  getMaintenanceRoomAccessDisplay,
+  getMaintenanceVisitTimeDisplay,
+  validateMaintenanceFormValue,
+  type MaintenanceTaskFormValue,
+} from '@/lib/maintenanceForm';
 import {
   actOnFrontDeskRequest,
   addHotelRequestCategory,
@@ -1247,36 +1258,81 @@ function MessageModal({
 
 const ROUTE_ROLE_LABEL: Record<RouteDept, string> = {
   housekeeping: 'Housekeeping Task Fulfiller',
-  maintenance: 'Maintenance Supervisor',
+  maintenance: 'Maintenance Task Fulfiller',
   room_service: 'F&B Supervisor',
   spa: 'Spa Task Fulfiller',
 };
+
+export interface MaintenanceRouteSubmission {
+  roomNumber: string;
+  category: string;
+  subcategory?: string;
+  title: string;
+  description: string;
+  priority: 'normal' | 'urgent';
+  photoUrl?: string;
+  visitTime: string;
+  roomAccess: string;
+  assigneeId?: number;
+  assigneeName: string;
+  routingInstructions: string;
+}
 
 export function RouteModal({
   item,
   title,
   slug,
+  roomNumber,
+  guestName,
+  checkoutRaw,
   onConfirmRoute,
+  onConfirmMaintenanceTask,
   onClose,
 }: {
   item?: FrontDeskRequestDto;
   title?: string;
   slug: string;
+  roomNumber?: string;
+  guestName?: string;
+  checkoutRaw?: string | null;
   onConfirmRoute: (payload: {
     action: 'ROUTE';
     routedTo: string;
     assigneeId?: number;
     assigneeName: string;
     routingInstructions: string;
+    maintenanceCategory?: string;
+    maintenanceSubcategory?: string;
+    maintenanceDescription?: string;
+    maintenancePriority?: 'normal' | 'urgent';
+    maintenancePhotoUrl?: string;
+    maintenanceVisitTime?: string;
+    maintenanceRoomAccess?: string;
   }) => void;
+  onConfirmMaintenanceTask?: (payload: MaintenanceRouteSubmission) => Promise<void>;
   onClose: () => void;
 }) {
+  const { state } = useDemo();
+  const isLight = state.theme === 'light';
   const [dept, setDept] = useState<RouteDept>('housekeeping');
   const [staffList, setStaffList] = useState<RoutingStaffDto[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [selectedStaff, setSelectedStaff] = useState<RoutingStaffDto | null>(null);
   const [instructions, setInstructions] = useState('');
+  const [maintForm, setMaintForm] = useState<MaintenanceTaskFormValue>(() =>
+    createInitialMaintenanceFormValue(
+      item?.description || '',
+      item && isVipRequest(item) ? 'urgent' : 'normal',
+    ),
+  );
+  const [maintShowErrors, setMaintShowErrors] = useState(false);
+  const [maintError, setMaintError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const effectiveRoomNo = (roomNumber || item?.roomNumber || '').trim();
+  const effectiveGuestName = (guestName || item?.guestName || '').trim();
+  const isMaintenance = dept === 'maintenance';
 
   useEffect(() => {
     let active = true;
@@ -1315,13 +1371,84 @@ export function RouteModal({
     };
   }, [slug, dept]);
 
-  function submitRoute() {
+  async function submitRoute() {
+    if (submitting) return;
     const validSelected =
       selectedStaff &&
       selectedStaff.onDuty !== false &&
       (selectedStaff.dutyStatus || 'ON_DUTY').toUpperCase() === 'ON_DUTY'
         ? selectedStaff
         : null;
+
+    if (isMaintenance) {
+      setMaintShowErrors(true);
+      setMaintError(null);
+      const err = validateMaintenanceFormValue(maintForm);
+      if (err) {
+        setMaintError(err);
+        return;
+      }
+      const selectedCat = getMaintenanceCategoryById(maintForm.categoryId);
+      if (!selectedCat) {
+        setMaintError('Please select what needs attention.');
+        return;
+      }
+      const visitTime = getMaintenanceVisitTimeDisplay(maintForm);
+      const roomAccessLabel = getMaintenanceRoomAccessDisplay(maintForm.roomAccess);
+      const extraNote = instructions.trim();
+      const baseDescription = buildMaintenanceDescription(maintForm);
+      const fullDescription = extraNote
+        ? `${baseDescription}\n\nFront Desk Instructions: ${extraNote}`
+        : baseDescription;
+
+      if (onConfirmMaintenanceTask) {
+        if (!effectiveRoomNo) {
+          setMaintError('Room number is required for Maintenance tasks.');
+          return;
+        }
+        setSubmitting(true);
+        try {
+          await onConfirmMaintenanceTask({
+            roomNumber: effectiveRoomNo,
+            category: selectedCat.name,
+            subcategory: maintForm.subcategory || undefined,
+            title: buildMaintenanceTitle(maintForm),
+            description: fullDescription.slice(0, 2000),
+            priority: maintForm.priority,
+            photoUrl: maintForm.photos[0] || undefined,
+            visitTime,
+            roomAccess: roomAccessLabel,
+            ...(validSelected ? { assigneeId: validSelected.id } : {}),
+            assigneeName: validSelected?.fullName ?? '',
+            routingInstructions: extraNote,
+          });
+          onClose();
+        } catch (error) {
+          setMaintError(error instanceof Error ? error.message : 'Could not assign maintenance task.');
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
+      onConfirmRoute({
+        action: 'ROUTE',
+        routedTo: ROUTE_LABEL[dept],
+        ...(validSelected ? { assigneeId: validSelected.id } : {}),
+        assigneeName: validSelected?.fullName ?? '',
+        routingInstructions: extraNote,
+        maintenanceCategory: selectedCat.name,
+        maintenanceSubcategory: maintForm.subcategory || undefined,
+        maintenanceDescription: maintForm.description.trim(),
+        maintenancePriority: maintForm.priority,
+        maintenancePhotoUrl: maintForm.photos[0] || undefined,
+        maintenanceVisitTime: visitTime,
+        maintenanceRoomAccess: roomAccessLabel,
+      });
+      onClose();
+      return;
+    }
+
     onConfirmRoute({
       action: 'ROUTE',
       routedTo: ROUTE_LABEL[dept],
@@ -1336,13 +1463,15 @@ export function RouteModal({
     <Modal
       title={title ?? `Route Request · ${item?.category ?? 'Request'}`}
       onClose={onClose}
+      maxWidthClassName={isMaintenance ? 'max-w-2xl' : 'max-w-lg'}
+      dismissible={!submitting}
       footer={
         <div className="flex w-full items-center justify-between">
-          <Button variant="subtle" onClick={onClose}>
+          <Button variant="subtle" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button variant="accent" iconLeft={Route} onClick={submitRoute}>
-            Confirm Routing
+          <Button variant="accent" iconLeft={Route} onClick={() => void submitRoute()} disabled={submitting}>
+            {submitting ? 'Routing...' : 'Confirm Routing'}
           </Button>
         </div>
       }
@@ -1355,20 +1484,87 @@ export function RouteModal({
               <button
                 key={d}
                 type="button"
-                onClick={() => setDept(d)}
+                onClick={() => {
+                  setDept(d);
+                  setMaintError(null);
+                  setMaintShowErrors(false);
+                }}
                 className={cn(
                   'flex items-center justify-between p-2.5 rounded-xl border text-left font-semibold transition cursor-pointer',
                   dept === d
-                    ? 'border-cyan-400/50 bg-cyan-500/20 text-white'
-                    : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5',
+                    ? isLight
+                      ? 'border-cyan-600 bg-cyan-50 text-cyan-900 ring-1 ring-cyan-500/30'
+                      : 'border-cyan-400/50 bg-cyan-500/20 text-[#ffffff]'
+                    : isLight
+                      ? 'border-slate-200 bg-[#ffffff] text-slate-700 hover:bg-slate-50'
+                      : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5',
                 )}
               >
                 <span>{ROUTE_LABEL[d]}</span>
-                <span className={cn('h-2 w-2 rounded-full', dept === d ? 'bg-cyan-400' : 'bg-transparent')} />
+                <span className={cn('h-2 w-2 rounded-full', dept === d ? (isLight ? 'bg-cyan-600' : 'bg-cyan-400') : 'bg-transparent')} />
               </button>
             ))}
           </div>
         </div>
+
+        {/* Inline Maintenance Form (Strictly when Maintenance is selected) */}
+        {isMaintenance && (
+          <div
+            className={cn(
+              'rounded-2xl border p-3.5 sm:p-4 space-y-3.5',
+              isLight
+                ? 'border-cyan-200/80 bg-slate-50/70'
+                : 'border-cyan-400/20 bg-white/[0.02]',
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-white/10">
+              <span
+                className={cn(
+                  'text-[11px] font-bold uppercase tracking-wider',
+                  isLight ? 'text-cyan-800' : 'text-cyan-300',
+                )}
+              >
+                Maintenance Request Details
+              </span>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold',
+                  isLight
+                    ? 'border-slate-200 bg-[#ffffff] text-slate-700'
+                    : 'border-white/10 bg-ink-950 text-mist-200',
+                )}
+              >
+                {effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'General Area'}
+                {effectiveGuestName ? ` (${effectiveGuestName})` : ''}
+              </span>
+            </div>
+
+            {maintError && (
+              <div
+                className={cn(
+                  'rounded-xl border px-3 py-2 text-[11px] font-medium',
+                  isLight
+                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+                )}
+              >
+                {maintError}
+              </div>
+            )}
+
+            <MaintenanceTaskFields
+              value={maintForm}
+              onChange={(next) => {
+                setMaintForm(next);
+                if (maintError) setMaintError(null);
+              }}
+              isLight={isLight}
+              checkoutRaw={checkoutRaw}
+              showErrors={maintShowErrors}
+              compact
+            />
+          </div>
+        )}
 
         <div>
           <FieldLabel>

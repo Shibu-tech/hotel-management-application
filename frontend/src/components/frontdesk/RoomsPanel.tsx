@@ -56,6 +56,7 @@ import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { ApiError } from '@/lib/authApi';
 import { RouteModal } from '@/components/frontdesk/RequestsPanel';
 import { actOnFrontDeskRequest, createStaffFrontDeskCase, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
+import { createHotelMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
 import type { RoomRecord, StayRecord, Readiness, MaintenanceReadiness, Tone, FolioLine } from '@/types/demo';
 
 export const READINESS_TONE: Record<Readiness, Tone> = {
@@ -2023,7 +2024,31 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
         <RouteModal
           slug={currentHotelSlug}
           title={`Assign Task · Room ${drawerRoom.no}`}
+          roomNumber={drawerRoom.no}
+          guestName={drawerRoom.guestName || drawerRoom.stay?.guest || undefined}
+          checkoutRaw={drawerRoom.stay?.departureDate || drawerRoom.stay?.departure || null}
           onClose={() => setShowAssignTaskModal(false)}
+          onConfirmMaintenanceTask={async (payload) => {
+            const res = await createHotelMaintenanceIssue(currentHotelSlug, {
+              roomNumber: payload.roomNumber,
+              category: payload.category,
+              subcategory: payload.subcategory,
+              title: payload.title,
+              description: payload.description,
+              priority: payload.priority,
+              photoUrl: payload.photoUrl,
+              assigneeId: payload.assigneeId,
+            });
+            if (!res.issue) {
+              throw new Error(res.error || 'Could not assign maintenance task.');
+            }
+            window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
+            notify(
+              payload.assigneeName
+                ? `Room ${drawerRoom.no} maintenance task assigned to ${payload.assigneeName}.`
+                : `Room ${drawerRoom.no} maintenance task added to queue.`,
+            );
+          }}
           onConfirmRoute={(payload) => {
             void (async () => {
               try {

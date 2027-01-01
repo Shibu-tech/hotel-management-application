@@ -10,6 +10,7 @@ export interface CreateMaintenanceIssuePayload {
   description: string;
   priority: 'low' | 'normal' | 'urgent' | 'critical' | 'vip' | 'safety';
   photoUrl?: string;
+  assigneeId?: number;
 }
 
 export interface BackendMaintenanceIssueDto {

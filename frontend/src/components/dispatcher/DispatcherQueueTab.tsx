@@ -28,6 +28,8 @@ import { AssignTaskModal } from '@/components/dispatcher/AssignTaskModal';
 import { CreateTaskModal } from '@/components/dispatcher/CreateTaskModal';
 import { DispatcherCompletedTasksTab } from '@/components/dispatcher/DispatcherCompletedTasksTab';
 import type { WorkItem, DispatcherDepartment, StaffAccount } from '@/types/demo';
+import type { RoomTileData } from '@/lib/inventoryRooms';
+import type { BackendMaintenanceIssueDto } from '@/lib/maintenanceIssuesApi';
 import type { TaskEscalationDto } from '@/lib/taskEscalationsApi';
 import { cn } from '@/lib/utils';
 
@@ -35,6 +37,8 @@ interface DispatcherQueueTabProps {
   tasks?: WorkItem[];
   activeDept?: DispatcherDepartment;
   staffList?: StaffAccount[];
+  rooms?: RoomTileData[];
+  maintenanceIssues?: BackendMaintenanceIssueDto[];
   taskEscalations?: TaskEscalationDto[];
   onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
   onReassignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
@@ -42,6 +46,7 @@ interface DispatcherQueueTabProps {
   onUpdateDbTaskPriority?: (taskId: string, priority: string) => Promise<boolean>;
   onBlockerDecision?: (task: WorkItem, decision: 'ACCEPT' | 'REJECT', note?: string) => Promise<boolean>;
   onEscalateTask?: (task: WorkItem, reason: string) => Promise<boolean>;
+  onTaskCreated?: () => void;
 }
 
 function getLatestNoteForStatuses(task: WorkItem, statuses: string[]): string | undefined {
@@ -81,6 +86,8 @@ export function DispatcherQueueTab({
   tasks,
   activeDept,
   staffList,
+  rooms,
+  maintenanceIssues,
   taskEscalations = [],
   onAssignDbTask,
   onReassignDbTask,
@@ -88,6 +95,7 @@ export function DispatcherQueueTab({
   onUpdateDbTaskPriority,
   onBlockerDecision,
   onEscalateTask,
+  onTaskCreated,
 }: DispatcherQueueTabProps = {}) {
   const {
     state,
@@ -1775,6 +1783,9 @@ export function DispatcherQueueTab({
         onClose={() => setIsCreateModalOpen(false)}
         lockedDepartment={effectiveDept}
         staffList={staffList}
+        rooms={rooms}
+        maintenanceIssues={maintenanceIssues}
+        onTaskCreated={onTaskCreated}
       />
     </div>
   );

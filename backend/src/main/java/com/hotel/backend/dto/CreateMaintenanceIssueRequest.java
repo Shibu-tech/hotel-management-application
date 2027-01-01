@@ -24,5 +24,18 @@ public record CreateMaintenanceIssueRequest(
         @Size(max = 20)
         String priority,
 
-        String photoUrl
-) {}
+        String photoUrl,
+
+        Long assigneeId
+) {
+    public CreateMaintenanceIssueRequest(
+            String roomNumber,
+            String category,
+            String subcategory,
+            String title,
+            String description,
+            String priority,
+            String photoUrl) {
+        this(roomNumber, category, subcategory, title, description, priority, photoUrl, null);
+    }
+}

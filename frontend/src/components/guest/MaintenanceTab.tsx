@@ -3,176 +3,29 @@
 import { useState, useId, useRef, useEffect } from 'react';
 import {
   Wrench,
-  Thermometer,
-  Droplets,
-  Droplet,
-  Zap,
-  Tv,
-  Sofa,
-  Armchair,
-  BedDouble,
-  DoorClosed,
   KeyRound,
-  Lock,
-  PanelTop,
-  AlertTriangle,
-  ShieldAlert,
   Camera,
   CheckCircle2,
   Clock,
   X,
   Check,
-  Info,
   AlertCircle,
-  HelpCircle,
   PhoneCall,
-  Snowflake,
-  Power,
-  Volume2,
-  Flame,
-  Filter,
-  RotateCcw,
-  Lightbulb,
-  Plug,
-  WifiOff,
-  Radio,
-  Eye,
   Trash2,
-  Plus,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchGuestSession } from '@/lib/guestAuthApi';
 import { createGuestMaintenanceIssue, createHotelMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
+import {
+  MAINTENANCE_CATEGORIES,
+  formatScheduledLabel,
+  parseCheckoutBound,
+  toDateInputValue,
+  toTimeInputValue,
+} from '@/lib/maintenanceForm';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
-
-// Subcategory with individual icon
-interface MaintenanceSubcategory {
-  id: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-// The 6 standard hotel maintenance categories with representative images
-interface MaintenanceCategory {
-  id: string;
-  name: string;
-  icon: React.ComponentType<{ className?: string }>;
-  image: string;
-  subcategories: MaintenanceSubcategory[];
-}
-
-const MAINTENANCE_CATEGORIES: MaintenanceCategory[] = [
-  {
-    id: 'mc1',
-    name: 'AC',
-    icon: Thermometer,
-    image: '',
-    subcategories: [
-      { id: 'ac-not-cooling', label: 'Not cooling', icon: Snowflake },
-      { id: 'ac-not-switching-on', label: 'Not switching on', icon: Power },
-      { id: 'ac-remote-issue', label: 'Remote issue', icon: Tv },
-      { id: 'ac-unusual-noise', label: 'Unusual noise', icon: Volume2 },
-      { id: 'ac-water-leakage', label: 'Water leakage', icon: Droplets },
-    ],
-  },
-  {
-    id: 'mc2',
-    name: 'Plumbing',
-    icon: Droplets,
-    image: '',
-    subcategories: [
-      { id: 'plumb-tap-leakage', label: 'Tap leakage', icon: Droplets },
-      { id: 'plumb-shower-issue', label: 'Shower issue', icon: Droplet },
-      { id: 'plumb-drain-blockage', label: 'Drain blockage', icon: Filter },
-      { id: 'plumb-no-hot-water', label: 'No hot water', icon: Flame },
-      { id: 'plumb-toilet-issue', label: 'Toilet issue', icon: RotateCcw },
-    ],
-  },
-  {
-    id: 'mc3',
-    name: 'Electrical',
-    icon: Zap,
-    image: '',
-    subcategories: [
-      { id: 'elec-light', label: 'Light not working', icon: Lightbulb },
-      { id: 'elec-power', label: 'Power issue', icon: Zap },
-      { id: 'elec-socket', label: 'Switch/socket issue', icon: Plug },
-    ],
-  },
-  {
-    id: 'mc4',
-    name: 'TV',
-    icon: Tv,
-    image: '',
-    subcategories: [
-      { id: 'tv-not-working', label: 'TV not working', icon: Tv },
-      { id: 'tv-remote', label: 'Remote issue', icon: Radio },
-      { id: 'tv-no-signal', label: 'No signal', icon: WifiOff },
-    ],
-  },
-  {
-    id: 'mc5',
-    name: 'Furniture',
-    icon: Sofa,
-    image: '',
-    subcategories: [
-      { id: 'furn-broken-chair', label: 'Broken chair', icon: Armchair },
-      { id: 'furn-bed-issue', label: 'Bed issue', icon: BedDouble },
-      { id: 'furn-wardrobe-issue', label: 'Wardrobe issue', icon: DoorClosed },
-      { id: 'furn-door-lock-issue', label: 'Door/lock issue', icon: KeyRound },
-    ],
-  },
-  {
-    id: 'mc6',
-    name: 'Others',
-    icon: Wrench,
-    image: '',
-    subcategories: [],
-  },
-];
-
-function toDateInputValue(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function toTimeInputValue(date: Date): string {
-  const h = String(date.getHours()).padStart(2, '0');
-  const m = String(date.getMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
-}
-
-function parseCheckoutBound(raw?: string | null): { dateStr: string; timeStr: string } | null {
-  if (!raw || !raw.trim()) return null;
-  const trimmed = raw.trim();
-  const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
-  if (isoMatch) {
-    return { dateStr: isoMatch[1], timeStr: isoMatch[2] || '11:00' };
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  const hasTime = /\d{1,2}:\d{2}/.test(trimmed);
-  return {
-    dateStr: toDateInputValue(parsed),
-    timeStr: hasTime ? toTimeInputValue(parsed) : '11:00',
-  };
-}
-
-function formatScheduledLabel(dateStr: string, timeStr: string): string {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [hh, mm] = timeStr.split(':').map(Number);
-  if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) {
-    return `${dateStr} ${timeStr}`;
-  }
-  const dt = new Date(y, m - 1, d, hh, mm);
-  const datePart = dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const timePart = dt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${datePart}, ${timePart}`;
-}
 
 export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: GuestTabProps) {
   const { state, currentHotelSlug, submitGuestRequest, notify } = useDemo();
