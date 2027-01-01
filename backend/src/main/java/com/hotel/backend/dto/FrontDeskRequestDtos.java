@@ -178,8 +178,41 @@ public final class FrontDeskRequestDtos {
             String routingInstructions,
 
             @Size(max = 2000)
-            String replyText
+            String replyText,
+
+            @Size(max = 100)
+            String maintenanceCategory,
+
+            @Size(max = 120)
+            String maintenanceSubcategory,
+
+            @Size(max = 2000)
+            String maintenanceDescription,
+
+            @Size(max = 20)
+            String maintenancePriority,
+
+            String maintenancePhotoUrl,
+
+            @Size(max = 120)
+            String maintenanceVisitTime,
+
+            @Size(max = 160)
+            String maintenanceRoomAccess
     ) {
+        public StaffActionInput(
+                String action,
+                String note,
+                String routedTo,
+                Long assigneeId,
+                String assigneeName,
+                String slaWindow,
+                String routingInstructions,
+                String replyText) {
+            this(action, note, routedTo, assigneeId, assigneeName, slaWindow, routingInstructions, replyText,
+                    null, null, null, null, null, null, null);
+        }
+
         public StaffActionInput(
                 String action,
                 String note,
@@ -188,7 +221,8 @@ public final class FrontDeskRequestDtos {
                 String slaWindow,
                 String routingInstructions,
                 String replyText) {
-            this(action, note, routedTo, null, assigneeName, slaWindow, routingInstructions, replyText);
+            this(action, note, routedTo, null, assigneeName, slaWindow, routingInstructions, replyText,
+                    null, null, null, null, null, null, null);
         }
     }
 }

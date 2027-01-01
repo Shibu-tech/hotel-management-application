@@ -16,10 +16,12 @@ interface ModalProps {
   backdropClassName?: string;
   /** When false, disables backdrop click, Escape key, and header close (X) button. Defaults to true. */
   dismissible?: boolean;
+  /** Optional Tailwind max-width class overriding the default max-w-lg. */
+  maxWidthClassName?: string;
 }
 
 /** Accessible dialog: Portaled to document.body so parent transforms and sticky scroll containers don't displace it. */
-export function Modal({ title, description, onClose, children, footer, headerAction, backdropClassName, dismissible = true }: ModalProps) {
+export function Modal({ title, description, onClose, children, footer, headerAction, backdropClassName, dismissible = true, maxWidthClassName }: ModalProps) {
   const [mounted, setMounted] = useState(false);
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -69,7 +71,7 @@ export function Modal({ title, description, onClose, children, footer, headerAct
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="fd-dialog w-full max-w-lg max-h-[90dvh] sm:max-h-[85vh] flex flex-col rounded-2xl border border-white/10 shadow-2xl relative overflow-hidden my-auto"
+        className={`fd-dialog w-full ${maxWidthClassName || 'max-w-lg'} max-h-[90dvh] sm:max-h-[85vh] flex flex-col rounded-2xl border border-white/10 shadow-2xl relative overflow-hidden my-auto`}
         style={{ background: 'rgb(var(--ink-850))' }}
       >
         <header className="flex items-start justify-between gap-3 border-b border-white/[0.08] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">

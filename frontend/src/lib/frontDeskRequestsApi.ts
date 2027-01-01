@@ -134,6 +134,13 @@ export interface StaffFrontDeskActionPayload {
   slaWindow?: string;
   routingInstructions?: string;
   replyText?: string;
+  maintenanceCategory?: string;
+  maintenanceSubcategory?: string;
+  maintenanceDescription?: string;
+  maintenancePriority?: 'normal' | 'urgent';
+  maintenancePhotoUrl?: string;
+  maintenanceVisitTime?: string;
+  maintenanceRoomAccess?: string;
 }
 
 export async function deleteFrontDeskRequest(

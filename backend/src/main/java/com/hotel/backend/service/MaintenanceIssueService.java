@@ -128,6 +128,12 @@ public class MaintenanceIssueService {
 
     @Transactional
     public MaintenanceIssueDto createIssueForHotelRoom(String slug, CreateMaintenanceIssueRequest request) {
+        return createIssueForHotelRoom(slug, request, null);
+    }
+
+    @Transactional
+    public MaintenanceIssueDto createIssueForHotelRoom(
+            String slug, CreateMaintenanceIssueRequest request, AuthenticatedUserPrincipal actor) {
         Hotel hotel = resolveHotel(slug);
         String roomNumber = request.roomNumber() != null ? request.roomNumber().trim() : "";
         if (roomNumber.isEmpty()) {
@@ -136,9 +142,24 @@ public class MaintenanceIssueService {
         Room room = roomRepository.findByHotelAndRoomNumber(hotel, roomNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Room " + roomNumber + " not found."));
 
+        User assignee = null;
+        if (request.assigneeId() != null) {
+            assignee = userRepository.findById(request.assigneeId())
+                    .filter(User::isActive)
+                    .filter(u -> u.getHotel() != null && Objects.equals(u.getHotel().getId(), hotel.getId()))
+                    .filter(u -> u.getRole() == Role.FULFILLER || u.getRole() == Role.SUPERVISOR)
+                    .orElseThrow(() -> new IllegalArgumentException("Selected staff member is not active in this hotel."));
+            if (assignee.getDepartment() == null || !isMaintenanceDepartment(assignee.getDepartment().getName())) {
+                throw new IllegalArgumentException("Selected staff member does not belong to Maintenance & Engineering.");
+            }
+        }
+
         String priority = normalizePriority(request.priority());
         String issueRef = "MT-" + room.getRoomNumber() + "-"
                 + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+        String actorName = (actor != null && actor.getFullName() != null && !actor.getFullName().isBlank())
+                ? actor.getFullName()
+                : (room.getGuestName() != null ? room.getGuestName() : "Staff");
 
         MaintenanceIssue issue = new MaintenanceIssue();
         issue.setHotel(hotel);
@@ -153,16 +174,37 @@ public class MaintenanceIssueService {
         issue.setTitle(request.title().trim());
         issue.setDescription(request.description().trim());
         issue.setPriority(priority);
-        issue.setPhotoUrl(resolvePhotoUrl(request.photoUrl(), issueRef, room.getGuestEmail()));
-        issue.setStatus("Unassigned");
+        issue.setPhotoUrl(resolvePhotoUrl(request.photoUrl(), issueRef, actorName));
         issue.setActiveForGuest(true);
-        issue.setTimelineJson(appendTimelineEntry("[]", "Submitted",
-                room.getGuestName() != null ? room.getGuestName() : "Guest",
-                "Maintenance issue raised (" + priority.toUpperCase(Locale.ROOT) + ")"));
+
+        String timeline = appendTimelineEntry("[]", "Submitted", actorName,
+                "Maintenance issue raised (" + priority.toUpperCase(Locale.ROOT) + ")");
+        if (assignee != null) {
+            issue.setAssigneeId(assignee.getId());
+            issue.setAssigneeEmployeeCode(assignee.getEmployeeCode());
+            issue.setAssigneeName(assignee.getFullName());
+            issue.setStatus("Assigned");
+            timeline = appendTimelineEntry(timeline, "Assigned", actorName,
+                    "Assigned to " + assignee.getFullName());
+        } else {
+            issue.setStatus("Unassigned");
+        }
+        issue.setTimelineJson(timeline);
 
         MaintenanceIssue saved = maintenanceIssueRepository.save(issue);
-        boolean roomChanged = syncRoomMaintenanceReadiness(hotel, room, null, "Unassigned");
+        boolean roomChanged = syncRoomMaintenanceReadiness(hotel, room, null, saved.getStatus());
         publishMaintenanceUpdate(hotel.getId(), roomChanged);
+        if (assignee != null && pushNotificationService != null) {
+            pushNotificationService.notifyUser(
+                    assignee.getId(),
+                    "New Maintenance Task · Room " + saved.getRoomNumber(),
+                    saved.getCategory() + ": " + saved.getTitle(),
+                    Map.of(
+                            "type", "maintenance_task",
+                            "department", "maintenance",
+                            "roomNumber", saved.getRoomNumber(),
+                            "taskId", "db-maint-" + saved.getId()));
+        }
         return MaintenanceIssueDto.fromEntity(saved);
     }
 

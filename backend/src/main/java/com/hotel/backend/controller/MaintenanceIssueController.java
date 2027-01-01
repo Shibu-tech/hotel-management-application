@@ -53,9 +53,10 @@ public class MaintenanceIssueController {
     @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
     public ResponseEntity<MaintenanceIssueDto> createHotelRoomIssue(
             @PathVariable String slug,
-            @Valid @RequestBody CreateMaintenanceIssueRequest request) {
+            @Valid @RequestBody CreateMaintenanceIssueRequest request,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(maintenanceIssueService.createIssueForHotelRoom(slug, request));
+                .body(maintenanceIssueService.createIssueForHotelRoom(slug, request, principal));
     }
 
     @PatchMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/assign")
