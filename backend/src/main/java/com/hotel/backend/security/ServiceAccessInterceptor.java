@@ -132,6 +132,9 @@ public class ServiceAccessInterceptor implements HandlerInterceptor {
         if (matchesPrefix(subPath, "/lost-found")) {
             return ServiceKey.LOST_AND_FOUND;
         }
+        if (matchesPrefix(subPath, "/sla")) {
+            return ServiceKey.SLA_MONITOR;
+        }
         if (subPath.startsWith("/rooms/") && subPath.endsWith("/dnd")) {
             return ServiceKey.DND;
         }

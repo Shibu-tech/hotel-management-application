@@ -197,6 +197,7 @@ export function DispatcherSupervisorConsole({
   const roomServiceOn = isServiceEnabled('ROOM_SERVICE');
   const maintenanceServiceOn = isServiceEnabled('MAINTENANCE');
   const spaServiceOn = isServiceEnabled('SPA');
+  const slaMonitorOn = isServiceEnabled('SLA_MONITOR');
 
   const deptPrimaryServiceOn =
     currentDept === 'Wellness'
@@ -1006,14 +1007,18 @@ export function DispatcherSupervisorConsole({
         },
       ]
       : []),
-    {
-      id: 'sla',
-      label: 'SLA Monitor',
-      shortLabel: 'SLA Monitor',
-      icon: Clock,
-      badge: overdueCount > 0 ? `${overdueCount} Breach` : undefined,
-      badgeTone: 'danger',
-    },
+    ...(slaMonitorOn
+      ? [
+          {
+            id: 'sla' as DispatcherSupervisorTab,
+            label: 'SLA Monitor',
+            shortLabel: 'SLA Monitor',
+            icon: Clock,
+            badge: overdueCount > 0 ? `${overdueCount} Breach` : undefined,
+            badgeTone: 'danger' as const,
+          },
+        ]
+      : []),
     {
       id: 'reports',
       label: 'Operational Analytics',
@@ -1032,8 +1037,10 @@ export function DispatcherSupervisorConsole({
       setActiveTab('overview');
     } else if ((!diningServiceOn || currentDept !== 'Food & Beverages') && activeTab === 'menu_orders') {
       setActiveTab('overview');
+    } else if (!slaMonitorOn && activeTab === 'sla') {
+      setActiveTab('overview');
     }
-  }, [activeTab, deptPrimaryServiceOn, canManageServiceCatalogue, spaServiceOn, diningServiceOn, currentDept]);
+  }, [activeTab, deptPrimaryServiceOn, canManageServiceCatalogue, spaServiceOn, diningServiceOn, slaMonitorOn, currentDept]);
 
   return (
     <div
@@ -1410,7 +1417,7 @@ export function DispatcherSupervisorConsole({
 
           {activeTab === 'routing' && <DispatcherRoutingTab />}
 
-          {activeTab === 'sla' && (
+          {activeTab === 'sla' && slaMonitorOn && (
             <SlaMonitorView
               hotelSlug={currentHotelSlug || user?.hotelSlug || ''}
               mode="supervisor"

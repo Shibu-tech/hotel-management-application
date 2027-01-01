@@ -138,7 +138,19 @@ public enum ServiceKey {
                         List.of(
                                         new RoleModuleSpec("GUEST", null, "guest_ai_assistant",
                                                         "AI Concierge Assistant Widget",
-                                                        "/api/v1/guest/help/**")));
+                                                        "/api/v1/guest/help/**"))),
+        SLA_MONITOR(
+                        "SLA Monitor",
+                        "Live response & fulfilment SLA tracking across General Manager, Supervisor, and Task Fulfiller portals.",
+                        "Operations & Analytics",
+                        11,
+                        List.of(
+                                        new RoleModuleSpec("GENERAL_MANAGER", null, "gm_sla_monitor",
+                                                        "GM SLA Monitor", "/gm/sla-monitor"),
+                                        new RoleModuleSpec("SUPERVISOR", null, "sup_sla_monitor",
+                                                        "Supervisor SLA Monitor", "/supervisor/sla"),
+                                        new RoleModuleSpec("FULFILLER", null, "ful_sla_monitor",
+                                                        "Fulfiller SLA Monitor", "/fulfiller/sla")));
 
         public record RoleModuleSpec(
                         String roleName,

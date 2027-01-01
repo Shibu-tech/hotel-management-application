@@ -10,6 +10,8 @@ interface ModalProps {
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Rendered in the header's top-left corner, immediately before the title (e.g. a Back button). */
+  headerLeft?: ReactNode;
   /** Rendered in the header's top-right corner, just before the close (X) button. */
   headerAction?: ReactNode;
   /** Optional Tailwind backdrop class (e.g. "bg-black/65 backdrop-blur-xs") overriding the default overlay. */
@@ -21,7 +23,7 @@ interface ModalProps {
 }
 
 /** Accessible dialog: Portaled to document.body so parent transforms and sticky scroll containers don't displace it. */
-export function Modal({ title, description, onClose, children, footer, headerAction, backdropClassName, dismissible = true, maxWidthClassName }: ModalProps) {
+export function Modal({ title, description, onClose, children, footer, headerLeft, headerAction, backdropClassName, dismissible = true, maxWidthClassName }: ModalProps) {
   const [mounted, setMounted] = useState(false);
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -71,15 +73,18 @@ export function Modal({ title, description, onClose, children, footer, headerAct
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`fd-dialog w-full ${maxWidthClassName || 'max-w-lg'} max-h-[90dvh] sm:max-h-[85vh] flex flex-col rounded-2xl border border-white/10 shadow-2xl relative overflow-hidden my-auto`}
+        className={`fd-dialog w-full ${maxWidthClassName || 'max-w-lg'} max-h-[90dvh] sm:max-h-[85vh] flex flex-col rounded-2xl border border-white/10 shadow-2xl relative overflow-hidden my-auto transition-[max-width] duration-200 ease-out`}
         style={{ background: 'rgb(var(--ink-850))' }}
       >
         <header className="flex items-start justify-between gap-3 border-b border-white/[0.08] px-4 sm:px-5 py-3.5 sm:py-4 shrink-0">
-          <div>
-            <h2 id={titleId} className="text-base font-semibold text-white">
-              {title}
-            </h2>
-            {description && <p className="mt-1 text-xs text-mist-400">{description}</p>}
+          <div className="flex items-center gap-2.5 min-w-0">
+            {headerLeft}
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-base font-semibold text-white truncate">
+                {title}
+              </h2>
+              {description && <p className="mt-0.5 text-xs text-mist-400">{description}</p>}
+            </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {headerAction}

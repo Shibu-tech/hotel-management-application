@@ -118,7 +118,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   const [policiesModalOpen, setPoliciesModalOpen] = useGmPopup('policiesModalOpen', false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useGmPopup('notifDropdownOpen', false);
   const [gmQrModalOpen, setGmQrModalOpen] = useState(false);
-  const [fdSettingsModalOpen, setFdSettingsModalOpen] = useState(false);
+  const [gmSettingsModalOpen, setGmSettingsModalOpen] = useState(false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
   const [profileCardOpen, setProfileCardOpen] = useGmPopup('profileCardOpen', false);
@@ -903,44 +903,42 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                           </button>
                         )}
 
-                        {/* Front Desk Desktop Only: Settings button directly above Sign Out */}
-                        {isFd && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProfileCardOpen(false);
-                              setFdSettingsModalOpen(true);
-                            }}
-                            className={cn(
-                              'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
-                              isLight
-                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                                : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
-                            )}
-                          >
-                            <Settings className="h-3.5 w-3.5" aria-hidden />
-                            <span>Settings</span>
-                          </button>
-                        )}
-
-                        {/* General Manager Desktop: My Hotel QR Code button directly above Sign Out */}
+                        {/* General Manager Desktop: Settings (Check-In / Check-Out Cutoff Time) & My Hotel QR Code above Sign Out */}
                         {gm && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setProfileCardOpen(false);
-                              setGmQrModalOpen(true);
-                            }}
-                            className={cn(
-                              'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
-                              isLight
-                                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                                : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
-                            )}
-                          >
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProfileCardOpen(false);
+                                setGmSettingsModalOpen(true);
+                              }}
+                              className={cn(
+                                'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
+                                isLight
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
+                              )}
+                            >
+                              <Settings className="h-3.5 w-3.5" aria-hidden />
+                              <span>Settings</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProfileCardOpen(false);
+                                setGmQrModalOpen(true);
+                              }}
+                              className={cn(
+                                'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
+                                isLight
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
+                              )}
+                            >
                             <QrCode className="h-3.5 w-3.5" aria-hidden />
                             <span>My Hotel QR Code</span>
                           </button>
+                          </>
                         )}
 
                         {/* Sign out link inside profile card */}
@@ -1166,16 +1164,16 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
 
       {/* Published Role Policies Viewer Modal */}
       {gm && (
-        <HotelQrCodeModal
-          isOpen={gmQrModalOpen}
-          onClose={() => setGmQrModalOpen(false)}
-        />
-      )}
-      {isFd && (
-        <FrontDeskSettingsModal
-          isOpen={fdSettingsModalOpen}
-          onClose={() => setFdSettingsModalOpen(false)}
-        />
+        <>
+          <HotelQrCodeModal
+            isOpen={gmQrModalOpen}
+            onClose={() => setGmQrModalOpen(false)}
+          />
+          <FrontDeskSettingsModal
+            isOpen={gmSettingsModalOpen}
+            onClose={() => setGmSettingsModalOpen(false)}
+          />
+        </>
       )}
       {policiesModalOpen && myPolicies.length > 0 && (
         <RolePoliciesViewerModal

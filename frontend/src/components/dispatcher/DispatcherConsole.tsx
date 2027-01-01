@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   LayoutDashboard,
@@ -17,6 +17,7 @@ import {
   History,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { DispatcherOverviewTab } from '@/components/dispatcher/DispatcherOverviewTab';
 import { DispatcherQueueTab } from '@/components/dispatcher/DispatcherQueueTab';
 import { DispatcherWorkloadTab } from '@/components/dispatcher/DispatcherWorkloadTab';
@@ -37,8 +38,19 @@ interface NavItem {
 
 export function DispatcherConsole() {
   const { state, currentHotelSlug } = useDemo();
+  const { isServiceEnabled } = useServiceVisibility({
+    scope: 'staff',
+    hotelSlug: currentHotelSlug || 'grand-adp',
+  });
+  const slaMonitorOn = isServiceEnabled('SLA_MONITOR');
   const [activeTab, setActiveTab] = useState<DispatcherTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (!slaMonitorOn && activeTab === 'sla') {
+      setActiveTab('overview');
+    }
+  }, [slaMonitorOn, activeTab]);
 
   const allTasks = state.items.department_dispatcher ?? [];
   const unassignedCount = allTasks.filter((t) => t.status === 'Unassigned' || t.status === 'Received').length;
@@ -76,14 +88,18 @@ export function DispatcherConsole() {
       shortLabel: 'Auto-Routing',
       icon: Sparkles,
     },
-    {
-      id: 'sla',
-      label: 'Dual SLAs & Escalations',
-      shortLabel: 'SLAs',
-      icon: Clock,
-      badge: overdueCount > 0 ? `${overdueCount} Breach` : undefined,
-      badgeTone: 'danger',
-    },
+    ...(slaMonitorOn
+      ? [
+          {
+            id: 'sla' as DispatcherTab,
+            label: 'Dual SLAs & Escalations',
+            shortLabel: 'SLAs',
+            icon: Clock,
+            badge: overdueCount > 0 ? `${overdueCount} Breach` : undefined,
+            badgeTone: 'danger' as const,
+          },
+        ]
+      : []),
     {
       id: 'reports',
       label: 'Operational Analytics',
@@ -191,7 +207,7 @@ export function DispatcherConsole() {
           {activeTab === 'queue' && <DispatcherQueueTab />}
           {activeTab === 'workload' && <DispatcherWorkloadTab />}
           {activeTab === 'routing' && <DispatcherRoutingTab />}
-          {activeTab === 'sla' && (
+          {activeTab === 'sla' && slaMonitorOn && (
             <SlaMonitorView
               hotelSlug={currentHotelSlug || ''}
               mode="supervisor"

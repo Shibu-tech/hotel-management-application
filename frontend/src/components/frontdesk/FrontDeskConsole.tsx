@@ -1963,7 +1963,6 @@ export function FrontDeskConsole({
       <PortalSettingsModal
         isOpen={sidebarSettingsOpen}
         onClose={() => setSidebarSettingsOpen(false)}
-        showCutoffTimeSetting
       />
 
       {/* Centered Policy Viewer Modal (opened from the Profile modal "Policy" button) */}

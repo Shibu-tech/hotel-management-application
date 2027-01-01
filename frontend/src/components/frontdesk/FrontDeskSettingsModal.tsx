@@ -54,7 +54,7 @@ export function FrontDeskSettingsModal({ isOpen, onClose }: FrontDeskSettingsMod
           style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
           role="dialog"
           aria-modal="true"
-          aria-label="Front Desk Settings"
+          aria-label="Hotel Settings"
           onClick={onClose}
         >
           <div
