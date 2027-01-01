@@ -3,6 +3,7 @@ package com.hotel.backend.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hotel.backend.dto.CreateGuestOrderRequest;
 import com.hotel.backend.dto.FrontDeskRequestDtos.*;
 import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.exception.ResourceNotFoundException;
@@ -31,6 +32,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.NumberFormat;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -855,6 +858,8 @@ public class FrontDeskRequestService {
             }
             case "fnb" -> {
                 if (guestOrderRepository == null) return;
+                List<CreateGuestOrderRequest.OrderItemInput> diningItems =
+                        input != null && input.diningItems() != null ? input.diningItems() : List.of();
                 GuestOrder order = new GuestOrder();
                 order.setHotel(hotel);
                 order.setRoomNumber(roomNo);
@@ -863,23 +868,75 @@ public class FrontDeskRequestService {
                 order.setGuestEmail(entity.getGuestEmail());
                 order.setGuestPhone(entity.getGuestPhone());
                 order.setOrderRef("FB-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
-                String summary = entity.getCategory()
-                        + (entity.getDescription() != null && !entity.getDescription().isBlank()
-                                ? " — " + entity.getDescription()
-                                : "");
-                if (summary.length() > 950) summary = summary.substring(0, 950);
-                order.setItemsSummary(summary);
-                order.setItemsJson("[]");
-                order.setSubtotalAmount(BigDecimal.ZERO);
-                order.setTaxAmount(BigDecimal.ZERO);
-                order.setFinalAmount(BigDecimal.ZERO);
-                order.setAddedToFolio(false);
                 order.setStatus("Order Placed");
-                order.setNotes(combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc);
-                order.setRequestedServiceAt(entity.getPreferredDateTime());
                 order.setActiveForGuest(true);
-                guestOrderRepository.save(order);
-                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", null);
+
+                if (!diningItems.isEmpty()) {
+                    BigDecimal subtotal = BigDecimal.ZERO;
+                    for (CreateGuestOrderRequest.OrderItemInput item : diningItems) {
+                        BigDecimal lineTotal = item.price()
+                                .multiply(BigDecimal.valueOf(item.qty()))
+                                .setScale(2, RoundingMode.HALF_UP);
+                        subtotal = subtotal.add(lineTotal);
+                    }
+                    BigDecimal tax = input.diningTaxAmount() != null
+                            ? input.diningTaxAmount().setScale(2, RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+                    BigDecimal finalAmount = subtotal.add(tax).setScale(2, RoundingMode.HALF_UP);
+
+                    String summary = diningItems.stream()
+                            .map(i -> i.qty() + "x " + i.name().trim())
+                            .collect(java.util.stream.Collectors.joining(", "));
+                    if (summary.length() > 990) summary = summary.substring(0, 990) + "...";
+
+                    order.setItemsSummary(summary);
+                    order.setItemsJson(serializeList(diningItems));
+                    order.setSubtotalAmount(subtotal);
+                    order.setTaxAmount(tax);
+                    order.setFinalAmount(finalAmount);
+
+                    String diningNotes = cleanOptional(input.diningNotes(), 1000);
+                    order.setNotes(diningNotes != null
+                            ? diningNotes
+                            : (combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc));
+                    String reqAt = cleanOptional(input.diningRequestedServiceAt(), 80);
+                    String fallbackReqAt = cleanOptional(entity.getPreferredDateTime(), 80);
+                    order.setRequestedServiceAt(reqAt != null ? reqAt : fallbackReqAt);
+
+                    boolean folioUpdated = false;
+                    if (!"General".equalsIgnoreCase(roomNo)) {
+                        Room targetRoom = roomRepository.findByHotelAndRoomNumber(hotel, roomNo).orElse(null);
+                        if (targetRoom != null) {
+                            BigDecimal currentBalance = parseFolioBalance(targetRoom.getFolioBalance());
+                            BigDecimal nextBalance = currentBalance.add(finalAmount).setScale(2, RoundingMode.HALF_UP);
+                            targetRoom.setFolioBalance(formatInr(nextBalance));
+                            roomRepository.save(targetRoom);
+                            order.setAddedToFolio(true);
+                            folioUpdated = true;
+                        }
+                    }
+                    GuestOrder savedOrder = guestOrderRepository.save(order);
+                    realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", savedOrder.getId());
+                    if (folioUpdated) {
+                        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
+                    }
+                } else {
+                    String summary = entity.getCategory()
+                            + (entity.getDescription() != null && !entity.getDescription().isBlank()
+                                    ? " — " + entity.getDescription()
+                                    : "");
+                    if (summary.length() > 950) summary = summary.substring(0, 950);
+                    order.setItemsSummary(summary);
+                    order.setItemsJson("[]");
+                    order.setSubtotalAmount(BigDecimal.ZERO);
+                    order.setTaxAmount(BigDecimal.ZERO);
+                    order.setFinalAmount(BigDecimal.ZERO);
+                    order.setAddedToFolio(false);
+                    order.setNotes(combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc);
+                    order.setRequestedServiceAt(entity.getPreferredDateTime());
+                    GuestOrder savedOrder = guestOrderRepository.save(order);
+                    realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", savedOrder.getId());
+                }
             }
             default -> {
                 // Unknown routing department; FrontDeskRequest status is already updated.
@@ -1114,6 +1171,28 @@ public class FrontDeskRequestService {
 
     private static String cleanOptional(String val) {
         return cleanOptional(val, 255);
+    }
+
+    private static BigDecimal parseFolioBalance(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return BigDecimal.ZERO;
+        }
+        String cleaned = raw.replaceAll("[^0-9.]", "");
+        if (cleaned.isBlank()) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            return new BigDecimal(cleaned).setScale(2, RoundingMode.HALF_UP);
+        } catch (NumberFormatException ex) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    private static String formatInr(BigDecimal amount) {
+        NumberFormat fmt = NumberFormat.getNumberInstance(new Locale("en", "IN"));
+        fmt.setMinimumFractionDigits(2);
+        fmt.setMaximumFractionDigits(2);
+        return "₹" + fmt.format(amount);
     }
 
     private static String cleanOptional(String val, int maxLen) {

@@ -1364,6 +1364,10 @@ export function DispatcherSupervisorConsole({
                   fetchHotelInventory(currentHotelSlug).then((inv) => {
                     if (inv?.allRooms) setDbRooms(inv.allRooms);
                   });
+                } else if (currentDept === 'Food & Beverages') {
+                  fetchAllHotelOrders(currentHotelSlug).then((orders) => {
+                    setDbOrders(orders);
+                  });
                 }
               }}
             />
@@ -1466,6 +1470,10 @@ export function DispatcherSupervisorConsole({
             });
             fetchHotelInventory(currentHotelSlug).then((inv) => {
               if (inv?.allRooms) setDbRooms(inv.allRooms);
+            });
+          } else if (currentDept === 'Food & Beverages') {
+            fetchAllHotelOrders(currentHotelSlug).then((orders) => {
+              setDbOrders(orders);
             });
           }
         }}

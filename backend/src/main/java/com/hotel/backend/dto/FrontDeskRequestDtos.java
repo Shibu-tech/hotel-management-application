@@ -198,8 +198,42 @@ public final class FrontDeskRequestDtos {
             String maintenanceVisitTime,
 
             @Size(max = 160)
-            String maintenanceRoomAccess
+            String maintenanceRoomAccess,
+
+            @Valid
+            List<CreateGuestOrderRequest.OrderItemInput> diningItems,
+
+            @jakarta.validation.constraints.DecimalMin(value = "0.0", inclusive = true)
+            java.math.BigDecimal diningTaxAmount,
+
+            @Size(max = 2000)
+            String diningNotes,
+
+            @Size(max = 80)
+            String diningRequestedServiceAt
     ) {
+        public StaffActionInput(
+                String action,
+                String note,
+                String routedTo,
+                Long assigneeId,
+                String assigneeName,
+                String slaWindow,
+                String routingInstructions,
+                String replyText,
+                String maintenanceCategory,
+                String maintenanceSubcategory,
+                String maintenanceDescription,
+                String maintenancePriority,
+                String maintenancePhotoUrl,
+                String maintenanceVisitTime,
+                String maintenanceRoomAccess) {
+            this(action, note, routedTo, assigneeId, assigneeName, slaWindow, routingInstructions, replyText,
+                    maintenanceCategory, maintenanceSubcategory, maintenanceDescription, maintenancePriority,
+                    maintenancePhotoUrl, maintenanceVisitTime, maintenanceRoomAccess,
+                    null, null, null, null);
+        }
+
         public StaffActionInput(
                 String action,
                 String note,
@@ -210,7 +244,8 @@ public final class FrontDeskRequestDtos {
                 String routingInstructions,
                 String replyText) {
             this(action, note, routedTo, assigneeId, assigneeName, slaWindow, routingInstructions, replyText,
-                    null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null,
+                    null, null, null, null);
         }
 
         public StaffActionInput(
@@ -222,7 +257,8 @@ public final class FrontDeskRequestDtos {
                 String routingInstructions,
                 String replyText) {
             this(action, note, routedTo, null, assigneeName, slaWindow, routingInstructions, replyText,
-                    null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null,
+                    null, null, null, null);
         }
     }
 }
