@@ -55,6 +55,7 @@ import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
   fetchHotelMaintenanceIssues,
   assignHotelMaintenanceIssue,
+  reassignMaintenanceIssue,
   updateHotelMaintenanceIssueStatus,
   updateHotelMaintenanceIssuePriority,
   mapMaintenanceIssueToWorkItem,
@@ -70,11 +71,7 @@ import {
   directEscalateTaskToGm,
   type TaskEscalationDto,
 } from '@/lib/taskEscalationsApi';
-import {
-  fetchTaskReassignments,
-  type TaskReassignmentDto,
-} from '@/lib/taskReassignmentsApi';
-import { seedItems, seedIncidents, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
+import { seedItems, seedIncidents } from '@/lib/mockData';
 import type { SupervisorInspection, RoleId, DispatcherDepartment, WorkItem, StaffAccount } from '@/types/demo';
 
 // Dispatcher Tabs
@@ -89,7 +86,6 @@ import { DispatcherEscalationsTab } from '@/components/dispatcher/DispatcherEsca
 import { DispatcherMenuOrdersTab } from '@/components/dispatcher/DispatcherMenuOrdersTab';
 
 // Supervisor Tabs
-import { SupervisorRoomsTab } from '@/components/supervisor/SupervisorRoomsTab';
 import { SupervisorMedicalTherapyTab } from '@/components/supervisor/SupervisorMedicalTherapyTab';
 import { SupervisorAuditTab } from '@/components/supervisor/SupervisorAuditTab';
 import { SupervisorNotificationsTab } from '@/components/supervisor/SupervisorNotificationsTab';
@@ -105,7 +101,6 @@ export type DispatcherSupervisorTab =
   | 'room_service_catalog'
   | 'workload'
   | 'blockers'
-  | 'rooms'
   | 'medical_therapy'
   | 'menu_orders'
   | 'routing'
@@ -237,9 +232,6 @@ export function DispatcherSupervisorConsole({
 
   // Redirect away from department-specific tabs if switched to other departments
   useEffect(() => {
-    if ((currentDept === 'Wellness' || currentDept === 'Food & Beverages') && activeTab === 'rooms') {
-      setActiveTab('overview');
-    }
     if (currentDept !== 'Food & Beverages' && activeTab === 'menu_orders') {
       setActiveTab('overview');
     }
@@ -297,7 +289,6 @@ export function DispatcherSupervisorConsole({
   const [dbOrders, setDbOrders] = useState<BackendGuestOrderDto[]>([]);
   const [dbMaintenanceIssues, setDbMaintenanceIssues] = useState<BackendMaintenanceIssueDto[]>([]);
   const [taskEscalations, setTaskEscalations] = useState<TaskEscalationDto[]>([]);
-  const [taskReassignments, setTaskReassignments] = useState<TaskReassignmentDto[]>([]);
   const showRoomService = currentDept === 'Housekeeping' && roomServiceOn && Boolean(currentHotelSlug);
   const canManageServiceCatalogue = showRoomService && user?.role === 'SUPERVISOR' &&
     user.departmentName?.toLowerCase() === 'housekeeping';
@@ -328,7 +319,7 @@ export function DispatcherSupervisorConsole({
       } else if (!diningServiceOn) {
         setDbOrders([]);
       }
-      if (currentDept === 'Maintenance & Engineering' && maintenanceServiceOn && (!event || event.type?.startsWith('MAINTENANCE_') || event.type?.startsWith('TASK_REASSIGNMENT_'))) {
+      if (currentDept === 'Maintenance & Engineering' && maintenanceServiceOn && (!event || event.type?.startsWith('MAINTENANCE_'))) {
         fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
           if (active) setDbMaintenanceIssues(issues);
         });
@@ -343,17 +334,12 @@ export function DispatcherSupervisorConsole({
           if (active) setTaskEscalations(rows);
         });
       }
-      if (!event || /^(TASK_REASSIGNMENT_|MAINTENANCE_|ROOM_SERVICE_)/.test(event.type || '')) {
-        fetchTaskReassignments(currentHotelSlug, { department: currentDept }).then((rows) => {
-          if (active) setTaskReassignments(rows);
-        });
-      }
     };
     loadSupervisorBackendData();
     const detach = attachRealtimeListeners({
       scope: 'hotel',
       hotelSlug: currentHotelSlug,
-      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_', 'TASK_ESCALATION_', 'TASK_REASSIGNMENT_', 'STAFF_DUTY_', 'EMPLOYEE_'],
+      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_', 'TASK_ESCALATION_', 'STAFF_DUTY_', 'EMPLOYEE_'],
       onSync: loadSupervisorBackendData,
     });
     return () => {
@@ -559,6 +545,29 @@ export function DispatcherSupervisorConsole({
     return false;
   };
 
+  const handleReassignDbMaintenanceTask = async (
+    taskId: string,
+    staff: StaffAccount,
+    note?: string,
+  ): Promise<boolean> => {
+    if (!currentHotelSlug || !taskId.startsWith('db-maint-')) return false;
+    const numericUserId = Number(String(staff.id).replace(/^emp-/, ''));
+    const issueId = Number(taskId.replace('db-maint-', ''));
+    if (!Number.isFinite(numericUserId) || !Number.isFinite(issueId)) return false;
+    const updated = await reassignMaintenanceIssue(
+      currentHotelSlug,
+      issueId,
+      numericUserId,
+      note || `Reassigned to ${staff.name}`,
+    );
+    if (!updated) return false;
+    setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    fetchHotelInventory(currentHotelSlug).then((inv) => {
+      if (inv?.allRooms) setDbRooms(inv.allRooms);
+    });
+    return true;
+  };
+
   const handleUpdateDbMaintenanceStatus = async (
     taskId: string,
     nextStatus: string,
@@ -694,6 +703,11 @@ export function DispatcherSupervisorConsole({
 
   const registeredStaffList = useMemo(() => {
     if (!isRegisteredOnlyDept) return null;
+    const savedMaxById = new Map(
+      (state.staffAccounts ?? [])
+        .filter((s) => typeof s.maxWorkload === 'number' && s.maxWorkload > 0)
+        .map((s) => [s.id, s.maxWorkload!]),
+    );
     return dbEmployees
       .filter((emp) => emp.active && Boolean(emp.departmentName && emp.departmentName.trim()))
       .filter((emp) =>
@@ -717,6 +731,7 @@ export function DispatcherSupervisorConsole({
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
         financialLimit: 0,
+        maxWorkload: savedMaxById.get(`emp-${emp.id}`),
         createdAt: emp.createdAt || '',
         availability:
           emp.dutyStatus === 'OFF_DUTY'
@@ -726,7 +741,7 @@ export function DispatcherSupervisorConsole({
               : 'on_duty',
       }))
       .filter(isStaffInActiveDept);
-  }, [dbEmployees, currentDept, isRegisteredOnlyDept, user?.departmentName]);
+  }, [dbEmployees, currentDept, isRegisteredOnlyDept, user?.departmentName, state.staffAccounts]);
 
   useEffect(() => {
     if (isRegisteredOnlyDept && registeredStaffList) {
@@ -928,43 +943,6 @@ export function DispatcherSupervisorConsole({
     }).length;
   }, [allTasks, currentDept]);
 
-  const seedDutyReqIds = useMemo(() => new Set((seedDutyStatusRequests ?? []).map((r) => r.id)), []);
-  const seedReassignReqIds = useMemo(() => new Set((seedTaskReassignRequests ?? []).map((r) => r.id)), []);
-
-  const pendingDutyRequestsCount = useMemo(() => {
-    const dutyCount = (state.dutyStatusRequests ?? []).filter((r) => {
-      if (isRegisteredOnlyDept && seedDutyReqIds.has(r.id)) return false;
-      const isPending = r.status === 'pending';
-      const d1 = (r.department || '').toLowerCase();
-      const d2 = currentDept.toLowerCase();
-      const inDept =
-        d1 === d2 ||
-        (d2.includes('house') && d1.includes('house')) ||
-        ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
-        ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
-      return isPending && inDept;
-    }).length;
-
-    const reassignCount = (state.taskReassignRequests ?? []).filter((r) => {
-      if (isRegisteredOnlyDept && seedReassignReqIds.has(r.id)) return false;
-      const isPending = r.status === 'pending';
-      const d1 = (r.department || '').toLowerCase();
-      const d2 = currentDept.toLowerCase();
-      const inDept =
-        d1 === d2 ||
-        (d2.includes('house') && d1.includes('house')) ||
-        ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
-        ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
-      return isPending && inDept;
-    }).length;
-
-    const backendReassignPendingCount = taskReassignments.filter((r) => r.status === 'PENDING').length;
-
-    return dutyCount + reassignCount + backendReassignPendingCount;
-  }, [state.dutyStatusRequests, state.taskReassignRequests, taskReassignments, currentDept, seedDutyReqIds, seedReassignReqIds]);
-
   const navItems: NavItem[] = [
     {
       id: 'overview',
@@ -994,11 +972,9 @@ export function DispatcherSupervisorConsole({
       : []),
     {
       id: 'workload',
-      label: 'Team',
-      shortLabel: 'Team',
+      label: 'Team Workloads',
+      shortLabel: 'Team Workloads',
       icon: Users,
-      badge: pendingDutyRequestsCount > 0 ? pendingDutyRequestsCount : undefined,
-      badgeTone: 'warning' as const,
     },
     {
       id: 'blockers',
@@ -1008,16 +984,6 @@ export function DispatcherSupervisorConsole({
       badge: blockedCount + reassignPendingCount > 0 ? blockedCount + reassignPendingCount : undefined,
       badgeTone: 'danger',
     },
-    ...(currentDept !== 'Wellness' && currentDept !== 'Food & Beverages'
-      ? [
-        {
-          id: 'rooms' as DispatcherSupervisorTab,
-          label: 'Room Turnover & Readiness',
-          shortLabel: 'Rooms',
-          icon: BedDouble,
-        },
-      ]
-      : []),
     ...(currentDept === 'Wellness' && spaServiceOn
       ? [
         {
@@ -1376,6 +1342,7 @@ export function DispatcherSupervisorConsole({
               maintenanceIssues={dbMaintenanceIssues}
               taskEscalations={taskEscalations}
               onAssignDbTask={handleAssignDbMaintenanceTask}
+              onReassignDbTask={handleReassignDbMaintenanceTask}
               onUpdateDbTaskStatus={handleUpdateDbMaintenanceStatus}
               onUpdateDbTaskPriority={async (taskId, priority) => {
                 if (!currentHotelSlug || !taskId.startsWith('db-maint-')) return false;
@@ -1402,21 +1369,6 @@ export function DispatcherSupervisorConsole({
             />
           )}
 
-          {activeTab === 'rooms' && (
-            <SupervisorRoomsTab
-              rooms={departmentRooms}
-              department={currentDept}
-              onInspectRoom={
-                currentDept === 'Maintenance & Engineering'
-                  ? handleApproveMaintenanceRoomInspection
-                  : undefined
-              }
-              onOpenEscalateForRoom={() => {
-                setIsEscalateModalOpen(true);
-              }}
-            />
-          )}
-
           {activeTab === 'medical_therapy' && spaServiceOn && (
             <SupervisorMedicalTherapyTab
               tasks={allTasks}
@@ -1432,43 +1384,6 @@ export function DispatcherSupervisorConsole({
               staffList={staffList}
               department={currentDept}
               tasks={allTasks}
-              onTaskTransferred={(updated) => {
-                if (updated && currentDept === 'Maintenance & Engineering') {
-                  const numId = Number(String(updated.sourceId || '').replace(/^db-maint-/, ''));
-                  setDbMaintenanceIssues((prev) =>
-                    prev.map((issue) => {
-                      const matches =
-                        (Number.isFinite(numId) && issue.id === numId) ||
-                        (Boolean(updated.taskRef) && issue.issueRef === updated.taskRef) ||
-                        (Boolean(updated.roomNumber) &&
-                          issue.roomNumber === updated.roomNumber &&
-                          issue.title === updated.taskTitle);
-                      if (!matches) return issue;
-                      return {
-                        ...issue,
-                        assigneeId: updated.newAssigneeId ?? issue.assigneeId,
-                        assigneeEmployeeCode: updated.newAssigneeCode ?? issue.assigneeEmployeeCode,
-                        assigneeName: updated.newAssigneeName ?? issue.assigneeName,
-                        status:
-                          issue.status === 'Blocked' ||
-                          issue.status === 'Unassigned' ||
-                          issue.status === 'Reassignment requested'
-                            ? 'Assigned'
-                            : issue.status,
-                        blockerDecision: null,
-                        blockerReason: null,
-                      };
-                    }),
-                  );
-                }
-                if (!currentHotelSlug) return;
-                if (currentDept === 'Maintenance & Engineering' && maintenanceServiceOn) {
-                  fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
-                    setDbMaintenanceIssues(issues);
-                  });
-                }
-                fetchTaskReassignments(currentHotelSlug, { department: currentDept }).then(setTaskReassignments);
-              }}
             />
           )}
 

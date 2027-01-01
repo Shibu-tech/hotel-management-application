@@ -41,6 +41,7 @@ interface DispatcherQueueTabProps {
   maintenanceIssues?: BackendMaintenanceIssueDto[];
   taskEscalations?: TaskEscalationDto[];
   onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
+  onReassignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
   onUpdateDbTaskStatus?: (taskId: string, status: string, note?: string, photoUrl?: string) => Promise<boolean>;
   onUpdateDbTaskPriority?: (taskId: string, priority: string) => Promise<boolean>;
   onBlockerDecision?: (task: WorkItem, decision: 'ACCEPT' | 'REJECT', note?: string) => Promise<boolean>;
@@ -89,6 +90,7 @@ export function DispatcherQueueTab({
   maintenanceIssues,
   taskEscalations = [],
   onAssignDbTask,
+  onReassignDbTask,
   onUpdateDbTaskStatus,
   onUpdateDbTaskPriority,
   onBlockerDecision,
@@ -458,6 +460,60 @@ export function DispatcherQueueTab({
       );
     }
 
+    if (effectiveDept === 'Maintenance & Engineering') {
+      if (task.reassignRequested) {
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setAssignModalTask(task);
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition cursor-pointer',
+              isLight
+                ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+                : 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25',
+            )}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Reassign</span>
+          </button>
+        );
+      }
+      if (isTaskBlocked(task)) {
+        const isAcceptedForReassign = task.blockerDecision === 'ACCEPTED' && !task.assignee;
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isAcceptedForReassign) {
+                setAssignModalTask(task);
+              } else {
+                setReassignDecisionTask(task);
+                setDecisionNote('');
+              }
+            }}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border font-semibold text-xs transition cursor-pointer',
+              isLight
+                ? 'bg-rose-50 border-rose-300 text-rose-700 hover:bg-rose-100'
+                : 'bg-rose-500/15 border-rose-500/35 text-rose-300 hover:bg-rose-500/25',
+            )}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Reassign</span>
+          </button>
+        );
+      }
+      // Once assigned or reassigned in Maintenance supervisor, hide the Assign/Reassign button
+      // so only Mark Complete and Escalate buttons remain
+      if (task.wasReassigned || Boolean(task.assignee && task.assignee.trim())) {
+        return null;
+      }
+    }
+
     if (isTaskBlocked(task)) {
       const isAcceptedForReassign = task.blockerDecision === 'ACCEPTED' && !task.assignee;
       return (
@@ -604,11 +660,20 @@ export function DispatcherQueueTab({
       style={getPrioritySelectStyle(task.priority)}
       className="text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-lg border focus:outline-none cursor-pointer"
     >
-      <option value="low" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Low</option>
-      <option value="normal" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Normal</option>
-      <option value="urgent" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Urgent</option>
-      <option value="vip" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>VIP</option>
-      <option value="critical" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Critical</option>
+      {effectiveDept === 'Maintenance & Engineering' ? (
+        <>
+          <option value="normal" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Normal</option>
+          <option value="urgent" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Urgent</option>
+        </>
+      ) : (
+        <>
+          <option value="low" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Low</option>
+          <option value="normal" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Normal</option>
+          <option value="urgent" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Urgent</option>
+          <option value="vip" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>VIP</option>
+          <option value="critical" style={{ backgroundColor: isLight ? '#ffffff' : '#0f172a', color: isLight ? '#0f172a' : '#f8fafc' }}>Critical</option>
+        </>
+      )}
     </select>
   );
 
@@ -617,7 +682,12 @@ export function DispatcherQueueTab({
     const blocked = isTaskBlocked(task);
     const awaitingReview = isTaskAwaitingReview(task);
 
-    const badge = blocked ? (
+    const badge = task.reassignRequested ? (
+      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/35 text-[10px] font-bold">
+        <RefreshCw className="h-3 w-3" />
+        Reassign Requested
+      </span>
+    ) : blocked ? (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
         <AlertTriangle className="h-3 w-3" />
         {task.blockerDecision === 'ACCEPTED' && !task.assignee ? 'Awaiting Reassign' : 'Blocked'}
@@ -1114,7 +1184,9 @@ export function DispatcherQueueTab({
           task={assignModalTask}
           department={assignModalTask.department === 'Room Service' ? assignModalTask.department : effectiveDept}
           staffList={staffList}
+          tasks={rawTasks}
           onAssignDbTask={onAssignDbTask}
+          onReassignDbTask={onReassignDbTask}
           lockDepartment={true}
           onClose={() => setAssignModalTask(null)}
         />

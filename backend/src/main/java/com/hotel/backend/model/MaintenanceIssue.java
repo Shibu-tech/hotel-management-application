@@ -94,6 +94,18 @@ public class MaintenanceIssue {
     @Column(name = "blocker_decision", length = 24)
     private String blockerDecision;
 
+    @Column(name = "reassign_requested", nullable = false)
+    private boolean reassignRequested = false;
+
+    @Column(name = "reassign_reason", length = 1000)
+    private String reassignReason;
+
+    @Column(name = "reassigned_from_id")
+    private Long reassignedFromId;
+
+    @Column(name = "reassigned_from_name", length = 120)
+    private String reassignedFromName;
+
     @Column(name = "acknowledged_at")
     private LocalDateTime acknowledgedAt;
 
@@ -181,6 +193,18 @@ public class MaintenanceIssue {
 
     public String getBlockerDecision() { return blockerDecision; }
     public void setBlockerDecision(String blockerDecision) { this.blockerDecision = blockerDecision; }
+
+    public boolean isReassignRequested() { return reassignRequested; }
+    public void setReassignRequested(boolean reassignRequested) { this.reassignRequested = reassignRequested; }
+
+    public String getReassignReason() { return reassignReason; }
+    public void setReassignReason(String reassignReason) { this.reassignReason = reassignReason; }
+
+    public Long getReassignedFromId() { return reassignedFromId; }
+    public void setReassignedFromId(Long reassignedFromId) { this.reassignedFromId = reassignedFromId; }
+
+    public String getReassignedFromName() { return reassignedFromName; }
+    public void setReassignedFromName(String reassignedFromName) { this.reassignedFromName = reassignedFromName; }
 
     public LocalDateTime getAcknowledgedAt() { return acknowledgedAt; }
     public void setAcknowledgedAt(LocalDateTime acknowledgedAt) { this.acknowledgedAt = acknowledgedAt; }

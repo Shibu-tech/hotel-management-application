@@ -217,7 +217,7 @@ export function DispatcherEscalationsTab({
               onClick={() => setActiveSubTab('for_me')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                 activeSubTab === 'for_me'
-                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  ? 'bg-amber-400 text-[#0f172a] shadow-sm'
                   : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
               }`}
             >
@@ -225,8 +225,8 @@ export function DispatcherEscalationsTab({
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
                   activeSubTab === 'for_me'
-                    ? 'bg-ink-950/20 text-ink-950'
-                    : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-rose-500/20 text-rose-500 border border-rose-500/30'
                 }`}
               >
                 {forMeCount}
@@ -238,7 +238,7 @@ export function DispatcherEscalationsTab({
               onClick={() => setActiveSubTab('from_me')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                 activeSubTab === 'from_me'
-                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  ? 'bg-amber-400 text-[#0f172a] shadow-sm'
                   : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
               }`}
             >
@@ -246,8 +246,8 @@ export function DispatcherEscalationsTab({
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
                   activeSubTab === 'from_me'
-                    ? 'bg-ink-950/20 text-ink-950'
-                    : 'bg-amber-400/20 text-amber-300 border border-amber-400/30'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-amber-400/20 text-amber-600 border border-amber-400/30'
                 }`}
               >
                 {fromMeCount}
@@ -259,7 +259,7 @@ export function DispatcherEscalationsTab({
               onClick={() => setActiveSubTab('log')}
               className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
                 activeSubTab === 'log'
-                  ? 'bg-amber-400 text-ink-950 shadow-sm'
+                  ? 'bg-amber-400 text-[#0f172a] shadow-sm'
                   : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
               }`}
             >
@@ -267,8 +267,8 @@ export function DispatcherEscalationsTab({
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
                   activeSubTab === 'log'
-                    ? 'bg-ink-950/20 text-ink-950'
-                    : 'bg-purple-400/20 text-purple-300 border border-purple-400/30'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-purple-400/20 text-purple-600 border border-purple-400/30'
                 }`}
               >
                 {logCount}

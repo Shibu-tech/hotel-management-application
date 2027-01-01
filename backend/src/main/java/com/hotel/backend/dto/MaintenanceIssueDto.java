@@ -29,6 +29,10 @@ public record MaintenanceIssueDto(
         String completionPhotoUrl,
         String blockerReason,
         String blockerDecision,
+        boolean reassignRequested,
+        String reassignReason,
+        Long reassignedFromId,
+        String reassignedFromName,
         LocalDateTime createdAt,
         LocalDateTime updatedAt
 ) {
@@ -58,6 +62,10 @@ public record MaintenanceIssueDto(
                 issue.getCompletionPhotoUrl(),
                 issue.getBlockerReason(),
                 issue.getBlockerDecision(),
+                issue.isReassignRequested(),
+                issue.getReassignReason(),
+                issue.getReassignedFromId(),
+                issue.getReassignedFromName(),
                 issue.getCreatedAt(),
                 issue.getUpdatedAt()
         );

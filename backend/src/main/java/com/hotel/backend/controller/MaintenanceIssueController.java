@@ -98,6 +98,32 @@ public class MaintenanceIssueController {
         return ResponseEntity.ok(maintenanceIssueService.updateIssuePriority(slug, issueId, priority, principal));
     }
 
+    @PostMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/reassign-request")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> requestReassignment(
+            @PathVariable String slug,
+            @PathVariable Long issueId,
+            @RequestBody Map<String, String> payload,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        String reason = payload != null ? payload.get("reason") : null;
+        return ResponseEntity.ok(maintenanceIssueService.requestReassignment(slug, issueId, reason, principal));
+    }
+
+    @PostMapping("/api/hotels/{slug}/maintenance-issues/{issueId}/reassign")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<MaintenanceIssueDto> reassignIssue(
+            @PathVariable String slug,
+            @PathVariable Long issueId,
+            @RequestBody Map<String, Object> payload,
+            @AuthenticationPrincipal AuthenticatedUserPrincipal principal) {
+        Long assigneeId = null;
+        if (payload != null && payload.get("assigneeId") instanceof Number num) {
+            assigneeId = num.longValue();
+        }
+        String note = payload != null && payload.get("note") != null ? String.valueOf(payload.get("note")) : null;
+        return ResponseEntity.ok(maintenanceIssueService.reassignIssue(slug, issueId, assigneeId, note, principal));
+    }
+
     private String extractGuestCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {

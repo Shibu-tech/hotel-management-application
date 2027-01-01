@@ -175,7 +175,7 @@ export function DispatcherSupervisorOverviewTab({
 
         {/* Metric 4: Rooms in Turnover */}
         <div
-          onClick={() => onNavigateTab('rooms')}
+          onClick={() => onNavigateTab('queue')}
           className="rounded-3xl border border-amber-400/20 bg-gradient-to-br from-amber-500/[0.08] to-ink-900/90 p-4 shadow-lg hover:border-amber-400/40 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-amber-300 mb-2">
@@ -193,7 +193,7 @@ export function DispatcherSupervisorOverviewTab({
 
         {/* Metric 5: Ready for Check-In */}
         <div
-          onClick={() => onNavigateTab('rooms')}
+          onClick={() => onNavigateTab('queue')}
           className="rounded-3xl border border-emerald-400/20 bg-gradient-to-br from-emerald-500/[0.08] to-ink-900/90 p-4 shadow-lg hover:border-emerald-400/40 transition cursor-pointer group"
         >
           <div className="flex items-center justify-between text-emerald-300 mb-2">
@@ -271,7 +271,7 @@ export function DispatcherSupervisorOverviewTab({
           </div>
           <button
             type="button"
-            onClick={() => onNavigateTab('rooms')}
+            onClick={() => onNavigateTab('queue')}
             className="text-xs font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1 transition"
           >
             <span>Open Room Board</span>
@@ -281,7 +281,7 @@ export function DispatcherSupervisorOverviewTab({
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div
-            onClick={() => onNavigateTab('rooms')}
+            onClick={() => onNavigateTab('queue')}
             className="p-3 rounded-2xl bg-rose-500/[0.06] border border-rose-500/20 cursor-pointer hover:border-rose-500/40 transition"
           >
             <p className="text-[10px] uppercase font-bold text-rose-300">
@@ -290,7 +290,7 @@ export function DispatcherSupervisorOverviewTab({
             <p className="text-xl font-bold font-mono text-white mt-0.5">{dirtyRooms} Rooms</p>
           </div>
           <div
-            onClick={() => onNavigateTab('rooms')}
+            onClick={() => onNavigateTab('queue')}
             className="p-3 rounded-2xl bg-amber-500/[0.06] border border-amber-500/20 cursor-pointer hover:border-amber-500/40 transition"
           >
             <p className="text-[10px] uppercase font-bold text-amber-300">
@@ -299,7 +299,7 @@ export function DispatcherSupervisorOverviewTab({
             <p className="text-xl font-bold font-mono text-white mt-0.5">{cleaningRooms} Rooms</p>
           </div>
           <div
-            onClick={() => onNavigateTab('rooms')}
+            onClick={() => onNavigateTab('queue')}
             className="p-3 rounded-2xl bg-sky-500/[0.06] border border-sky-500/20 cursor-pointer hover:border-sky-500/40 transition"
           >
             <p className="text-[10px] uppercase font-bold text-sky-300">Turnover Queue</p>
@@ -308,7 +308,7 @@ export function DispatcherSupervisorOverviewTab({
             </p>
           </div>
           <div
-            onClick={() => onNavigateTab('rooms')}
+            onClick={() => onNavigateTab('queue')}
             className="p-3 rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20 cursor-pointer hover:border-emerald-500/40 transition"
           >
             <p className="text-[10px] uppercase font-bold text-emerald-300">Ready for Check-In</p>

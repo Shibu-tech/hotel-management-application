@@ -41,8 +41,8 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const [description, setDescription] = useState('');
   const [descTouched, setDescTouched] = useState(false);
 
-  // 3. Priority Level (Minor, Urgent)
-  const [priority, setPriority] = useState<'low' | 'normal' | 'urgent' | 'critical' | 'vip'>('normal');
+  // 3. Priority Level (Normal, Urgent)
+  const [priority, setPriority] = useState<'normal' | 'urgent'>('normal');
 
   // 4. Real Photo Attachments (up to 3 files)
   const [photos, setPhotos] = useState<string[]>([]);
@@ -307,7 +307,7 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
       priority,
       photoAttached: photos.length > 0,
       photoUrl: safePhotoUrl,
-      tone: priority === 'critical' ? 'danger' : priority === 'urgent' || priority === 'vip' ? 'warning' : 'info',
+      tone: priority === 'urgent' ? 'warning' : 'info',
     });
 
     setConfirmedRef(result.issue.issueRef || ref);
@@ -489,18 +489,15 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
           )}
         </div>
 
-        {/* 5. PRIORITY SELECTION (Low, Normal, Urgent, Critical, VIP) */}
+        {/* 5. PRIORITY SELECTION (Normal, Urgent) */}
         <div className="space-y-2">
           <GuestSectionHeader title="3. Priority" />
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             {(
               [
-                { value: 'low', label: 'Low', active: 'border-sky-400 bg-sky-400/15 text-sky-300 ring-2 ring-sky-400/30 shadow-md' },
                 { value: 'normal', label: 'Normal', active: 'border-cyan-400 bg-cyan-400/15 text-white ring-2 ring-cyan-400/30 shadow-md' },
                 { value: 'urgent', label: 'Urgent', active: 'border-amber-400 bg-amber-400/15 text-amber-300 ring-2 ring-amber-400/30 shadow-md' },
-                { value: 'critical', label: 'Critical', active: 'border-rose-400 bg-rose-400/15 text-rose-300 ring-2 ring-rose-400/30 shadow-md' },
-                { value: 'vip', label: 'VIP', active: 'border-purple-400 bg-purple-400/15 text-purple-300 ring-2 ring-purple-400/30 shadow-md' },
               ] as const
             ).map((opt) => (
               <button

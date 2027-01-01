@@ -38,6 +38,10 @@ export interface BackendMaintenanceIssueDto {
   completionPhotoUrl?: string | null;
   blockerReason?: string | null;
   blockerDecision?: string | null;
+  reassignRequested?: boolean;
+  reassignReason?: string | null;
+  reassignedFromId?: number | null;
+  reassignedFromName?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -192,6 +196,57 @@ export async function updateHotelMaintenanceIssuePriority(
   }
 }
 
+export async function requestMaintenanceIssueReassignment(
+  slug: string,
+  issueId: number,
+  reason: string,
+): Promise<BackendMaintenanceIssueDto | null> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/maintenance-issues/${issueId}/reassign-request`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    },
+  );
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const parsed = (await res.json()) as { message?: string; error?: string };
+      msg = parsed.message || parsed.error || msg;
+    } catch {
+      // Ignore non-JSON error
+    }
+    throw new Error(msg);
+  }
+  return await res.json();
+}
+
+export async function reassignMaintenanceIssue(
+  slug: string,
+  issueId: number,
+  assigneeId: number,
+  note?: string,
+): Promise<BackendMaintenanceIssueDto | null> {
+  const res = await apiFetch(
+    `/hotels/${encodeURIComponent(slug)}/maintenance-issues/${issueId}/reassign`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ assigneeId, note }),
+    },
+  );
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const parsed = (await res.json()) as { message?: string; error?: string };
+      msg = parsed.message || parsed.error || msg;
+    } catch {
+      // Ignore non-JSON error
+    }
+    throw new Error(msg);
+  }
+  return await res.json();
+}
+
 export function mapMaintenanceIssueToWorkItem(issue: BackendMaintenanceIssueDto): WorkItem {
   let history: GuestHistoryEntry[] = [];
   if (issue.timelineJson) {
@@ -250,7 +305,12 @@ export function mapMaintenanceIssueToWorkItem(issue: BackendMaintenanceIssueDto)
     createdAt: issue.createdAt,
     blockerReason: issue.blockerReason || undefined,
     review: issue.completionMessage || undefined,
-    reassignPending: issue.blockerDecision === 'PENDING' || issue.blockerDecision === 'ACCEPTED',
+    reassignPending: Boolean(issue.reassignRequested) || issue.blockerDecision === 'PENDING' || issue.blockerDecision === 'ACCEPTED',
+    reassignRequested: Boolean(issue.reassignRequested),
+    reassignReason: issue.reassignReason || undefined,
+    reassignedFromId: issue.reassignedFromId != null ? String(issue.reassignedFromId) : undefined,
+    reassignedFromName: issue.reassignedFromName || undefined,
+    wasReassigned: issue.reassignedFromId != null && !issue.reassignRequested,
     blockerDecision: issue.blockerDecision || undefined,
     history,
   };

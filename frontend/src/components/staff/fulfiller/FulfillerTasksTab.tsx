@@ -35,12 +35,12 @@ import { useAuth } from '@/lib/authContext';
 import {
   fetchHotelMaintenanceIssues,
   updateHotelMaintenanceIssueStatus,
+  requestMaintenanceIssueReassignment,
   mapMaintenanceIssueToWorkItem,
   type BackendMaintenanceIssueDto,
 } from '@/lib/maintenanceIssuesApi';
 import type { RoomServiceRequest } from '@/lib/roomServiceApi';
 import { useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
-import { createTaskReassignment } from '@/lib/taskReassignmentsApi';
 import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import { seedItems } from '@/lib/mockData';
@@ -371,16 +371,21 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       });
   }, [state.items.task_fulfiller, state.items.department_dispatcher, activeProfile, isAssignedOnlyDept, seedItemIds, dbMaintenanceIssues, isDbOnlyHk, dbHousekeepingRequests, user?.userId, user?.fullName, user?.hotelSlug]);
 
+  const isReassignedAway = (task: WorkItem): boolean => {
+    const dbMaint = dbMaintenanceById.get(task.id);
+    if (!dbMaint || !user?.userId) return false;
+    return dbMaint.reassignedFromId === user.userId && dbMaint.assigneeId !== user.userId;
+  };
+
   // My Tasks: Assigned to or claimed by active department employee (never open pool tasks)
   const myTasks = useMemo(() => {
     return allDepartmentTasks.filter(
       (t) =>
         !isQueueTaskUnassigned(t) &&
-        t.status !== 'Reassigned' &&
         t.status !== 'Unassigned' &&
-        taskMatchesFulfillerAssignee(t, activeProfile),
+        (dbMaintenanceById.has(t.id) || (t.status !== 'Reassigned' && taskMatchesFulfillerAssignee(t, activeProfile))),
     );
-  }, [allDepartmentTasks, activeProfile, dbHousekeepingById]);
+  }, [allDepartmentTasks, activeProfile, dbHousekeepingById, dbMaintenanceById]);
 
   // Unassigned Open Pool tasks that can be claimed (strictly unassigned queue tasks only)
   const unassignedPool = useMemo(() => {
@@ -390,24 +395,27 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   // Filtered tasks for My Tasks view
   const filteredMyTasks = useMemo(() => {
     return myTasks.filter((task) => {
+      const reassignedOut = isReassignedAway(task);
       if (myFilter === 'all')
-        return task.status !== 'Completed' && task.status !== 'Closed';
+        return !reassignedOut && task.status !== 'Completed' && task.status !== 'Closed';
       if (myFilter === 'pending')
-        return task.status === 'Assigned';
+        return !reassignedOut && task.status === 'Assigned';
       if (myFilter === 'in_progress')
         return (
-          task.status === 'Accepted' ||
-          task.status === 'In progress' ||
-          task.status === 'On the way' ||
-          task.status === 'Blocked' ||
-          task.status === 'Escalated' ||
-          task.status === 'Supervisor reviewing' ||
-          task.status === 'Awaiting inspection'
+          !reassignedOut &&
+          (task.status === 'Accepted' ||
+            task.status === 'In progress' ||
+            task.status === 'On the way' ||
+            task.status === 'Blocked' ||
+            task.status === 'Escalated' ||
+            task.status === 'Supervisor reviewing' ||
+            task.status === 'Awaiting inspection')
         );
-      if (myFilter === 'blocked') return task.status === 'Blocked';
-      if (myFilter === 'completed') return task.status === 'Completed' || task.status === 'Closed';
+      if (myFilter === 'blocked') return !reassignedOut && task.status === 'Blocked';
+      if (myFilter === 'completed') return reassignedOut || task.status === 'Completed' || task.status === 'Closed';
       if (myFilter === 'overdue')
         return (
+          !reassignedOut &&
           task.status !== 'Completed' &&
           task.status !== 'Closed' &&
           (task.chip?.toLowerCase().includes('overdue') ||
@@ -416,7 +424,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
         );
       return true;
     });
-  }, [myTasks, myFilter]);
+  }, [myTasks, myFilter, dbMaintenanceById, user?.userId]);
 
   // Filtered tasks for All Tasks view: Strictly open to claim
   const filteredAllTasks = useMemo(() => {
@@ -426,25 +434,28 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
   // Counts for Badges
   const activeMyTasksCount = myTasks.filter(
     (t) =>
+      !isReassignedAway(t) &&
       t.status !== 'Completed' &&
       t.status !== 'Closed',
   ).length;
   const pendingCount = myTasks.filter(
-    (t) => t.status === 'Assigned',
+    (t) => !isReassignedAway(t) && t.status === 'Assigned',
   ).length;
   const inProgressCount = myTasks.filter(
     (t) =>
-      t.status === 'Accepted' ||
-      t.status === 'In progress' ||
-      t.status === 'On the way' ||
-      t.status === 'Blocked' ||
-      t.status === 'Escalated' ||
-      t.status === 'Supervisor reviewing' ||
-      t.status === 'Awaiting inspection',
+      !isReassignedAway(t) &&
+      (t.status === 'Accepted' ||
+        t.status === 'In progress' ||
+        t.status === 'On the way' ||
+        t.status === 'Blocked' ||
+        t.status === 'Escalated' ||
+        t.status === 'Supervisor reviewing' ||
+        t.status === 'Awaiting inspection'),
   ).length;
-  const blockedCount = myTasks.filter((t) => t.status === 'Blocked').length;
+  const blockedCount = myTasks.filter((t) => !isReassignedAway(t) && t.status === 'Blocked').length;
   const overdueCount = myTasks.filter(
     (t) =>
+      !isReassignedAway(t) &&
       t.status !== 'Completed' &&
       t.status !== 'Closed' &&
       (t.chip?.toLowerCase().includes('overdue') || t.tone === 'danger'),
@@ -781,34 +792,18 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
       setSelectedTask(null);
     }
 
-    // Persist to backend when authenticated inside a hotel
-    if (user?.hotelSlug) {
-      const sourceType: 'MAINTENANCE' | 'ROOM_SERVICE' | 'GENERAL' =
-        task.id.startsWith('db-maint-')
-          ? 'MAINTENANCE'
-          : (task.ref?.startsWith('RS-') || /^[0-9a-f-]{36}$/i.test(task.id))
-            ? 'ROOM_SERVICE'
-            : 'GENERAL';
-      const sourceId = task.id.startsWith('db-maint-')
-        ? task.id.replace('db-maint-', '')
-        : task.id;
+    const dbMaint = dbMaintenanceById.get(task.id);
+    if (dbMaint && user?.hotelSlug) {
       try {
-        await createTaskReassignment(user.hotelSlug, {
-          sourceType,
-          sourceId,
-          taskRef: task.ref || task.id,
-          taskTitle: task.title,
-          category: task.category,
-          department: task.department || user.departmentName || 'Operations',
-          roomNumber: task.room,
-          floorLabel: task.floor ? `Floor ${task.floor}` : undefined,
-          priority: task.priority,
-          reason: finalReason,
-        });
-        notify('Reassignment request sent to Supervisor.');
+        const updated = await requestMaintenanceIssueReassignment(user.hotelSlug, dbMaint.id, finalReason);
+        if (updated) {
+          setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+        }
+        notify('Reassignment request sent to Maintenance Supervisor.');
         return;
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Unable to send reassignment request to server.');
+        return;
       }
     }
 
@@ -1083,7 +1078,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                   : isLight ? 'bg-emerald-100 text-emerald-900 border-emerald-300' : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40',
               )}
             >
-              {myTasks.filter((t) => t.status === 'Completed').length}
+              {myTasks.filter((t) => isReassignedAway(t) || t.status === 'Completed' || t.status === 'Closed').length}
             </span>
           </button>
 
@@ -1294,19 +1289,21 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
           </div>
         ) : (
           (effectivePrimaryView === 'my_tasks' ? filteredMyTasks : filteredAllTasks).map((task) => {
-            const isAssigned = task.status === 'Assigned';
-            const isAccepted = task.status === 'Accepted';
-            const isInProgress = task.status === 'In progress' || task.status === 'On the way';
-            const isBlocked = task.status === 'Blocked';
-            const isCompleted = task.status === 'Completed';
-            const isAwaitingInspection = task.status === 'Awaiting inspection';
-            const isReassignPending = task.status === 'Reassignment requested' || task.reassignPending;
-            const isUnassigned = isQueueTaskUnassigned(task);
+            const reassignedOut = isReassignedAway(task);
+            const isAssigned = !reassignedOut && task.status === 'Assigned';
+            const isAccepted = !reassignedOut && task.status === 'Accepted';
+            const isInProgress = !reassignedOut && (task.status === 'In progress' || task.status === 'On the way');
+            const isBlocked = !reassignedOut && task.status === 'Blocked';
+            const isCompleted = !reassignedOut && task.status === 'Completed';
+            const isAwaitingInspection = !reassignedOut && task.status === 'Awaiting inspection';
+            const isReassignPending = !reassignedOut && (task.status === 'Reassignment requested' || task.reassignPending);
+            const isUnassigned = !reassignedOut && isQueueTaskUnassigned(task);
             const isAssignedToMe =
-              dbMaintenanceById.has(task.id) ||
-              (dbHousekeepingById.has(task.id) && task.status !== 'Unassigned') ||
-              isTaskAssignedToProfile(task, activeProfile);
-            const isUrgent = task.priority === 'urgent' && !isCompleted && !isAwaitingInspection && !isReassignPending;
+              !reassignedOut &&
+              (dbMaintenanceById.has(task.id) ||
+                (dbHousekeepingById.has(task.id) && task.status !== 'Unassigned') ||
+                isTaskAssignedToProfile(task, activeProfile));
+            const isUrgent = task.priority === 'urgent' && !isCompleted && !isAwaitingInspection && !isReassignPending && !reassignedOut;
 
             return (
               <div
@@ -1421,7 +1418,9 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                                     : isUnassigned
                                       ? 'border border-[#e7e2d7] bg-[#f6f3ec] text-[#686252]'
                                       : 'border border-[#e7e2d7] bg-[#f6f3ec] text-[#686252]'
-                          : isCompleted
+                          : reassignedOut
+                            ? 'bg-amber-400/20 text-amber-300 border border-amber-400/35'
+                            : isCompleted
                             ? 'bg-emerald-400/20 text-emerald-300'
                             : isAwaitingInspection
                               ? 'bg-[#c8a96e]/15 text-[#dfc187] border border-[rgba(165,130,95,0.3)]'
@@ -1436,7 +1435,9 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                                       : 'bg-white/10 text-mist-300',
                     )}
                   >
-                    {isUnassigned
+                    {reassignedOut
+                      ? 'Reassigned'
+                      : isUnassigned
                       ? trPhrase('Unassigned')
                       : isAwaitingInspection
                         ? trPhrase('Pending Inspection')
@@ -1575,7 +1576,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 </div>
 
                 {/* Mobile Action Strip */}
-                {!isCompleted && !isReassignPending && (
+                {!isCompleted && !isReassignPending && !reassignedOut && (
                   <div className="mt-3 flex items-center gap-2 pt-1 border-t border-white/[0.06]">
                     {/* Unassigned / Open Pool: Self-Claim Action */}
                     {isUnassigned && (
@@ -1626,9 +1627,9 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                       </button>
                     )}
 
-                    {/* Assigned to Me: Accept Task or report Blocker */}
+                    {/* Assigned to Me: Accept Task, Blocker, or Reassign */}
                     {!isUnassigned && isAssignedToMe && isAssigned && (
-                      <div className="flex items-center gap-2 w-full">
+                      <div className="flex items-center gap-2 w-full flex-wrap">
                         <button
                           type="button"
                           style={isLight ? { color: '#ffffff', backgroundColor: '#353229' } : undefined}
@@ -1655,6 +1656,20 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                         >
                           {tr('blocker')}
                         </button>
+                        {activeProfile.deptKey === 'maintenance' && (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setReassignModalTask(task); }}
+                            className={cn(
+                              'rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer',
+                              isLight
+                                ? 'border-[#e7e2d7] bg-white text-[#686252] hover:text-[#353229] hover:bg-[#f6f3ec]'
+                                : 'border-white/10 bg-white/[0.03] text-[#d9cebe] hover:text-white hover:bg-white/[0.06]',
+                            )}
+                          >
+                            {tr('reassign')}
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -1810,6 +1825,28 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                           </span>
                         </div>
                       </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Reassigned Tag Banner (Shown in Completed section for original requester) */}
+                {reassignedOut && (
+                  <div
+                    className={cn(
+                      'mt-3 flex items-center justify-between gap-2 rounded-xl p-2.5 text-xs',
+                      isLight
+                        ? 'border border-amber-300 bg-amber-50 text-amber-900'
+                        : 'border border-amber-400/30 bg-amber-400/10 text-amber-200',
+                    )}
+                  >
+                    <div className="flex items-center gap-2 font-bold">
+                      <RotateCcw className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      <span>Reassigned</span>
+                    </div>
+                    {task.assignee && (
+                      <span className={cn('text-[11px] font-medium truncate', isLight ? 'text-amber-800' : 'text-amber-200/80')}>
+                        Assigned to {task.assignee}
+                      </span>
                     )}
                   </div>
                 )}
@@ -2174,7 +2211,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 )}
 
                 {/* Guest Feedback */}
-                {selectedTask.status === 'Completed' && (() => {
+                {selectedTask.status === 'Completed' && !isReassignedAway(selectedTask) && (() => {
                   const guestFeedback = selectedTask.feedback
                     ? {
                         rating: selectedTask.feedback.rating,
@@ -2327,7 +2364,7 @@ export function FulfillerTasksTab({ profile, serviceEnabled = true }: FulfillerT
                 >
                   {tr('close')}
                 </button>
-                {selectedTask.status !== 'Completed' && (!isDbOnlyHk || dbHousekeepingById.get(selectedTask.id)?.availableActions.includes('SUBMIT_INSPECTION')) && isTaskAssignedToProfile(selectedTask, activeProfile) && (
+                {!isReassignedAway(selectedTask) && selectedTask.status !== 'Completed' && (!isDbOnlyHk || dbHousekeepingById.get(selectedTask.id)?.availableActions.includes('SUBMIT_INSPECTION')) && (dbMaintenanceById.has(selectedTask.id) || isTaskAssignedToProfile(selectedTask, activeProfile)) && (
                   selectedTask.status === 'Awaiting inspection' ? (
                     <div
                       className={cn(
