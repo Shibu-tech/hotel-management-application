@@ -1022,27 +1022,46 @@ export function ActivitySection({
           !maintTitleKeys.has(`${i.room || ''}::${i.title}`) &&
           !roomServiceTitleKeys.has(`${i.room || ''}::${i.title}`)
       );
-    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => ({
-      id: `db-ord-${ord.id}`,
-      title: `Dining order ${ord.orderRef}`,
-      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
-      status: ord.status,
-      chip: ord.status,
-      tone:
-        ord.status === 'Rejected' || ord.status === 'Cancelled'
-          ? 'danger'
-          : ord.status === 'Delivered'
-            ? 'success'
-            : 'info',
-      room: ord.roomNumber,
-      guest: true,
-      category: 'room_service',
-      description: ord.notes || undefined,
-      ref: ord.orderRef,
-      createdAt: ord.createdAt,
-      orderedAt: ord.createdAt,
-      amount: Number(ord.finalAmount) || 0,
-    }));
+    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => {
+      let parsedLines: { itemId: string; name: string; qty: number; price: number }[] = [];
+      if (ord.itemsJson) {
+        try {
+          const parsed = JSON.parse(ord.itemsJson);
+          if (Array.isArray(parsed)) {
+            parsedLines = parsed.map((line: { dishId?: string; itemId?: string; name?: string; qty?: number; price?: number }) => ({
+              itemId: String(line.dishId || line.itemId || line.name || 'dish'),
+              name: String(line.name || 'Dish'),
+              qty: Number(line.qty) || 1,
+              price: Number(line.price) || 0,
+            }));
+          }
+        } catch {
+          parsedLines = [];
+        }
+      }
+      return {
+        id: `db-ord-${ord.id}`,
+        title: `Dining order ${ord.orderRef}`,
+        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+        status: ord.status,
+        chip: ord.status,
+        tone:
+          ord.status === 'Rejected' || ord.status === 'Cancelled'
+            ? 'danger'
+            : ord.status === 'Delivered'
+              ? 'success'
+              : 'info',
+        room: ord.roomNumber,
+        guest: true,
+        category: 'room_service',
+        description: ord.notes || undefined,
+        ref: ord.orderRef,
+        createdAt: ord.createdAt,
+        orderedAt: ord.createdAt,
+        amount: Number(ord.finalAmount) || 0,
+        orderLines: parsedLines.length > 0 ? parsedLines : undefined,
+      };
+    });
     const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
     const fromDbRoomService: WorkItem[] = (roomService.requests ?? []).map((req) => {
       const labelStatus = roomServiceStatusLabels[req.status] || req.status;

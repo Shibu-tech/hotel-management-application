@@ -259,8 +259,16 @@ public class GuestOrderService {
         order.setTaxAmount(tax);
         order.setFinalAmount(finalAmount);
         order.setStatus("Order Placed");
-        order.setNotes(request.notes() != null ? request.notes().trim() : null);
-        order.setRequestedServiceAt(request.requestedServiceAt());
+        String cleanNotes = request.notes() != null ? request.notes().trim() : null;
+        if (cleanNotes != null && cleanNotes.length() > 1000) {
+            cleanNotes = cleanNotes.substring(0, 1000);
+        }
+        order.setNotes(cleanNotes);
+        String cleanReqAt = request.requestedServiceAt() != null ? request.requestedServiceAt().trim() : null;
+        if (cleanReqAt != null && cleanReqAt.length() > 80) {
+            cleanReqAt = cleanReqAt.substring(0, 80);
+        }
+        order.setRequestedServiceAt(cleanReqAt);
         order.setActiveForGuest(true);
         order.setAddedToFolio(true);
 

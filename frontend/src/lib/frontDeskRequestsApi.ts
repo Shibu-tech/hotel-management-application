@@ -141,6 +141,10 @@ export interface StaffFrontDeskActionPayload {
   maintenancePhotoUrl?: string;
   maintenanceVisitTime?: string;
   maintenanceRoomAccess?: string;
+  diningItems?: { dishId?: string; name: string; qty: number; price: number }[];
+  diningTaxAmount?: number;
+  diningNotes?: string;
+  diningRequestedServiceAt?: string;
 }
 
 export async function deleteFrontDeskRequest(

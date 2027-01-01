@@ -50,7 +50,7 @@ import { hotelRoomServiceFolio, type RoomServiceCharge } from '@/lib/roomService
 import { fetchFolioPayments, recordFolioPayment, updateHotelFolioBalance, type FolioPaymentDto } from '@/lib/hotelStaysApi';
 import { summarizeStayFolio } from '@/lib/stayReport';
 import { RoomBookingCalendar } from '@/components/frontdesk/RoomBookingCalendar';
-import { fetchHotelRoomOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
+import { fetchHotelRoomOrders, placeHotelRoomOrderWithResult, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { fetchHotelInventory, updateHotelRoomStatus } from '@/lib/hotelRoomsApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { ApiError } from '@/lib/authApi';
@@ -2048,6 +2048,20 @@ export function RoomsPanel({ canManageInventory = false }: { canManageInventory?
                 ? `Room ${drawerRoom.no} maintenance task assigned to ${payload.assigneeName}.`
                 : `Room ${drawerRoom.no} maintenance task added to queue.`,
             );
+          }}
+          onConfirmDiningOrder={async (payload) => {
+            const res = await placeHotelRoomOrderWithResult(currentHotelSlug, {
+              roomNumber: drawerRoom.no,
+              items: payload.items,
+              taxAmount: payload.taxAmount,
+              notes: payload.notes,
+              requestedServiceAt: payload.requestedServiceAt,
+            });
+            if (!res.order) {
+              throw new Error(res.error || 'Could not place dining order.');
+            }
+            window.dispatchEvent(new CustomEvent('fd-rooms-sync'));
+            notify(`Dining order ${res.order.orderRef} sent to Dining Supervisor for Room ${drawerRoom.no}.`);
           }}
           onConfirmRoute={(payload) => {
             void (async () => {
