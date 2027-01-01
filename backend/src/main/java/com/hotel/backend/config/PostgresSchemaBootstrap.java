@@ -860,6 +860,19 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS reassigned_from_id BIGINT");
                 st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS reassigned_from_name VARCHAR(120)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_reassigned_from ON maintenance_issues (hotel_id, reassigned_from_id)");
+
+                // V27 maintenance_categories
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS maintenance_categories (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            name VARCHAR(100) NOT NULL,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_maint_cat_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_maint_cat_hotel_name UNIQUE (hotel_id, name)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_maint_cat_hotel ON maintenance_categories (hotel_id)");
             }
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
                     new org.springframework.core.io.ClassPathResource("db/migration/V11__room_service_catalog.sql"));

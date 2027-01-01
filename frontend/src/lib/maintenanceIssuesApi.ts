@@ -247,6 +247,86 @@ export async function reassignMaintenanceIssue(
   return await res.json();
 }
 
+export interface MaintenanceCategoryDto {
+  id: number;
+  name: string;
+  createdAt?: string | null;
+}
+
+export async function fetchMaintenanceCategories(slug: string): Promise<MaintenanceCategoryDto[]> {
+  try {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/maintenance-categories`, {
+      method: 'GET',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchPublicMaintenanceCategories(slug: string): Promise<MaintenanceCategoryDto[]> {
+  try {
+    const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/public/maintenance-categories`, {
+      method: 'GET',
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchGuestMaintenanceCategories(): Promise<MaintenanceCategoryDto[]> {
+  try {
+    const res = await apiFetch('/guest-auth/maintenance-categories', { method: 'GET' });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function addMaintenanceCategory(
+  slug: string,
+  name: string,
+): Promise<MaintenanceCategoryDto> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/maintenance-categories`, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const parsed = (await res.json()) as { message?: string; error?: string };
+      msg = parsed.message || parsed.error || msg;
+    } catch {
+      // Ignore non-JSON error
+    }
+    throw new Error(msg);
+  }
+  return await res.json();
+}
+
+export async function deleteMaintenanceCategory(slug: string, id: number): Promise<void> {
+  const res = await apiFetch(`/hotels/${encodeURIComponent(slug)}/maintenance-categories/${id}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const parsed = (await res.json()) as { message?: string; error?: string };
+      msg = parsed.message || parsed.error || msg;
+    } catch {
+      // Ignore non-JSON error
+    }
+    throw new Error(msg);
+  }
+}
+
 export function mapMaintenanceIssueToWorkItem(issue: BackendMaintenanceIssueDto): WorkItem {
   let history: GuestHistoryEntry[] = [];
   if (issue.timelineJson) {

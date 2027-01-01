@@ -9,6 +9,7 @@ import {
   Clock,
   KeyRound,
   PhoneCall,
+  Plus,
   Trash2,
   X,
 } from 'lucide-react';
@@ -31,6 +32,8 @@ interface MaintenanceTaskFieldsProps {
   checkoutRaw?: string | null;
   showErrors?: boolean;
   compact?: boolean;
+  categoryOptions?: Array<{ id: string; name: string }>;
+  onOpenManageCategories?: () => void;
 }
 
 export function MaintenanceTaskFields({
@@ -40,6 +43,8 @@ export function MaintenanceTaskFields({
   checkoutRaw,
   showErrors = false,
   compact = false,
+  categoryOptions,
+  onOpenManageCategories,
 }: MaintenanceTaskFieldsProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileInputId = useId();
@@ -207,9 +212,16 @@ export function MaintenanceTaskFields({
             <span className="text-[10px] font-semibold text-rose-500 dark:text-rose-400">Required</span>
           )}
         </div>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-          {MAINTENANCE_CATEGORIES.map((c) => {
-            const isSelected = value.categoryId === c.id;
+        <div className="flex flex-wrap gap-1.5">
+          {(categoryOptions && categoryOptions.length > 0
+            ? categoryOptions
+            : MAINTENANCE_CATEGORIES.map((c) => ({ id: c.id, name: c.name }))
+          ).map((c) => {
+            const builtIn = MAINTENANCE_CATEGORIES.find(
+              (m) => m.name.toLowerCase() === c.name.toLowerCase() || m.id === c.id,
+            );
+            const optionId = builtIn ? builtIn.id : c.id;
+            const isSelected = value.categoryId === optionId || value.categoryId === c.name;
             return (
               <button
                 key={c.id}
@@ -218,12 +230,12 @@ export function MaintenanceTaskFields({
                 onClick={() =>
                   onChange({
                     ...value,
-                    categoryId: c.id,
+                    categoryId: optionId,
                     subcategory: null,
                   })
                 }
                 className={cn(
-                  'px-2 py-2 rounded-xl border text-center text-[11px] font-bold transition-all cursor-pointer truncate',
+                  'px-3 py-2 rounded-xl border text-center text-[11px] font-bold transition-all cursor-pointer truncate',
                   isSelected ? activeCyanClass : idleButtonClass,
                 )}
               >
@@ -231,6 +243,22 @@ export function MaintenanceTaskFields({
               </button>
             );
           })}
+          {onOpenManageCategories && (
+            <button
+              type="button"
+              onClick={onOpenManageCategories}
+              className={cn(
+                'inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-dashed text-[11px] font-bold transition-all cursor-pointer shrink-0',
+                isLight
+                  ? 'border-cyan-500/60 bg-cyan-50 text-cyan-700 hover:bg-cyan-100'
+                  : 'border-cyan-400/50 bg-cyan-400/10 text-cyan-300 hover:bg-cyan-400/20',
+              )}
+              title="Add or delete maintenance categories"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Add</span>
+            </button>
+          )}
         </div>
 
         {/* Subcategory chips */}

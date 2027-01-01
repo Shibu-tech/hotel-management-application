@@ -7,11 +7,13 @@ import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.dto.MaintenanceIssueDto;
 import com.hotel.backend.exception.ResourceNotFoundException;
 import com.hotel.backend.model.Hotel;
+import com.hotel.backend.model.MaintenanceCategory;
 import com.hotel.backend.model.MaintenanceIssue;
 import com.hotel.backend.model.Role;
 import com.hotel.backend.model.Room;
 import com.hotel.backend.model.User;
 import com.hotel.backend.repository.HotelRepository;
+import com.hotel.backend.repository.MaintenanceCategoryRepository;
 import com.hotel.backend.repository.MaintenanceIssueRepository;
 import com.hotel.backend.repository.RoomRepository;
 import com.hotel.backend.repository.UserRepository;
@@ -43,6 +45,11 @@ public class MaintenanceIssueService {
     private FrontDeskRealtimeService realtimeService;
     private PushNotificationService pushNotificationService;
     private TaskEscalationService taskEscalationService;
+    private MaintenanceCategoryRepository maintenanceCategoryRepository;
+
+    private static final List<String> DEFAULT_MAINTENANCE_CATEGORIES = List.of(
+            "AC", "Plumbing", "Electrical", "TV", "Furniture", "Others"
+    );
 
     public MaintenanceIssueService(
             MaintenanceIssueRepository maintenanceIssueRepository,
@@ -79,6 +86,82 @@ public class MaintenanceIssueService {
     @Autowired(required = false)
     public void setTaskEscalationService(TaskEscalationService taskEscalationService) {
         this.taskEscalationService = taskEscalationService;
+    }
+
+    @Autowired(required = false)
+    public void setMaintenanceCategoryRepository(MaintenanceCategoryRepository maintenanceCategoryRepository) {
+        this.maintenanceCategoryRepository = maintenanceCategoryRepository;
+    }
+
+    // ------------------------------------------------------------------
+    // Maintenance Categories (Hotel-Scoped: Supervisor manages, Guest reads)
+    // ------------------------------------------------------------------
+
+    @Transactional
+    public List<Map<String, Object>> listCategoriesForHotel(String slug) {
+        Hotel hotel = resolveHotel(slug);
+        ensureDefaultCategories(hotel);
+        return maintenanceCategoryRepository.findByHotelOrderByIdAsc(hotel).stream()
+                .map(this::toCategoryMap)
+                .toList();
+    }
+
+    @Transactional
+    public List<Map<String, Object>> listCategoriesForGuest(String guestToken) {
+        GuestSessionResponse session = guestAuthService.verifyGuestSession(guestToken);
+        Hotel hotel = hotelRepository.findById(session.getHotelId())
+                .orElseThrow(() -> new ResourceNotFoundException("Hotel not found."));
+        ensureDefaultCategories(hotel);
+        return maintenanceCategoryRepository.findByHotelOrderByIdAsc(hotel).stream()
+                .map(this::toCategoryMap)
+                .toList();
+    }
+
+    @Transactional
+    public Map<String, Object> addCategory(String slug, String rawName) {
+        Hotel hotel = resolveHotel(slug);
+        ensureDefaultCategories(hotel);
+        String cleanName = rawName != null ? rawName.trim() : "";
+        if (cleanName.length() < 2 || cleanName.length() > 100) {
+            throw new IllegalArgumentException("Category name must be between 2 and 100 characters.");
+        }
+        if (maintenanceCategoryRepository.existsByHotelAndNameIgnoreCase(hotel, cleanName)) {
+            throw new IllegalStateException("Maintenance category '" + cleanName + "' already exists.");
+        }
+        MaintenanceCategory saved = maintenanceCategoryRepository.save(new MaintenanceCategory(hotel, cleanName));
+        if (realtimeService != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "MAINTENANCE_CATEGORIES_UPDATED", saved.getId());
+        }
+        return toCategoryMap(saved);
+    }
+
+    @Transactional
+    public void deleteCategory(String slug, Long categoryId) {
+        Hotel hotel = resolveHotel(slug);
+        MaintenanceCategory existing = maintenanceCategoryRepository.findByIdAndHotelId(categoryId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Maintenance category not found for this hotel."));
+        maintenanceCategoryRepository.delete(existing);
+        if (realtimeService != null) {
+            realtimeService.publishHotelEventAfterCommit(hotel.getId(), "MAINTENANCE_CATEGORIES_UPDATED", categoryId);
+        }
+    }
+
+    private void ensureDefaultCategories(Hotel hotel) {
+        if (maintenanceCategoryRepository == null) return;
+        if (maintenanceCategoryRepository.countByHotel(hotel) > 0) return;
+        for (String name : DEFAULT_MAINTENANCE_CATEGORIES) {
+            if (!maintenanceCategoryRepository.existsByHotelAndNameIgnoreCase(hotel, name)) {
+                maintenanceCategoryRepository.save(new MaintenanceCategory(hotel, name));
+            }
+        }
+    }
+
+    private Map<String, Object> toCategoryMap(MaintenanceCategory cat) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("id", cat.getId());
+        map.put("name", cat.getName());
+        map.put("createdAt", cat.getCreatedAt() != null ? cat.getCreatedAt().toString() : null);
+        return map;
     }
 
     @Transactional

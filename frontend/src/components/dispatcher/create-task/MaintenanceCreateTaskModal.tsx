@@ -2,16 +2,22 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, BedDouble, Lock, Wrench, X } from 'lucide-react';
+import { AlertTriangle, BedDouble, Lock, Plus, Trash2, Wrench, X } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import {
   createHotelMaintenanceIssue,
   fetchHotelMaintenanceIssues,
+  fetchMaintenanceCategories,
+  addMaintenanceCategory,
+  deleteMaintenanceCategory,
   type BackendMaintenanceIssueDto,
+  type MaintenanceCategoryDto,
 } from '@/lib/maintenanceIssuesApi';
+import { attachRealtimeListeners } from '@/lib/realtimeSync';
 import { fetchHotelInventory } from '@/lib/hotelRoomsApi';
 import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
+  MAINTENANCE_CATEGORIES,
   buildMaintenanceDescription,
   buildMaintenanceTitle,
   createInitialMaintenanceFormValue,
@@ -71,6 +77,12 @@ export function MaintenanceCreateTaskModal({
   const [showValidation, setShowValidation] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [dbCategories, setDbCategories] = useState<MaintenanceCategoryDto[]>([]);
+  const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [catBusy, setCatBusy] = useState(false);
+  const [catError, setCatError] = useState<string | null>(null);
+  const [pendingDeleteCat, setPendingDeleteCat] = useState<MaintenanceCategoryDto | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -104,8 +116,26 @@ export function MaintenanceCreateTaskModal({
       .catch(() => {
         // Fallback to passed maintenanceIssues
       });
+    fetchMaintenanceCategories(currentHotelSlug)
+      .then((cats) => {
+        if (active) setDbCategories(cats);
+      })
+      .catch(() => {});
+    const detach = attachRealtimeListeners({
+      scope: 'hotel',
+      hotelSlug: currentHotelSlug,
+      eventPrefixes: ['MAINTENANCE_CATEGORIES_UPDATED'],
+      onSync: () => {
+        fetchMaintenanceCategories(currentHotelSlug)
+          .then((cats) => {
+            if (active) setDbCategories(cats);
+          })
+          .catch(() => {});
+      },
+    });
     return () => {
       active = false;
+      detach();
     };
   }, [isOpen, currentHotelSlug]);
 
@@ -222,8 +252,12 @@ export function MaintenanceCreateTaskModal({
       return;
     }
 
-    const selectedCategory = getMaintenanceCategoryById(formValue.categoryId);
-    if (!selectedCategory) {
+    const builtInCat = getMaintenanceCategoryById(formValue.categoryId);
+    const matchedDbCat = dbCategories.find(
+      (c) => String(c.id) === formValue.categoryId || c.name.toLowerCase() === (formValue.categoryId || '').toLowerCase(),
+    );
+    const resolvedCategoryName = builtInCat?.name || matchedDbCat?.name || (formValue.categoryId || '').trim();
+    if (!resolvedCategoryName) {
       setError('Please select what needs attention.');
       return;
     }
@@ -248,11 +282,14 @@ export function MaintenanceCreateTaskModal({
 
     setIsSubmitting(true);
     try {
+      const taskTitle = builtInCat
+        ? buildMaintenanceTitle(formValue)
+        : `${resolvedCategoryName} · ${formValue.description.trim().slice(0, 35)}`;
       const res = await createHotelMaintenanceIssue(currentHotelSlug, {
         roomNumber: selectedRoomNo,
-        category: selectedCategory.name,
+        category: resolvedCategoryName,
         subcategory: formValue.subcategory || undefined,
-        title: buildMaintenanceTitle(formValue),
+        title: taskTitle,
         description: buildMaintenanceDescription(formValue),
         priority: formValue.priority,
         photoUrl: formValue.photos[0] || undefined,
@@ -429,7 +466,7 @@ export function MaintenanceCreateTaskModal({
             )}
           </div>
 
-          {/* Exact 6 Guest Portal Maintenance Fields */}
+          {/* Exact 6 Guest Portal Maintenance Fields + Live Manage Categories */}
           <MaintenanceTaskFields
             value={formValue}
             onChange={(next) => {
@@ -440,6 +477,16 @@ export function MaintenanceCreateTaskModal({
             checkoutRaw={selectedRoomOption?.checkoutRaw}
             showErrors={showValidation}
             compact
+            categoryOptions={
+              dbCategories.length > 0
+                ? dbCategories.map((c) => ({ id: String(c.id), name: c.name }))
+                : MAINTENANCE_CATEGORIES.map((c) => ({ id: c.id, name: c.name }))
+            }
+            onOpenManageCategories={() => {
+              setCatError(null);
+              setPendingDeleteCat(null);
+              setManageCategoriesOpen(true);
+            }}
           />
 
           {/* Bottom Field: Assign On-Duty Maintenance Staff */}
@@ -611,6 +658,194 @@ export function MaintenanceCreateTaskModal({
           </button>
         </div>
       </div>
+
+      {/* Manage Maintenance Categories Modal (Identical to Front Desk Request Categories Modal) */}
+      {manageCategoriesOpen && (
+        <div
+          className="fixed inset-0 z-[1200] flex items-center justify-center p-4 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(6px)' }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !catBusy) setManageCategoriesOpen(false);
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Maintenance Categories"
+        >
+          <div
+            className={cn(
+              'w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden',
+              isLight
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0f172a] text-[#f8fafc]',
+            )}
+          >
+            <div className={cn('flex items-center justify-between px-5 py-3.5 border-b', isLight ? 'border-slate-200' : 'border-white/10')}>
+              <h3 className="text-sm font-bold">Maintenance Categories</h3>
+              <button
+                type="button"
+                disabled={catBusy}
+                onClick={() => setManageCategoriesOpen(false)}
+                className={cn(
+                  'grid h-8 w-8 place-items-center rounded-xl border transition cursor-pointer',
+                  isLight
+                    ? 'border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    : 'border-white/10 text-slate-400 hover:bg-white/10 hover:text-white',
+                )}
+                aria-label="Close categories"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newCatName}
+                  onChange={(e) => {
+                    setNewCatName(e.target.value);
+                    if (catError) setCatError(null);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      if (!currentHotelSlug || !newCatName.trim() || catBusy) return;
+                      setCatBusy(true);
+                      setCatError(null);
+                      void addMaintenanceCategory(currentHotelSlug, newCatName.trim())
+                        .then((created) => {
+                          setDbCategories((prev) => [...prev, created]);
+                          setNewCatName('');
+                          notify(`Added category "${created.name}". Synced with Guest Portal.`);
+                        })
+                        .catch((err) => {
+                          setCatError(err instanceof Error ? err.message : 'Could not add category.');
+                        })
+                        .finally(() => setCatBusy(false));
+                    }
+                  }}
+                  placeholder="Add category (e.g. Elevator / Lift)"
+                  disabled={catBusy}
+                  className={cn(
+                    'flex-1 rounded-xl border px-3 py-2 text-xs focus:outline-none focus:border-amber-400',
+                    isLight
+                      ? 'border-amber-300/80 bg-[#ffffff] text-slate-900 placeholder:text-slate-400'
+                      : 'border-white/15 bg-white/[0.05] text-white placeholder:text-slate-400',
+                  )}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  disabled={catBusy || !newCatName.trim() || !currentHotelSlug}
+                  onClick={() => {
+                    if (!currentHotelSlug || !newCatName.trim() || catBusy) return;
+                    setCatBusy(true);
+                    setCatError(null);
+                    void addMaintenanceCategory(currentHotelSlug, newCatName.trim())
+                      .then((created) => {
+                        setDbCategories((prev) => [...prev, created]);
+                        setNewCatName('');
+                        notify(`Added category "${created.name}". Synced with Guest Portal.`);
+                      })
+                      .catch((err) => {
+                        setCatError(err instanceof Error ? err.message : 'Could not add category.');
+                      })
+                      .finally(() => setCatBusy(false));
+                  }}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-amber-400/90 hover:bg-amber-400 text-[#0f172a] font-bold text-xs disabled:opacity-50 cursor-pointer shrink-0 transition"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {catError && (
+                <p role="alert" className="text-xs text-rose-500 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+                  {catError}
+                </p>
+              )}
+
+              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
+                {dbCategories.length === 0 ? (
+                  <p className={cn('text-center py-4', isLight ? 'text-slate-400' : 'text-slate-500')}>
+                    No maintenance categories added yet.
+                  </p>
+                ) : (
+                  dbCategories.map((cat) => (
+                    <div
+                      key={cat.id}
+                      className={cn(
+                        'flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5',
+                        isLight
+                          ? 'border-slate-200 bg-slate-50/70 text-slate-900'
+                          : 'border-white/10 bg-white/[0.03] text-white',
+                      )}
+                    >
+                      <span className="font-medium truncate">{cat.name}</span>
+                      {pendingDeleteCat?.id === cat.id ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={catBusy || !currentHotelSlug}
+                            onClick={() => {
+                              if (!currentHotelSlug) return;
+                              setCatBusy(true);
+                              setCatError(null);
+                              void deleteMaintenanceCategory(currentHotelSlug, cat.id)
+                                .then(() => {
+                                  setDbCategories((prev) => prev.filter((c) => c.id !== cat.id));
+                                  if (formValue.categoryId === String(cat.id) || formValue.categoryId === cat.name) {
+                                    setFormValue((prev) => ({ ...prev, categoryId: null, subcategory: null }));
+                                  }
+                                  setPendingDeleteCat(null);
+                                  notify(`Deleted category "${cat.name}". Synced with Guest Portal.`);
+                                })
+                                .catch((err) => {
+                                  setCatError(err instanceof Error ? err.message : 'Could not delete category.');
+                                })
+                                .finally(() => setCatBusy(false));
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-[#ffffff] text-[11px] font-bold cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            disabled={catBusy}
+                            onClick={() => setPendingDeleteCat(null)}
+                            className={cn(
+                              'px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer',
+                              isLight ? 'border-slate-300 text-slate-600' : 'border-white/15 text-slate-300',
+                            )}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={catBusy}
+                          onClick={() => setPendingDeleteCat(cat)}
+                          className={cn(
+                            'p-1 rounded-lg transition cursor-pointer shrink-0',
+                            isLight
+                              ? 'text-slate-400 hover:text-rose-600 hover:bg-rose-50'
+                              : 'text-slate-400 hover:text-rose-400 hover:bg-rose-500/10',
+                          )}
+                          aria-label={`Delete ${cat.name}`}
+                          title={`Delete ${cat.name}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );

@@ -124,6 +124,42 @@ public class MaintenanceIssueController {
         return ResponseEntity.ok(maintenanceIssueService.reassignIssue(slug, issueId, assigneeId, note, principal));
     }
 
+    @GetMapping("/api/hotels/{slug}/public/maintenance-categories")
+    public ResponseEntity<List<Map<String, Object>>> getPublicCategories(@PathVariable String slug) {
+        return ResponseEntity.ok(maintenanceIssueService.listCategoriesForHotel(slug));
+    }
+
+    @GetMapping("/api/guest-auth/maintenance-categories")
+    public ResponseEntity<List<Map<String, Object>>> getGuestCategories(HttpServletRequest httpRequest) {
+        String token = extractGuestCookie(httpRequest);
+        return ResponseEntity.ok(maintenanceIssueService.listCategoriesForGuest(token));
+    }
+
+    @GetMapping("/api/hotels/{slug}/maintenance-categories")
+    @PreAuthorize("@tenantAuth.canReadRooms(authentication, #slug)")
+    public ResponseEntity<List<Map<String, Object>>> getHotelCategories(@PathVariable String slug) {
+        return ResponseEntity.ok(maintenanceIssueService.listCategoriesForHotel(slug));
+    }
+
+    @PostMapping("/api/hotels/{slug}/maintenance-categories")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<Map<String, Object>> addHotelCategory(
+            @PathVariable String slug,
+            @RequestBody Map<String, String> payload) {
+        String name = payload != null ? payload.get("name") : null;
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(maintenanceIssueService.addCategory(slug, name));
+    }
+
+    @DeleteMapping("/api/hotels/{slug}/maintenance-categories/{id}")
+    @PreAuthorize("@tenantAuth.canManageRooms(authentication, #slug)")
+    public ResponseEntity<Void> deleteHotelCategory(
+            @PathVariable String slug,
+            @PathVariable Long id) {
+        maintenanceIssueService.deleteCategory(slug, id);
+        return ResponseEntity.noContent().build();
+    }
+
     private String extractGuestCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {

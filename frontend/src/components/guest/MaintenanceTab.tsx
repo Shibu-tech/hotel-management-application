@@ -15,7 +15,14 @@ import {
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchGuestSession } from '@/lib/guestAuthApi';
-import { createGuestMaintenanceIssue, createHotelMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
+import {
+  createGuestMaintenanceIssue,
+  createHotelMaintenanceIssue,
+  fetchGuestMaintenanceCategories,
+  fetchPublicMaintenanceCategories,
+  type MaintenanceCategoryDto,
+} from '@/lib/maintenanceIssuesApi';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
 import {
   MAINTENANCE_CATEGORIES,
@@ -23,6 +30,7 @@ import {
   parseCheckoutBound,
   toDateInputValue,
   toTimeInputValue,
+  type MaintenanceCategory,
 } from '@/lib/maintenanceForm';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
@@ -33,7 +41,8 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileInputId = useId();
 
-  // 1. Category & Subcategory selection
+  // 1. Live hotel maintenance categories + selection
+  const [liveCategories, setLiveCategories] = useState<MaintenanceCategoryDto[] | null>(null);
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
 
@@ -73,7 +82,55 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedRef, setConfirmedRef] = useState<string | null>(null);
 
-  const selectedCategory = MAINTENANCE_CATEGORIES.find((c) => c.id === selectedCatId);
+  const availableCategories: MaintenanceCategory[] =
+    liveCategories && liveCategories.length > 0
+      ? liveCategories.map((c) => {
+          const builtIn = MAINTENANCE_CATEGORIES.find(
+            (m) => m.name.toLowerCase() === c.name.toLowerCase(),
+          );
+          if (builtIn) return builtIn;
+          return {
+            id: `db-cat-${c.id}`,
+            name: c.name,
+            icon: Wrench,
+            image: '',
+            subcategories: [],
+          };
+        })
+      : MAINTENANCE_CATEGORIES;
+
+  const selectedCategory = availableCategories.find((c) => c.id === selectedCatId);
+
+  useEffect(() => {
+    let active = true;
+    const loadCats = () => {
+      if (isAuthenticatedGuest) {
+        fetchGuestMaintenanceCategories()
+          .then((cats) => {
+            if (active && Array.isArray(cats)) setLiveCategories(cats);
+          })
+          .catch(() => {});
+      } else if (currentHotelSlug) {
+        fetchPublicMaintenanceCategories(currentHotelSlug)
+          .then((cats) => {
+            if (active && Array.isArray(cats)) setLiveCategories(cats);
+          })
+          .catch(() => {});
+      }
+    };
+    loadCats();
+    const unsub = currentHotelSlug
+      ? subscribeHotelFrontDeskStream(currentHotelSlug, (ev) => {
+          if (ev?.type === 'MAINTENANCE_CATEGORIES_UPDATED') {
+            loadCats();
+          }
+        })
+      : () => {};
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isAuthenticatedGuest, currentHotelSlug]);
 
   useEffect(() => {
     if (isAuthenticatedGuest) {
@@ -381,8 +438,8 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
         <div className="space-y-2.5">
           <GuestSectionHeader title="1. What needs attention?" />
 
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-2.5">
-            {MAINTENANCE_CATEGORIES.map((c) => {
+          <div className="flex flex-wrap gap-2 sm:gap-2.5">
+            {availableCategories.map((c) => {
               const isSelected = selectedCatId === c.id;
 
               return (

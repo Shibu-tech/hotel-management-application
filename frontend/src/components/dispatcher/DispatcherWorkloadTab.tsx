@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   MapPin,
   SlidersHorizontal,
@@ -28,6 +29,7 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
     state,
     updateStaffCapacity,
   } = useDemo();
+  const isLight = state.theme === 'light';
 
   const isRegisteredOnlyDept =
     department === 'Food & Beverages' ||
@@ -208,10 +210,10 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
       </div>
 
       {/* Edit Individual Capacity Modal */}
-      {editingCapacityStaff && (
+      {editingCapacityStaff && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 animate-fade-in"
-          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          className="fixed inset-0 z-[1200] flex items-center justify-center p-4 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(6px)' }}
           role="dialog"
           aria-modal="true"
           aria-labelledby="capacity-modal-title"
@@ -219,18 +221,22 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md rounded-3xl border border-white/10 bg-ink-900 p-6 shadow-2xl text-white space-y-5"
+            className={`relative w-full max-w-md rounded-3xl border p-6 shadow-2xl space-y-5 ${
+              isLight
+                ? 'border-slate-200 bg-[#ffffff] text-[#0f172a]'
+                : 'border-white/15 bg-[#0f172a] text-[#f8fafc]'
+            }`}
           >
-            <div className="flex items-start justify-between border-b border-white/[0.08] pb-3">
+            <div className={`flex items-start justify-between border-b pb-3 ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
               <div className="flex items-center gap-2.5">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-400/10 text-amber-300">
+                <span className={`grid h-8 w-8 place-items-center rounded-xl ${isLight ? 'bg-amber-100 text-amber-700' : 'bg-amber-400/15 text-amber-300'}`}>
                   <SlidersHorizontal className="h-4 w-4" />
                 </span>
                 <div>
-                  <h2 id="capacity-modal-title" className="text-base font-bold font-display text-white">
+                  <h2 id="capacity-modal-title" className={`text-base font-bold font-display ${isLight ? 'text-[#0f172a]' : 'text-[#f8fafc]'}`}>
                     Set Max Task Capacity
                   </h2>
-                  <p className="text-xs text-mist-400">
+                  <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
                     {editingCapacityStaff.name} ({editingCapacityStaff.employeeId})
                   </p>
                 </div>
@@ -238,7 +244,11 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               <button
                 type="button"
                 onClick={() => setEditingCapacityStaff(null)}
-                className="rounded-xl border border-white/10 p-1.5 text-mist-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer"
+                className={`rounded-xl border p-1.5 transition cursor-pointer ${
+                  isLight
+                    ? 'border-slate-200 text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
+                }`}
                 aria-label="Close dialog"
               >
                 <X className="h-4 w-4" />
@@ -246,19 +256,23 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
             </div>
 
             <div className="space-y-4">
-              <p className="text-xs text-mist-300 leading-relaxed">
+              <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-300'}`}>
                 Configure the maximum concurrent tasks this employee can hold before being marked as overloaded.
               </p>
 
               <div>
-                <label className="block text-xs font-semibold text-mist-300 mb-2">
+                <label className={`block text-xs font-semibold mb-2 ${isLight ? 'text-slate-700' : 'text-slate-200'}`}>
                   Concurrent Active Task Limit (1 – 20 tasks):
                 </label>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => setCapacityInput((prev) => Math.max(1, prev - 1))}
-                    className="h-10 w-10 rounded-xl border border-white/10 bg-white/[0.04] text-lg font-bold hover:bg-white/10 text-white transition flex items-center justify-center cursor-pointer"
+                    className={`h-10 w-10 rounded-xl border text-lg font-bold transition flex items-center justify-center cursor-pointer ${
+                      isLight
+                        ? 'border-slate-300 bg-slate-100 text-[#0f172a] hover:bg-slate-200'
+                        : 'border-white/15 bg-white/[0.06] text-[#f8fafc] hover:bg-white/15'
+                    }`}
                   >
                     −
                   </button>
@@ -268,12 +282,20 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                     max={20}
                     value={capacityInput}
                     onChange={(e) => setCapacityInput(Math.max(1, Math.min(20, parseInt(e.target.value, 10) || 1)))}
-                    className="flex-1 h-10 rounded-xl border border-white/10 bg-black/40 text-center font-mono text-lg font-bold text-amber-300 focus:border-amber-400 focus:outline-none"
+                    className={`flex-1 h-10 rounded-xl border text-center font-mono text-lg font-bold focus:border-amber-400 focus:outline-none ${
+                      isLight
+                        ? 'border-slate-300 bg-[#f8fafc] text-[#0f172a]'
+                        : 'border-white/15 bg-white/[0.06] text-amber-300'
+                    }`}
                   />
                   <button
                     type="button"
                     onClick={() => setCapacityInput((prev) => Math.min(20, prev + 1))}
-                    className="h-10 w-10 rounded-xl border border-white/10 bg-white/[0.04] text-lg font-bold hover:bg-white/10 text-white transition flex items-center justify-center cursor-pointer"
+                    className={`h-10 w-10 rounded-xl border text-lg font-bold transition flex items-center justify-center cursor-pointer ${
+                      isLight
+                        ? 'border-slate-300 bg-slate-100 text-[#0f172a] hover:bg-slate-200'
+                        : 'border-white/15 bg-white/[0.06] text-[#f8fafc] hover:bg-white/15'
+                    }`}
                   >
                     +
                   </button>
@@ -281,7 +303,7 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               </div>
 
               <div className="space-y-1.5">
-                <span className="text-[10px] text-mist-400 uppercase font-bold tracking-wider">Quick Presets:</span>
+                <span className={`text-[10px] uppercase font-bold tracking-wider ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>Quick Presets:</span>
                 <div className="flex gap-2">
                   {[3, 5, 8, 10, 15].map((preset) => (
                     <button
@@ -290,8 +312,12 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
                       onClick={() => setCapacityInput(preset)}
                       className={`flex-1 py-1.5 rounded-lg border text-xs font-mono font-bold transition cursor-pointer ${
                         capacityInput === preset
-                          ? 'border-amber-400 bg-amber-400/20 text-amber-200'
-                          : 'border-white/10 bg-white/[0.03] text-mist-300 hover:text-white'
+                          ? isLight
+                            ? 'border-amber-500 bg-amber-100 text-amber-900'
+                            : 'border-amber-400 bg-amber-400/20 text-amber-200'
+                          : isLight
+                            ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                            : 'border-white/10 bg-white/[0.04] text-slate-300 hover:text-white'
                       }`}
                     >
                       {preset}
@@ -301,11 +327,15 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-3 border-t border-white/[0.08]">
+            <div className={`flex justify-end gap-3 pt-3 border-t ${isLight ? 'border-slate-200' : 'border-white/10'}`}>
               <button
                 type="button"
                 onClick={() => setEditingCapacityStaff(null)}
-                className="px-4 py-2 rounded-xl border border-white/10 text-xs font-semibold text-mist-300 hover:text-white hover:bg-white/[0.05] transition cursor-pointer"
+                className={`px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer ${
+                  isLight
+                    ? 'border-slate-200 text-slate-600 hover:bg-slate-100'
+                    : 'border-white/10 text-slate-300 hover:text-white hover:bg-white/[0.05]'
+                }`}
               >
                 Cancel
               </button>
@@ -318,7 +348,8 @@ export function DispatcherWorkloadTab({ staffList, department, tasks }: Dispatch
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Employee Details & Assigned Tasks Modal */}
