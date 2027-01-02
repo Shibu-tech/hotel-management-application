@@ -1,0 +1,22 @@
+services:
+  hotel-frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # Use /api so frontend and backend share the same HTTPS origin via Nginx.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://65-2-127-167.sslip.io}
+        NEXT_PUBLIC_DEV_QUICK_ACCESS: "false"
+    container_name: hotel-frontend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-/api}
+      NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://65-2-127-167.sslip.io}
+      BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-https://65-2-127-167.sslip.io/api}
+    ports:
+      # Bind to localhost; Nginx serves HTTPS on 443 and proxies / -> 127.0.0.1:3000
+      - "127.0.0.1:3000:3000"
