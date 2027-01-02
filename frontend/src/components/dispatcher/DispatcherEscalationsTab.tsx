@@ -206,182 +206,129 @@ export function DispatcherEscalationsTab({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl">
-        <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-xl bg-rose-500/15 text-rose-400 border border-rose-500/25">
-            <Flame className="h-4 w-4" />
-          </span>
-          <div>
-            <h1 className="text-xl font-bold font-display text-white flex items-center gap-2 flex-wrap">
-              <span>{department} Escalations</span>
-              <span className="text-xs font-mono font-normal px-2.5 py-0.5 rounded-full bg-white/[0.06] text-mist-300 border border-white/10">
-                Supervisor
-              </span>
-            </h1>
-          </div>
-        </div>
-      </div>
-
-      {/* Three Sub-Tabs: For Me, From Me, Escalation Log */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-1.5 rounded-3xl bg-ink-950/70 border border-white/10 backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('for_me')}
-          className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
-            activeSubTab === 'for_me'
-              ? 'bg-ink-800 text-white border border-rose-500/40 shadow-lg shadow-rose-500/10'
-              : 'text-mist-400 hover:text-white hover:bg-white/[0.02]'
-          }`}
-        >
-          <div className="flex items-center gap-3 text-left">
-            <span
-              className={`grid h-10 w-10 place-items-center rounded-xl border ${
-                activeSubTab === 'for_me'
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
-                  : 'bg-white/[0.04] text-mist-400 border-white/10'
-              }`}
-            >
-              <AlertTriangle className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-white">For Me</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-bold border border-rose-500/30">
-                  {forMeCount}
-                </span>
-              </div>
-              <p className="text-xs text-mist-400">Blockers reported by fulfillers</p>
-            </div>
-          </div>
-          <ChevronRight className={`h-4 w-4 ${activeSubTab === 'for_me' ? 'text-rose-400' : 'text-mist-600'}`} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('from_me')}
-          className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
-            activeSubTab === 'from_me'
-              ? 'bg-ink-800 text-white border border-amber-400/40 shadow-lg shadow-amber-400/10'
-              : 'text-mist-400 hover:text-white hover:bg-white/[0.02]'
-          }`}
-        >
-          <div className="flex items-center gap-3 text-left">
-            <span
-              className={`grid h-10 w-10 place-items-center rounded-xl border ${
-                activeSubTab === 'from_me'
-                  ? 'bg-amber-400/20 text-amber-300 border-amber-400/30'
-                  : 'bg-white/[0.04] text-mist-400 border-white/10'
-              }`}
-            >
-              <Send className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-white">From Me</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 font-bold border border-amber-400/30">
-                  {fromMeCount}
-                </span>
-              </div>
-              <p className="text-xs text-mist-400">Escalated to General Manager</p>
-            </div>
-          </div>
-          <ChevronRight className={`h-4 w-4 ${activeSubTab === 'from_me' ? 'text-amber-400' : 'text-mist-600'}`} />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('log')}
-          className={`flex items-center justify-between p-3.5 rounded-2xl transition-all cursor-pointer ${
-            activeSubTab === 'log'
-              ? 'bg-ink-800 text-white border border-purple-400/40 shadow-lg shadow-purple-400/10'
-              : 'text-mist-400 hover:text-white hover:bg-white/[0.02]'
-          }`}
-        >
-          <div className="flex items-center gap-3 text-left">
-            <span
-              className={`grid h-10 w-10 place-items-center rounded-xl border ${
-                activeSubTab === 'log'
-                  ? 'bg-purple-400/20 text-purple-300 border-purple-400/30'
-                  : 'bg-white/[0.04] text-mist-400 border-white/10'
-              }`}
-            >
-              <ShieldAlert className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-white">Escalation Log</span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-purple-400/20 text-purple-300 font-bold border border-purple-400/30">
-                  {logCount}
-                </span>
-              </div>
-              <p className="text-xs text-mist-400">Resolved &amp; Escalated history</p>
-            </div>
-          </div>
-          <ChevronRight className={`h-4 w-4 ${activeSubTab === 'log' ? 'text-purple-400' : 'text-mist-600'}`} />
-        </button>
-      </div>
-
-      {/* Search & Filter */}
-      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 rounded-2xl bg-ink-900/60 border border-white/10 backdrop-blur-xl">
-        <div className="relative flex-1">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by task ref, room, title, fulfiller, or reason..."
-            className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-white/10 bg-white/[0.03] text-xs text-white placeholder-mist-500 focus:border-rose-400 focus:outline-none transition"
-          />
-          {searchQuery && (
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+      {/* Sticky Minimal Front-Desk Style Toolbar: Tabs (left) | Search & Filters (right) */}
+      <div className="shrink-0 rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+          {/* Left Side: For Me, From Me, Escalation Log */}
+          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-ink-950/60 border border-white/10 w-full sm:w-fit overflow-x-auto no-scrollbar shrink-0">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
+              onClick={() => setActiveSubTab('for_me')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                activeSubTab === 'for_me'
+                  ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                  : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+              }`}
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1.5 bg-ink-950/80 px-2.5 py-1.5 rounded-2xl border border-white/10">
-            <Filter className="h-3.5 w-3.5 text-rose-400" />
-            <div className="relative">
-              <select
-                value={priorityFilter}
-                onChange={(e) => setPriorityFilter(e.target.value as 'all' | 'critical' | 'urgent' | 'normal')}
-                className="appearance-none rounded-xl border border-white/10 bg-ink-900 pl-3 pr-7 py-1 text-xs font-bold text-white focus:outline-none cursor-pointer"
+              <span>For Me</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'for_me'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-rose-500/20 text-rose-500 border border-rose-500/30'
+                }`}
               >
-                <option value="all">All Priorities</option>
-                <option value="critical">Critical</option>
-                <option value="urgent">Urgent</option>
-                <option value="normal">Normal</option>
-              </select>
-              <ChevronDown className="h-3.5 w-3.5 text-mist-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+                {forMeCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('from_me')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                activeSubTab === 'from_me'
+                  ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                  : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <span>From Me</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'from_me'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-amber-400/20 text-amber-600 border border-amber-400/30'
+                }`}
+              >
+                {fromMeCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('log')}
+              className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                activeSubTab === 'log'
+                  ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                  : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+              }`}
+            >
+              <span>Escalation Log</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  activeSubTab === 'log'
+                    ? 'bg-black/15 text-[#0f172a]'
+                    : 'bg-purple-400/20 text-purple-600 border border-purple-400/30'
+                }`}
+              >
+                {logCount}
+              </span>
+            </button>
           </div>
 
-          {activeSubTab === 'log' && (
-            <div className="flex items-center gap-1.5 bg-ink-950/80 px-2.5 py-1.5 rounded-2xl border border-white/10">
-              <div className="relative">
-                <select
-                  value={logTagFilter}
-                  onChange={(e) => setLogTagFilter(e.target.value as 'all' | 'Resolved' | 'Escalated')}
-                  className="appearance-none rounded-xl border border-white/10 bg-ink-900 pl-3 pr-7 py-1 text-xs font-bold text-white focus:outline-none cursor-pointer"
+          {/* Right Side: Compact Search Bar + Filters */}
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0 lg:justify-end">
+            <div className="relative flex-1 min-w-[140px] lg:flex-none lg:w-56 xl:w-64">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-mist-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search room, issue, reason..."
+                className="h-8 w-full pl-8 pr-7 rounded-xl border border-white/10 bg-ink-950/60 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
                 >
-                  <option value="all">All Tags</option>
-                  <option value="Resolved">Resolved</option>
-                  <option value="Escalated">Escalated</option>
-                </select>
-                <ChevronDown className="h-3.5 w-3.5 text-mist-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-              </div>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
-          )}
+
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value as 'all' | 'critical' | 'urgent' | 'normal')}
+              aria-label="All Priorities"
+              className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+            >
+              <option value="all">All Priorities</option>
+              <option value="critical">Critical</option>
+              <option value="urgent">Urgent</option>
+              <option value="normal">Normal</option>
+            </select>
+
+            {activeSubTab === 'log' && (
+              <select
+                value={logTagFilter}
+                onChange={(e) => setLogTagFilter(e.target.value as 'all' | 'Resolved' | 'Escalated')}
+                aria-label="All Tags"
+                className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">All Tags</option>
+                <option value="Resolved">Resolved</option>
+                <option value="Escalated">Escalated</option>
+              </select>
+            )}
+          </div>
         </div>
       </div>
 
+      {/* Scrollable Escalations List */}
+      <div className="flex-1 min-h-0 overflow-y-auto pr-0.5 pb-2">
       {/* TAB 1: FOR ME */}
       {activeSubTab === 'for_me' && (
         forMeItems.length === 0 ? (
@@ -391,18 +338,18 @@ export function DispatcherEscalationsTab({
             <p className="text-xs text-mist-400">All fulfiller blockers in {department} are cleared.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5">
+          <div className="grid grid-cols-1 gap-2.5">
             {forMeItems.map((esc) => (
               <div
                 key={esc.id}
                 onClick={() => setDetailItem(esc)}
-                className="rounded-2xl border border-white/10 bg-ink-900/85 p-4 md:p-5 backdrop-blur-xl hover:border-rose-500/40 transition shadow-md space-y-3 cursor-pointer"
+                className="rounded-2xl border border-white/10 bg-ink-900/85 px-4 py-3.5 backdrop-blur-xl hover:border-rose-500/40 transition shadow-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {esc.roomNumber && (
-                      <span className="text-xs font-bold text-white px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 flex items-center gap-1">
-                        <MapPin className="h-3 w-3 text-mist-400" />
+                      <span className="text-xs font-bold text-white flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
                         Room {esc.roomNumber}
                       </span>
                     )}
@@ -410,28 +357,11 @@ export function DispatcherEscalationsTab({
                       {esc.priority || 'normal'}
                     </span>
                   </div>
-                  <span className="text-[11px] font-mono text-mist-400 flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {formatDate(esc.createdAt)}
-                  </span>
-                </div>
-
-                <div className="space-y-1">
-                  <h3 className="font-bold text-sm md:text-base text-white">{esc.title}</h3>
-                  <div className="flex items-center gap-3 text-xs text-mist-300 flex-wrap">
-                    <span className="flex items-center gap-1">
-                      <User className="h-3 w-3 text-mist-400" />
-                      Fulfiller: <strong className="text-white">{esc.fulfillerName || 'Staff'}</strong>
-                    </span>
-                    <span className="text-mist-500">·</span>
-                    <span className="text-rose-300 font-medium">
-                      <strong>Blocker:</strong> {esc.blockerReason}
-                    </span>
-                  </div>
+                  <h3 className="font-semibold text-sm text-white truncate">{esc.title}</h3>
                 </div>
 
                 <div
-                  className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.08]"
+                  className="flex items-center justify-end gap-2 shrink-0"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button
@@ -441,7 +371,7 @@ export function DispatcherEscalationsTab({
                       setActionNote('');
                       setActionError('');
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>Resolve</span>
@@ -453,7 +383,7 @@ export function DispatcherEscalationsTab({
                       setActionNote('');
                       setActionError('');
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-[#ffffff] text-xs font-bold transition cursor-pointer"
                   >
                     <Flame className="h-3.5 w-3.5" />
                     <span>Escalate</span>
@@ -474,54 +404,39 @@ export function DispatcherEscalationsTab({
             <p className="text-xs text-mist-400">Escalated issues from For Me appear here with General Manager updates.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-1 gap-2.5">
             {fromMeItems.map((esc) => (
               <div
                 key={esc.id}
                 onClick={() => setDetailItem(esc)}
-                className="rounded-2xl border border-white/10 bg-ink-900/85 p-5 space-y-3 hover:border-amber-400/40 transition shadow-md cursor-pointer"
+                className="rounded-2xl border border-white/10 bg-ink-900/85 px-4 py-3.5 flex items-center justify-between gap-3 hover:border-amber-400/40 transition shadow-sm cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {esc.roomNumber && (
-                      <span className="text-xs font-bold text-white px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10">
+                      <span className="text-xs font-bold text-white flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
                         Room {esc.roomNumber}
                       </span>
                     )}
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
                       {esc.priority || 'normal'}
                     </span>
-                    <span className="text-xs text-mist-300">{esc.department}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
-                      Escalated
-                    </span>
-                    {esc.status === 'GM_RESOLVED' && (
-                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                        GM Resolved
-                      </span>
-                    )}
-                  </div>
+                  <h3 className="font-semibold text-sm text-white truncate">{esc.title}</h3>
                 </div>
 
-                <h3 className="font-bold text-base text-white">{esc.title}</h3>
-                <p className="text-xs text-mist-300">
-                  <strong>Fulfiller:</strong> {esc.fulfillerName || 'Staff'} · <strong>Blocker:</strong> {esc.blockerReason}
-                </p>
-                {esc.supervisorNote && (
-                  <p className="text-xs text-amber-200/90">
-                    <strong>Supervisor Note:</strong> {esc.supervisorNote}
-                  </p>
-                )}
-                {esc.gmNote && (
-                  <p className="text-xs text-emerald-300">
-                    <strong>GM Note:</strong> {esc.gmNote}
-                  </p>
-                )}
-                <p className="text-[11px] text-mist-400 font-mono">
-                  Escalated by {esc.escalatedBy || 'Supervisor'} · {formatDate(esc.escalatedAt || esc.updatedAt)}
-                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30">
+                    Escalated
+                  </span>
+                  {esc.status === 'GM_RESOLVED' && (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                      GM Resolved
+                    </span>
+                  )}
+                  <ChevronRight className="h-4 w-4 text-mist-400" />
+                </div>
               </div>
             ))}
           </div>
@@ -537,44 +452,38 @@ export function DispatcherEscalationsTab({
             <p className="text-xs text-mist-400">Resolved and escalated blockers appear here.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3.5">
+          <div className="grid grid-cols-1 gap-2.5">
             {logItems.map((esc) => (
               <div
                 key={esc.id}
                 onClick={() => setDetailItem(esc)}
-                className="rounded-2xl border border-white/10 bg-ink-900/85 p-4 md:p-5 space-y-2 hover:border-purple-400/40 transition cursor-pointer"
+                className="rounded-2xl border border-white/10 bg-ink-900/85 px-4 py-3.5 flex items-center justify-between gap-3 hover:border-purple-400/40 transition shadow-sm cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     {esc.roomNumber && (
-                      <span className="text-xs font-bold text-white px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10">
+                      <span className="text-xs font-bold text-white flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-amber-300 shrink-0" />
                         Room {esc.roomNumber}
                       </span>
                     )}
                     <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
                       {esc.priority || 'normal'}
                     </span>
-                    {renderLogTag(esc.status)}
                   </div>
-                  <span className="text-[11px] font-mono text-mist-400">
-                    {formatDate(esc.resolvedAt || esc.escalatedAt || esc.updatedAt)}
-                  </span>
+                  <h3 className="font-semibold text-sm text-white truncate">{esc.title}</h3>
                 </div>
 
-                <h3 className="font-bold text-sm text-white">{esc.title}</h3>
-                <p className="text-xs text-mist-300">
-                  <strong>Fulfiller:</strong> {esc.fulfillerName || 'Staff'} · <strong>Reason:</strong> {esc.blockerReason}
-                </p>
-                {esc.supervisorNote && (
-                  <p className="text-xs text-mist-400">
-                    <strong>Note:</strong> {esc.supervisorNote}
-                  </p>
-                )}
+                <div className="flex items-center gap-2 shrink-0">
+                  {renderLogTag(esc.status)}
+                  <ChevronRight className="h-4 w-4 text-mist-400" />
+                </div>
               </div>
             ))}
           </div>
         )
       )}
+      </div>
 
       {/* Action Confirmation Modal (Resolve / Escalate) */}
       {actionTarget && (
@@ -741,6 +650,15 @@ export function DispatcherEscalationsTab({
                   <img src={detailItem.photoUrl} alt="Evidence" className="w-full max-h-56 object-cover" />
                 </div>
               )}
+
+              <div className={cn('pt-2 border-t text-[11px] font-mono flex items-center justify-between gap-2 flex-wrap', isLight ? 'border-[#e2e8f0] text-[#64748b]' : 'border-white/10 text-[#94a3b8]')}>
+                <span>
+                  {detailItem.escalatedBy ? `Escalated by ${detailItem.escalatedBy}` : detailItem.department}
+                </span>
+                <span>
+                  {formatDate(detailItem.resolvedAt || detailItem.escalatedAt || detailItem.updatedAt || detailItem.createdAt)}
+                </span>
+              </div>
             </div>
           </div>
         </div>

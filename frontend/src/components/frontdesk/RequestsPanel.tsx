@@ -1,11 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Calendar,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardPlus,
@@ -14,6 +14,7 @@ import {
   Download,
   Eye,
   FileText,
+  Flower2,
   Inbox,
   Maximize2,
   MessageSquare,
@@ -23,21 +24,44 @@ import {
   Search,
   Send,
   ShieldAlert,
+  Sparkles,
   Tag,
   Trash2,
   User,
+  UtensilsCrossed,
+  Wrench,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
+import { MaintenanceTaskFields } from '@/components/shared/MaintenanceTaskFields';
 import {
-  PreferredDateTimeField,
+  InlineDiningOrderFlow,
+  buildDiningOrderSubmission,
+  computeDiningTotals,
+  createInitialDiningOrderDraft,
+  useDiningMenuData,
+  type DiningOrderDraftState,
+  type DiningOrderSubmission,
+} from '@/components/shared/InlineDiningOrderFlow';
+import {
   RequestAttachmentUploader,
 } from '@/components/shared/RequestFormFields';
+import {
+  buildMaintenanceDescription,
+  buildMaintenanceTitle,
+  createInitialMaintenanceFormValue,
+  getMaintenanceCategoryById,
+  getMaintenanceRoomAccessDisplay,
+  getMaintenanceVisitTimeDisplay,
+  validateMaintenanceFormValue,
+  type MaintenanceTaskFormValue,
+} from '@/lib/maintenanceForm';
 import {
   actOnFrontDeskRequest,
   addHotelRequestCategory,
   createStaffFrontDeskCase,
+  deleteFrontDeskRequest,
   deleteHotelRequestCategory,
   fetchHotelFrontDeskRequests,
   fetchHotelRequestCategories,
@@ -52,6 +76,7 @@ import {
   type RoutingStaffDto,
 } from '@/lib/frontDeskRequestsApi';
 import { ROUTE_LABEL, type RouteDept } from '@/lib/frontDesk';
+import { shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
 import { useDemo } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { WorkItem } from '@/types/demo';
@@ -98,11 +123,15 @@ function formatCreatedAt(raw?: string | null): string {
 
 export function RequestsPanel({
   onRequestsCountChange,
+  focusRequestId,
+  focusRequestTrigger = 0,
 }: {
   initialCategory?: RequestCategory;
   initialSourceTab?: RequestSourceTab;
   onOpenGuestProfile?: (guestName: string, room?: string) => void;
   onRequestsCountChange?: (activeCount: number) => void;
+  focusRequestId?: number | null;
+  focusRequestTrigger?: number;
 }) {
   const { currentHotelSlug, notify } = useDemo();
   const slug = currentHotelSlug || 'grand-adp';
@@ -123,6 +152,8 @@ export function RequestsPanel({
   const [routeModalItem, setRouteModalItem] = useState<FrontDeskRequestDto | null>(null);
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
+  const [highlightedRequestId, setHighlightedRequestId] = useState<number | null>(null);
+  const handledFocusTriggerRef = useRef<number>(0);
 
   const syncRequests = useCallback(
     async (showSpinner = false, refreshCategories = false) => {
@@ -161,7 +192,7 @@ export function RequestsPanel({
   useEffect(() => {
     void syncRequests(true, true);
     const onNotifSync = (ev?: Event | { type?: string }) => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' && !shouldRunRealtimeWhileHidden()) return;
       const type = ev && 'type' in ev && typeof ev.type === 'string' && ev.type === ev.type.toUpperCase()
         ? ev.type
         : '';
@@ -250,6 +281,36 @@ export function RequestsPanel({
       void runAction(item, { action: 'MARK_READ' });
     }
   }
+
+  const runActionRef = useRef(runAction);
+  runActionRef.current = runAction;
+
+  useEffect(() => {
+    if (!focusRequestId || !focusRequestTrigger) return;
+    if (handledFocusTriggerRef.current === focusRequestTrigger) return;
+
+    const target = requests.find((r) => r.id === focusRequestId);
+    if (!target) {
+      if (!loading) {
+        void syncRequests(false, false);
+      }
+      return;
+    }
+
+    handledFocusTriggerRef.current = focusRequestTrigger;
+    if (view === 'action' && !needsAction(target)) {
+      setView('all');
+    } else if (view === 'done' && !isDone(target)) {
+      setView('all');
+    }
+    setQuery('');
+    setHighlightedRequestId(target.id);
+    setSelectedCase(null);
+    setMessageCase(target);
+    if (target.seen === false || Boolean(target.fdUnread)) {
+      void runActionRef.current(target, { action: 'MARK_READ' });
+    }
+  }, [focusRequestId, focusRequestTrigger, requests, loading, view, syncRequests]);
 
   return (
     <div className="space-y-3 sm:space-y-4">
@@ -385,6 +446,17 @@ export function RequestsPanel({
               true,
             )
           }
+          onDelete={async (target) => {
+            try {
+              await deleteFrontDeskRequest(slug, target.id);
+              setRequests((prev) => prev.filter((r) => r.id !== target.id));
+              setSelectedCase((prev) => (prev && prev.id === target.id ? null : prev));
+              notify('Completed request deleted.');
+            } catch (err) {
+              notify(err instanceof Error ? err.message : 'Unable to delete completed request.');
+              throw err;
+            }
+          }}
           onOpenLightbox={(atts, index) => {
             setLightboxAttachments(atts);
             setLightboxIndex(index);
@@ -396,10 +468,12 @@ export function RequestsPanel({
       {messageCase && (
         <MessageModal
           item={messageCase}
+          highlightNewestGuestMessage={highlightedRequestId === messageCase.id}
           postRoutingDept={postRoutingDept}
           onClose={() => {
             if (postRoutingDept) return;
             setMessageCase(null);
+            setHighlightedRequestId(null);
           }}
           onSendReply={async (replyText) => {
             const res = await runAction(
@@ -593,20 +667,21 @@ function RequestCard({
         className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t border-white/5 sm:border-t-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <Button
-          size="sm"
-          variant="subtle"
-          iconLeft={MessageSquare}
-          onClick={onOpenMessages}
-          className={cn(
-            'text-xs rounded-xl',
-            hasUnreadGuestMsg && 'fd-msg-btn-glow !bg-cyan-500/15 !text-cyan-200 !border-cyan-400/50',
-          )}
-        >
-          Msg
-        </Button>
         {!done && (
           <>
+            <Button
+              size="sm"
+              variant="subtle"
+              iconLeft={MessageSquare}
+              onClick={onOpenMessages}
+              className={cn(
+                'text-xs rounded-xl',
+                hasUnreadGuestMsg &&
+                  'fd-msg-btn-glow !bg-cyan-500/20 !text-slate-900 dark:!text-cyan-50 !border-cyan-500/60 font-bold',
+              )}
+            >
+              Msg
+            </Button>
             <Button
               size="sm"
               variant="accent"
@@ -643,6 +718,7 @@ function CaseDetailDrawer({
   onRoute,
   onEscalateGm,
   onComplete,
+  onDelete,
   onOpenLightbox,
 }: {
   item: FrontDeskRequestDto;
@@ -651,10 +727,13 @@ function CaseDetailDrawer({
   onRoute: () => void;
   onEscalateGm: (reason?: string) => void;
   onComplete: () => void;
+  onDelete: (item: FrontDeskRequestDto) => Promise<void>;
   onOpenLightbox: (attachments: FrontDeskAttachment[], index: number) => void;
 }) {
   const [showEscalatePrompt, setShowEscalatePrompt] = useState(false);
   const [escalateInput, setEscalateInput] = useState('');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const attachments = item.attachments ?? [];
   const history = item.history ?? [];
@@ -683,14 +762,27 @@ function CaseDetailDrawer({
             )}
             <h2 className="text-base font-bold text-white truncate">{item.category}</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl p-2 text-mist-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-            aria-label="Close details"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isDone(item) && (
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
+                className="inline-flex items-center gap-1 rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-500/20 dark:text-rose-300 transition-colors cursor-pointer"
+                aria-label="Delete completed request"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl p-2 text-mist-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+              aria-label="Close details"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 no-scrollbar text-xs">
@@ -858,18 +950,26 @@ function CaseDetailDrawer({
         </div>
 
         <div className="p-3.5 sm:p-4 border-t border-white/10 bg-white/[0.02] shrink-0 flex flex-wrap items-center justify-between gap-2">
-          <Button
-            size="sm"
-            variant="subtle"
-            iconLeft={MessageSquare}
-            onClick={onOpenMessages}
-            className={cn(
-              'text-xs rounded-xl',
-              hasUnreadGuestMsg && 'fd-msg-btn-glow !bg-cyan-500/15 !text-cyan-200 !border-cyan-400/50',
-            )}
-          >
-            Msg
-          </Button>
+          {!isDone(item) ? (
+            <Button
+              size="sm"
+              variant="subtle"
+              iconLeft={MessageSquare}
+              onClick={onOpenMessages}
+              className={cn(
+                'text-xs rounded-xl',
+                hasUnreadGuestMsg &&
+                  'fd-msg-btn-glow !bg-cyan-500/20 !text-slate-900 dark:!text-cyan-50 !border-cyan-500/60 font-bold',
+              )}
+            >
+              Msg
+            </Button>
+          ) : (
+            <span className="text-[11px] font-medium text-emerald-300 flex items-center gap-1.5">
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              Completed
+            </span>
+          )}
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button size="sm" variant="subtle" iconLeft={Route} onClick={onRoute}>
               Route
@@ -888,6 +988,62 @@ function CaseDetailDrawer({
           </div>
         </div>
       </aside>
+
+      {showDeleteConfirm && (
+        <div
+          className="fixed inset-0 z-[1200] w-screen h-screen flex items-center justify-center p-4 animate-fade-in"
+          style={{ background: 'rgba(8, 14, 28, 0.72)', backdropFilter: 'blur(4px)' }}
+          onClick={() => !deleting && setShowDeleteConfirm(false)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm delete completed request"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-white/15 bg-[#ffffff] dark:bg-[#1e1f25] p-5 shadow-2xl space-y-4 text-slate-900 dark:text-[#ffffff]"
+          >
+            <div className="flex items-start gap-3">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/25">
+                <Trash2 className="h-5 w-5" />
+              </span>
+              <div className="space-y-1">
+                <h3 className="text-sm font-bold">Delete Completed Request</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Are you sure you want to delete this completed request?
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setShowDeleteConfirm(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-white/15 bg-[#ffffff] dark:bg-white/5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    await onDelete(item);
+                    setShowDeleteConfirm(false);
+                  } catch {
+                    // Error toast already shown by parent handler
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-[#ffffff] text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
@@ -899,12 +1055,14 @@ function CaseDetailDrawer({
 
 function MessageModal({
   item,
+  highlightNewestGuestMessage = false,
   postRoutingDept,
   onClose,
   onSendReply,
   onFinishDone,
 }: {
   item: FrontDeskRequestDto;
+  highlightNewestGuestMessage?: boolean;
   postRoutingDept?: string | null;
   onClose: () => void;
   onSendReply: (text: string) => Promise<boolean>;
@@ -919,6 +1077,14 @@ function MessageModal({
   const [postRoutePhase, setPostRoutePhase] = useState<'compose' | 'done'>('compose');
   const [postRouteOutcome, setPostRouteOutcome] = useState<'sent' | 'skipped' | null>(null);
   const replies = item.replies ?? [];
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const lastGuestReplyId = [...replies].reverse().find((r) => r.sender === 'guest')?.id;
+
+  useEffect(() => {
+    if (highlightNewestGuestMessage) {
+      threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [highlightNewestGuestMessage, replies.length]);
 
   // Block browser Back navigation until staff clicks Done in the mandatory post-routing flow
   useEffect(() => {
@@ -1004,35 +1170,64 @@ function MessageModal({
           </div>
         )}
 
+        {item.description && (
+          <div
+            className={cn(
+              'rounded-xl border px-3 py-2 text-xs',
+              highlightNewestGuestMessage && replies.length === 0
+                ? 'border-amber-400/70 bg-amber-500/15 ring-2 ring-amber-400/40'
+                : 'border-white/10 bg-white/[0.03]',
+            )}
+          >
+            <div className="flex items-center justify-between text-[10px] text-mist-400 mb-0.5">
+              <span className="font-semibold text-amber-300">
+                {item.category} · Initial Request
+              </span>
+              <span>{formatCreatedAt(item.createdAt)}</span>
+            </div>
+            <p className="whitespace-pre-wrap break-words text-white/90">{item.description}</p>
+          </div>
+        )}
+
         <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
           {replies.length === 0 ? (
             <div className="rounded-xl border border-dashed border-white/10 py-8 text-center text-mist-400">
               No messages yet. Write a message to the guest below.
             </div>
           ) : (
-            replies.map((rep) => (
-              <div
-                key={rep.id}
-                className={cn(
-                  'p-2.5 rounded-xl border text-xs',
-                  rep.sender === 'front_desk'
-                    ? 'bg-sky-500/10 border-sky-400/30 text-white ml-6'
-                    : 'bg-white/[0.05] border-white/10 text-white mr-6',
-                )}
-              >
-                <div className="flex items-center justify-between gap-2 text-[10px] text-mist-400 mb-0.5">
-                  <span className="font-bold text-cyan-300">
-                    {rep.sender === 'front_desk' ? `${rep.senderName || 'Front Desk'} (Front Desk)` : rep.senderName}
-                  </span>
-                  <span>{rep.at}</span>
+            replies.map((rep) => {
+              const isHighlighted = highlightNewestGuestMessage && rep.id === lastGuestReplyId;
+              return (
+                <div
+                  key={rep.id}
+                  className={cn(
+                    'p-2.5 rounded-xl border text-xs transition-all',
+                    rep.sender === 'front_desk'
+                      ? 'bg-sky-500/10 border-sky-400/30 text-white ml-6'
+                      : 'bg-white/[0.05] border-white/10 text-white mr-6',
+                    isHighlighted && 'border-amber-400/80 bg-amber-500/15 ring-2 ring-amber-400/40',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-mist-400 mb-0.5">
+                    <span className="font-bold text-cyan-300">
+                      {rep.sender === 'front_desk' ? `${rep.senderName || 'Front Desk'} (Front Desk)` : rep.senderName}
+                    </span>
+                    <span>{rep.at}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap break-words text-white">{rep.text}</p>
                 </div>
-                <p className="whitespace-pre-wrap break-words text-white">{rep.text}</p>
-              </div>
-            ))
+              );
+            })
           )}
+          <div ref={threadEndRef} />
         </div>
 
-        {!(isPostRouting && postRoutePhase === 'done') && (
+        {isDone(item) && !isPostRouting ? (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11px] font-medium text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>This request is completed. Past messages are read-only.</span>
+          </div>
+        ) : !(isPostRouting && postRoutePhase === 'done') && (
           <form onSubmit={handleSubmit} className="space-y-2.5 pt-2 border-t border-white/10">
             <input
               type="text"
@@ -1077,52 +1272,129 @@ function MessageModal({
 
 const ROUTE_ROLE_LABEL: Record<RouteDept, string> = {
   housekeeping: 'Housekeeping Task Fulfiller',
-  maintenance: 'Maintenance Supervisor',
+  maintenance: 'Maintenance Task Fulfiller',
   room_service: 'F&B Supervisor',
   spa: 'Spa Task Fulfiller',
 };
+
+export interface MaintenanceRouteSubmission {
+  roomNumber: string;
+  category: string;
+  subcategory?: string;
+  title: string;
+  description: string;
+  priority: 'normal' | 'urgent';
+  photoUrl?: string;
+  visitTime: string;
+  roomAccess: string;
+  assigneeId?: number;
+  assigneeName: string;
+  routingInstructions: string;
+}
 
 export function RouteModal({
   item,
   title,
   slug,
+  roomNumber,
+  guestName,
+  checkoutRaw,
   onConfirmRoute,
+  onConfirmMaintenanceTask,
+  onConfirmDiningOrder,
   onClose,
 }: {
   item?: FrontDeskRequestDto;
   title?: string;
   slug: string;
+  roomNumber?: string;
+  guestName?: string;
+  checkoutRaw?: string | null;
   onConfirmRoute: (payload: {
     action: 'ROUTE';
     routedTo: string;
     assigneeId?: number;
     assigneeName: string;
     routingInstructions: string;
+    maintenanceCategory?: string;
+    maintenanceSubcategory?: string;
+    maintenanceDescription?: string;
+    maintenancePriority?: 'normal' | 'urgent';
+    maintenancePhotoUrl?: string;
+    maintenanceVisitTime?: string;
+    maintenanceRoomAccess?: string;
+    diningItems?: { dishId?: string; name: string; qty: number; price: number }[];
+    diningTaxAmount?: number;
+    diningNotes?: string;
+    diningRequestedServiceAt?: string;
   }) => void;
+  onConfirmMaintenanceTask?: (payload: MaintenanceRouteSubmission) => Promise<void>;
+  onConfirmDiningOrder?: (payload: DiningOrderSubmission) => Promise<void>;
   onClose: () => void;
 }) {
-  const [dept, setDept] = useState<RouteDept>('housekeeping');
+  const { state } = useDemo();
+  const isLight = state.theme === 'light';
+  const [dept, setDept] = useState<RouteDept | null>(null);
   const [staffList, setStaffList] = useState<RoutingStaffDto[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
-  const [staffDropdownOpen, setStaffDropdownOpen] = useState(false);
   const [selectedStaff, setSelectedStaff] = useState<RoutingStaffDto | null>(null);
   const [instructions, setInstructions] = useState('');
+  const [maintForm, setMaintForm] = useState<MaintenanceTaskFormValue>(() =>
+    createInitialMaintenanceFormValue(
+      item?.description || '',
+      item && isVipRequest(item) ? 'urgent' : 'normal',
+    ),
+  );
+  const [maintShowErrors, setMaintShowErrors] = useState(false);
+  const [maintError, setMaintError] = useState<string | null>(null);
+  const [diningDraft, setDiningDraft] = useState<DiningOrderDraftState>(() =>
+    createInitialDiningOrderDraft(item?.description || ''),
+  );
+  const [diningError, setDiningError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const effectiveRoomNo = (roomNumber || item?.roomNumber || '').trim();
+  const effectiveGuestName = (guestName || item?.guestName || '').trim();
+  const isMaintenance = dept === 'maintenance';
+  const isDining = dept === 'room_service';
+
+  const {
+    menu: diningMenu,
+    categories: diningCategories,
+    gstPercent: diningGstPercent,
+    loading: diningMenuLoading,
+  } = useDiningMenuData(slug, isDining);
+  const diningTotals = computeDiningTotals(diningDraft.cartLines, diningGstPercent);
 
   useEffect(() => {
+    if (dept !== 'maintenance') {
+      setStaffList([]);
+      setStaffLoading(false);
+      setStaffError(null);
+      setSelectedStaff(null);
+      return;
+    }
     let active = true;
-    const deptParam = dept === 'room_service' ? 'fnb' : dept;
     setStaffLoading(true);
     setStaffError(null);
     setSelectedStaff(null);
-    setStaffDropdownOpen(false);
-    fetchRoutingStaff(slug, deptParam)
+    fetchRoutingStaff(slug, 'maintenance')
       .then((rows) => {
         if (!active) return;
         const list = Array.isArray(rows) ? rows : [];
-        setStaffList(list);
-        if (list.length === 1) {
-          setSelectedStaff(list[0]);
+        const sorted = [...list].sort((a, b) => {
+          const aOn = a.onDuty !== false && (a.dutyStatus || 'ON_DUTY').toUpperCase() === 'ON_DUTY';
+          const bOn = b.onDuty !== false && (b.dutyStatus || 'ON_DUTY').toUpperCase() === 'ON_DUTY';
+          if (aOn !== bOn) return aOn ? -1 : 1;
+          return a.fullName.localeCompare(b.fullName);
+        });
+        setStaffList(sorted);
+        const onDutyList = sorted.filter(
+          (m) => m.onDuty !== false && (m.dutyStatus || 'ON_DUTY').toUpperCase() === 'ON_DUTY',
+        );
+        if (onDutyList.length === 1) {
+          setSelectedStaff(onDutyList[0]);
         }
       })
       .catch((err: unknown) => {
@@ -1138,84 +1410,533 @@ export function RouteModal({
     };
   }, [slug, dept]);
 
-  function submitRoute() {
+  async function submitRoute() {
+    if (submitting || !dept) return;
+    const validSelected =
+      selectedStaff &&
+      selectedStaff.onDuty !== false &&
+      (selectedStaff.dutyStatus || 'ON_DUTY').toUpperCase() === 'ON_DUTY'
+        ? selectedStaff
+        : null;
+
+    if (isMaintenance) {
+      setMaintShowErrors(true);
+      setMaintError(null);
+      const err = validateMaintenanceFormValue(maintForm);
+      if (err) {
+        setMaintError(err);
+        return;
+      }
+      const selectedCat = getMaintenanceCategoryById(maintForm.categoryId);
+      if (!selectedCat) {
+        setMaintError('Please select what needs attention.');
+        return;
+      }
+      const visitTime = getMaintenanceVisitTimeDisplay(maintForm);
+      const roomAccessLabel = getMaintenanceRoomAccessDisplay(maintForm.roomAccess);
+      const extraNote = instructions.trim();
+      const baseDescription = buildMaintenanceDescription(maintForm);
+      const fullDescription = extraNote
+        ? `${baseDescription}\n\nFront Desk Instructions: ${extraNote}`
+        : baseDescription;
+
+      if (onConfirmMaintenanceTask) {
+        if (!effectiveRoomNo) {
+          setMaintError('Room number is required for Maintenance tasks.');
+          return;
+        }
+        setSubmitting(true);
+        try {
+          await onConfirmMaintenanceTask({
+            roomNumber: effectiveRoomNo,
+            category: selectedCat.name,
+            subcategory: maintForm.subcategory || undefined,
+            title: buildMaintenanceTitle(maintForm),
+            description: fullDescription.slice(0, 2000),
+            priority: maintForm.priority,
+            photoUrl: maintForm.photos[0] || undefined,
+            visitTime,
+            roomAccess: roomAccessLabel,
+            ...(validSelected ? { assigneeId: validSelected.id } : {}),
+            assigneeName: validSelected?.fullName ?? '',
+            routingInstructions: extraNote,
+          });
+          onClose();
+        } catch (error) {
+          setMaintError(error instanceof Error ? error.message : 'Could not assign maintenance task.');
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
+      onConfirmRoute({
+        action: 'ROUTE',
+        routedTo: ROUTE_LABEL[dept],
+        ...(validSelected ? { assigneeId: validSelected.id } : {}),
+        assigneeName: validSelected?.fullName ?? '',
+        routingInstructions: extraNote,
+        maintenanceCategory: selectedCat.name,
+        maintenanceSubcategory: maintForm.subcategory || undefined,
+        maintenanceDescription: maintForm.description.trim(),
+        maintenancePriority: maintForm.priority,
+        maintenancePhotoUrl: maintForm.photos[0] || undefined,
+        maintenanceVisitTime: visitTime,
+        maintenanceRoomAccess: roomAccessLabel,
+      });
+      onClose();
+      return;
+    }
+
+    if (isDining) {
+      setDiningError(null);
+      const { submission, error } = buildDiningOrderSubmission(
+        diningDraft,
+        effectiveRoomNo,
+        effectiveGuestName,
+        diningGstPercent,
+      );
+      if (error || !submission) {
+        setDiningError(error || 'Please add at least one dish to route to Dining.');
+        return;
+      }
+
+      if (onConfirmDiningOrder) {
+        setSubmitting(true);
+        try {
+          await onConfirmDiningOrder(submission);
+          onClose();
+        } catch (err) {
+          setDiningError(err instanceof Error ? err.message : 'Could not place dining order.');
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
+      onConfirmRoute({
+        action: 'ROUTE',
+        routedTo: ROUTE_LABEL[dept],
+        assigneeName: '',
+        routingInstructions: diningDraft.kitchenInstructions.trim(),
+        diningItems: submission.items,
+        diningTaxAmount: submission.taxAmount,
+        diningNotes: submission.notes,
+        diningRequestedServiceAt: submission.requestedServiceAt,
+      });
+      onClose();
+      return;
+    }
+
     onConfirmRoute({
       action: 'ROUTE',
       routedTo: ROUTE_LABEL[dept],
-      ...(selectedStaff ? { assigneeId: selectedStaff.id } : {}),
-      assigneeName: selectedStaff?.fullName ?? '',
+      ...(validSelected ? { assigneeId: validSelected.id } : {}),
+      assigneeName: validSelected?.fullName ?? '',
       routingInstructions: instructions.trim(),
     });
     onClose();
   }
 
+  const baseTitle = title ?? `Route Request · ${item?.category ?? 'Request'}`;
+  const modalTitle = isMaintenance
+    ? `Maintenance · ${effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'Request'}`
+    : isDining
+      ? `Food & Beverage · ${effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'Order'}`
+      : baseTitle;
+
+  const backToPicker = () => {
+    if (submitting) return;
+    setDept(null);
+    setMaintError(null);
+    setMaintShowErrors(false);
+    setDiningError(null);
+  };
+
+  const deptCards: {
+    key: RouteDept;
+    label: string;
+    subtitle: string;
+    icon: typeof Wrench;
+    enabled: boolean;
+    accentLight: string;
+    accentDark: string;
+  }[] = [
+    {
+      key: 'housekeeping',
+      label: ROUTE_LABEL.housekeeping,
+      subtitle: 'Dedicated form coming soon',
+      icon: Sparkles,
+      enabled: false,
+      accentLight: 'bg-slate-100 text-slate-400 border-slate-200',
+      accentDark: 'bg-white/5 text-slate-500 border-white/10',
+    },
+    {
+      key: 'maintenance',
+      label: ROUTE_LABEL.maintenance,
+      subtitle: 'AC, plumbing, electrical & repairs',
+      icon: Wrench,
+      enabled: true,
+      accentLight: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+      accentDark: 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30',
+    },
+    {
+      key: 'room_service',
+      label: ROUTE_LABEL.room_service,
+      subtitle: 'Live dining menu & order routing',
+      icon: UtensilsCrossed,
+      enabled: true,
+      accentLight: 'bg-amber-50 text-amber-700 border-amber-200',
+      accentDark: 'bg-amber-500/15 text-amber-300 border-amber-400/30',
+    },
+    {
+      key: 'spa',
+      label: ROUTE_LABEL.spa,
+      subtitle: 'Dedicated form coming soon',
+      icon: Flower2,
+      enabled: false,
+      accentLight: 'bg-slate-100 text-slate-400 border-slate-200',
+      accentDark: 'bg-white/5 text-slate-500 border-white/10',
+    },
+  ];
+
   return (
     <Modal
-      title={title ?? `Route Request · ${item?.category ?? 'Request'}`}
+      title={modalTitle}
+      description={
+        !dept
+          ? effectiveRoomNo
+            ? `Select a department for Room ${effectiveRoomNo}${effectiveGuestName ? ` (${effectiveGuestName})` : ''}`
+            : 'Select a department to continue'
+          : undefined
+      }
       onClose={onClose}
+      maxWidthClassName={isDining ? 'max-w-3xl' : isMaintenance ? 'max-w-2xl' : 'max-w-md'}
+      dismissible={!submitting}
+      headerLeft={
+        dept ? (
+          <button
+            type="button"
+            onClick={backToPicker}
+            disabled={submitting}
+            aria-label="Back to department selection"
+            title="Back to departments"
+            className={cn(
+              'grid h-8 w-8 shrink-0 place-items-center rounded-xl border transition cursor-pointer disabled:opacity-50',
+              isLight
+                ? 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
+                : 'border-white/10 bg-white/[0.05] text-mist-200 hover:bg-white/10 hover:text-[#ffffff]',
+            )}
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+          </button>
+        ) : undefined
+      }
       footer={
-        <div className="flex w-full items-center justify-between">
-          <Button variant="subtle" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button variant="accent" iconLeft={Route} onClick={submitRoute}>
-            Confirm Routing
-          </Button>
-        </div>
+        !dept ? (
+          <div className="flex w-full items-center justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className={cn(
+                'px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer',
+                isLight
+                  ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                  : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10 hover:text-[#ffffff]',
+              )}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : isDining ? (
+          <div className="flex w-full items-center justify-between gap-2">
+            {diningDraft.step === 1 ? (
+              <button
+                type="button"
+                onClick={backToPicker}
+                disabled={submitting}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50',
+                  isLight
+                    ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                    : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10',
+                )}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Departments</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setDiningDraft({ ...diningDraft, step: (diningDraft.step - 1) as 1 | 2 })}
+                disabled={submitting}
+                className={cn(
+                  'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50',
+                  isLight
+                    ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                    : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10',
+                )}
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Back</span>
+              </button>
+            )}
+
+            {diningDraft.step === 1 && (
+              <button
+                type="button"
+                disabled={diningTotals.totalQty === 0}
+                onClick={() => setDiningDraft({ ...diningDraft, step: 2 })}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#040d1a] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span>Continue to Cart{diningTotals.totalQty > 0 ? ` (${diningTotals.totalQty})` : ''}</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {diningDraft.step === 2 && (
+              <button
+                type="button"
+                disabled={diningTotals.totalQty === 0}
+                onClick={() => {
+                  const { error } = buildDiningOrderSubmission(
+                    diningDraft,
+                    effectiveRoomNo,
+                    effectiveGuestName,
+                    diningGstPercent,
+                  );
+                  if (error) {
+                    setDiningError(error);
+                    return;
+                  }
+                  setDiningError(null);
+                  setDiningDraft({ ...diningDraft, step: 3 });
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#040d1a] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <span>Review Order · ₹{diningTotals.finalAmount}</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {diningDraft.step === 3 && (
+              <button
+                type="button"
+                onClick={() => void submitRoute()}
+                disabled={submitting || diningTotals.totalQty === 0}
+                className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[#ffffff] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              >
+                <Route className="h-3.5 w-3.5" />
+                <span>{submitting ? 'Routing...' : `Confirm Order · ₹${diningTotals.finalAmount}`}</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex w-full items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={backToPicker}
+              disabled={submitting}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-semibold transition cursor-pointer disabled:opacity-50',
+                isLight
+                  ? 'border-slate-300 bg-[#ffffff] text-slate-700 hover:bg-slate-100'
+                  : 'border-white/15 bg-white/[0.04] text-mist-200 hover:bg-white/10',
+              )}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Departments</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void submitRoute()}
+              disabled={submitting}
+              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-[#ffffff] text-xs font-bold shadow-sm transition active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              <Route className="h-3.5 w-3.5" />
+              <span>{submitting ? 'Routing...' : 'Confirm Routing'}</span>
+            </button>
+          </div>
+        )
       }
     >
       <div className="space-y-4 text-xs">
-        <div>
-          <FieldLabel>Department</FieldLabel>
-          <div className="grid grid-cols-2 gap-2 mt-1.5">
-            {(Object.keys(ROUTE_LABEL) as RouteDept[]).map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => setDept(d)}
+        {/* Compact Initial 4-Department Picker Card ONLY */}
+        {!dept && (
+          <div className="grid grid-cols-1 gap-2.5">
+            {deptCards.map((card) => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  disabled={!card.enabled}
+                  aria-disabled={!card.enabled}
+                  onClick={() => {
+                    if (!card.enabled) return;
+                    setDept(card.key);
+                    setMaintError(null);
+                    setMaintShowErrors(false);
+                    setDiningError(null);
+                  }}
+                  className={cn(
+                    'w-full flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition',
+                    !card.enabled
+                      ? isLight
+                        ? 'opacity-60 cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
+                        : 'opacity-50 cursor-not-allowed border-white/10 bg-white/[0.02] text-slate-400'
+                      : isLight
+                        ? 'cursor-pointer border-slate-200 bg-[#ffffff] text-slate-900 hover:border-cyan-500/60 hover:bg-slate-50 hover:shadow-sm'
+                        : 'cursor-pointer border-white/10 bg-white/[0.03] text-[#ffffff] hover:border-cyan-400/50 hover:bg-white/[0.07]',
+                  )}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={cn(
+                        'grid h-10 w-10 shrink-0 place-items-center rounded-xl border',
+                        isLight ? card.accentLight : card.accentDark,
+                      )}
+                    >
+                      <Icon className="h-4.5 w-4.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">{card.label}</p>
+                      <p className={cn('text-[11px] truncate', isLight ? 'text-slate-500' : 'text-mist-400')}>
+                        {card.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  {card.enabled ? (
+                    <ChevronRight className={cn('h-4 w-4 shrink-0', isLight ? 'text-slate-400' : 'text-mist-400')} />
+                  ) : (
+                    <span
+                      className={cn(
+                        'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold shrink-0',
+                        isLight
+                          ? 'border-slate-200 bg-slate-100 text-slate-500'
+                          : 'border-white/10 bg-white/5 text-slate-400',
+                      )}
+                    >
+                      Coming Soon
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Inline Maintenance Form (Strictly when Maintenance is selected) */}
+        {isMaintenance && (
+          <div
+            className={cn(
+              'rounded-2xl border p-3.5 sm:p-4 space-y-3.5',
+              isLight
+                ? 'border-cyan-200/80 bg-slate-50/70'
+                : 'border-cyan-400/20 bg-white/[0.02]',
+            )}
+          >
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-white/10">
+              <span
                 className={cn(
-                  'flex items-center justify-between p-2.5 rounded-xl border text-left font-semibold transition cursor-pointer',
-                  dept === d
-                    ? 'border-cyan-400/50 bg-cyan-500/20 text-white'
-                    : 'border-white/10 bg-white/[0.02] text-mist-300 hover:bg-white/5',
+                  'text-[11px] font-bold uppercase tracking-wider',
+                  isLight ? 'text-cyan-800' : 'text-cyan-300',
                 )}
               >
-                <span>{ROUTE_LABEL[d]}</span>
-                <span className={cn('h-2 w-2 rounded-full', dept === d ? 'bg-cyan-400' : 'bg-transparent')} />
-              </button>
-            ))}
-          </div>
-        </div>
+                Maintenance Request Details
+              </span>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold',
+                  isLight
+                    ? 'border-slate-200 bg-[#ffffff] text-slate-700'
+                    : 'border-white/10 bg-ink-950 text-mist-200',
+                )}
+              >
+                {effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'General Area'}
+                {effectiveGuestName ? ` (${effectiveGuestName})` : ''}
+              </span>
+            </div>
 
-        <div className="relative">
-          <FieldLabel htmlFor="route-assignee-toggle">
-            Assign Staff · {ROUTE_ROLE_LABEL[dept]}
-          </FieldLabel>
-          <button
-            id="route-assignee-toggle"
-            type="button"
-            onClick={() => setStaffDropdownOpen((prev) => !prev)}
-            className="field w-full mt-1.5 flex items-center justify-between text-left text-xs cursor-pointer"
+            {maintError && (
+              <div
+                className={cn(
+                  'rounded-xl border px-3 py-2 text-[11px] font-medium',
+                  isLight
+                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                    : 'border-rose-500/30 bg-rose-500/10 text-rose-300',
+                )}
+              >
+                {maintError}
+              </div>
+            )}
+
+            <MaintenanceTaskFields
+              value={maintForm}
+              onChange={(next) => {
+                setMaintForm(next);
+                if (maintError) setMaintError(null);
+              }}
+              isLight={isLight}
+              checkoutRaw={checkoutRaw}
+              showErrors={maintShowErrors}
+              compact
+            />
+          </div>
+        )}
+
+        {/* Inline Dining Order Flow (Strictly when Food & Beverage / Dining is selected — NO Task Fulfiller selector) */}
+        {isDining && (
+          <div
+            className={cn(
+              'rounded-2xl border p-3.5 sm:p-4 space-y-3.5',
+              isLight
+                ? 'border-amber-200/80 bg-slate-50/70'
+                : 'border-amber-400/20 bg-white/[0.02]',
+            )}
           >
-            <span
-              className={
-                selectedStaff
-                  ? 'font-semibold text-slate-900 dark:text-white'
-                  : 'text-slate-500 dark:text-mist-400'
-              }
-            >
-              {staffLoading
-                ? 'Loading department staff...'
-                : staffError
-                  ? `Could not load staff`
-                  : selectedStaff
-                    ? `${selectedStaff.fullName} (${selectedStaff.employeeCode})`
-                    : staffList.length === 0
-                      ? `No active ${ROUTE_ROLE_LABEL[dept]} found`
-                      : `Select ${ROUTE_ROLE_LABEL[dept]} (${staffList.length} available)`}
-            </span>
-            <ChevronDown className={cn('h-4 w-4 text-slate-500 dark:text-mist-400 transition-transform', staffDropdownOpen && 'rotate-180')} />
-          </button>
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-white/10">
+              <span
+                className={cn(
+                  'text-[11px] font-bold uppercase tracking-wider',
+                  isLight ? 'text-amber-800' : 'text-amber-300',
+                )}
+              >
+                Dining Order · Supervisor Queue
+              </span>
+              <span
+                className={cn(
+                  'inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold',
+                  isLight
+                    ? 'border-slate-200 bg-[#ffffff] text-slate-700'
+                    : 'border-white/10 bg-ink-950 text-mist-200',
+                )}
+              >
+                {effectiveRoomNo ? `Room ${effectiveRoomNo}` : 'General Area'}
+                {effectiveGuestName ? ` (${effectiveGuestName})` : ''}
+              </span>
+            </div>
+
+            <InlineDiningOrderFlow
+              draft={diningDraft}
+              onChange={setDiningDraft}
+              menu={diningMenu}
+              categories={diningCategories}
+              gstPercent={diningGstPercent}
+              loadingMenu={diningMenuLoading}
+              roomNumber={effectiveRoomNo}
+              guestName={effectiveGuestName}
+              isLight={isLight}
+              error={diningError}
+              onClearError={() => setDiningError(null)}
+            />
+          </div>
+        )}
+
+        {isMaintenance && (
+        <>
+        <div>
+          <FieldLabel>
+            Assign Staff · {ROUTE_ROLE_LABEL.maintenance}
+          </FieldLabel>
 
           {staffError && (
             <p className="mt-1 text-[11px] font-medium text-rose-500 dark:text-rose-400">
@@ -1223,44 +1944,84 @@ export function RouteModal({
             </p>
           )}
 
-          {staffDropdownOpen && (
-            <div className="mt-1.5 max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-ink-950/95 p-1 shadow-xl space-y-1">
-              {staffList.length === 0 ? (
-                <p className="px-3 py-2 text-[11px] text-slate-500 dark:text-mist-400">
-                  {staffError
-                    ? staffError
-                    : `No active ${ROUTE_ROLE_LABEL[dept]} accounts found for this hotel. Request will route to the department queue.`}
-                </p>
-              ) : (
-                <>
-                  {staffList.map((member) => {
-                    const isSelected = selectedStaff?.id === member.id;
-                    return (
-                      <button
-                        key={member.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedStaff(member);
-                          setStaffDropdownOpen(false);
-                        }}
+          <div className="mt-1.5 max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/15 bg-[#ffffff] dark:bg-ink-950/95 p-1.5 shadow-sm space-y-1.5">
+            {staffLoading ? (
+              <p className="px-3 py-3 text-[11px] text-slate-500 dark:text-mist-400">
+                Loading department staff...
+              </p>
+            ) : staffList.length === 0 ? (
+              <p className="px-3 py-3 text-[11px] text-slate-500 dark:text-mist-400">
+                {staffError
+                  ? staffError
+                  : `No active ${ROUTE_ROLE_LABEL.maintenance} accounts found for this hotel. Request will route to the department queue.`}
+              </p>
+            ) : (
+              staffList.map((member) => {
+                const duty = (member.dutyStatus || 'ON_DUTY').toUpperCase();
+                const isOnDuty = member.onDuty !== false && duty === 'ON_DUTY';
+                const isSelected = isOnDuty && selectedStaff?.id === member.id;
+                const taskCount = typeof member.activeTasks === 'number' ? member.activeTasks : 0;
+                const statusLabel = isOnDuty
+                  ? 'On Duty'
+                  : duty === 'ON_BREAK'
+                    ? 'On Break'
+                    : 'Off Duty';
+
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    disabled={!isOnDuty}
+                    aria-disabled={!isOnDuty}
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      if (!isOnDuty) return;
+                      setSelectedStaff((prev) => (prev?.id === member.id ? null : member));
+                    }}
+                    className={cn(
+                      'w-full flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 text-left text-xs transition',
+                      !isOnDuty
+                        ? 'opacity-50 blur-[0.3px] cursor-not-allowed border-slate-200/80 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02] text-slate-500 dark:text-mist-400 select-none'
+                        : isSelected
+                          ? 'border-cyan-500/60 bg-cyan-500/15 text-slate-900 dark:text-[#ffffff] font-semibold cursor-pointer ring-1 ring-cyan-400/40'
+                          : 'border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-white/[0.03] text-slate-800 dark:text-mist-200 hover:border-cyan-400/50 hover:bg-slate-50 dark:hover:bg-white/[0.06] cursor-pointer',
+                    )}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold truncate">{member.fullName}</p>
+                      <p className="text-[10px] font-mono text-slate-500 dark:text-mist-400 truncate mt-0.5">
+                        {member.employeeCode || member.role}
+                        {member.departmentName ? ` · ${member.departmentName}` : ''}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
                         className={cn(
-                          'w-full flex items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition cursor-pointer',
-                          isSelected
-                            ? 'bg-cyan-500/20 text-cyan-900 dark:text-white font-semibold'
-                            : 'text-slate-700 dark:text-mist-200 hover:bg-slate-100 dark:hover:bg-white/5',
+                          'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold',
+                          isOnDuty
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-400/30'
+                            : 'bg-slate-100 text-slate-500 border-slate-200 dark:bg-white/5 dark:text-slate-400 dark:border-white/10',
                         )}
                       >
-                        <span className="truncate">{member.fullName}</span>
-                        <span className="text-[10px] font-mono text-slate-500 dark:text-mist-400 shrink-0 ml-2">
-                          {member.employeeCode}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-          )}
+                        {statusLabel}
+                      </span>
+                      <span
+                        className={cn(
+                          'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold font-mono',
+                          taskCount === 0
+                            ? 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:border-sky-400/30'
+                            : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-400/30',
+                        )}
+                      >
+                        {taskCount} {taskCount === 1 ? 'Task' : 'Tasks'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
 
         <div>
@@ -1274,6 +2035,8 @@ export function RouteModal({
             className="field w-full mt-1.5 resize-none text-xs"
           />
         </div>
+        </>
+        )}
       </div>
     </Modal>
   );
@@ -1539,9 +2302,7 @@ function NewCaseDialog({
 
   const [roomNumber, setRoomNumber] = useState('');
   const [guestName, setGuestName] = useState('');
-  const [channel, setChannel] = useState<'Walk-in' | 'Phone' | 'Email'>('Walk-in');
   const [category, setCategory] = useState('');
-  const [preferredDateTime, setPreferredDateTime] = useState('Immediately');
   const [description, setDescription] = useState('');
   const [attachments, setAttachments] = useState<FrontDeskAttachment[]>([]);
   const [tried, setTried] = useState(false);
@@ -1554,6 +2315,17 @@ function NewCaseDialog({
     }
   }, [categories, category]);
 
+  useEffect(() => {
+    if (inHouse.length > 0 && !inHouse.some((st) => st.room === roomNumber)) {
+      setRoomNumber(inHouse[0].room);
+      setGuestName(inHouse[0].guest);
+    } else if (inHouse.length === 0 && roomNumber) {
+      setRoomNumber('');
+      setGuestName('');
+    }
+  }, [inHouse, roomNumber]);
+
+  const roomOk = Boolean(roomNumber && inHouse.some((st) => st.room === roomNumber));
   const guestOk = guestName.trim().length >= 2;
   const descOk = description.trim().length >= 2;
   const categoryOk = (category || categories[0]?.name || '').trim().length > 0;
@@ -1566,17 +2338,16 @@ function NewCaseDialog({
 
   async function submit() {
     setTried(true);
-    if (!guestOk || !descOk || !categoryOk || submitting) return;
+    if (!roomOk || !guestOk || !descOk || !categoryOk || submitting) return;
 
     setSubmitting(true);
     setError(null);
     try {
       const created = await createStaffFrontDeskCase(slug, {
-        roomNumber: roomNumber || undefined,
+        roomNumber,
         guestName: guestName.trim(),
-        channel,
         category: category || categories[0]?.name || 'Special Assistance',
-        preferredDateTime: preferredDateTime.trim() || 'Immediately',
+        preferredDateTime: 'Immediately',
         description: description.trim(),
         attachments,
       });
@@ -1610,36 +2381,29 @@ function NewCaseDialog({
       }
     >
       <div className="space-y-4 text-xs">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <FieldLabel htmlFor="case-room">Room (optional)</FieldLabel>
-            <select
-              id="case-room"
-              value={roomNumber}
-              onChange={(e) => pickRoom(e.target.value)}
-              className="field w-full"
-            >
-              <option value="">Walk-in / No room</option>
-              {inHouse.map((st) => (
+        <div>
+          <FieldLabel htmlFor="case-room">Occupied Room *</FieldLabel>
+          <select
+            id="case-room"
+            value={roomNumber}
+            onChange={(e) => pickRoom(e.target.value)}
+            className="field w-full"
+            aria-invalid={tried && !roomOk}
+            disabled={inHouse.length === 0}
+          >
+            {inHouse.length === 0 ? (
+              <option value="">No occupied rooms currently in-house</option>
+            ) : (
+              inHouse.map((st) => (
                 <option key={st.id} value={st.room}>
-                  {st.room} · {st.guest}
+                  Room {st.room} · {st.guest}
                 </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <FieldLabel htmlFor="case-channel">Channel</FieldLabel>
-            <select
-              id="case-channel"
-              value={channel}
-              onChange={(e) => setChannel(e.target.value as typeof channel)}
-              className="field w-full"
-            >
-              <option value="Walk-in">Walk-in</option>
-              <option value="Phone">Phone</option>
-              <option value="Email">Email</option>
-            </select>
-          </div>
+              ))
+            )}
+          </select>
+          {tried && !roomOk && (
+            <p className="mt-1 text-xs text-rose-400">Select a currently occupied room.</p>
+          )}
         </div>
 
         <div>
@@ -1678,13 +2442,6 @@ function NewCaseDialog({
             <p className="mt-1 text-xs text-rose-400">Select a request category.</p>
           )}
         </div>
-
-        <PreferredDateTimeField
-          id="case-preferred-dt"
-          value={preferredDateTime}
-          onChange={setPreferredDateTime}
-          variant="staff"
-        />
 
         <div>
           <FieldLabel htmlFor="case-desc">Description *</FieldLabel>

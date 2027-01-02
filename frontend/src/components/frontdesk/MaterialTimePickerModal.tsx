@@ -23,6 +23,12 @@ interface MaterialTimePickerModalProps {
   onConfirm: (newTime: string, data?: ReminderConfigData) => void;
   title?: string;
   isLight?: boolean;
+  /** Optional 24h "HH:mm" upper bound (inclusive). Blocks selecting future hours/minutes when set. */
+  maxTime?: string;
+  /** Hide the "Guest Time:" pill badge when reusing this picker outside Reminders. */
+  hideGuestTimeBadge?: boolean;
+  /** Show an AM / PM pill toggle beside the clock display while keeping 24h onConfirm output. */
+  showAmPmToggle?: boolean;
 }
 
 export function MaterialTimePickerModal({
@@ -34,6 +40,9 @@ export function MaterialTimePickerModal({
   onConfirm,
   title,
   isLight: propIsLight,
+  maxTime,
+  hideGuestTimeBadge = false,
+  showAmPmToggle = false,
 }: MaterialTimePickerModalProps) {
   const { state } = useDemo();
   // Support both Dark and Light theme dynamically
@@ -68,6 +77,22 @@ export function MaterialTimePickerModal({
   const [remAssignedStaff, setRemAssignedStaff] = useState(initialData?.assignedTo || 'Front Desk Coordinator');
   const [remInstructions, setRemInstructions] = useState(initialData?.instructions || '');
   const [remDay, setRemDay] = useState<'Today' | 'Tomorrow'>(initialData?.day === 'Tomorrow' ? 'Tomorrow' : 'Today');
+
+  const maxBound = useMemo(() => {
+    if (!maxTime) return null;
+    const parts = maxTime.split(':').map(Number);
+    if (parts.length !== 2 || Number.isNaN(parts[0]) || Number.isNaN(parts[1])) return null;
+    return {
+      h: Math.min(23, Math.max(0, parts[0])),
+      m: Math.min(59, Math.max(0, parts[1])),
+      total: Math.min(23, Math.max(0, parts[0])) * 60 + Math.min(59, Math.max(0, parts[1])),
+    };
+  }, [maxTime]);
+
+  const isAfterMax = useCallback(
+    (h: number, m: number) => (maxBound ? h * 60 + m > maxBound.total : false),
+    [maxBound],
+  );
 
   // Extract base target service time (e.g. 17:20 or time extracted from instructions like 19:30 or 07:30 PM)
   const baseTarget = useMemo(() => {
@@ -180,8 +205,15 @@ export function MaterialTimePickerModal({
         } else {
           selectedH = step; // Outer ring: 0..11
         }
+        if (maxBound && selectedH > maxBound.h) {
+          return;
+        }
         setHour(selectedH);
         setHourText(String(selectedH).padStart(2, '0'));
+        if (maxBound && selectedH === maxBound.h && minute > maxBound.m) {
+          setMinute(maxBound.m);
+          setMinuteText(String(maxBound.m).padStart(2, '0'));
+        }
 
         if (isFinalClick) {
           setTimeout(() => {
@@ -192,11 +224,14 @@ export function MaterialTimePickerModal({
         }
       } else {
         const selectedM = Math.round(deg / 6) % 60;
+        if (maxBound && hour === maxBound.h && selectedM > maxBound.m) {
+          return;
+        }
         setMinute(selectedM);
         setMinuteText(String(selectedM).padStart(2, '0'));
       }
     },
-    [mode]
+    [mode, maxBound, hour, minute]
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -334,6 +369,10 @@ export function MaterialTimePickerModal({
       ? Math.min(59, Math.max(0, parseInt(minuteText, 10)))
       : minute;
 
+    if (isAfterMax(parsedH, parsedM)) {
+      return;
+    }
+
     const finalH = String(parsedH).padStart(2, '0');
     const finalM = String(parsedM).padStart(2, '0');
     const formattedTime = `${finalH}:${finalM}`;
@@ -382,12 +421,13 @@ export function MaterialTimePickerModal({
 
   const currentTimeFormatted = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const guestRequestedTimeFormatted = `${String(baseTarget.h).padStart(2, '0')}:${String(baseTarget.m).padStart(2, '0')}`;
+  const timeExceedsMax = isAfterMax(hour, minute);
 
   const modalNode = (
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-[120] flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
+      className="fixed inset-0 z-[1200] flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in"
       onClick={onClose}
     >
       <div
@@ -468,18 +508,20 @@ export function MaterialTimePickerModal({
                 >
                   Select time
                 </span>
-                <div
-                  className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-mono border"
-                  style={{
-                    background: isLight ? '#eff6ff' : 'rgba(59, 130, 246, 0.12)',
-                    borderColor: isLight ? '#bfdbfe' : 'rgba(96, 165, 250, 0.25)',
-                    color: isLight ? '#1d4ed8' : '#8ab4f8',
-                  }}
-                  title="Guest's requested target service time"
-                >
-                  <span className="text-[10px] font-sans font-medium opacity-80">Guest Time:</span>
-                  <span className="font-bold">{guestRequestedTimeFormatted}</span>
-                </div>
+                {!hideGuestTimeBadge && (
+                  <div
+                    className="flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-mono border"
+                    style={{
+                      background: isLight ? '#eff6ff' : 'rgba(59, 130, 246, 0.12)',
+                      borderColor: isLight ? '#bfdbfe' : 'rgba(96, 165, 250, 0.25)',
+                      color: isLight ? '#1d4ed8' : '#8ab4f8',
+                    }}
+                    title="Guest's requested target service time"
+                  >
+                    <span className="text-[10px] font-sans font-medium opacity-80">Guest Time:</span>
+                    <span className="font-bold">{guestRequestedTimeFormatted}</span>
+                  </div>
+                )}
               </div>
 
               {/* SINGLE MAIN TIME DISPLAY: 100% Directly Typable with Keyboard */}
@@ -609,6 +651,53 @@ export function MaterialTimePickerModal({
                   aria-label="Minute (00 to 59)"
                   title="Minute (00-59)"
                 />
+
+                {showAmPmToggle && (
+                  <div
+                    className="flex flex-col gap-1.5 ml-1"
+                    role="group"
+                    aria-label="AM or PM"
+                  >
+                    {(['AM', 'PM'] as const).map((period) => {
+                      const isPm = hour >= 12;
+                      const active = period === 'PM' ? isPm : !isPm;
+                      return (
+                        <button
+                          key={period}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => {
+                            if (period === 'AM' && hour >= 12) {
+                              applyTime(hour - 12, minute);
+                            } else if (period === 'PM' && hour < 12) {
+                              applyTime(hour + 12, minute);
+                            }
+                          }}
+                          className="w-12 py-2 rounded-xl border text-xs font-bold transition cursor-pointer"
+                          style={{
+                            background: active
+                              ? '#0b57d0'
+                              : isLight
+                                ? '#f1f5f9'
+                                : '#282a30',
+                            color: active
+                              ? '#ffffff'
+                              : isLight
+                                ? '#334155'
+                                : '#cbd5e1',
+                            borderColor: active
+                              ? '#38bdf8'
+                              : isLight
+                                ? '#cbd5e1'
+                                : 'rgba(255, 255, 255, 0.12)',
+                          }}
+                        >
+                          {period}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* VIEW 1: Circular Clock Dial View */}
@@ -670,6 +759,7 @@ export function MaterialTimePickerModal({
                             const x = DIAL_RADIUS + OUTER_RADIUS * Math.cos(angle);
                             const y = DIAL_RADIUS + OUTER_RADIUS * Math.sin(angle);
                             const isSelected = hour === i;
+                            const isFutureHour = maxBound !== null && i > maxBound.h;
 
                             return (
                               <span
@@ -681,7 +771,7 @@ export function MaterialTimePickerModal({
                                   color: isLight ? '#1e293b' : '#e2e8f0',
                                 }}
                                 className={`absolute text-sm font-semibold transition-opacity select-none ${
-                                  isSelected ? 'opacity-0' : 'opacity-100'
+                                  isSelected ? 'opacity-0' : isFutureHour ? 'opacity-20 line-through' : 'opacity-100'
                                 }`}
                               >
                                 {i}
@@ -696,6 +786,7 @@ export function MaterialTimePickerModal({
                             const x = DIAL_RADIUS + INNER_RADIUS * Math.cos(angle);
                             const y = DIAL_RADIUS + INNER_RADIUS * Math.sin(angle);
                             const isSelected = hour === hVal;
+                            const isFutureHour = maxBound !== null && hVal > maxBound.h;
 
                             return (
                               <span
@@ -707,7 +798,7 @@ export function MaterialTimePickerModal({
                                   color: isLight ? '#64748b' : '#94a4bf',
                                 }}
                                 className={`absolute text-xs font-medium transition-opacity select-none ${
-                                  isSelected ? 'opacity-0' : 'opacity-100'
+                                  isSelected ? 'opacity-0' : isFutureHour ? 'opacity-20 line-through' : 'opacity-100'
                                 }`}
                               >
                                 {hVal}
@@ -723,6 +814,7 @@ export function MaterialTimePickerModal({
                           const x = DIAL_RADIUS + OUTER_RADIUS * Math.cos(angle);
                           const y = DIAL_RADIUS + OUTER_RADIUS * Math.sin(angle);
                           const isSelected = minute === mVal;
+                          const isFutureMin = maxBound !== null && hour === maxBound.h && mVal > maxBound.m;
 
                           return (
                             <span
@@ -734,7 +826,7 @@ export function MaterialTimePickerModal({
                                 color: isLight ? '#1e293b' : '#e2e8f0',
                               }}
                               className={`absolute text-xs sm:text-sm font-semibold transition-opacity select-none ${
-                                isSelected ? 'opacity-0' : 'opacity-100'
+                                isSelected ? 'opacity-0' : isFutureMin ? 'opacity-20 line-through' : 'opacity-100'
                               }`}
                             >
                               {String(mVal).padStart(2, '0')}
@@ -1068,6 +1160,11 @@ export function MaterialTimePickerModal({
               </div>
             </div>
           )}
+          {timeExceedsMax && maxTime && (
+            <p className="mt-2 text-center text-[11px] font-medium text-rose-400" role="alert">
+              Future time cannot be selected for today. Choose a time at or before {maxTime}.
+            </p>
+          )}
         </div>
 
         {/* Bottom Actions Row */}
@@ -1107,8 +1204,9 @@ export function MaterialTimePickerModal({
             </button>
             <button
               type="button"
+              disabled={timeExceedsMax}
               onClick={handleConfirm}
-              className="px-5 py-2 text-xs font-bold text-white rounded-xl shadow-lg transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+              className="px-5 py-2 text-xs font-bold text-[#ffffff] rounded-xl shadow-lg transition flex items-center gap-1.5 cursor-pointer active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 background: '#0b57d0',
               }}

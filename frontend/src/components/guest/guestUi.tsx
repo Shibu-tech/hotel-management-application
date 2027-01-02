@@ -50,7 +50,14 @@ export function GuestSheet({
           </button>
         </div>
         <div className="px-5 py-4">{children}</div>
-        {footer && <div className="guest-surface sticky bottom-0 border-t px-5 py-4">{footer}</div>}
+        {footer && (
+          <div
+            className="guest-surface sticky bottom-0 border-t px-5 pt-4"
+            style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))' }}
+          >
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

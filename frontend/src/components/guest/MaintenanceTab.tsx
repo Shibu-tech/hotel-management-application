@@ -3,176 +3,37 @@
 import { useState, useId, useRef, useEffect } from 'react';
 import {
   Wrench,
-  Thermometer,
-  Droplets,
-  Droplet,
-  Zap,
-  Tv,
-  Sofa,
-  Armchair,
-  BedDouble,
-  DoorClosed,
   KeyRound,
-  Lock,
-  PanelTop,
-  AlertTriangle,
-  ShieldAlert,
   Camera,
   CheckCircle2,
   Clock,
   X,
   Check,
-  Info,
   AlertCircle,
-  HelpCircle,
   PhoneCall,
-  Snowflake,
-  Power,
-  Volume2,
-  Flame,
-  Filter,
-  RotateCcw,
-  Lightbulb,
-  Plug,
-  WifiOff,
-  Radio,
-  Eye,
   Trash2,
-  Plus,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
 import { fetchGuestSession } from '@/lib/guestAuthApi';
-import { createGuestMaintenanceIssue, createHotelMaintenanceIssue } from '@/lib/maintenanceIssuesApi';
+import {
+  createGuestMaintenanceIssue,
+  createHotelMaintenanceIssue,
+  fetchGuestMaintenanceCategories,
+  fetchPublicMaintenanceCategories,
+  type MaintenanceCategoryDto,
+} from '@/lib/maintenanceIssuesApi';
+import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
 import { uploadImageWithDataUrlFallback } from '@/lib/imageUploadApi';
+import {
+  MAINTENANCE_CATEGORIES,
+  formatScheduledLabel,
+  parseCheckoutBound,
+  toDateInputValue,
+  toTimeInputValue,
+  type MaintenanceCategory,
+} from '@/lib/maintenanceForm';
 import { GuestSectionHeader } from '@/components/guest/guestUi';
 import type { GuestTabProps } from '@/components/guest/types';
-
-// Subcategory with individual icon
-interface MaintenanceSubcategory {
-  id: string;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}
-
-// The 6 standard hotel maintenance categories with representative images
-interface MaintenanceCategory {
-  id: string;
-  name: string;
-  icon: React.ComponentType<{ className?: string }>;
-  image: string;
-  subcategories: MaintenanceSubcategory[];
-}
-
-const MAINTENANCE_CATEGORIES: MaintenanceCategory[] = [
-  {
-    id: 'mc1',
-    name: 'AC',
-    icon: Thermometer,
-    image: '',
-    subcategories: [
-      { id: 'ac-not-cooling', label: 'Not cooling', icon: Snowflake },
-      { id: 'ac-not-switching-on', label: 'Not switching on', icon: Power },
-      { id: 'ac-remote-issue', label: 'Remote issue', icon: Tv },
-      { id: 'ac-unusual-noise', label: 'Unusual noise', icon: Volume2 },
-      { id: 'ac-water-leakage', label: 'Water leakage', icon: Droplets },
-    ],
-  },
-  {
-    id: 'mc2',
-    name: 'Plumbing',
-    icon: Droplets,
-    image: '',
-    subcategories: [
-      { id: 'plumb-tap-leakage', label: 'Tap leakage', icon: Droplets },
-      { id: 'plumb-shower-issue', label: 'Shower issue', icon: Droplet },
-      { id: 'plumb-drain-blockage', label: 'Drain blockage', icon: Filter },
-      { id: 'plumb-no-hot-water', label: 'No hot water', icon: Flame },
-      { id: 'plumb-toilet-issue', label: 'Toilet issue', icon: RotateCcw },
-    ],
-  },
-  {
-    id: 'mc3',
-    name: 'Electrical',
-    icon: Zap,
-    image: '',
-    subcategories: [
-      { id: 'elec-light', label: 'Light not working', icon: Lightbulb },
-      { id: 'elec-power', label: 'Power issue', icon: Zap },
-      { id: 'elec-socket', label: 'Switch/socket issue', icon: Plug },
-    ],
-  },
-  {
-    id: 'mc4',
-    name: 'TV',
-    icon: Tv,
-    image: '',
-    subcategories: [
-      { id: 'tv-not-working', label: 'TV not working', icon: Tv },
-      { id: 'tv-remote', label: 'Remote issue', icon: Radio },
-      { id: 'tv-no-signal', label: 'No signal', icon: WifiOff },
-    ],
-  },
-  {
-    id: 'mc5',
-    name: 'Furniture',
-    icon: Sofa,
-    image: '',
-    subcategories: [
-      { id: 'furn-broken-chair', label: 'Broken chair', icon: Armchair },
-      { id: 'furn-bed-issue', label: 'Bed issue', icon: BedDouble },
-      { id: 'furn-wardrobe-issue', label: 'Wardrobe issue', icon: DoorClosed },
-      { id: 'furn-door-lock-issue', label: 'Door/lock issue', icon: KeyRound },
-    ],
-  },
-  {
-    id: 'mc6',
-    name: 'Others',
-    icon: Wrench,
-    image: '',
-    subcategories: [],
-  },
-];
-
-function toDateInputValue(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function toTimeInputValue(date: Date): string {
-  const h = String(date.getHours()).padStart(2, '0');
-  const m = String(date.getMinutes()).padStart(2, '0');
-  return `${h}:${m}`;
-}
-
-function parseCheckoutBound(raw?: string | null): { dateStr: string; timeStr: string } | null {
-  if (!raw || !raw.trim()) return null;
-  const trimmed = raw.trim();
-  const isoMatch = trimmed.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
-  if (isoMatch) {
-    return { dateStr: isoMatch[1], timeStr: isoMatch[2] || '11:00' };
-  }
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  const hasTime = /\d{1,2}:\d{2}/.test(trimmed);
-  return {
-    dateStr: toDateInputValue(parsed),
-    timeStr: hasTime ? toTimeInputValue(parsed) : '11:00',
-  };
-}
-
-function formatScheduledLabel(dateStr: string, timeStr: string): string {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const [hh, mm] = timeStr.split(':').map(Number);
-  if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) {
-    return `${dateStr} ${timeStr}`;
-  }
-  const dt = new Date(y, m - 1, d, hh, mm);
-  const datePart = dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const timePart = dt.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  return `${datePart}, ${timePart}`;
-}
 
 export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: GuestTabProps) {
   const { state, currentHotelSlug, submitGuestRequest, notify } = useDemo();
@@ -180,7 +41,8 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fileInputId = useId();
 
-  // 1. Category & Subcategory selection
+  // 1. Live hotel maintenance categories + selection
+  const [liveCategories, setLiveCategories] = useState<MaintenanceCategoryDto[] | null>(null);
   const [selectedCatId, setSelectedCatId] = useState<string | null>(null);
   const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
 
@@ -188,8 +50,8 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const [description, setDescription] = useState('');
   const [descTouched, setDescTouched] = useState(false);
 
-  // 3. Priority Level (Minor, Urgent)
-  const [priority, setPriority] = useState<'low' | 'normal' | 'urgent' | 'critical' | 'vip'>('normal');
+  // 3. Priority Level (Normal, Urgent)
+  const [priority, setPriority] = useState<'normal' | 'urgent'>('normal');
 
   // 4. Real Photo Attachments (up to 3 files)
   const [photos, setPhotos] = useState<string[]>([]);
@@ -220,7 +82,55 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [confirmedRef, setConfirmedRef] = useState<string | null>(null);
 
-  const selectedCategory = MAINTENANCE_CATEGORIES.find((c) => c.id === selectedCatId);
+  const availableCategories: MaintenanceCategory[] =
+    liveCategories && liveCategories.length > 0
+      ? liveCategories.map((c) => {
+          const builtIn = MAINTENANCE_CATEGORIES.find(
+            (m) => m.name.toLowerCase() === c.name.toLowerCase(),
+          );
+          if (builtIn) return builtIn;
+          return {
+            id: `db-cat-${c.id}`,
+            name: c.name,
+            icon: Wrench,
+            image: '',
+            subcategories: [],
+          };
+        })
+      : MAINTENANCE_CATEGORIES;
+
+  const selectedCategory = availableCategories.find((c) => c.id === selectedCatId);
+
+  useEffect(() => {
+    let active = true;
+    const loadCats = () => {
+      if (isAuthenticatedGuest) {
+        fetchGuestMaintenanceCategories()
+          .then((cats) => {
+            if (active && Array.isArray(cats)) setLiveCategories(cats);
+          })
+          .catch(() => {});
+      } else if (currentHotelSlug) {
+        fetchPublicMaintenanceCategories(currentHotelSlug)
+          .then((cats) => {
+            if (active && Array.isArray(cats)) setLiveCategories(cats);
+          })
+          .catch(() => {});
+      }
+    };
+    loadCats();
+    const unsub = currentHotelSlug
+      ? subscribeHotelFrontDeskStream(currentHotelSlug, (ev) => {
+          if (ev?.type === 'MAINTENANCE_CATEGORIES_UPDATED') {
+            loadCats();
+          }
+        })
+      : () => {};
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isAuthenticatedGuest, currentHotelSlug]);
 
   useEffect(() => {
     if (isAuthenticatedGuest) {
@@ -454,7 +364,7 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
       priority,
       photoAttached: photos.length > 0,
       photoUrl: safePhotoUrl,
-      tone: priority === 'critical' ? 'danger' : priority === 'urgent' || priority === 'vip' ? 'warning' : 'info',
+      tone: priority === 'urgent' ? 'warning' : 'info',
     });
 
     setConfirmedRef(result.issue.issueRef || ref);
@@ -528,8 +438,8 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
         <div className="space-y-2.5">
           <GuestSectionHeader title="1. What needs attention?" />
 
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-2.5">
-            {MAINTENANCE_CATEGORIES.map((c) => {
+          <div className="flex flex-wrap gap-2 sm:gap-2.5">
+            {availableCategories.map((c) => {
               const isSelected = selectedCatId === c.id;
 
               return (
@@ -636,18 +546,15 @@ export function MaintenanceTab({ room, isAuthenticatedGuest, onNavigate }: Guest
           )}
         </div>
 
-        {/* 5. PRIORITY SELECTION (Low, Normal, Urgent, Critical, VIP) */}
+        {/* 5. PRIORITY SELECTION (Normal, Urgent) */}
         <div className="space-y-2">
           <GuestSectionHeader title="3. Priority" />
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
             {(
               [
-                { value: 'low', label: 'Low', active: 'border-sky-400 bg-sky-400/15 text-sky-300 ring-2 ring-sky-400/30 shadow-md' },
                 { value: 'normal', label: 'Normal', active: 'border-cyan-400 bg-cyan-400/15 text-white ring-2 ring-cyan-400/30 shadow-md' },
                 { value: 'urgent', label: 'Urgent', active: 'border-amber-400 bg-amber-400/15 text-amber-300 ring-2 ring-amber-400/30 shadow-md' },
-                { value: 'critical', label: 'Critical', active: 'border-rose-400 bg-rose-400/15 text-rose-300 ring-2 ring-rose-400/30 shadow-md' },
-                { value: 'vip', label: 'VIP', active: 'border-purple-400 bg-purple-400/15 text-purple-300 ring-2 ring-purple-400/30 shadow-md' },
               ] as const
             ).map((opt) => (
               <button

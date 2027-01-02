@@ -42,7 +42,7 @@ import { useDemo } from '@/lib/store';
 import { useGuestPortalServices } from '@/lib/useServiceVisibility';
 import { fetchMyActiveGuestOrders, type BackendGuestOrderDto } from '@/lib/guestOrdersApi';
 import { attachRealtimeListeners } from '@/lib/realtimeSync';
-import { fetchGuestFrontDeskRequests, replyToGuestFrontDeskRequest, matchesRealtimeEvent, type FrontDeskRequestDto, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
+import { fetchGuestFrontDeskRequests, isFrontDeskRequestDone, replyToGuestFrontDeskRequest, matchesRealtimeEvent, type FrontDeskRequestDto, type RealtimeEvent } from '@/lib/frontDeskRequestsApi';
 import {
   fetchMyActiveMaintenanceIssues,
   mapMaintenanceIssueToWorkItem,
@@ -1022,27 +1022,46 @@ export function ActivitySection({
           !maintTitleKeys.has(`${i.room || ''}::${i.title}`) &&
           !roomServiceTitleKeys.has(`${i.room || ''}::${i.title}`)
       );
-    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => ({
-      id: `db-ord-${ord.id}`,
-      title: `Dining order ${ord.orderRef}`,
-      meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
-      status: ord.status,
-      chip: ord.status,
-      tone:
-        ord.status === 'Rejected' || ord.status === 'Cancelled'
-          ? 'danger'
-          : ord.status === 'Delivered'
-            ? 'success'
-            : 'info',
-      room: ord.roomNumber,
-      guest: true,
-      category: 'room_service',
-      description: ord.notes || undefined,
-      ref: ord.orderRef,
-      createdAt: ord.createdAt,
-      orderedAt: ord.createdAt,
-      amount: Number(ord.finalAmount) || 0,
-    }));
+    const fromDbOrders: WorkItem[] = dbActiveOrders.map((ord) => {
+      let parsedLines: { itemId: string; name: string; qty: number; price: number }[] = [];
+      if (ord.itemsJson) {
+        try {
+          const parsed = JSON.parse(ord.itemsJson);
+          if (Array.isArray(parsed)) {
+            parsedLines = parsed.map((line: { dishId?: string; itemId?: string; name?: string; qty?: number; price?: number }) => ({
+              itemId: String(line.dishId || line.itemId || line.name || 'dish'),
+              name: String(line.name || 'Dish'),
+              qty: Number(line.qty) || 1,
+              price: Number(line.price) || 0,
+            }));
+          }
+        } catch {
+          parsedLines = [];
+        }
+      }
+      return {
+        id: `db-ord-${ord.id}`,
+        title: `Dining order ${ord.orderRef}`,
+        meta: `Dining · ${ord.itemsSummary} · Room ${ord.roomNumber}`,
+        status: ord.status,
+        chip: ord.status,
+        tone:
+          ord.status === 'Rejected' || ord.status === 'Cancelled'
+            ? 'danger'
+            : ord.status === 'Delivered'
+              ? 'success'
+              : 'info',
+        room: ord.roomNumber,
+        guest: true,
+        category: 'room_service',
+        description: ord.notes || undefined,
+        ref: ord.orderRef,
+        createdAt: ord.createdAt,
+        orderedAt: ord.createdAt,
+        amount: Number(ord.finalAmount) || 0,
+        orderLines: parsedLines.length > 0 ? parsedLines : undefined,
+      };
+    });
     const fromDbMaint: WorkItem[] = dbMaintenanceIssues.map(mapMaintenanceIssueToWorkItem);
     const fromDbRoomService: WorkItem[] = (roomService.requests ?? []).map((req) => {
       const labelStatus = roomServiceStatusLabels[req.status] || req.status;
@@ -1217,6 +1236,16 @@ export function ActivitySection({
 
   async function handleSendReply(messageId: string) {
     if (!replyText.trim()) return;
+    const targetMsg = myMessages.find((m) => m.id === messageId);
+    if (
+      targetMsg &&
+      (isFrontDeskRequestDone(targetMsg.status) ||
+        ['completed', 'closed', 'resolved'].includes((targetMsg.status || '').toLowerCase().trim()))
+    ) {
+      setReplyMessageId(null);
+      setReplyText('');
+      return;
+    }
     const numId = Number(messageId);
     if (Number.isFinite(numId) && numId > 0) {
       try {
@@ -2201,7 +2230,9 @@ export function ActivitySection({
           <div className="space-y-2.5">
             {myMessages.map((msg) => {
               const isExpanded = isItemExpanded(msg.id);
-              const isResolved = msg.status === 'Resolved' || msg.status === 'Closed';
+              const isResolved =
+                isFrontDeskRequestDone(msg.status) ||
+                ['resolved', 'closed', 'completed'].includes((msg.status || '').toLowerCase().trim());
 
               return (
                 <div key={msg.id} className="guest-card overflow-hidden border border-white/10 hover:border-indigo-400/30 transition-all">
@@ -2282,16 +2313,23 @@ export function ActivitySection({
                         </div>
                       )}
 
-                      <div className="flex justify-end pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setReplyMessageId(msg.id)}
-                          className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all"
-                        >
-                          <span>Reply to Front Desk</span>
-                          <Send className="h-3 w-3" />
-                        </button>
-                      </div>
+                      {isResolved ? (
+                        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2 text-[11px] font-medium text-emerald-300">
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>This request is completed. Past messages are read-only.</span>
+                        </div>
+                      ) : (
+                        <div className="flex justify-end pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setReplyMessageId(msg.id)}
+                            className="px-3 py-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 text-indigo-200 hover:bg-indigo-500/30 text-xs font-bold flex items-center gap-1.5 transition-all"
+                          >
+                            <span>Reply to Front Desk</span>
+                            <Send className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -2477,7 +2515,15 @@ export function ActivitySection({
       )}
 
       {/* QUICK REPLY SHEET */}
-      {replyMessageId && (
+      {replyMessageId &&
+        (() => {
+          const target = myMessages.find((m) => m.id === replyMessageId);
+          const closed =
+            target &&
+            (isFrontDeskRequestDone(target.status) ||
+              ['completed', 'closed', 'resolved'].includes((target.status || '').toLowerCase().trim()));
+          return !closed;
+        })() && (
         <GuestSheet
           title="Reply to Front Desk"
           onClose={() => setReplyMessageId(null)}
@@ -2498,7 +2544,8 @@ export function ActivitySection({
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               placeholder="Type your reply message..."
-              className="guest-field w-full px-3 py-2 text-xs text-white"
+              aria-label="Reply message"
+              className="w-full rounded-xl border border-slate-400 bg-[#ffffff] px-3.5 py-2.5 text-xs text-slate-900 placeholder:text-slate-500 shadow-xs transition-colors focus:border-[#0b57d0] focus:outline-none focus:ring-2 focus:ring-[#0b57d0]/20 dark:border-slate-400/70 dark:bg-white/[0.08] dark:text-[#ffffff] dark:placeholder:text-slate-300/80 dark:focus:border-amber-400 dark:focus:ring-amber-400/25"
             />
           </div>
         </GuestSheet>

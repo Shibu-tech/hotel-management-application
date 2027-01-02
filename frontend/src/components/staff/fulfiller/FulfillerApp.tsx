@@ -3,7 +3,6 @@
 import { Suspense, useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  Activity,
   ArrowRight,
   Bell,
   Building2,
@@ -26,18 +25,32 @@ import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchHotelEmployees } from '@/lib/hotelEmployeesApi';
 import { registerFulfillerPushNotifications } from '@/lib/pushNotifications';
-import { sendDesktopNotification } from '@/lib/desktopNotifications';
+import {
+  ensureDesktopNotificationPermission,
+  isDesktopNotificationsMuted,
+  isTauriApp,
+  sendDesktopNotification,
+  subscribeDesktopMuteChange,
+  subscribeDesktopNotificationClicks,
+} from '@/lib/desktopNotifications';
+import { subscribeHotelFrontDeskStream, fetchHotelNotifications } from '@/lib/frontDeskRequestsApi';
+import {
+  fetchHotelNotificationSound,
+  resolveNotificationAudioUrl,
+  type HotelNotificationSoundDto,
+} from '@/lib/notificationSoundApi';
+import { playConfiguredNotificationSound, stopActiveNotificationAudio } from '@/lib/alarmTone';
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { seedItems, seedNotifications } from '@/lib/mockData';
 import { useI18n } from '@/lib/i18n';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { cn } from '@/lib/utils';
 import { FulfillerTasksTab } from './FulfillerTasksTab';
 import { FulfillerNotificationsTab } from './FulfillerNotificationsTab';
-import { FulfillerPerformanceTab } from './FulfillerPerformanceTab';
 import { FulfillerProfileTab } from './FulfillerProfileTab';
 import { FulfillerPoliciesTab } from './FulfillerPoliciesTab';
 import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
@@ -54,7 +67,7 @@ import { BreakRequestModal } from './BreakRequestModal';
 import { useBreakRequest, type DutyRequestRecord } from './breakRequests';
 import type { DutyStatusRequest, ShiftScheduleRecord, StaffAccount } from '@/types/demo';
 
-type FulfillerTab = 'tasks' | 'sla' | 'notifications' | 'policies' | 'performance' | 'profile';
+type FulfillerTab = 'tasks' | 'sla' | 'notifications' | 'policies' | 'profile';
 
 type NavbarDutyStatusKey =
   | 'loading'
@@ -332,11 +345,15 @@ function FulfillerAppContent() {
           ? isServiceEnabled('DINING') || isServiceEnabled('EVENT_CELEBRATION')
           : isServiceEnabled('ROOM_SERVICE');
 
+  const slaMonitorEnabled = isServiceEnabled('SLA_MONITOR');
+
   useEffect(() => {
     if (!tasksServiceEnabled && activeTab === 'tasks') {
       setActiveTab('policies');
+    } else if (!slaMonitorEnabled && activeTab === 'sla') {
+      setActiveTab(tasksServiceEnabled ? 'tasks' : 'policies');
     }
-  }, [tasksServiceEnabled, activeTab]);
+  }, [tasksServiceEnabled, slaMonitorEnabled, activeTab]);
   const profile: FulfillerProfile = user
     ? {
       deptKey: activeDeptKey,
@@ -359,6 +376,7 @@ function FulfillerAppContent() {
       supervisorCode: dbSupervisorCode || '',
       zone: '',
       email: user.email || '',
+      gender: user.gender || null,
     }
     : {
       ...baseProfile,
@@ -392,11 +410,25 @@ function FulfillerAppContent() {
 
   // Audio chime trigger when new task enters queue
   const tasks = state.items.task_fulfiller ?? [];
-  const isSoundOn = state.soundEnabled ?? true;
+  const [trayMuted, setTrayMuted] = useState<boolean>(() => isDesktopNotificationsMuted());
+  useEffect(() => {
+    return subscribeDesktopMuteChange((muted) => {
+      setTrayMuted(muted);
+      if (muted) {
+        stopActiveNotificationAudio();
+      }
+    });
+  }, []);
+  const isSoundOn = (state.soundEnabled ?? true) && !trayMuted;
+  useEffect(() => {
+    if (!isSoundOn) {
+      stopActiveNotificationAudio();
+    }
+  }, [isSoundOn]);
 
   useEffect(() => {
     if (prevTaskCountRef.current !== null && tasks.length > prevTaskCountRef.current) {
-      if (isSoundOn) {
+      if (isSoundOn && !isDesktopNotificationsMuted()) {
         playChime();
       }
     }
@@ -425,14 +457,104 @@ function FulfillerAppContent() {
       isTaskAssignedToProfile(t, profile) &&
       (t.status === 'Assigned' || t.status === 'Accepted' || t.status === 'In progress'),
   ).length;
-  const notifications = (state.notifications ?? []).filter(
-    (n) =>
-      !(isDbBackedDept && seedNotifIds.has(n.id)) &&
-      n.roleId === 'task_fulfiller' &&
-      (n.department
-        ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
-        : true),
-  );
+  const [backendReassignNotifs, setBackendReassignNotifs] = useState<Array<{
+    id: string;
+    title: string;
+    message: string;
+    timestamp: string;
+    createdAtMs?: number;
+    read: boolean;
+    roleId: 'task_fulfiller';
+    department?: string;
+    itemId?: string;
+  }>>([]);
+  const seenBackendNotifIdsRef = useRef<Set<number>>(new Set());
+  const backendNotifInitRef = useRef(false);
+
+  useEffect(() => {
+    const slug = currentHotelSlug || user?.hotelSlug;
+    const myName = (user?.fullName || profile.employeeName || '').trim().toLowerCase();
+    if (!slug || !myName) return;
+    let active = true;
+
+    const loadMyReassignNotifs = () => {
+      void fetchHotelNotifications(slug)
+        .then((rows) => {
+          if (!active || !Array.isArray(rows)) return;
+          const mine = rows.filter((n) => {
+            const cat = (n.category || '').toUpperCase();
+            if (cat !== 'TASK_REASSIGNED_IN' && cat !== 'TASK_REASSIGNED_OUT' && cat !== 'TASK_REASSIGN_REJECTED') {
+              return false;
+            }
+            const target = (n.guestName || '').trim().toLowerCase();
+            return target === myName;
+          });
+
+          const mapped = mine.map((n) => ({
+            id: `db-reassign-notif-${n.id}`,
+            title: n.title,
+            message: n.message,
+            timestamp: n.createdAt
+              ? new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : 'Just now',
+            createdAtMs: n.createdAt ? new Date(n.createdAt).getTime() : Date.now(),
+            read: false,
+            roleId: 'task_fulfiller' as const,
+            department: user?.departmentName || undefined,
+            itemId: undefined,
+          }));
+          setBackendReassignNotifs(mapped);
+
+          if (!backendNotifInitRef.current) {
+            mine.forEach((n) => seenBackendNotifIdsRef.current.add(n.id));
+            backendNotifInitRef.current = true;
+            return;
+          }
+          const newest = mine.find((n) => !seenBackendNotifIdsRef.current.has(n.id));
+          mine.forEach((n) => seenBackendNotifIdsRef.current.add(n.id));
+          if (newest) {
+            notify(`${newest.title}: ${newest.message}`);
+            setHeadsUpNotif({
+              id: `db-reassign-notif-${newest.id}`,
+              title: newest.title,
+              message: newest.message,
+              kind: newest.category === 'TASK_REASSIGN_REJECTED' ? 'alert' : 'task',
+              onTap: () => {
+                setHeadsUpNotif(null);
+                setActiveTab('tasks');
+              },
+              onDismiss: () => setHeadsUpNotif(null),
+              onMinimize: () => setHeadsUpNotif(null),
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadMyReassignNotifs();
+    const unsub = subscribeHotelFrontDeskStream(slug, (ev) => {
+      const t = (ev?.type || '').toUpperCase();
+      if (!t || t === 'NOTIFICATIONS_UPDATED' || t.startsWith('MAINTENANCE_')) {
+        loadMyReassignNotifs();
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [currentHotelSlug, user?.hotelSlug, user?.fullName, user?.departmentName, profile.employeeName, notify]);
+
+  const notifications = [
+    ...backendReassignNotifs,
+    ...(state.notifications ?? []).filter(
+      (n) =>
+        !(isDbBackedDept && seedNotifIds.has(n.id)) &&
+        n.roleId === 'task_fulfiller' &&
+        (n.department
+          ? taskMatchesFulfillerDept({ department: n.department } as any, activeDeptKey)
+          : true),
+    ),
+  ];
   const safetyAlerts = state.safetyAlerts ?? [];
   const unacknowledgedSafetyAlerts = safetyAlerts.filter(
     (a) =>
@@ -447,6 +569,39 @@ function FulfillerAppContent() {
   const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
   const seenFulfillerPopupIdsRef = useRef<Set<string>>(new Set());
   const fulfillerPopupInitRef = useRef(false);
+  const hotelSoundRef = useRef<HotelNotificationSoundDto | null>(null);
+
+  useEffect(() => {
+    const slug = currentHotelSlug || user?.hotelSlug;
+    if (!slug) return;
+    let active = true;
+    const loadSound = () => {
+      void fetchHotelNotificationSound(slug)
+        .then((cfg) => {
+          if (active) hotelSoundRef.current = cfg;
+        })
+        .catch(() => {});
+    };
+    loadSound();
+    const unsub = subscribeHotelFrontDeskStream(slug, (ev) => {
+      if (ev?.type === 'NOTIFICATION_SOUND_UPDATED') {
+        loadSound();
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [currentHotelSlug, user?.hotelSlug]);
+
+  useEffect(() => {
+    void ensureDesktopNotificationPermission();
+    return subscribeDesktopNotificationClicks((action) => {
+      if (action.tab === 'tasks' || action.tab === 'notifications') {
+        setActiveTab(action.tab);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const unread = notifications.filter((n) => !n.read);
@@ -459,31 +614,68 @@ function FulfillerAppContent() {
     if (newest) {
       unread.forEach((n) => seenFulfillerPopupIdsRef.current.add(n.id));
       const isAlert = /safety|alert|emergency/i.test(newest.title);
-      void sendDesktopNotification({
-        dedupeKey: `fulfiller-${newest.id}`,
-        title: isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update',
-        body: isAlert
-          ? 'An urgent alert requires immediate attention.'
-          : 'Open HelloReception to view task details.',
-      });
-      setHeadsUpNotif({
-        id: `fulfiller-${newest.id}`,
-        title: trPhrase(newest.title),
-        message: trPhrase(newest.message),
-        kind: newest.itemId ? 'task' : isAlert ? 'alert' : 'request',
-        onTap: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-          setActiveTab(newest.itemId ? 'tasks' : 'notifications');
-        },
-        onDismiss: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-        },
-        onMinimize: () => setHeadsUpNotif(null),
-      });
+      const isRouting = /rout|assign|transfer/i.test(`${newest.title} ${newest.message}`);
+      const fulfillerKind = isAlert ? 'alert' : isRouting ? 'routing' : newest.itemId ? 'task' : 'request';
+      const fulfillerBadge = isAlert
+        ? 'Urgent Alert'
+        : isRouting
+          ? 'Task Routing'
+          : newest.itemId
+            ? 'Task Assigned'
+            : 'Shift Update';
+      const fulfillerLogo = user?.hotelLogo ?? currentHotelLogo ?? null;
+      const fulfillerHotelName = user?.hotelName || currentHotelName || null;
+      const fulfillerTime = formatToastTimestamp(newest.createdAtMs ?? newest.timestamp);
+      void (async () => {
+        const cfg = hotelSoundRef.current;
+        const allowSound = isSoundOn && !isDesktopNotificationsMuted();
+        let playedInApp = false;
+        if (allowSound) {
+          playedInApp = await playConfiguredNotificationSound(
+            cfg?.soundId || 'chime',
+            resolveNotificationAudioUrl(cfg?.customSoundUrl),
+          );
+        }
+        if (isTauriApp()) {
+          await sendDesktopNotification({
+            dedupeKey: `fulfiller-${newest.id}`,
+            title: trPhrase(newest.title) || (isAlert ? 'Safety Alert' : newest.itemId ? 'Task Assigned' : 'Shift Update'),
+            body: trPhrase(newest.message) || 'Click to view task details.',
+            kind: fulfillerKind,
+            badge: fulfillerBadge,
+            timestamp: fulfillerTime,
+            hotelLogo: fulfillerLogo,
+            hotelName: fulfillerHotelName,
+            theme: state.theme === 'light' ? 'light' : 'dark',
+            silent: !allowSound || isDesktopNotificationsMuted() || playedInApp,
+            action: { tab: newest.itemId ? 'tasks' : 'notifications', kind: fulfillerKind },
+          });
+        }
+      })();
+      if (!isTauriApp()) {
+        setHeadsUpNotif({
+          id: `fulfiller-${newest.id}`,
+          title: trPhrase(newest.title),
+          message: trPhrase(newest.message),
+          kind: fulfillerKind,
+          badge: fulfillerBadge,
+          timestamp: fulfillerTime,
+          hotelLogo: fulfillerLogo,
+          hotelName: fulfillerHotelName,
+          onTap: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+            setActiveTab(newest.itemId ? 'tasks' : 'notifications');
+          },
+          onDismiss: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+          },
+          onMinimize: () => setHeadsUpNotif(null),
+        });
+      }
     }
-  }, [notifications, markNotificationRead, trPhrase]);
+  }, [notifications, markNotificationRead, trPhrase, isSoundOn]);
 
   const isLight = state.theme === 'light';
   const lookupEmployeeCode = (user?.employeeCode || (!authLoading && !user ? profile.employeeId : '')).trim();
@@ -1075,6 +1267,27 @@ function FulfillerAppContent() {
                       <span>{dutyStatusMeta.label}</span>
                     </button>
 
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSyncAvailability(currentAvail === 'off_duty' ? 'on_duty' : 'off_duty');
+                      }}
+                      className={cn(
+                        'inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold border transition-all cursor-pointer shrink-0 whitespace-nowrap',
+                        currentAvail === 'off_duty'
+                          ? isLight
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                            : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                          : isLight
+                            ? 'bg-rose-50 border-rose-300 text-rose-800 hover:bg-rose-100'
+                            : 'bg-rose-500/15 border-rose-500/40 text-rose-300 hover:bg-rose-500/25',
+                      )}
+                      title={currentAvail === 'off_duty' ? 'Switch to On Duty' : 'Switch to Off Duty'}
+                    >
+                      <span>{currentAvail === 'off_duty' ? 'Go On Duty' : 'Go Off Duty'}</span>
+                    </button>
+
                     {activeLocationLine && (
                       <span
                         className={cn(
@@ -1093,8 +1306,8 @@ function FulfillerAppContent() {
 
             {/* Quick Header Actions: Settings Popup, Notification Symbol, Sign Out */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Settings Button + Popup Card (mobile/tablet only; desktop shows individual controls in exact order) */}
-              <div className="relative lg:hidden">
+              {/* Settings Button + Popup Card (hidden on mobile — moved into Profile -> Settings) */}
+              <div className="relative hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -1220,8 +1433,6 @@ function FulfillerAppContent() {
                           <LanguageSelector
                             isLight={isLight}
                             variant="compact"
-                            allowedCodes={['en', 'hi', 'or']}
-                            disableGoogleTranslate
                           />
                         </div>
 
@@ -1474,8 +1685,6 @@ function FulfillerAppContent() {
                 <LanguageSelector
                   isLight={isLight}
                   variant="pill"
-                  allowedCodes={['en', 'hi', 'or']}
-                  disableGoogleTranslate
                 />
               </div>
 
@@ -1514,12 +1723,12 @@ function FulfillerAppContent() {
                 </span>
               </button>
 
-              {/* Sign Out Button in Navbar (mobile/tablet; desktop uses Profile tab) */}
+              {/* Sign Out Button in Navbar (hidden on mobile — Profile tab has Log Out & Settings) */}
               <button
                 type="button"
                 onClick={() => setLogoutModalOpen(true)}
                 className={cn(
-                  'flex lg:hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
+                  'hidden items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer',
                   isLight
                     ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 hover:border-rose-400'
                     : 'border-rose-400/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20 hover:text-rose-200',
@@ -1547,7 +1756,7 @@ function FulfillerAppContent() {
           {activeTab === 'tasks' && tasksServiceEnabled && (
             <FulfillerTasksTab profile={profile} serviceEnabled={tasksServiceEnabled} />
           )}
-          {activeTab === 'sla' && (
+          {activeTab === 'sla' && slaMonitorEnabled && (
             <SlaMonitorView
               hotelSlug={user?.hotelSlug || currentHotelSlug || 'grand-adp'}
               mode="fulfiller"
@@ -1556,11 +1765,19 @@ function FulfillerAppContent() {
             />
           )}
           {activeTab === 'notifications' && (
-            <FulfillerNotificationsTab profile={profile} onNavigateToTasks={() => setActiveTab('tasks')} />
+            <FulfillerNotificationsTab
+              profile={profile}
+              extraNotifications={backendReassignNotifs}
+              onNavigateToTasks={() => setActiveTab('tasks')}
+            />
           )}
           {activeTab === 'policies' && <FulfillerPoliciesTab />}
-          {activeTab === 'performance' && <FulfillerPerformanceTab profile={profile} />}
-          {activeTab === 'profile' && <FulfillerProfileTab profile={profile} />}
+          {activeTab === 'profile' && (
+            <FulfillerProfileTab
+              profile={profile}
+              onSignOut={() => setLogoutModalOpen(true)}
+            />
+          )}
         </div>
 
         {/* Bottom Navigation Bar: Mobile, Tablet & Desktop responsive centering */}
@@ -1573,7 +1790,16 @@ function FulfillerAppContent() {
               : 'border-[rgba(165,130,95,0.24)] bg-[#18181c]/95 text-[#d9cebe]',
           )}
         >
-          <div className={cn('grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto', tasksServiceEnabled ? 'grid-cols-5' : 'grid-cols-4')}>
+          <div
+            className={cn(
+              'grid items-center px-2 py-1.5 max-w-md sm:max-w-xl md:max-w-2xl mx-auto',
+              tasksServiceEnabled && slaMonitorEnabled
+                ? 'grid-cols-4'
+                : tasksServiceEnabled || slaMonitorEnabled
+                  ? 'grid-cols-3'
+                  : 'grid-cols-2',
+            )}
+          >
             {/* My Tasks */}
             {tasksServiceEnabled && (
             <button
@@ -1608,6 +1834,7 @@ function FulfillerAppContent() {
             )}
 
             {/* SLA Monitor */}
+            {slaMonitorEnabled && (
             <button
               type="button"
               onClick={() => setActiveTab('sla')}
@@ -1625,6 +1852,7 @@ function FulfillerAppContent() {
               <Gauge className="h-4 w-4" />
               <span className="text-[9px] leading-tight">SLA</span>
             </button>
+            )}
 
             {/* Policies */}
             <button
@@ -1643,25 +1871,6 @@ function FulfillerAppContent() {
             >
               <ShieldCheck className="h-4 w-4" />
               <span className="text-[9px] leading-tight">{tr('navPolicies')}</span>
-            </button>
-
-            {/* Performance */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('performance')}
-              className={cn(
-                'relative flex flex-col items-center gap-1 py-1 text-center transition-colors',
-                activeTab === 'performance'
-                  ? isLight
-                    ? 'text-[#353229] font-bold'
-                    : 'text-[#dfc187] font-bold'
-                  : isLight
-                    ? 'text-[#686252] hover:text-[#353229]'
-                    : 'text-[#a69886] hover:text-[#f7f4ed]',
-              )}
-            >
-              <Activity className="h-4 w-4" />
-              <span className="text-[9px] leading-tight">{tr('navStats')}</span>
             </button>
 
             {/* Profile */}
@@ -1697,6 +1906,7 @@ function FulfillerAppContent() {
         />
 
         <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+        <DesktopFloatingToast notification={headsUpNotif} isLight={isLight} />
 
         {/* Navbar Logout Confirmation Modal */}
         {logoutModalOpen && (

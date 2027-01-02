@@ -3,7 +3,14 @@
 import { RoomServiceCatalogTab } from '@/components/executive/RoomServiceCatalogTab';
 import { RequestCard, useRoomServiceRequests } from '@/components/shared/RoomServiceRequests';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import { createPortal } from 'react-dom';
+import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { PortalSettingsModal } from '@/components/shared/PortalSettingsModal';
+import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
+import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
+import { cn } from '@/lib/utils';
 import {
   LayoutDashboard,
   Layers,
@@ -17,14 +24,18 @@ import {
   BarChart3,
   History,
   Bell,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   CheckCircle2,
   AlertTriangle,
   Flame,
+  LogOut,
   MessageSquare,
   MessageSquareWarning,
   HeartPulse,
+  Settings,
+  User,
   UtensilsCrossed,
   X,
 } from 'lucide-react';
@@ -44,6 +55,7 @@ import type { RoomTileData } from '@/lib/inventoryRooms';
 import {
   fetchHotelMaintenanceIssues,
   assignHotelMaintenanceIssue,
+  reassignMaintenanceIssue,
   updateHotelMaintenanceIssueStatus,
   updateHotelMaintenanceIssuePriority,
   mapMaintenanceIssueToWorkItem,
@@ -59,7 +71,7 @@ import {
   directEscalateTaskToGm,
   type TaskEscalationDto,
 } from '@/lib/taskEscalationsApi';
-import { seedItems, seedIncidents, seedDutyStatusRequests, seedTaskReassignRequests } from '@/lib/mockData';
+import { seedItems, seedIncidents } from '@/lib/mockData';
 import type { SupervisorInspection, RoleId, DispatcherDepartment, WorkItem, StaffAccount } from '@/types/demo';
 
 // Dispatcher Tabs
@@ -67,15 +79,13 @@ import { DispatcherSupervisorOverviewTab } from './DispatcherSupervisorOverviewT
 import { DispatcherQueueTab } from '@/components/dispatcher/DispatcherQueueTab';
 import { DispatcherWorkloadTab } from '@/components/dispatcher/DispatcherWorkloadTab';
 import { DispatcherRoutingTab } from '@/components/dispatcher/DispatcherRoutingTab';
-import { DispatcherSlaTab } from '@/components/dispatcher/DispatcherSlaTab';
+import { SlaMonitorView } from '@/components/shared/SlaMonitorView';
 import { DispatcherReportsTab } from '@/components/dispatcher/DispatcherReportsTab';
 import { DispatcherBlockersTab } from '@/components/dispatcher/DispatcherBlockersTab';
 import { DispatcherEscalationsTab } from '@/components/dispatcher/DispatcherEscalationsTab';
 import { DispatcherMenuOrdersTab } from '@/components/dispatcher/DispatcherMenuOrdersTab';
-import { DispatcherPoliciesTab } from '@/components/dispatcher/DispatcherPoliciesTab';
 
 // Supervisor Tabs
-import { SupervisorRoomsTab } from '@/components/supervisor/SupervisorRoomsTab';
 import { SupervisorMedicalTherapyTab } from '@/components/supervisor/SupervisorMedicalTherapyTab';
 import { SupervisorAuditTab } from '@/components/supervisor/SupervisorAuditTab';
 import { SupervisorNotificationsTab } from '@/components/supervisor/SupervisorNotificationsTab';
@@ -91,12 +101,10 @@ export type DispatcherSupervisorTab =
   | 'room_service_catalog'
   | 'workload'
   | 'blockers'
-  | 'rooms'
   | 'medical_therapy'
   | 'menu_orders'
   | 'routing'
   | 'sla'
-  | 'policies'
   | 'reports'
   | 'audit'
   | 'notifications';
@@ -120,6 +128,8 @@ export function DispatcherSupervisorConsole({
   const {
     state,
     currentHotelSlug: storeHotelSlug,
+    currentHotelName,
+    currentHotelLogo,
     setActiveDispatcherDept,
     approveInspection,
     reopenInspection,
@@ -134,10 +144,32 @@ export function DispatcherSupervisorConsole({
     clearAllNotifications,
   } = useDemo();
 
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, logout } = useAuth();
   const currentHotelSlug = user?.hotelSlug || storeHotelSlug;
   const [activeTab, setActiveTab] = useState<DispatcherSupervisorTab>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
+  const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
+  const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
+  const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(false);
+  const [sidebarLogoutModalOpen, setSidebarLogoutModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sidebarProfileModalOpen || !user) return;
+    let active = true;
+    fetchMyPolicies()
+      .then((rows) => {
+        if (active) setSidebarPolicies(Array.isArray(rows) ? rows : []);
+      })
+      .catch(() => {
+        if (active) setSidebarPolicies([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [sidebarProfileModalOpen, user]);
 
   // Modals state
   const [reopenTargetInspection, setReopenTargetInspection] = useState<SupervisorInspection | null>(null);
@@ -165,6 +197,7 @@ export function DispatcherSupervisorConsole({
   const roomServiceOn = isServiceEnabled('ROOM_SERVICE');
   const maintenanceServiceOn = isServiceEnabled('MAINTENANCE');
   const spaServiceOn = isServiceEnabled('SPA');
+  const slaMonitorOn = isServiceEnabled('SLA_MONITOR');
 
   const deptPrimaryServiceOn =
     currentDept === 'Wellness'
@@ -200,9 +233,6 @@ export function DispatcherSupervisorConsole({
 
   // Redirect away from department-specific tabs if switched to other departments
   useEffect(() => {
-    if ((currentDept === 'Wellness' || currentDept === 'Food & Beverages') && activeTab === 'rooms') {
-      setActiveTab('overview');
-    }
     if (currentDept !== 'Food & Beverages' && activeTab === 'menu_orders') {
       setActiveTab('overview');
     }
@@ -274,13 +304,15 @@ export function DispatcherSupervisorConsole({
     if (!currentHotelSlug) return;
     let active = true;
     const loadSupervisorBackendData = (event?: import('@/lib/frontDeskRequestsApi').RealtimeEvent) => {
-      if (!event) fetchHotelEmployees(currentHotelSlug)
-        .then((rows) => {
-          if (active) setDbEmployees(rows);
-        })
-        .catch(() => {
-          // Ignore transient fetch errors
-        });
+      if (!event || event.type?.startsWith('STAFF_DUTY_') || event.type?.startsWith('EMPLOYEE_')) {
+        fetchHotelEmployees(currentHotelSlug)
+          .then((rows) => {
+            if (active) setDbEmployees(rows);
+          })
+          .catch(() => {
+            // Ignore transient fetch errors
+          });
+      }
       if (diningServiceOn && (!event || event.type?.startsWith('ORDER_'))) {
         fetchAllHotelOrders(currentHotelSlug).then((orders) => {
           if (active) setDbOrders(orders);
@@ -308,7 +340,7 @@ export function DispatcherSupervisorConsole({
     const detach = attachRealtimeListeners({
       scope: 'hotel',
       hotelSlug: currentHotelSlug,
-      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_', 'TASK_ESCALATION_'],
+      eventPrefixes: ['ORDER_', 'MAINTENANCE_', 'ROOM_', 'ROOM_SERVICE_', 'CLEANING_', 'DND_', 'TASK_ESCALATION_', 'STAFF_DUTY_', 'EMPLOYEE_'],
       onSync: loadSupervisorBackendData,
     });
     return () => {
@@ -514,6 +546,29 @@ export function DispatcherSupervisorConsole({
     return false;
   };
 
+  const handleReassignDbMaintenanceTask = async (
+    taskId: string,
+    staff: StaffAccount,
+    note?: string,
+  ): Promise<boolean> => {
+    if (!currentHotelSlug || !taskId.startsWith('db-maint-')) return false;
+    const numericUserId = Number(String(staff.id).replace(/^emp-/, ''));
+    const issueId = Number(taskId.replace('db-maint-', ''));
+    if (!Number.isFinite(numericUserId) || !Number.isFinite(issueId)) return false;
+    const updated = await reassignMaintenanceIssue(
+      currentHotelSlug,
+      issueId,
+      numericUserId,
+      note || `Reassigned to ${staff.name}`,
+    );
+    if (!updated) return false;
+    setDbMaintenanceIssues((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    fetchHotelInventory(currentHotelSlug).then((inv) => {
+      if (inv?.allRooms) setDbRooms(inv.allRooms);
+    });
+    return true;
+  };
+
   const handleUpdateDbMaintenanceStatus = async (
     taskId: string,
     nextStatus: string,
@@ -649,6 +704,11 @@ export function DispatcherSupervisorConsole({
 
   const registeredStaffList = useMemo(() => {
     if (!isRegisteredOnlyDept) return null;
+    const savedMaxById = new Map(
+      (state.staffAccounts ?? [])
+        .filter((s) => typeof s.maxWorkload === 'number' && s.maxWorkload > 0)
+        .map((s) => [s.id, s.maxWorkload!]),
+    );
     return dbEmployees
       .filter((emp) => emp.active && Boolean(emp.departmentName && emp.departmentName.trim()))
       .filter((emp) =>
@@ -672,11 +732,17 @@ export function DispatcherSupervisorConsole({
         shift: 'Day',
         status: emp.active ? 'active' : 'inactive',
         financialLimit: 0,
-        createdAt: emp.createdAt || new Date().toISOString(),
-        availability: 'on_duty',
+        maxWorkload: savedMaxById.get(`emp-${emp.id}`),
+        createdAt: emp.createdAt || '',
+        availability:
+          emp.dutyStatus === 'OFF_DUTY'
+            ? 'off_duty'
+            : emp.dutyStatus === 'ON_BREAK'
+              ? 'break'
+              : 'on_duty',
       }))
       .filter(isStaffInActiveDept);
-  }, [dbEmployees, currentDept, isRegisteredOnlyDept, user?.departmentName]);
+  }, [dbEmployees, currentDept, isRegisteredOnlyDept, user?.departmentName, state.staffAccounts]);
 
   useEffect(() => {
     if (isRegisteredOnlyDept && registeredStaffList) {
@@ -878,41 +944,6 @@ export function DispatcherSupervisorConsole({
     }).length;
   }, [allTasks, currentDept]);
 
-  const seedDutyReqIds = useMemo(() => new Set((seedDutyStatusRequests ?? []).map((r) => r.id)), []);
-  const seedReassignReqIds = useMemo(() => new Set((seedTaskReassignRequests ?? []).map((r) => r.id)), []);
-
-  const pendingDutyRequestsCount = useMemo(() => {
-    const dutyCount = (state.dutyStatusRequests ?? []).filter((r) => {
-      if (isRegisteredOnlyDept && seedDutyReqIds.has(r.id)) return false;
-      const isPending = r.status === 'pending';
-      const d1 = (r.department || '').toLowerCase();
-      const d2 = currentDept.toLowerCase();
-      const inDept =
-        d1 === d2 ||
-        (d2.includes('house') && d1.includes('house')) ||
-        ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
-        ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
-      return isPending && inDept;
-    }).length;
-
-    const reassignCount = (state.taskReassignRequests ?? []).filter((r) => {
-      if (isRegisteredOnlyDept && seedReassignReqIds.has(r.id)) return false;
-      const isPending = r.status === 'pending';
-      const d1 = (r.department || '').toLowerCase();
-      const d2 = currentDept.toLowerCase();
-      const inDept =
-        d1 === d2 ||
-        (d2.includes('house') && d1.includes('house')) ||
-        ((d2.includes('maint') || d2.includes('eng')) && (d1.includes('maint') || d1.includes('eng'))) ||
-        ((d2.includes('spa') || d2.includes('wellness')) && (d1.includes('spa') || d1.includes('wellness'))) ||
-        ((d2.includes('food') || d2.includes('bev')) && (d1.includes('food') || d1.includes('bev') || d1.includes('dining') || d1.includes('f&b')));
-      return isPending && inDept;
-    }).length;
-
-    return dutyCount + reassignCount;
-  }, [state.dutyStatusRequests, state.taskReassignRequests, currentDept, seedDutyReqIds, seedReassignReqIds]);
-
   const navItems: NavItem[] = [
     {
       id: 'overview',
@@ -942,11 +973,9 @@ export function DispatcherSupervisorConsole({
       : []),
     {
       id: 'workload',
-      label: 'Team',
-      shortLabel: 'Team',
+      label: 'Team Workloads',
+      shortLabel: 'Team Workloads',
       icon: Users,
-      badge: pendingDutyRequestsCount > 0 ? pendingDutyRequestsCount : undefined,
-      badgeTone: 'warning' as const,
     },
     {
       id: 'blockers',
@@ -956,16 +985,6 @@ export function DispatcherSupervisorConsole({
       badge: blockedCount + reassignPendingCount > 0 ? blockedCount + reassignPendingCount : undefined,
       badgeTone: 'danger',
     },
-    ...(currentDept !== 'Wellness' && currentDept !== 'Food & Beverages'
-      ? [
-        {
-          id: 'rooms' as DispatcherSupervisorTab,
-          label: 'Room Turnover & Readiness',
-          shortLabel: 'Rooms',
-          icon: BedDouble,
-        },
-      ]
-      : []),
     ...(currentDept === 'Wellness' && spaServiceOn
       ? [
         {
@@ -988,20 +1007,18 @@ export function DispatcherSupervisorConsole({
         },
       ]
       : []),
-    {
-      id: 'sla',
-      label: 'SLA Monitor',
-      shortLabel: 'SLA Monitor',
-      icon: Clock,
-      badge: overdueCount > 0 ? `${overdueCount} Breach` : undefined,
-      badgeTone: 'danger',
-    },
-    {
-      id: 'policies',
-      label: 'Policies & Authority',
-      shortLabel: 'Policies',
-      icon: ShieldCheck,
-    },
+    ...(slaMonitorOn
+      ? [
+          {
+            id: 'sla' as DispatcherSupervisorTab,
+            label: 'SLA Monitor',
+            shortLabel: 'SLA Monitor',
+            icon: Clock,
+            badge: overdueCount > 0 ? `${overdueCount} Breach` : undefined,
+            badgeTone: 'danger' as const,
+          },
+        ]
+      : []),
     {
       id: 'reports',
       label: 'Operational Analytics',
@@ -1020,45 +1037,192 @@ export function DispatcherSupervisorConsole({
       setActiveTab('overview');
     } else if ((!diningServiceOn || currentDept !== 'Food & Beverages') && activeTab === 'menu_orders') {
       setActiveTab('overview');
+    } else if (!slaMonitorOn && activeTab === 'sla') {
+      setActiveTab('overview');
     }
-  }, [activeTab, deptPrimaryServiceOn, canManageServiceCatalogue, spaServiceOn, diningServiceOn, currentDept]);
+  }, [activeTab, deptPrimaryServiceOn, canManageServiceCatalogue, spaServiceOn, diningServiceOn, slaMonitorOn, currentDept]);
 
   return (
-    <div className="w-full pb-16">
-      {/* Main Layout: Sticky Sidebar + Dynamic View */}
-      <div className="flex flex-col lg:flex-row items-start gap-6">
-        {/* Mobile Sidebar Backdrop (< lg) */}
+    <div
+      className="flex-1 min-h-0 w-full flex flex-col overflow-hidden"
+      onTouchStart={(event) => {
+        const touch = event.touches[0];
+        swipeStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+      }}
+      onTouchEnd={(event) => {
+        const start = swipeStart.current;
+        swipeStart.current = null;
+        const touch = event.changedTouches[0];
+        if (!start || !touch || window.innerWidth >= 1024) return;
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+        if (mobileSidebarOpen && dx < 0) onCloseMobileSidebar?.();
+      }}
+      onTouchCancel={() => {
+        swipeStart.current = null;
+      }}
+    >
+      {/* Main Layout: Fixed Sidebar + Dynamic View */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row items-stretch gap-5 overflow-hidden">
+        {/* Slide-In Mobile Navigation Drawer (< lg) — matches Front Desk mobile sidebar */}
         {mobileSidebarOpen && (
-          <div
-            className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs lg:hidden"
-            onClick={() => onCloseMobileSidebar?.()}
-            aria-hidden="true"
-          />
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            {/* Backdrop Overlay */}
+            <div
+              className="fixed inset-0 bg-black/70 backdrop-blur-sm transition-opacity animate-fade-in"
+              onClick={() => onCloseMobileSidebar?.()}
+              aria-hidden
+            />
+
+            {/* Compact Slide-In Navigation Drawer */}
+            <aside
+              className="relative w-[310px] max-w-[85vw] h-full bg-ink-950 border-r border-white/15 z-10 shadow-2xl flex flex-col justify-between overflow-hidden"
+              role="dialog"
+              aria-label="Supervisor Navigation Sidebar"
+            >
+              {/* Drawer Header: Hotel Logo, Hotel Name, Console Label, Close */}
+              <div className="p-4 border-b border-white/10 bg-white/[0.02] shrink-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={cn(
+                        'h-10 w-10 flex items-center justify-center shrink-0 overflow-hidden',
+                        !isCustomImageLogo(user?.hotelLogo ?? currentHotelLogo) &&
+                          'rounded-xl bg-gradient-to-br from-cyan-400/20 to-sky-600/30 border border-cyan-400/40 font-black text-cyan-300 text-base shadow-sm',
+                      )}
+                    >
+                      <HotelLogo
+                        logo={user?.hotelLogo ?? currentHotelLogo}
+                        alt={currentHotelName || 'Hotel logo'}
+                        iconClassName="h-5 w-5"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold text-white tracking-tight leading-tight truncate">
+                        {currentHotelName || 'The Grand ADP'}
+                      </h2>
+                      <p className="text-[11px] text-cyan-300 font-medium">Supervisor Console</p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onCloseMobileSidebar?.()}
+                    className="h-8 w-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center text-mist-400 hover:text-white transition cursor-pointer"
+                    aria-label="Close navigation sidebar"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Drawer Scrollable Navigation Items */}
+              <div className="flex-1 overflow-y-auto p-3 space-y-4 text-xs">
+                <div className="px-1">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1 px-1.5">
+                    Department
+                  </p>
+                  <div className="px-2.5 py-1.5 rounded-xl bg-amber-400/10 border border-amber-400/30 text-xs font-semibold text-amber-300 truncate">
+                    {user?.departmentName || currentDept}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-mist-400 mb-1 px-2.5">
+                    Navigation
+                  </p>
+                  <nav className="space-y-1">
+                    {navItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-current={isActive ? 'page' : undefined}
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            onCloseMobileSidebar?.();
+                          }}
+                          className={cn(
+                            'w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-left transition cursor-pointer',
+                            isActive
+                              ? 'border-cyan-400/50 bg-cyan-500/15 text-white font-bold'
+                              : 'border-transparent text-mist-300 hover:bg-white/5 hover:text-white',
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              className={cn(
+                                'h-4 w-4 shrink-0',
+                                isActive ? 'text-cyan-300' : 'text-mist-400',
+                              )}
+                            />
+                            <span className="truncate">{item.label}</span>
+                          </div>
+                          {item.badge !== undefined && (
+                            <span
+                              className={cn(
+                                'px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase shrink-0',
+                                item.badgeTone === 'danger'
+                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                  : item.badgeTone === 'warning'
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30',
+                              )}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
+              </div>
+
+              {/* Drawer Footer: Profile directly above Sign Out (matches Front Desk) */}
+              <div className="p-3 border-t border-white/10 bg-white/[0.02] shrink-0 space-y-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobileSidebar?.();
+                    setSidebarPolicyViewerOpen(false);
+                    setSidebarProfileModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-mist-200 hover:text-white hover:bg-white/10 font-semibold transition cursor-pointer"
+                >
+                  <User className="h-4 w-4 text-amber-300 shrink-0" />
+                  <span>Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseMobileSidebar?.();
+                    setSidebarLogoutModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 hover:bg-rose-500/25 hover:text-rose-200 font-bold transition cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4 shrink-0" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </aside>
+          </div>
         )}
 
-        {/* Sidebar (Slide-over drawer on mobile, sticky rail on desktop) */}
+        {/* Desktop Fixed Sidebar Rail (lg+) */}
         <aside
-          className={`shrink-0 transition-all duration-300 ease-in-out z-50 lg:z-20 lg:sticky lg:top-20 self-start ${mobileSidebarOpen
-            ? 'fixed inset-y-0 left-0 w-72 p-3 bg-ink-950/95 border-r border-white/10 shadow-2xl overflow-y-auto lg:static lg:p-0 lg:bg-transparent lg:border-0 lg:shadow-none'
-            : 'hidden lg:block'
-            } ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
+          className={`hidden lg:block shrink-0 h-full transition-all duration-300 ease-in-out z-20 ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
         >
-          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-3 backdrop-blur-xl shadow-2xl space-y-2 max-h-[calc(100vh-6rem)] overflow-y-auto no-scrollbar">
+          <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-3 backdrop-blur-xl shadow-2xl space-y-2 max-h-full overflow-y-auto no-scrollbar">
             <div className="flex items-center justify-between px-3 py-2 border-b border-white/[0.06]">
               {!sidebarCollapsed && (
                 <span className="text-[10px] font-bold uppercase tracking-wider text-mist-400">
                   Navigation
                 </span>
-              )}
-              {mobileSidebarOpen && (
-                <button
-                  type="button"
-                  onClick={() => onCloseMobileSidebar?.()}
-                  className="lg:hidden flex items-center justify-center p-1 rounded-xl text-mist-400 hover:text-white hover:bg-white/[0.06] transition"
-                  aria-label="Close navigation sidebar"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               )}
               <button
                 type="button"
@@ -1136,7 +1300,15 @@ export function DispatcherSupervisorConsole({
         </aside>
 
         {/* Dynamic Tab Content Area */}
-        <div className="flex-1 min-w-0 w-full space-y-6">
+        <div
+          className={cn(
+            'flex-1 min-w-0 min-h-0 w-full',
+            (activeTab === 'queue' && deptPrimaryServiceOn && pendingInspections.length === 0) ||
+              (activeTab === 'blockers' && deptPrimaryServiceOn)
+              ? 'flex flex-col overflow-hidden'
+              : 'overflow-y-auto space-y-6 pb-2',
+          )}
+        >
           {!deptPrimaryServiceOn && (
             <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 flex items-center gap-3 text-xs text-amber-200">
               <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
@@ -1173,8 +1345,11 @@ export function DispatcherSupervisorConsole({
               tasks={allTasks}
               activeDept={currentDept}
               staffList={staffList}
+              rooms={dbRooms}
+              maintenanceIssues={dbMaintenanceIssues}
               taskEscalations={taskEscalations}
               onAssignDbTask={handleAssignDbMaintenanceTask}
+              onReassignDbTask={handleReassignDbMaintenanceTask}
               onUpdateDbTaskStatus={handleUpdateDbMaintenanceStatus}
               onUpdateDbTaskPriority={async (taskId, priority) => {
                 if (!currentHotelSlug || !taskId.startsWith('db-maint-')) return false;
@@ -1187,20 +1362,20 @@ export function DispatcherSupervisorConsole({
               }}
               onBlockerDecision={handleBlockerDecision}
               onEscalateTask={handleDirectEscalateTask}
-            />
-          )}
-
-          {activeTab === 'rooms' && (
-            <SupervisorRoomsTab
-              rooms={departmentRooms}
-              department={currentDept}
-              onInspectRoom={
-                currentDept === 'Maintenance & Engineering'
-                  ? handleApproveMaintenanceRoomInspection
-                  : undefined
-              }
-              onOpenEscalateForRoom={() => {
-                setIsEscalateModalOpen(true);
+              onTaskCreated={() => {
+                if (!currentHotelSlug) return;
+                if (currentDept === 'Maintenance & Engineering') {
+                  fetchHotelMaintenanceIssues(currentHotelSlug, false).then((issues) => {
+                    setDbMaintenanceIssues(issues);
+                  });
+                  fetchHotelInventory(currentHotelSlug).then((inv) => {
+                    if (inv?.allRooms) setDbRooms(inv.allRooms);
+                  });
+                } else if (currentDept === 'Food & Beverages') {
+                  fetchAllHotelOrders(currentHotelSlug).then((orders) => {
+                    setDbOrders(orders);
+                  });
+                }
               }}
             />
           )}
@@ -1215,7 +1390,13 @@ export function DispatcherSupervisorConsole({
 
           {activeTab === 'menu_orders' && diningServiceOn && <DispatcherMenuOrdersTab />}
 
-          {activeTab === 'workload' && <DispatcherWorkloadTab staffList={staffList} department={currentDept} tasks={allTasks} />}
+          {activeTab === 'workload' && (
+            <DispatcherWorkloadTab
+              staffList={staffList}
+              department={currentDept}
+              tasks={allTasks}
+            />
+          )}
 
           {activeTab === 'blockers' && (
             <DispatcherEscalationsTab
@@ -1236,9 +1417,13 @@ export function DispatcherSupervisorConsole({
 
           {activeTab === 'routing' && <DispatcherRoutingTab />}
 
-          {activeTab === 'sla' && <DispatcherSlaTab tasks={allTasks} department={currentDept} />}
-
-          {activeTab === 'policies' && <DispatcherPoliciesTab department={currentDept} />}
+          {activeTab === 'sla' && slaMonitorOn && (
+            <SlaMonitorView
+              hotelSlug={currentHotelSlug || user?.hotelSlug || ''}
+              mode="supervisor"
+              isLight={state.theme === 'light'}
+            />
+          )}
 
           {activeTab === 'reports' && <DispatcherReportsTab department={currentDept} tasks={allTasks} />}
 
@@ -1282,6 +1467,8 @@ export function DispatcherSupervisorConsole({
         onClose={() => setIsCreateTaskModalOpen(false)}
         lockedDepartment={currentDept}
         staffList={staffList}
+        rooms={dbRooms}
+        maintenanceIssues={dbMaintenanceIssues}
         onTaskCreated={() => {
           if (!currentHotelSlug) return;
           if (currentDept === 'Maintenance & Engineering') {
@@ -1291,9 +1478,238 @@ export function DispatcherSupervisorConsole({
             fetchHotelInventory(currentHotelSlug).then((inv) => {
               if (inv?.allRooms) setDbRooms(inv.allRooms);
             });
+          } else if (currentDept === 'Food & Beverages') {
+            fetchAllHotelOrders(currentHotelSlug).then((orders) => {
+              setDbOrders(orders);
+            });
           }
         }}
       />
+
+      {/* Sign Out Confirmation Modal (opened from mobile sidebar Sign Out button) */}
+      {sidebarLogoutModalOpen && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setSidebarLogoutModalOpen(false)}
+          className="fixed inset-0 z-[130] flex h-screen w-screen items-center justify-center bg-black/70 p-4 backdrop-blur-md animate-in fade-in duration-150"
+          role="presentation"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Confirm sign out"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-white/15 bg-[#ffffff] dark:bg-[#0b1325] p-5 sm:p-6 text-slate-900 dark:text-slate-100 shadow-2xl space-y-4"
+          >
+            <div className="flex items-start gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-rose-500/30 bg-rose-500/10 text-rose-500">
+                <LogOut className="h-5 w-5" aria-hidden />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-base font-bold">Sign out of Supervisor session?</h3>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  You will be returned to the login screen.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-200 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setSidebarLogoutModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/10 bg-[#ffffff] dark:bg-white/5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setSidebarLogoutModalOpen(false);
+                  await logout();
+                  router.replace('/login');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white cursor-pointer"
+              >
+                Confirm Sign Out
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* Centered Minimal Profile Modal (opened from mobile sidebar Profile button; matches Front Desk) */}
+      {sidebarProfileModalOpen && !sidebarPolicyViewerOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Staff Profile"
+          onClick={() => setSidebarProfileModalOpen(false)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-sm max-h-[85vh] overflow-y-auto rounded-3xl border p-5 shadow-2xl space-y-4 text-xs',
+              state.theme === 'light'
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0b1322] text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className={cn('relative flex justify-center gap-3 pb-3 border-b', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              <div className="flex flex-col items-center gap-2 min-w-0 text-center">
+                <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 grid place-items-center font-bold text-[#ffffff] text-sm shrink-0 shadow-md">
+                  {(user?.fullName || 'SV')
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase() || '')
+                    .join('') || 'SV'}
+                </div>
+                <div className="min-w-0">
+                  <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user?.fullName || 'Supervisor'}</h2>
+                  <p className={cn('text-[11px] font-medium', state.theme === 'light' ? 'text-slate-500' : 'text-slate-400')}>Supervisor</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarProfileModalOpen(false)}
+                className={cn(
+                  'absolute right-0 top-0 p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  state.theme === 'light'
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
+                )}
+                aria-label="Close profile modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Real Authenticated Account Details */}
+            <div className="space-y-2">
+              {user?.employeeCode && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Employee ID</span>
+                  <span className={cn('font-mono font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.employeeCode}</span>
+                </div>
+              )}
+              {user?.departmentName && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Department</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.departmentName}</span>
+                </div>
+              )}
+              {user?.email && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Work Email</span>
+                  <span className={cn('font-medium truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.email}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Minimal Policy & Settings Buttons (Policies if assigned, Settings always for Mobile Profile) */}
+            <div className={cn('pt-3 border-t space-y-2', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              {sidebarPolicies.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSidebarPolicyViewerOpen(true)}
+                  className={cn(
+                    'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                    state.theme === 'light'
+                      ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                  )}
+                >
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  <span>Policy</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSidebarSettingsOpen(true)}
+                className={cn(
+                  'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                  state.theme === 'light'
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                )}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Profile Settings Modal */}
+      <PortalSettingsModal
+        isOpen={sidebarSettingsOpen}
+        onClose={() => setSidebarSettingsOpen(false)}
+      />
+
+      {/* Centered Policy Viewer Modal (opened from the Profile modal "Policy" button) */}
+      {sidebarPolicyViewerOpen && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/65 backdrop-blur-sm p-4 animate-fade-in"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Policy"
+          onClick={() => setSidebarPolicyViewerOpen(false)}
+        >
+          <div
+            className={cn(
+              'w-full max-w-lg max-h-[85vh] flex flex-col rounded-3xl border shadow-2xl overflow-hidden',
+              state.theme === 'light'
+                ? 'border-slate-200 bg-[#ffffff] text-slate-900'
+                : 'border-white/15 bg-[#0b1322] text-[#ffffff]',
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={cn('flex items-center justify-between gap-3 px-5 py-4 border-b shrink-0', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              <div className="flex items-center gap-2 min-w-0">
+                <BookOpen className={cn('h-4 w-4 shrink-0', state.theme === 'light' ? 'text-amber-600' : 'text-amber-300')} />
+                <h2 className={cn('text-sm font-bold truncate', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>Policy</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSidebarPolicyViewerOpen(false)}
+                className={cn(
+                  'p-1.5 rounded-xl transition cursor-pointer shrink-0',
+                  state.theme === 'light'
+                    ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+                    : 'text-slate-400 hover:text-[#ffffff] hover:bg-white/10',
+                )}
+                aria-label="Close policy modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <PinchZoomPolicyContainer isLight={state.theme === 'light'}>
+              <div className="p-4 space-y-3">
+                {sidebarPolicies.map((policy) => (
+                  <div
+                    key={policy.id}
+                    className={cn(
+                      'rounded-2xl border p-3 space-y-1.5',
+                      state.theme === 'light'
+                        ? 'border-slate-200 bg-slate-50/80'
+                        : 'border-white/10 bg-white/[0.04]',
+                    )}
+                  >
+                    <p className={cn('text-xs font-bold', state.theme === 'light' ? 'text-amber-700' : 'text-amber-300')}>
+                      {policy.title}
+                    </p>
+                    <PolicyHtmlRenderer html={policy.contentHtml || ''} isLight={state.theme === 'light'} compact />
+                  </div>
+                ))}
+              </div>
+            </PinchZoomPolicyContainer>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

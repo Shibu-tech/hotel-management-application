@@ -10,6 +10,7 @@ import {
   isDevQuickAccessEnabled,
   loginWithBackend,
   logoutFromBackend,
+  pingBackendHealth,
   updateMyDutyStatusOnBackend,
 } from '@/lib/authApi';
 
@@ -123,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    void pingBackendHealth();
     refreshSession();
   }, [refreshSession]);
 
@@ -225,6 +227,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(
     async (email: string, password: string): Promise<AuthSessionUser> => {
       const sessionUser = await loginWithBackend(email, password);
+      if (typeof window !== 'undefined') {
+        try {
+          window.sessionStorage.removeItem('hr_just_logged_out');
+        } catch {
+          // Ignore storage errors
+        }
+      }
       setUser(sessionUser);
       broadcastAuthEvent('LOGIN');
       // In development mode, record successfully authenticated session accounts in memory only
@@ -246,6 +255,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    if (typeof window !== 'undefined') {
+      try {
+        window.sessionStorage.setItem('hr_just_logged_out', '1');
+      } catch {
+        // Ignore storage errors
+      }
+    }
     setUser(null);
     broadcastAuthEvent('LOGOUT');
     await logoutFromBackend();

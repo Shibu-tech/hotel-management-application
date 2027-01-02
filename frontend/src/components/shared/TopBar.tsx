@@ -53,23 +53,47 @@ import {
   MapPin,
   Mail,
   CreditCard,
+  QrCode,
+  Settings,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { RolePoliciesViewerModal } from '@/components/shared/RolePolicyViewer';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
-import { subscribeHotelFrontDeskStream } from '@/lib/frontDeskRequestsApi';
-import { sendDesktopNotification } from '@/lib/desktopNotifications';
+import {
+  fetchHotelNotifications,
+  markHotelNotificationRead,
+  subscribeHotelFrontDeskStream,
+  type HotelNotificationDto,
+} from '@/lib/frontDeskRequestsApi';
+import {
+  ensureDesktopNotificationPermission,
+  isDesktopNotificationsMuted,
+  isTauriApp,
+  sendDesktopNotification,
+  shouldRunRealtimeWhileHidden,
+  subscribeDesktopMuteChange,
+  subscribeDesktopNotificationClicks,
+} from '@/lib/desktopNotifications';
+import {
+  fetchHotelNotificationSound,
+  resolveNotificationAudioUrl,
+  type HotelNotificationSoundDto,
+} from '@/lib/notificationSoundApi';
+import { playConfiguredNotificationSound, stopActiveNotificationAudio } from '@/lib/alarmTone';
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
 import { SwipeableNotificationItem } from '@/components/shared/SwipeableNotificationItem';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
 import { GestureGuideModal } from '@/components/shared/GestureGuideModal';
 import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { HotelQrCodeModal } from '@/components/executive/HotelQrCodeModal';
+import { FrontDeskSettingsModal } from '@/components/frontdesk/FrontDeskSettingsModal';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { useI18n } from '@/lib/i18n';
 import { HOME_ACCENT, quickLinks, roles, roleById } from '@/lib/roles';
-import { accentVars, cn } from '@/lib/utils';
+import { accentVars, cn, formatGenderLabel } from '@/lib/utils';
 import type { ActiveId, RoleId, StaffAccount } from '@/types/demo';
 
 interface TopBarProps {
@@ -93,6 +117,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
   const [logoutModalOpen, setLogoutModalOpen] = useGmPopup('logoutModalOpen', false);
   const [policiesModalOpen, setPoliciesModalOpen] = useGmPopup('policiesModalOpen', false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useGmPopup('notifDropdownOpen', false);
+  const [gmQrModalOpen, setGmQrModalOpen] = useState(false);
+  const [gmSettingsModalOpen, setGmSettingsModalOpen] = useState(false);
   const [notifCategory, setNotifCategory] = useState<'all' | 'safety'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
   const [profileCardOpen, setProfileCardOpen] = useGmPopup('profileCardOpen', false);
@@ -180,11 +206,186 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
     (n) => (!roleId || n.roleId === roleId) && isStoreNotificationFresh(n, nowMsForNotifs),
   );
   const storeUnreadCount = roleNotifications.filter((n) => !n.read).length;
-  const unreadCount = isFd ? fdUnreadCount : storeUnreadCount;
+
+  // Live backend GM escalation notifications (Front Desk escalations + Supervisor task escalations)
+  const [gmBackendNotifs, setGmBackendNotifs] = useState<HotelNotificationDto[]>([]);
+  const seenGmEscIdsRef = useRef<Set<number>>(new Set());
+  const gmEscInitializedRef = useRef(false);
+
+  const unreadCount = isFd
+    ? fdUnreadCount
+    : gm
+      ? storeUnreadCount + gmBackendNotifs.length
+      : storeUnreadCount;
 
   const [headsUpNotif, setHeadsUpNotif] = useState<HeadsUpNotification | null>(null);
   const seenStaffPopupIdsRef = useRef<Set<string>>(new Set());
   const staffPopupInitializedRef = useRef(false);
+  const hotelSoundRef = useRef<HotelNotificationSoundDto | null>(null);
+  const [trayMuted, setTrayMuted] = useState<boolean>(() => isDesktopNotificationsMuted());
+  const isSoundMuted = state.soundEnabled === false || trayMuted;
+  const isSoundMutedRef = useRef(isSoundMuted);
+
+  useEffect(() => {
+    isSoundMutedRef.current = isSoundMuted;
+    if (isSoundMuted) {
+      stopActiveNotificationAudio();
+    }
+  }, [isSoundMuted]);
+
+  useEffect(() => {
+    return subscribeDesktopMuteChange((muted) => {
+      setTrayMuted(muted);
+      if (muted) {
+        stopActiveNotificationAudio();
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!isRole || isFd) return;
+    const slug = currentHotelSlug || user?.hotelSlug;
+    if (!slug) return;
+    let active = true;
+    const loadSound = () => {
+      void fetchHotelNotificationSound(slug)
+        .then((cfg) => {
+          if (active) hotelSoundRef.current = cfg;
+        })
+        .catch(() => {});
+    };
+    loadSound();
+    const unsub = subscribeHotelFrontDeskStream(slug, (ev) => {
+      if (ev?.type === 'NOTIFICATION_SOUND_UPDATED') {
+        loadSound();
+      }
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [isRole, isFd, currentHotelSlug, user?.hotelSlug]);
+
+  useEffect(() => {
+    if (!gm) return;
+    const slug = currentHotelSlug || user?.hotelSlug;
+    if (!slug) return;
+    let active = true;
+
+    const isGmEscalation = (n: HotelNotificationDto) => {
+      const cat = (n.category || '').toUpperCase();
+      const tab = (n.actionTab || '').toLowerCase();
+      return (
+        cat.includes('ESCALATION') ||
+        tab === 'escalations' ||
+        (n.title || '').toLowerCase().includes('escalat')
+      );
+    };
+
+    const loadGmEscalations = async () => {
+      try {
+        const list = await fetchHotelNotifications(slug);
+        if (!active) return;
+        const escs = list.filter(isGmEscalation);
+        setGmBackendNotifs(escs);
+
+        if (!gmEscInitializedRef.current) {
+          escs.forEach((n) => seenGmEscIdsRef.current.add(n.id));
+          gmEscInitializedRef.current = true;
+          return;
+        }
+
+        const unseen = escs.filter((n) => !seenGmEscIdsRef.current.has(n.id));
+        if (unseen.length > 0) {
+          unseen.forEach((n) => seenGmEscIdsRef.current.add(n.id));
+          const newest = unseen[0];
+          const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
+          let playedInApp = false;
+          if (!muted) {
+            const cfg = hotelSoundRef.current;
+            playedInApp = await playConfiguredNotificationSound(
+              cfg?.soundId || 'chime',
+              resolveNotificationAudioUrl(cfg?.customSoundUrl),
+            );
+          }
+          const escTitle = newest.title || 'SLA Escalation Alert';
+          const escBody = newest.message || 'An item has been escalated for General Manager attention.';
+          const escTime = formatToastTimestamp(newest.createdAt);
+          if (isTauriApp()) {
+            await sendDesktopNotification({
+              dedupeKey: `gm-esc-${newest.id}`,
+              title: escTitle,
+              body: escBody,
+              kind: 'escalation',
+              badge: 'Escalation',
+              timestamp: escTime,
+              hotelLogo: resolvedHotelLogo,
+              hotelName: user?.hotelName || currentHotelName || null,
+              theme: isLight ? 'light' : 'dark',
+              silent: muted || isDesktopNotificationsMuted() || playedInApp,
+              action: {
+                slug,
+                tab: 'front-desk-ops',
+                requestId: newest.requestId ?? undefined,
+                kind: 'escalation',
+              },
+            });
+          } else {
+            setHeadsUpNotif({
+              id: `gm-esc-${newest.id}`,
+              title: escTitle,
+              message: escBody,
+              kind: 'escalation',
+              badge: 'Escalation',
+              timestamp: escTime,
+              hotelLogo: resolvedHotelLogo,
+              hotelName: user?.hotelName || currentHotelName || null,
+              onTap: () => {
+                setHeadsUpNotif(null);
+                void markHotelNotificationRead(slug, newest.id).then(() => {
+                  setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
+                }).catch(() => {});
+                window.dispatchEvent(new CustomEvent('gm-open-escalations'));
+              },
+              onDismiss: () => {
+                setHeadsUpNotif(null);
+                void markHotelNotificationRead(slug, newest.id).then(() => {
+                  setGmBackendNotifs((prev) => prev.filter((item) => item.id !== newest.id));
+                }).catch(() => {});
+              },
+              onMinimize: () => setHeadsUpNotif(null),
+            });
+          }
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+
+    void loadGmEscalations();
+    const onStream = (ev?: { type?: string }) => {
+      if (document.visibilityState !== 'visible' && !shouldRunRealtimeWhileHidden()) return;
+      const t = (ev?.type || '').toUpperCase();
+      if (!t || t.includes('ESCALAT') || t.startsWith('NOTIFICATIONS_') || t === 'REQUEST_ESCALATE') {
+        void loadGmEscalations();
+      }
+    };
+    const unsub = subscribeHotelFrontDeskStream(slug, onStream);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [gm, currentHotelSlug, user?.hotelSlug]);
+
+  useEffect(() => {
+    if (!isRole || isFd) return;
+    void ensureDesktopNotificationPermission();
+    return subscribeDesktopNotificationClicks((action) => {
+      if (action.tab === 'notifications') {
+        setNotifDropdownOpen(true);
+      }
+    });
+  }, [isRole, isFd, setNotifDropdownOpen]);
 
   useEffect(() => {
     if (!isRole || isFd) return;
@@ -198,33 +399,62 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
     if (newest) {
       unread.forEach((n) => seenStaffPopupIdsRef.current.add(n.id));
       const isAlert = isTopBarSafetyAlert(newest);
-      void sendDesktopNotification({
-        dedupeKey: `staff-${newest.id}`,
-        title: isAlert
-          ? 'Safety Alert'
-          : newest.itemId
-            ? 'Staff Task Update'
-            : 'Operations Update',
-        body: isAlert
-          ? 'An urgent alert requires immediate attention.'
-          : 'Open HelloReception to review the update.',
-      });
-      setHeadsUpNotif({
-        id: `staff-${newest.id}`,
-        title: newest.title,
-        message: newest.message ?? '',
-        kind: isAlert ? 'alert' : newest.itemId ? 'task' : 'request',
-        onTap: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-          setNotifDropdownOpen(true);
-        },
-        onDismiss: () => {
-          setHeadsUpNotif(null);
-          markNotificationRead(newest.id);
-        },
-        onMinimize: () => setHeadsUpNotif(null),
-      });
+      const isRouting = /rout|assign|transfer/i.test(`${newest.title} ${newest.message ?? ''}`);
+      const staffKind = isAlert ? 'alert' : isRouting ? 'routing' : newest.itemId ? 'task' : 'request';
+      const staffBadge = isAlert
+        ? 'Urgent Alert'
+        : isRouting
+          ? 'Routing'
+          : role?.name || 'Operations';
+      const staffTime = formatToastTimestamp(newest.createdAtMs ?? newest.timestamp);
+      void (async () => {
+        const cfg = hotelSoundRef.current;
+        const muted = isSoundMutedRef.current || isDesktopNotificationsMuted();
+        let playedInApp = false;
+        if (!muted) {
+          playedInApp = await playConfiguredNotificationSound(
+            cfg?.soundId || 'chime',
+            resolveNotificationAudioUrl(cfg?.customSoundUrl),
+          );
+        }
+        if (isTauriApp()) {
+          await sendDesktopNotification({
+            dedupeKey: `staff-${newest.id}`,
+            title: newest.title || (isAlert ? 'Safety Alert' : newest.itemId ? 'Staff Task Update' : 'Operations Update'),
+            body: newest.message || 'Click to review the update.',
+            kind: staffKind,
+            badge: staffBadge,
+            timestamp: staffTime,
+            hotelLogo: resolvedHotelLogo,
+            hotelName: user?.hotelName || currentHotelName || null,
+            theme: isLight ? 'light' : 'dark',
+            silent: muted || isDesktopNotificationsMuted() || playedInApp,
+            action: { tab: 'notifications', kind: staffKind },
+          });
+        }
+      })();
+      if (!isTauriApp()) {
+        setHeadsUpNotif({
+          id: `staff-${newest.id}`,
+          title: newest.title,
+          message: newest.message ?? '',
+          kind: staffKind,
+          badge: staffBadge,
+          timestamp: staffTime,
+          hotelLogo: resolvedHotelLogo,
+          hotelName: user?.hotelName || currentHotelName || null,
+          onTap: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+            setNotifDropdownOpen(true);
+          },
+          onDismiss: () => {
+            setHeadsUpNotif(null);
+            markNotificationRead(newest.id);
+          },
+          onMinimize: () => setHeadsUpNotif(null),
+        });
+      }
     }
   }, [isRole, isFd, roleNotifications, markNotificationRead, setNotifDropdownOpen]);
 
@@ -386,7 +616,33 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                       </div>
 
                       <div className="mt-2.5 max-h-72 space-y-2 overflow-y-auto no-scrollbar">
-                        {roleNotifications.length === 0 ? (
+                        {gm && gmBackendNotifs.map((esc) => (
+                          <div
+                            key={`gm-esc-${esc.id}`}
+                            onClick={() => {
+                              const slug = currentHotelSlug || user?.hotelSlug;
+                              if (slug) {
+                                void markHotelNotificationRead(slug, esc.id)
+                                  .then(() => setGmBackendNotifs((prev) => prev.filter((n) => n.id !== esc.id)))
+                                  .catch(() => {});
+                              }
+                              setNotifDropdownOpen(false);
+                              window.dispatchEvent(new CustomEvent('gm-open-escalations'));
+                            }}
+                            className="flex items-start justify-between gap-2.5 rounded-xl p-2.5 transition-colors text-left bg-amber-500/10 text-white border border-amber-400/35 hover:bg-amber-500/20 cursor-pointer"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold text-amber-300 truncate">{esc.title || 'GM Escalation'}</p>
+                                <span className="text-[10px] text-amber-200/80 shrink-0">
+                                  {esc.roomNumber ? `Room ${esc.roomNumber}` : 'Escalated'}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 text-xs text-mist-200 leading-snug">{esc.message}</p>
+                            </div>
+                          </div>
+                        ))}
+                        {roleNotifications.length === 0 && (!gm || gmBackendNotifs.length === 0) ? (
                           <p className="py-5 text-center text-xs text-mist-400">No new notifications for your shift.</p>
                         ) : (
                           roleNotifications.map((notif) => (
@@ -422,22 +678,24 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                   )}
                 </div>
 
-                {/* 2. Light Mode / Dark Mode Toggle */}
+                {/* 2. Light Mode / Dark Mode Toggle (Desktop only; moved into mobile Profile -> Settings) */}
                 <button
                   type="button"
                   onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                  className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
+                  className="hidden lg:grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-mist-300 transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-white"
                   title={isLight ? 'Switch to dark mode' : 'Switch to light mode'}
                   aria-label="Toggle theme"
                 >
                   {isLight ? <Moon className="h-[18px] w-[18px]" aria-hidden /> : <Sun className="h-[18px] w-[18px]" aria-hidden />}
                 </button>
 
-                {/* 3. Language Selector (identical languages & dropdown parity between Front Desk and GM) */}
-                <LanguageSelector
-                  isLight={isLight}
-                  variant="pill"
-                />
+                {/* 3. Language Selector (Desktop only; moved into mobile Profile -> Settings) */}
+                <div className="hidden lg:block">
+                  <LanguageSelector
+                    isLight={isLight}
+                    variant="pill"
+                  />
+                </div>
 
                 {/* Gesture Guide Emoji Button (Only emoji, no text) - hidden in Department Dispatcher / Supervisor portal */}
                 {!shouldHideGestureButton && (
@@ -452,8 +710,8 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                   </button>
                 )}
 
-                {/* 4. Profile Button / Avatar (extreme far-right edge; hidden on mobile for Front Desk & GM — moved to sidebar drawer) */}
-                <div className={cn('relative', (isFd || gm) && 'hidden lg:block')} ref={profileRef}>
+                {/* 4. Profile Button / Avatar (extreme far-right edge; hidden on mobile for Front Desk, Supervisor & GM — moved to sidebar drawer) */}
+                <div className={cn('relative', (isFd || isDispatcherSupervisor || gm) && 'hidden lg:block')} ref={profileRef}>
                   <button
                     type="button"
                     onClick={() => {
@@ -582,6 +840,7 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                         {([
                           ['Employee ID', staff.employeeId],
                           ['Department', staff.department],
+                          ['Gender', formatGenderLabel(user?.gender)],
                           ['Work Email', staff.email],
                         ] as const).filter(([, value]) => Boolean(value?.trim())).map(([label, value]) => (
                           <div key={label} className="flex items-start justify-between gap-4">
@@ -642,6 +901,44 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                               style={{ color: isLight ? '#b45309' : '#fcd34d' }}
                             />
                           </button>
+                        )}
+
+                        {/* General Manager Desktop: Settings (Check-In / Check-Out Cutoff Time) & My Hotel QR Code above Sign Out */}
+                        {gm && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProfileCardOpen(false);
+                                setGmSettingsModalOpen(true);
+                              }}
+                              className={cn(
+                                'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
+                                isLight
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
+                              )}
+                            >
+                              <Settings className="h-3.5 w-3.5" aria-hidden />
+                              <span>Settings</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setProfileCardOpen(false);
+                                setGmQrModalOpen(true);
+                              }}
+                              className={cn(
+                                'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer',
+                                isLight
+                                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                  : 'border-amber-400/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 hover:text-white'
+                              )}
+                            >
+                            <QrCode className="h-3.5 w-3.5" aria-hidden />
+                            <span>My Hotel QR Code</span>
+                          </button>
+                          </>
                         )}
 
                         {/* Sign out link inside profile card */}
@@ -760,12 +1057,34 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
                     </button>
                   )}
                 </div>
-                {roleNotifications.length === 0 ? (
+                {roleNotifications.length === 0 && (!gm || gmBackendNotifs.length === 0) ? (
                   <p className="flex items-center gap-2 py-3 text-xs text-mist-400">
                     <Bell className="h-3.5 w-3.5" /> No notifications yet.
                   </p>
                 ) : (
                   <div className="space-y-2">
+                    {gm && gmBackendNotifs.map((esc) => (
+                      <div
+                        key={`gm-esc-mobile-${esc.id}`}
+                        onClick={() => {
+                          const slug = currentHotelSlug || user?.hotelSlug;
+                          if (slug) {
+                            void markHotelNotificationRead(slug, esc.id)
+                              .then(() => setGmBackendNotifs((prev) => prev.filter((n) => n.id !== esc.id)))
+                              .catch(() => {});
+                          }
+                          setNotifDropdownOpen(false);
+                          window.dispatchEvent(new CustomEvent('gm-open-escalations'));
+                        }}
+                        className="flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-500/10 p-2.5 text-left text-white cursor-pointer"
+                      >
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-amber-300 truncate">{esc.title || 'GM Escalation'}</p>
+                          <p className="mt-0.5 text-[11px] text-mist-200 leading-snug">{esc.message}</p>
+                        </div>
+                      </div>
+                    ))}
                     {roleNotifications.map((notif) => (
                       <SwipeableNotificationItem
                         key={notif.id}
@@ -844,6 +1163,18 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
       )}
 
       {/* Published Role Policies Viewer Modal */}
+      {gm && (
+        <>
+          <HotelQrCodeModal
+            isOpen={gmQrModalOpen}
+            onClose={() => setGmQrModalOpen(false)}
+          />
+          <FrontDeskSettingsModal
+            isOpen={gmSettingsModalOpen}
+            onClose={() => setGmSettingsModalOpen(false)}
+          />
+        </>
+      )}
       {policiesModalOpen && myPolicies.length > 0 && (
         <RolePoliciesViewerModal
           isOpen={policiesModalOpen}
@@ -861,7 +1192,10 @@ export function TopBar({ active, showRail = true, hideGestureButton = false, onT
         />
       )}
       {isRole && !isFd && (
-        <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+        <>
+          <MobileHeadsUpBanner notification={headsUpNotif} isLight={isLight} />
+          <DesktopFloatingToast notification={headsUpNotif} isLight={isLight} />
+        </>
       )}
     </>
   );

@@ -75,6 +75,9 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS address VARCHAR(255)");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS fd_categories_seeded BOOLEAN NOT NULL DEFAULT FALSE");
                 st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS enabled_staff_roles VARCHAR(120) DEFAULT 'FRONT_DESK,SUPERVISOR,FULFILLER'");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS notification_sound_id VARCHAR(80) NOT NULL DEFAULT 'chime'");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS custom_sound_url VARCHAR(255)");
+                st.execute("ALTER TABLE hotels ADD COLUMN IF NOT EXISTS custom_sound_name VARCHAR(160)");
 
                 st.execute("""
                         CREATE TABLE IF NOT EXISTS departments (
@@ -845,10 +848,31 @@ public class PostgresSchemaBootstrap implements BeanPostProcessor {
                         """);
                 st.execute("CREATE INDEX IF NOT EXISTS idx_task_esc_hotel_status ON task_escalations (hotel_id, status)");
                 st.execute("CREATE INDEX IF NOT EXISTS idx_task_esc_source ON task_escalations (hotel_id, source_type, source_id)");
+
+                // V26 maintenance reassignment & cleanup of removed request section table
+                st.execute("DROP TABLE IF EXISTS task_reassignment_requests");
                 st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS completion_message VARCHAR(1000)");
                 st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS completion_photo_url TEXT");
                 st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS blocker_reason VARCHAR(1000)");
                 st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS blocker_decision VARCHAR(24)");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS reassign_requested BOOLEAN NOT NULL DEFAULT FALSE");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS reassign_reason VARCHAR(1000)");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS reassigned_from_id BIGINT");
+                st.execute("ALTER TABLE maintenance_issues ADD COLUMN IF NOT EXISTS reassigned_from_name VARCHAR(120)");
+                st.execute("CREATE INDEX IF NOT EXISTS idx_maint_issues_reassigned_from ON maintenance_issues (hotel_id, reassigned_from_id)");
+
+                // V27 maintenance_categories
+                st.execute("""
+                        CREATE TABLE IF NOT EXISTS maintenance_categories (
+                            id BIGSERIAL PRIMARY KEY,
+                            hotel_id BIGINT NOT NULL,
+                            name VARCHAR(100) NOT NULL,
+                            created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                            CONSTRAINT fk_maint_cat_hotel FOREIGN KEY (hotel_id) REFERENCES hotels (id) ON DELETE CASCADE,
+                            CONSTRAINT uk_maint_cat_hotel_name UNIQUE (hotel_id, name)
+                        )
+                        """);
+                st.execute("CREATE INDEX IF NOT EXISTS idx_maint_cat_hotel ON maintenance_categories (hotel_id)");
             }
             org.springframework.jdbc.datasource.init.ScriptUtils.executeSqlScript(conn,
                     new org.springframework.core.io.ClassPathResource("db/migration/V11__room_service_catalog.sql"));

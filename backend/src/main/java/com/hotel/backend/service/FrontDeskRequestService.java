@@ -3,6 +3,7 @@ package com.hotel.backend.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hotel.backend.dto.CreateGuestOrderRequest;
 import com.hotel.backend.dto.FrontDeskRequestDtos.*;
 import com.hotel.backend.dto.GuestSessionResponse;
 import com.hotel.backend.exception.ResourceNotFoundException;
@@ -31,6 +32,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.NumberFormat;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -72,6 +75,8 @@ public class FrontDeskRequestService {
     private RoomServiceRequestRepository roomServiceRequestRepository;
     private MaintenanceIssueRepository maintenanceIssueRepository;
     private GuestOrderRepository guestOrderRepository;
+    private GridFsImageService gridFsImageService;
+    private PushNotificationService pushNotificationService;
 
     public FrontDeskRequestService(
             HotelRepository hotelRepository,
@@ -104,6 +109,16 @@ public class FrontDeskRequestService {
         this.roomServiceRequestRepository = roomServiceRequestRepository;
         this.maintenanceIssueRepository = maintenanceIssueRepository;
         this.guestOrderRepository = guestOrderRepository;
+    }
+
+    @Autowired(required = false)
+    public void setGridFsImageService(GridFsImageService gridFsImageService) {
+        this.gridFsImageService = gridFsImageService;
+    }
+
+    @Autowired(required = false)
+    public void setPushNotificationService(PushNotificationService pushNotificationService) {
+        this.pushNotificationService = pushNotificationService;
     }
 
     public Long resolveHotelIdForStaff(String slug) {
@@ -334,19 +349,87 @@ public class FrontDeskRequestService {
         }
         String canonicalDept = normalizeRoutingDepartment(departmentKey);
         Role requiredRole = requiredRoleForRoutingDepartment(canonicalDept);
+
+        // Count live active tasks assigned per staff member (by user ID and/or name)
+        java.util.Map<Long, Integer> workloadById = new java.util.HashMap<>();
+        java.util.Map<String, Integer> workloadByName = new java.util.HashMap<>();
+        for (FrontDeskRequest r : requestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId())) {
+            if (isDoneStatus(r.getStatus())) continue;
+            String assignee = r.getAssigneeName();
+            if (assignee != null && !assignee.isBlank()) {
+                workloadByName.merge(assignee.trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
+            }
+        }
+        if (roomServiceRequestRepository != null) {
+            for (var rsr : roomServiceRequestRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId())) {
+                String status = rsr.getStatus() == null ? "" : rsr.getStatus().name().trim().toLowerCase(Locale.ROOT);
+                if (status.equals("completed") || status.equals("delivered") || status.equals("cancelled") || status.equals("rejected")) {
+                    continue;
+                }
+                if (rsr.getAssigneeId() != null) {
+                    workloadById.merge(rsr.getAssigneeId(), 1, Integer::sum);
+                } else if (rsr.getAssigneeName() != null && !rsr.getAssigneeName().isBlank()) {
+                    workloadByName.merge(rsr.getAssigneeName().trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
+                }
+            }
+        }
+        if (maintenanceIssueRepository != null) {
+            for (var mi : maintenanceIssueRepository.findByHotelIdOrderByCreatedAtDesc(hotel.getId())) {
+                String status = mi.getStatus() == null ? "" : mi.getStatus().trim().toLowerCase(Locale.ROOT);
+                if (status.equals("completed") || status.equals("resolved") || status.equals("closed") || status.equals("cancelled")) {
+                    continue;
+                }
+                if (mi.getAssigneeId() != null) {
+                    workloadById.merge(mi.getAssigneeId(), 1, Integer::sum);
+                } else if (mi.getAssigneeName() != null && !mi.getAssigneeName().isBlank()) {
+                    workloadByName.merge(mi.getAssigneeName().trim().toLowerCase(Locale.ROOT), 1, Integer::sum);
+                }
+            }
+        }
+
         return userRepository.findByHotelIdWithDepartment(hotel.getId()).stream()
                 .filter(User::isActive)
                 .filter(u -> u.getRole() == requiredRole)
                 .filter(u -> u.getDepartment() != null && matchesRoutingDepartment(u.getDepartment().getName(), canonicalDept))
-                .sorted(Comparator.comparing(User::getFullName, String.CASE_INSENSITIVE_ORDER))
-                .map(u -> new RoutingStaffDto(
-                        u.getId(),
-                        u.getFullName(),
-                        u.getEmployeeCode(),
-                        u.getRole().name(),
-                        u.getDepartment().getName()
-                ))
+                .sorted(Comparator
+                        .comparing((User u) -> !u.isOnDuty())
+                        .thenComparing(User::getFullName, String.CASE_INSENSITIVE_ORDER))
+                .map(u -> {
+                    String duty = (u.getDutyStatus() != null && !u.getDutyStatus().isBlank())
+                            ? u.getDutyStatus().trim().toUpperCase(Locale.ROOT)
+                            : "ON_DUTY";
+                    int activeCount = workloadById.getOrDefault(u.getId(), 0)
+                            + workloadByName.getOrDefault(u.getFullName().trim().toLowerCase(Locale.ROOT), 0);
+                    return new RoutingStaffDto(
+                            u.getId(),
+                            u.getFullName(),
+                            u.getEmployeeCode(),
+                            u.getRole().name(),
+                            u.getDepartment().getName(),
+                            duty,
+                            u.isOnDuty(),
+                            activeCount
+                    );
+                })
                 .toList();
+    }
+
+    private static boolean isDoneStatus(String status) {
+        if (status == null) return false;
+        String norm = status.trim().toLowerCase(Locale.ROOT);
+        return norm.equals("completed") || norm.equals("resolved") || norm.equals("closed") || norm.equals("finished");
+    }
+
+    @Transactional
+    public void deleteCompletedRequest(String slug, Long requestId) {
+        Hotel hotel = findHotelOrThrow(slug);
+        FrontDeskRequest entity = requestRepository.findByIdAndHotelId(requestId, hotel.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Front Desk request not found."));
+        if (!isDoneStatus(entity.getStatus())) {
+            throw new IllegalStateException("Only completed requests can be deleted.");
+        }
+        requestRepository.delete(entity);
+        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_DELETED", requestId);
     }
 
     @Transactional(readOnly = true)
@@ -427,7 +510,7 @@ public class FrontDeskRequestService {
         boolean isVip = matchedRoom != null && matchedRoom.isVip();
         entity.setLastReplySender("front_desk");
         entity.setFdUnread(false);
-        entity.setGuestUnread(false);
+        entity.setGuestUnread(matchedRoom != null && matchedRoom.isOccupied());
         entity.setVip(isVip);
         entity.setPriority(isVip ? "HIGH" : "NORMAL");
         entity.setSeen(true);
@@ -535,7 +618,7 @@ public class FrontDeskRequestService {
                 entity.setSlaWindow(sla);
                 entity.setRoutingInstructions(routingInst);
 
-                routeToDepartmentQueue(hotel, entity, canonicalDept, assigneeUser, assignee, routingInst, actor);
+                routeToDepartmentQueue(hotel, entity, canonicalDept, assigneeUser, assignee, routingInst, actor, input);
 
                 String routeNote = "Forwarded to " + routedTo
                         + (assignee != null ? " (" + assignee + ")" : "")
@@ -550,6 +633,16 @@ public class FrontDeskRequestService {
                 entity.setGuestUnread(true);
                 entity.setEscalationReason(reason);
                 history.add(new HistoryEntryDto(nowLabel(), "Escalated", actor, "Escalated to General Manager: " + reason));
+                notificationService.createNotification(
+                        hotel,
+                        entity.getId(),
+                        "GM_ESCALATION",
+                        "Escalated to GM · " + (entity.getRoomNumber() != null ? "Room " + entity.getRoomNumber() : entity.getCategory()),
+                        reason,
+                        entity.getRoomNumber(),
+                        entity.getGuestName(),
+                        "escalations"
+                );
             }
             case "REPLY" -> {
                 String replyText = cleanOptional(input != null ? input.replyText() : null, 2000);
@@ -580,7 +673,9 @@ public class FrontDeskRequestService {
 
         entity.setHistoryJson(serializeList(history));
         FrontDeskRequest saved = requestRepository.save(entity);
-        notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
+        if (!"ESCALATE".equals(action)) {
+            notificationService.markRequestNotificationsRead(hotel.getId(), saved.getId());
+        }
         realtimeService.publishHotelEventAfterCommit(hotel.getId(), "REQUEST_" + action, saved.getId());
         return toDto(saved);
     }
@@ -592,7 +687,8 @@ public class FrontDeskRequestService {
             User assigneeUser,
             String assigneeName,
             String routingInstructions,
-            String actor) {
+            String actor,
+            StaffActionInput input) {
         String roomNo = entity.getRoomNumber() != null && !entity.getRoomNumber().isBlank()
                 ? entity.getRoomNumber().trim()
                 : "General";
@@ -648,6 +744,64 @@ public class FrontDeskRequestService {
             }
             case "maintenance" -> {
                 if (maintenanceIssueRepository == null) return;
+                String maintCategory = cleanOptional(input != null ? input.maintenanceCategory() : null, 100);
+                if (maintCategory == null) {
+                    maintCategory = entity.getCategory() != null && !entity.getCategory().isBlank()
+                            ? entity.getCategory().trim()
+                            : "Maintenance";
+                }
+                String maintSubcategory = cleanOptional(input != null ? input.maintenanceSubcategory() : null, 120);
+                String maintDescRaw = cleanOptional(input != null ? input.maintenanceDescription() : null, 2000);
+                String maintPriorityRaw = cleanOptional(input != null ? input.maintenancePriority() : null, 20);
+                String maintPriority = (maintPriorityRaw != null && maintPriorityRaw.equalsIgnoreCase("urgent"))
+                        ? "urgent"
+                        : (maintPriorityRaw != null && maintPriorityRaw.equalsIgnoreCase("normal"))
+                                ? "normal"
+                                : (entity.isVip() ? "urgent" : "normal");
+                String maintVisitTime = cleanOptional(input != null ? input.maintenanceVisitTime() : null, 120);
+                String maintRoomAccess = cleanOptional(input != null ? input.maintenanceRoomAccess() : null, 160);
+                String maintPhotoUrlRaw = input != null ? cleanOptional(input.maintenancePhotoUrl(), 3_000_000) : null;
+
+                String issueRef = "MT-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT);
+                String resolvedPhotoUrl = null;
+                if (maintPhotoUrlRaw != null) {
+                    if (maintPhotoUrlRaw.startsWith("data:image/") && gridFsImageService != null) {
+                        resolvedPhotoUrl = gridFsImageService.storeBase64Image(maintPhotoUrlRaw, issueRef, actor).url();
+                    } else {
+                        resolvedPhotoUrl = maintPhotoUrlRaw;
+                    }
+                }
+
+                String issueTitle;
+                if ("Others".equalsIgnoreCase(maintCategory) && maintDescRaw != null) {
+                    issueTitle = "Others · " + (maintDescRaw.length() > 35 ? maintDescRaw.substring(0, 35) : maintDescRaw);
+                } else if (maintSubcategory != null) {
+                    issueTitle = maintCategory + " · " + maintSubcategory;
+                } else {
+                    issueTitle = maintCategory + " · Room " + roomNo;
+                }
+                if (issueTitle.length() > 240) issueTitle = issueTitle.substring(0, 240);
+
+                StringBuilder maintDesc = new StringBuilder();
+                if (maintDescRaw != null) {
+                    maintDesc.append("Issue: ").append(maintDescRaw);
+                } else {
+                    maintDesc.append(combinedDesc);
+                }
+                if (maintVisitTime != null) {
+                    maintDesc.append("\n\nPreferred Visit Time: ").append(maintVisitTime);
+                }
+                if (maintRoomAccess != null) {
+                    maintDesc.append("\n\nRoom Access Permission: ").append(maintRoomAccess);
+                }
+                if (resolvedPhotoUrl != null) {
+                    maintDesc.append("\n\nAttached Evidence: Photo attached");
+                }
+                if (routingInstructions != null && !routingInstructions.isBlank()) {
+                    maintDesc.append("\n\nFront Desk Instructions: ").append(routingInstructions.trim());
+                }
+                String finalMaintDesc = maintDesc.length() > 2000 ? maintDesc.substring(0, 2000) : maintDesc.toString();
+
                 MaintenanceIssue issue = new MaintenanceIssue();
                 issue.setHotel(hotel);
                 issue.setRoomNumber(roomNo);
@@ -655,20 +809,33 @@ public class FrontDeskRequestService {
                 issue.setGuestName(entity.getGuestName());
                 issue.setGuestEmail(entity.getGuestEmail());
                 issue.setGuestPhone(entity.getGuestPhone());
-                issue.setIssueRef("MT-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
-                issue.setCategory(entity.getCategory() != null ? entity.getCategory() : "Maintenance");
-                issue.setTitle(entity.getCategory() + " · Room " + roomNo);
-                issue.setDescription(combinedDesc);
-                issue.setPriority(entity.isVip() ? "high" : "normal");
-                issue.setStatus("Unassigned");
+                issue.setIssueRef(issueRef);
+                issue.setCategory(maintCategory);
+                issue.setSubcategory(maintSubcategory);
+                issue.setTitle(issueTitle);
+                issue.setDescription(finalMaintDesc);
+                issue.setPriority(maintPriority);
+                issue.setPhotoUrl(resolvedPhotoUrl);
                 issue.setActiveForGuest(true);
-                String note = "Routed from Front Desk (" + entity.getRequestRef() + ")"
-                        + (assigneeName != null ? " to Supervisor " + assigneeName : "")
-                        + (routingInstructions != null ? ": " + routingInstructions : "");
-                issue.setTimelineJson(serializeList(List.of(
-                        new HistoryEntryDto(nowLabel(), "Submitted", actor, note)
-                )));
-                maintenanceIssueRepository.save(issue);
+
+                String maintAt = java.time.Instant.now().toString();
+                List<HistoryEntryDto> maintTimeline = new ArrayList<>();
+                String submitNote = "Routed from Front Desk (" + entity.getRequestRef() + ")"
+                        + " (" + maintPriority.toUpperCase(Locale.ROOT) + ")";
+                maintTimeline.add(new HistoryEntryDto(maintAt, "Submitted", actor, submitNote));
+                if (assigneeUser != null) {
+                    issue.setAssigneeId(assigneeUser.getId());
+                    issue.setAssigneeEmployeeCode(assigneeUser.getEmployeeCode());
+                    issue.setAssigneeName(assigneeUser.getFullName());
+                    issue.setStatus("Assigned");
+                    maintTimeline.add(new HistoryEntryDto(maintAt, "Assigned", actor,
+                            "Assigned to " + assigneeUser.getFullName()
+                                    + (routingInstructions != null ? ": " + routingInstructions : "")));
+                } else {
+                    issue.setStatus("Unassigned");
+                }
+                issue.setTimelineJson(serializeList(maintTimeline));
+                MaintenanceIssue savedIssue = maintenanceIssueRepository.save(issue);
                 if (!"General".equalsIgnoreCase(roomNo)) {
                     roomRepository.findByHotelAndRoomNumber(hotel, roomNo).ifPresent(room -> {
                         room.setMaintenanceReadiness("need_to_repair");
@@ -677,9 +844,22 @@ public class FrontDeskRequestService {
                     });
                 }
                 realtimeService.publishHotelEventAfterCommit(hotel.getId(), "MAINTENANCE_UPDATED", null);
+                if (assigneeUser != null && pushNotificationService != null) {
+                    pushNotificationService.notifyUser(
+                            assigneeUser.getId(),
+                            "New Maintenance Task · Room " + savedIssue.getRoomNumber(),
+                            savedIssue.getCategory() + ": " + savedIssue.getTitle(),
+                            java.util.Map.of(
+                                    "type", "maintenance_task",
+                                    "department", "maintenance",
+                                    "roomNumber", savedIssue.getRoomNumber(),
+                                    "taskId", "db-maint-" + savedIssue.getId()));
+                }
             }
             case "fnb" -> {
                 if (guestOrderRepository == null) return;
+                List<CreateGuestOrderRequest.OrderItemInput> diningItems =
+                        input != null && input.diningItems() != null ? input.diningItems() : List.of();
                 GuestOrder order = new GuestOrder();
                 order.setHotel(hotel);
                 order.setRoomNumber(roomNo);
@@ -688,23 +868,75 @@ public class FrontDeskRequestService {
                 order.setGuestEmail(entity.getGuestEmail());
                 order.setGuestPhone(entity.getGuestPhone());
                 order.setOrderRef("FB-" + roomNo + "-" + UUID.randomUUID().toString().substring(0, 6).toUpperCase(Locale.ROOT));
-                String summary = entity.getCategory()
-                        + (entity.getDescription() != null && !entity.getDescription().isBlank()
-                                ? " — " + entity.getDescription()
-                                : "");
-                if (summary.length() > 950) summary = summary.substring(0, 950);
-                order.setItemsSummary(summary);
-                order.setItemsJson("[]");
-                order.setSubtotalAmount(BigDecimal.ZERO);
-                order.setTaxAmount(BigDecimal.ZERO);
-                order.setFinalAmount(BigDecimal.ZERO);
-                order.setAddedToFolio(false);
                 order.setStatus("Order Placed");
-                order.setNotes(combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc);
-                order.setRequestedServiceAt(entity.getPreferredDateTime());
                 order.setActiveForGuest(true);
-                guestOrderRepository.save(order);
-                realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", null);
+
+                if (!diningItems.isEmpty()) {
+                    BigDecimal subtotal = BigDecimal.ZERO;
+                    for (CreateGuestOrderRequest.OrderItemInput item : diningItems) {
+                        BigDecimal lineTotal = item.price()
+                                .multiply(BigDecimal.valueOf(item.qty()))
+                                .setScale(2, RoundingMode.HALF_UP);
+                        subtotal = subtotal.add(lineTotal);
+                    }
+                    BigDecimal tax = input.diningTaxAmount() != null
+                            ? input.diningTaxAmount().setScale(2, RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+                    BigDecimal finalAmount = subtotal.add(tax).setScale(2, RoundingMode.HALF_UP);
+
+                    String summary = diningItems.stream()
+                            .map(i -> i.qty() + "x " + i.name().trim())
+                            .collect(java.util.stream.Collectors.joining(", "));
+                    if (summary.length() > 990) summary = summary.substring(0, 990) + "...";
+
+                    order.setItemsSummary(summary);
+                    order.setItemsJson(serializeList(diningItems));
+                    order.setSubtotalAmount(subtotal);
+                    order.setTaxAmount(tax);
+                    order.setFinalAmount(finalAmount);
+
+                    String diningNotes = cleanOptional(input.diningNotes(), 1000);
+                    order.setNotes(diningNotes != null
+                            ? diningNotes
+                            : (combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc));
+                    String reqAt = cleanOptional(input.diningRequestedServiceAt(), 80);
+                    String fallbackReqAt = cleanOptional(entity.getPreferredDateTime(), 80);
+                    order.setRequestedServiceAt(reqAt != null ? reqAt : fallbackReqAt);
+
+                    boolean folioUpdated = false;
+                    if (!"General".equalsIgnoreCase(roomNo)) {
+                        Room targetRoom = roomRepository.findByHotelAndRoomNumber(hotel, roomNo).orElse(null);
+                        if (targetRoom != null) {
+                            BigDecimal currentBalance = parseFolioBalance(targetRoom.getFolioBalance());
+                            BigDecimal nextBalance = currentBalance.add(finalAmount).setScale(2, RoundingMode.HALF_UP);
+                            targetRoom.setFolioBalance(formatInr(nextBalance));
+                            roomRepository.save(targetRoom);
+                            order.setAddedToFolio(true);
+                            folioUpdated = true;
+                        }
+                    }
+                    GuestOrder savedOrder = guestOrderRepository.save(order);
+                    realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", savedOrder.getId());
+                    if (folioUpdated) {
+                        realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ROOM_UPDATED", null);
+                    }
+                } else {
+                    String summary = entity.getCategory()
+                            + (entity.getDescription() != null && !entity.getDescription().isBlank()
+                                    ? " — " + entity.getDescription()
+                                    : "");
+                    if (summary.length() > 950) summary = summary.substring(0, 950);
+                    order.setItemsSummary(summary);
+                    order.setItemsJson("[]");
+                    order.setSubtotalAmount(BigDecimal.ZERO);
+                    order.setTaxAmount(BigDecimal.ZERO);
+                    order.setFinalAmount(BigDecimal.ZERO);
+                    order.setAddedToFolio(false);
+                    order.setNotes(combinedDesc.length() > 1000 ? combinedDesc.substring(0, 1000) : combinedDesc);
+                    order.setRequestedServiceAt(entity.getPreferredDateTime());
+                    GuestOrder savedOrder = guestOrderRepository.save(order);
+                    realtimeService.publishHotelEventAfterCommit(hotel.getId(), "ORDER_UPDATED", savedOrder.getId());
+                }
             }
             default -> {
                 // Unknown routing department; FrontDeskRequest status is already updated.
@@ -752,7 +984,7 @@ public class FrontDeskRequestService {
 
     private static Role requiredRoleForRoutingDepartment(String canonicalDept) {
         return switch (canonicalDept) {
-            case "maintenance", "fnb" -> Role.SUPERVISOR;
+            case "fnb" -> Role.SUPERVISOR;
             default -> Role.FULFILLER;
         };
     }
@@ -939,6 +1171,28 @@ public class FrontDeskRequestService {
 
     private static String cleanOptional(String val) {
         return cleanOptional(val, 255);
+    }
+
+    private static BigDecimal parseFolioBalance(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return BigDecimal.ZERO;
+        }
+        String cleaned = raw.replaceAll("[^0-9.]", "");
+        if (cleaned.isBlank()) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            return new BigDecimal(cleaned).setScale(2, RoundingMode.HALF_UP);
+        } catch (NumberFormatException ex) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    private static String formatInr(BigDecimal amount) {
+        NumberFormat fmt = NumberFormat.getNumberInstance(new Locale("en", "IN"));
+        fmt.setMinimumFractionDigits(2);
+        fmt.setMaximumFractionDigits(2);
+        return "₹" + fmt.format(amount);
     }
 
     private static String cleanOptional(String val, int maxLen) {

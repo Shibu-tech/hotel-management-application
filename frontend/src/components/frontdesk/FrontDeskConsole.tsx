@@ -5,6 +5,7 @@ import { useLayoutEffect, useEffect, useRef, useState, type CSSProperties, type 
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { PortalSettingsModal } from '@/components/shared/PortalSettingsModal';
 import {
   Activity,
   BedDouble,
@@ -33,6 +34,7 @@ import {
   Calendar,
   Clock,
   CheckCircle2,
+  Settings,
   Sparkles,
   Volume2,
   VolumeX,
@@ -43,13 +45,27 @@ import {
 import {
   formatTimeFromMs,
   getVisibleDefaultTones,
-  isAlarmAudioUnlocked,
   loadCustomTones,
   playAlarmTone,
+  playConfiguredNotificationSound,
+  stopActiveNotificationAudio,
   unlockAlarmAudio,
   type AlarmToneId,
 } from '@/lib/alarmTone';
-import { sendDesktopNotification, shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
+import {
+  ensureDesktopNotificationPermission,
+  isDesktopNotificationsMuted,
+  isTauriApp,
+  sendDesktopNotification,
+  shouldRunRealtimeWhileHidden,
+  subscribeDesktopMuteChange,
+  subscribeDesktopNotificationClicks,
+} from '@/lib/desktopNotifications';
+import {
+  fetchHotelNotificationSound,
+  resolveNotificationAudioUrl,
+  type HotelNotificationSoundDto,
+} from '@/lib/notificationSoundApi';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FeedList, type FeedEntryItem } from '@/components/shared/FeedList';
@@ -78,12 +94,24 @@ import {
   type HotelNotificationDto,
 } from '@/lib/frontDeskRequestsApi';
 import { MobileHeadsUpBanner, type HeadsUpNotification } from '@/components/shared/MobileHeadsUpBanner';
+import { DesktopFloatingToast, formatToastTimestamp } from '@/components/shared/DesktopFloatingToast';
+import {
+  addDaysToIso,
+  estimateNightlyRoomRate,
+  findConflictingNextBooking,
+  formatIsoToShortDate,
+  formatTime24To12,
+  isPastCheckoutCutoff,
+  loadHotelCutoffTime,
+  subscribeHotelCutoffTime,
+} from '@/lib/hotelCutoff';
+import { syncHotelStay } from '@/lib/hotelStaysApi';
 import { isWithin48Hours } from '@/lib/notificationExpiry';
 import { useDemo } from '@/lib/store';
 import { useAuth } from '@/lib/authContext';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
-import { cn } from '@/lib/utils';
+import { cn, formatGenderLabel } from '@/lib/utils';
 
 export type TabId =
   | 'dashboard'
@@ -130,6 +158,7 @@ export function FrontDeskConsole({
   const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
   const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
   const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
+  const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(false);
   const [sidebarLogoutModalOpen, setSidebarLogoutModalOpen] = useState(false);
 
   const {
@@ -143,7 +172,166 @@ export function FrontDeskConsole({
     syncLostFound,
     updateGuestReminder,
     updateGuestReminderStatus,
+    setSoundEnabled,
+    fdAction,
+    notify,
   } = useDemo();
+  const [cutoffTime, setCutoffTime] = useState<string>(() => loadHotelCutoffTime(currentHotelSlug));
+  const conflictAlertedKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setCutoffTime(loadHotelCutoffTime(currentHotelSlug));
+    return subscribeHotelCutoffTime(currentHotelSlug, setCutoffTime);
+  }, [currentHotelSlug]);
+
+  // Automated Overstay Auto-Extension vs. Next-Booking Conflict Alert (runs based on hotel cutoff time)
+  useEffect(() => {
+    const runOverstayCheck = () => {
+      const stays = state.frontDesk?.stays ?? [];
+      if (stays.length === 0) return;
+      const now = new Date();
+      const pendingExtensions: Array<{
+        stayId: string;
+        room: string;
+        guest: string;
+        newDeparture: string;
+        newNights: number;
+        chargeId: string;
+        rate: number;
+        bookingRef?: string;
+        guestEmail?: string;
+        guestPhone?: string;
+        roomType: string;
+        checkInDate?: string;
+        vip?: boolean;
+        idDocType?: string;
+        idDocNumber?: string;
+      }> = [];
+
+      for (const stay of stays) {
+        if (stay.status !== 'in_house' || !stay.departureDate) continue;
+        if (!isPastCheckoutCutoff(stay.departureDate, cutoffTime, now)) continue;
+
+        const conflict = findConflictingNextBooking(stays, stay);
+        if (conflict) {
+          const alertKey = `${stay.id}-${stay.departureDate}-${cutoffTime}-${conflict.id}`;
+          if (!conflictAlertedKeysRef.current.has(alertKey)) {
+            conflictAlertedKeysRef.current.add(alertKey);
+            const title = `Overdue Check-Out Conflict — Room ${stay.room}`;
+            const message = `${stay.guest} is past ${formatTime24To12(cutoffTime)} checkout while ${conflict.guest} is booked next.`;
+            notify(`${title}: ${message}`);
+            if (isTauriApp()) {
+              void sendDesktopNotification({
+                dedupeKey: `overstay-${alertKey}`,
+                title,
+                body: message,
+                kind: 'alert',
+                badge: 'Conflict Alert',
+                timestamp: formatToastTimestamp(now),
+                hotelLogo: currentHotelLogo,
+                hotelName: currentHotelName,
+                theme: state.theme === 'light' ? 'light' : 'dark',
+                action: { slug: currentHotelSlug || undefined, tab: 'stays', kind: 'alert' },
+              });
+            }
+          }
+          continue;
+        }
+
+        // Case A: Room is free for subsequent days — auto-extend +1 day & add +1 day room rate
+        const nextDeparture = addDaysToIso(stay.departureDate, 1);
+        const chargeId = `overstay-${stay.id}-${nextDeparture}`;
+        const existingLines = state.folios?.[stay.room] ?? [];
+        if (existingLines.some((l) => l.id === chargeId)) continue;
+
+        const nightlyRate = estimateNightlyRoomRate(state, stay);
+        pendingExtensions.push({
+          stayId: stay.id,
+          room: stay.room,
+          guest: stay.guest,
+          newDeparture: nextDeparture,
+          newNights: (stay.nights || 1) + 1,
+          chargeId,
+          rate: nightlyRate,
+          bookingRef: stay.bookingRef,
+          guestEmail: stay.guestEmail,
+          guestPhone: stay.guestPhone,
+          roomType: stay.roomType,
+          checkInDate: stay.arrivalDate,
+          vip: stay.vip,
+          idDocType: stay.idDocType,
+          idDocNumber: stay.idDocNumber,
+        });
+      }
+
+      if (pendingExtensions.length === 0) return;
+
+      fdAction((s) => {
+        const nextStays = (s.frontDesk?.stays ?? []).map((st) => {
+          const ext = pendingExtensions.find((e) => e.stayId === st.id);
+          if (!ext) return st;
+          return {
+            ...st,
+            departureDate: ext.newDeparture,
+            nights: ext.newNights,
+          };
+        });
+        const nextFolios = { ...(s.folios ?? {}) };
+        for (const ext of pendingExtensions) {
+          const currentLines = [...(nextFolios[ext.room] ?? [])];
+          if (!currentLines.some((l) => l.id === ext.chargeId) && ext.rate > 0) {
+            currentLines.push({
+              id: ext.chargeId,
+              label: `Overstay extension (+1 night · ${formatIsoToShortDate(ext.newDeparture)})`,
+              amount: ext.rate,
+              date: formatIsoToShortDate(ext.newDeparture),
+              paid: false,
+            });
+          }
+          nextFolios[ext.room] = currentLines;
+        }
+        return {
+          next: {
+            ...s,
+            folios: nextFolios,
+            frontDesk: {
+              ...s.frontDesk!,
+              stays: nextStays,
+            },
+          },
+          message: `${pendingExtensions.length} overdue stay${pendingExtensions.length === 1 ? '' : 's'} auto-extended.`,
+        };
+      });
+
+      for (const ext of pendingExtensions) {
+        notify(
+          `Room ${ext.room} (${ext.guest}) auto-extended +1 day to ${formatIsoToShortDate(ext.newDeparture)}${ext.rate > 0 ? ` (+₹${ext.rate} room rate added to folio).` : '.'}`,
+        );
+        if (currentHotelSlug) {
+          void syncHotelStay(currentHotelSlug, {
+            roomNumber: ext.room,
+            typeFull: ext.roomType,
+            guestName: ext.guest,
+            guestEmail: ext.guestEmail,
+            guestPhone: ext.guestPhone,
+            category: 'in_house',
+            checkInDate: ext.checkInDate ? formatIsoToShortDate(ext.checkInDate) : undefined,
+            checkOutDate: formatIsoToShortDate(ext.newDeparture),
+            nights: ext.newNights,
+            duration: `${ext.newNights} Night${ext.newNights === 1 ? '' : 's'} · 1 Guest`,
+            bookingRef: ext.bookingRef,
+            vip: Boolean(ext.vip),
+            idDocType: ext.idDocType,
+            idDocNumber: ext.idDocNumber,
+          }).catch(() => {});
+        }
+      }
+    };
+
+    runOverstayCheck();
+    const timer = window.setInterval(runOverstayCheck, 60_000);
+    return () => window.clearInterval(timer);
+  }, [state, cutoffTime, fdAction, notify, currentHotelSlug, currentHotelLogo, currentHotelName]);
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
   const { isServiceEnabled } = useServiceVisibility({
     scope: 'staff',
@@ -183,6 +371,8 @@ export function FrontDeskConsole({
   const [staysFilter, setStaysFilter] = useState<StaysFilterType>('all');
   const [reqCategory, setReqCategory] = useState<RequestCategory>('all');
   const [reqSourceTab, setReqSourceTab] = useState<RequestSourceTab>('guest_requests');
+  const [focusRequestId, setFocusRequestId] = useState<number | null>(null);
+  const [focusRequestTrigger, setFocusRequestTrigger] = useState(0);
   const [reminderTab, setReminderTab] = useState<ReminderTab>('all');
   const [reminderTabTrigger, setReminderTabTrigger] = useState(0);
   const [profileDrawerOpen, setProfileDrawerOpen] = useState(false);
@@ -231,22 +421,80 @@ export function FrontDeskConsole({
     if (saved && available.some((t) => t.id === saved)) return saved as AlarmToneId;
     return available[0]?.id ?? '';
   });
-  const [alarmMuted, setAlarmMuted] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem('fd_alarm_muted_v1') === 'true';
-  });
+  const [trayMuted, setTrayMuted] = useState<boolean>(() => isDesktopNotificationsMuted());
+  useEffect(() => {
+    return subscribeDesktopMuteChange((muted) => {
+      setTrayMuted(muted);
+      if (muted) {
+        stopActiveNotificationAudio();
+      }
+    });
+  }, []);
+
+  // Reuse the shared store `soundEnabled` flag combined with Windows tray mute state.
+  const alarmMuted = state.soundEnabled === false || trayMuted;
   const snoozedUntilRef = useRef<Record<string, number>>({});
   const acknowledgedIdsRef = useRef<Set<string>>(new Set());
   const notifiedRingIdsRef = useRef<Set<string>>(new Set());
   const desktopNotifiedReminderIdsRef = useRef<Set<string>>(new Set());
   const alarmMutedRef = useRef(alarmMuted);
   const alarmToneRef = useRef(alarmTone);
+  const hotelSoundRef = useRef<HotelNotificationSoundDto | null>(null);
   useEffect(() => {
     alarmMutedRef.current = alarmMuted;
+    if (alarmMuted) {
+      stopActiveNotificationAudio();
+    }
   }, [alarmMuted]);
   useEffect(() => {
     alarmToneRef.current = alarmTone;
   }, [alarmTone]);
+
+  // Sync Admin-configured per-hotel notification sound & refresh on NOTIFICATION_SOUND_UPDATED
+  useEffect(() => {
+    const slug = currentHotelSlug || 'grand-adp';
+    let active = true;
+    const loadSound = () => {
+      void fetchHotelNotificationSound(slug)
+        .then((cfg) => {
+          if (active) hotelSoundRef.current = cfg;
+        })
+        .catch(() => {});
+    };
+    loadSound();
+    const unsubSound = subscribeHotelFrontDeskStream(slug, (ev) => {
+      if (ev?.type === 'NOTIFICATION_SOUND_UPDATED') {
+        loadSound();
+      }
+    });
+    return () => {
+      active = false;
+      unsubSound();
+    };
+  }, [currentHotelSlug]);
+
+  const handleNavigateRef = useRef<(newTab: TabId, options?: { staysFilter?: StaysFilterType; reqSourceTab?: RequestSourceTab; reqCategory?: RequestCategory; reminderTab?: ReminderTab; focusRequestId?: number }) => void>(() => {});
+
+  // Restore & navigate directly to the clicked conversation or reminder from Windows toast
+  useEffect(() => {
+    void ensureDesktopNotificationPermission();
+    return subscribeDesktopNotificationClicks((action) => {
+      if (action.tab === 'reminders') {
+        handleNavigateRef.current('reminders');
+        return;
+      }
+      if (action.requestId) {
+        handleNavigateRef.current('requests', {
+          reqSourceTab: 'guest_requests',
+          focusRequestId: action.requestId,
+        });
+        return;
+      }
+      if (action.tab) {
+        handleNavigateRef.current(action.tab as TabId);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     const onOpenProfile = () => setProfileDrawerOpen(true);
@@ -349,14 +597,41 @@ export function FrontDeskConsole({
           if (!desktopNotifiedReminderIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
             desktopNotifiedReminderIdsRef.current.add(rem.id);
             const appVisible = document.visibilityState === 'visible';
-            const canPlayCustomTone = appVisible && !alarmMutedRef.current && isAlarmAudioUnlocked();
-            void sendDesktopNotification({
-              dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
-              title: 'Operational Reminder Due',
-              body: 'A scheduled hotel reminder requires attention.',
-              // In-app alarmTone loops when unlocked+visible; play native OS sound otherwise.
-              silent: alarmMutedRef.current || canPlayCustomTone,
-            });
+            void (async () => {
+              let playedInApp = false;
+              const mutedNow = alarmMutedRef.current || isDesktopNotificationsMuted();
+              if (!mutedNow) {
+                if (appVisible) {
+                  playedInApp = true; // Handled by ringingReminders loop below
+                } else {
+                  const cfg = hotelSoundRef.current;
+                  const soundId = cfg?.soundId || alarmToneRef.current || 'chime';
+                  const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
+                  playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
+                }
+              }
+              if (isTauriApp()) {
+                await sendDesktopNotification({
+                  dedupeKey: `reminder-${rem.id}-${alertAtMs}`,
+                  title: rem.title ? `Reminder — ${rem.title}` : 'Operational Reminder Due',
+                  body: rem.room
+                    ? `Room ${rem.room} scheduled reminder requires attention.`
+                    : 'A scheduled hotel reminder requires attention.',
+                  kind: 'reminder',
+                  badge: 'Reminder',
+                  timestamp: formatToastTimestamp(alertAtMs),
+                  hotelLogo: currentHotelLogo,
+                  hotelName: currentHotelName,
+                  theme: state.theme === 'light' ? 'light' : 'dark',
+                  silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
+                  action: {
+                    slug: currentHotelSlug || undefined,
+                    tab: 'reminders',
+                    kind: 'reminder',
+                  },
+                });
+              }
+            })();
           }
           if (remindersBackendConnected && !notifiedRingIdsRef.current.has(rem.id) && rem.alarm?.state !== 'ringing') {
             notifiedRingIdsRef.current.add(rem.id);
@@ -376,7 +651,7 @@ export function FrontDeskConsole({
     checkDueReminders();
     const interval = window.setInterval(checkDueReminders, 1_000);
     return () => window.clearInterval(interval);
-  }, [state.guestReminders, remindersBackendConnected, updateGuestReminder]);
+  }, [state.guestReminders, remindersBackendConnected, updateGuestReminder, currentHotelSlug]);
 
   const ringingReminders = (state.guestReminders ?? []).filter(
     (r) => ringingReminderIds.includes(r.id) && r.status === 'pending',
@@ -388,10 +663,14 @@ export function FrontDeskConsole({
   // Ring chosen alarm tone while one or more reminder alarms are active
   useEffect(() => {
     if (ringingReminders.length === 0 || alarmMuted) return;
-    playAlarmTone(alarmTone);
-    const interval = window.setInterval(() => {
-      playAlarmTone(alarmTone);
-    }, 4_500);
+    const playCurrentReminderTone = () => {
+      const cfg = hotelSoundRef.current;
+      const soundId = cfg?.soundId || alarmTone;
+      const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
+      void playConfiguredNotificationSound(soundId, audioUrl);
+    };
+    playCurrentReminderTone();
+    const interval = window.setInterval(playCurrentReminderTone, 4_500);
     return () => window.clearInterval(interval);
   }, [ringingKey, ringingReminders.length, alarmMuted, alarmTone]);
 
@@ -463,12 +742,11 @@ export function FrontDeskConsole({
   };
 
   const handleToggleMute = () => {
-    const nextMuted = !alarmMuted;
-    setAlarmMuted(nextMuted);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('fd_alarm_muted_v1', String(nextMuted));
-    }
-    if (!nextMuted) {
+    const nextMuted = !(state.soundEnabled === false);
+    setSoundEnabled(!nextMuted);
+    if (nextMuted) {
+      stopActiveNotificationAudio();
+    } else if (!isDesktopNotificationsMuted()) {
       playAlarmTone(alarmTone);
     }
   };
@@ -537,50 +815,100 @@ export function FrontDeskConsole({
             };
             const targetTab = (newestUnseen.actionTab || 'requests') as TabId;
             const hasAlert = unseenList.some((n) => /safety|alert|emergency/i.test(n.category || ''));
-            const notifKind = hasAlert
-              ? 'alert'
-              : /message|reply/i.test(newestUnseen.category || '')
-                ? 'message'
-                : 'request';
-            const appVisible = document.visibilityState === 'visible';
-            const canPlayCustomTone = appVisible && !alarmMutedRef.current && isAlarmAudioUnlocked();
-            if (canPlayCustomTone) {
-              playAlarmTone(alarmToneRef.current);
-            }
+            const hasRouting = unseenList.some((n) => /rout|assign|transfer/i.test(`${n.category || ''} ${n.title || ''}`));
+            const hasEscalation = unseenList.some((n) => /escalat|sla/i.test(`${n.category || ''} ${n.title || ''}`));
+            const notifKind = hasEscalation
+              ? 'escalation'
+              : hasAlert
+                ? 'alert'
+                : hasRouting
+                  ? 'routing'
+                  : /message|reply/i.test(newestUnseen.category || '')
+                    ? 'message'
+                    : 'request';
             const batchKey = unseenList.map((n) => n.id).sort((a, b) => a - b).join('-');
-            const desktopTitle =
-              hasAlert
+            const badgeLabel = hasEscalation
+              ? 'Escalation'
+              : hasAlert
+                ? 'Urgent Alert'
+                : hasRouting
+                  ? 'Routing'
+                  : notifKind === 'message'
+                    ? 'Guest Message'
+                    : 'Front Desk';
+            const toastTitle =
+              newestUnseen.title ||
+              (hasAlert
                 ? 'Urgent Hotel Alert'
                 : unseenList.length > 1
                   ? `${unseenList.length} New Front Desk Updates`
                   : notifKind === 'message'
                     ? 'New Guest Message'
-                    : 'New Guest Service Request';
-            void sendDesktopNotification({
-              dedupeKey: `fd-${batchKey}`,
-              title: desktopTitle,
-              body: hasAlert
-                ? 'An urgent alert requires immediate Front Desk attention.'
-                : 'Open HelloReception Front Desk to review.',
-              // Avoid double sound: use custom tone when unlocked+visible, native WinRT sound otherwise.
-              silent: alarmMutedRef.current || canPlayCustomTone,
-            });
-            setHeadsUpNotif({
-              id: `fd-${newestUnseen.id}`,
-              title: newestUnseen.title || 'Front Desk Update',
-              message: newestUnseen.message || (newestUnseen.roomNumber ? `Room ${newestUnseen.roomNumber}` : 'New alert received'),
-              kind: notifKind,
-              onTap: () => {
-                setHeadsUpNotif(null);
-                dismissFdNotif();
-                handleNavigate(targetTab);
-              },
-              onDismiss: () => {
-                setHeadsUpNotif(null);
-                dismissFdNotif();
-              },
-              onMinimize: () => setHeadsUpNotif(null),
-            });
+                    : 'New Guest Service Request');
+            const toastBody =
+              newestUnseen.message ||
+              (newestUnseen.roomNumber
+                ? `Room ${newestUnseen.roomNumber} — click to open details.`
+                : 'Click to review the update in Front Desk.');
+            const toastTimestamp = formatToastTimestamp(newestUnseen.createdAt);
+
+            void (async () => {
+              let playedInApp = false;
+              const mutedNow = alarmMutedRef.current || isDesktopNotificationsMuted();
+              if (!mutedNow) {
+                const cfg = hotelSoundRef.current;
+                const soundId = cfg?.soundId || alarmToneRef.current || 'chime';
+                const audioUrl = resolveNotificationAudioUrl(cfg?.customSoundUrl);
+                playedInApp = await playConfiguredNotificationSound(soundId, audioUrl);
+              }
+              if (isTauriApp()) {
+                await sendDesktopNotification({
+                  dedupeKey: `fd-${batchKey}`,
+                  title: toastTitle,
+                  body: toastBody,
+                  kind: notifKind,
+                  badge: badgeLabel,
+                  timestamp: toastTimestamp,
+                  hotelLogo: currentHotelLogo,
+                  hotelName: currentHotelName,
+                  theme: state.theme === 'light' ? 'light' : 'dark',
+                  // Avoid double sound: play custom/configured tone when WebView audio succeeds,
+                  // otherwise fall back to native Windows sound.
+                  silent: mutedNow || isDesktopNotificationsMuted() || playedInApp,
+                  action: {
+                    slug,
+                    tab: targetTab,
+                    requestId: newestUnseen.requestId ?? undefined,
+                    kind: notifKind,
+                  },
+                });
+              }
+            })();
+            if (!isTauriApp()) {
+              setHeadsUpNotif({
+                id: `fd-${newestUnseen.id}`,
+                title: toastTitle,
+                message: toastBody,
+                kind: notifKind,
+                badge: badgeLabel,
+                timestamp: toastTimestamp,
+                hotelLogo: currentHotelLogo,
+                hotelName: currentHotelName,
+                onTap: () => {
+                  setHeadsUpNotif(null);
+                  dismissFdNotif();
+                  handleNavigate(targetTab, {
+                    reqSourceTab: 'guest_requests',
+                    focusRequestId: newestUnseen.requestId ?? undefined,
+                  });
+                },
+                onDismiss: () => {
+                  setHeadsUpNotif(null);
+                  dismissFdNotif();
+                },
+                onMinimize: () => setHeadsUpNotif(null),
+              });
+            }
           }
         }
       } else if (!fdPopupInitializedRef.current) {
@@ -776,17 +1104,9 @@ export function FrontDeskConsole({
           if (st.staysFilter) setStaysFilter(st.staysFilter);
           if (st.reqSourceTab) setReqSourceTab(st.reqSourceTab);
         }
-      } else {
-        // If the browser would otherwise pop out to /login,
-        // preserve authenticated session and return to Front Desk dashboard on mobile, stays on desktop
-        const isMob = window.innerWidth < 1024;
-        const defaultTab: TabId = isMob ? 'dashboard' : 'stays';
-        window.history.pushState(
-          { staffRole: 'front-desk', tab: defaultTab, staysFilter: 'all' },
-          ''
-        );
-        setTab(defaultTab);
       }
+      // Allow browser Back to naturally exit the portal back to `/` (main website home page)
+      // so Forward cleanly returns straight back to the active logged-in portal.
     };
 
     window.addEventListener('popstate', handlePopState);
@@ -800,6 +1120,7 @@ export function FrontDeskConsole({
       reqSourceTab?: RequestSourceTab;
       reqCategory?: RequestCategory;
       reminderTab?: ReminderTab;
+      focusRequestId?: number;
     }
   ) => {
     const sFilter = options?.staysFilter ?? 'all';
@@ -814,6 +1135,12 @@ export function FrontDeskConsole({
     setReminderTab(nextReminderTab);
     setReminderTabTrigger((n) => n + 1);
     setSidebarOpen(false);
+    setNotificationsDrawerOpen(false);
+
+    if (options?.focusRequestId) {
+      setFocusRequestId(options.focusRequestId);
+      setFocusRequestTrigger((n) => n + 1);
+    }
 
     if (
       currentHotelSlug &&
@@ -837,6 +1164,7 @@ export function FrontDeskConsole({
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+  handleNavigateRef.current = handleNavigate;
 
   const handleActivityClick = (entry: FeedEntryItem) => {
     const text = `${entry.role} ${entry.text}`.toLowerCase();
@@ -1104,6 +1432,8 @@ export function FrontDeskConsole({
                     initialCategory={reqCategory}
                     initialSourceTab={reqSourceTab}
                     onRequestsCountChange={setDbRequestsCount}
+                    focusRequestId={focusRequestId}
+                    focusRequestTrigger={focusRequestTrigger}
                   />
                 )}
                 {tab === 'lostfound' && lostFoundEnabled && (
@@ -1579,6 +1909,12 @@ export function FrontDeskConsole({
                   <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.departmentName}</span>
                 </div>
               )}
+              {formatGenderLabel(user?.gender) && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Gender</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{formatGenderLabel(user?.gender)}</span>
+                </div>
+              )}
               {user?.email && (
                 <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
                   <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Work Email</span>
@@ -1587,9 +1923,9 @@ export function FrontDeskConsole({
               )}
             </div>
 
-            {/* Minimal Policy Button (opens centered Policy modal) */}
-            {sidebarPolicies.length > 0 && (
-              <div className={cn('pt-3 border-t', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+            {/* Minimal Policy & Settings Buttons (Policies if assigned, Settings always for Mobile Profile) */}
+            <div className={cn('pt-3 border-t space-y-2', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              {sidebarPolicies.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSidebarPolicyViewerOpen(true)}
@@ -1603,11 +1939,31 @@ export function FrontDeskConsole({
                   <BookOpen className="h-4 w-4 shrink-0" />
                   <span>Policy</span>
                 </button>
-              </div>
-            )}
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSidebarSettingsOpen(true)}
+                className={cn(
+                  'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                  state.theme === 'light'
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                )}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      {/* Mobile Profile Settings Modal */}
+      <PortalSettingsModal
+        isOpen={sidebarSettingsOpen}
+        onClose={() => setSidebarSettingsOpen(false)}
+      />
 
       {/* Centered Policy Viewer Modal (opened from the Profile modal "Policy" button) */}
       {sidebarPolicyViewerOpen && (
@@ -1998,6 +2354,7 @@ export function FrontDeskConsole({
           )
           : null)}
       <MobileHeadsUpBanner notification={headsUpNotif} isLight={state.theme === 'light'} />
+      <DesktopFloatingToast notification={headsUpNotif} isLight={state.theme === 'light'} />
     </div>
   );
 }

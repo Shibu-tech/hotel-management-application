@@ -4615,9 +4615,40 @@ export function DemoProvider({ children }: { children: ReactNode }) {
           return false;
         };
         const others = (prev.staffAccounts ?? []).filter((s) => !matchesDept(s.department));
+        const existingDept = (prev.staffAccounts ?? []).filter((s) => matchesDept(s.department));
+        const existingMaxById = new Map(
+          existingDept
+            .filter((s) => typeof s.maxWorkload === 'number' && s.maxWorkload > 0)
+            .map((s) => [s.id, s.maxWorkload!]),
+        );
+        const mergedStaff = staff.map((next) =>
+          typeof next.maxWorkload === 'number' && next.maxWorkload > 0
+            ? next
+            : existingMaxById.has(next.id)
+              ? { ...next, maxWorkload: existingMaxById.get(next.id) }
+              : next,
+        );
+        const isSame =
+          existingDept.length === mergedStaff.length &&
+          existingDept.every((cur, idx) => {
+            const next = mergedStaff[idx];
+            return (
+              next &&
+              cur.id === next.id &&
+              cur.employeeId === next.employeeId &&
+              cur.name === next.name &&
+              cur.email === next.email &&
+              cur.roleId === next.roleId &&
+              cur.department === next.department &&
+              cur.status === next.status &&
+              cur.availability === next.availability &&
+              cur.maxWorkload === next.maxWorkload
+            );
+          });
+        if (isSame) return prev;
         return {
           ...prev,
-          staffAccounts: [...others, ...staff],
+          staffAccounts: [...others, ...mergedStaff],
         };
       });
     },

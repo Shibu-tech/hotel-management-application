@@ -141,8 +141,20 @@ public final class FrontDeskRequestDtos {
             String fullName,
             String employeeCode,
             String role,
-            String departmentName
-    ) {}
+            String departmentName,
+            String dutyStatus,
+            boolean onDuty,
+            int activeTasks
+    ) {
+        public RoutingStaffDto(
+                Long id,
+                String fullName,
+                String employeeCode,
+                String role,
+                String departmentName) {
+            this(id, fullName, employeeCode, role, departmentName, "ON_DUTY", true, 0);
+        }
+    }
 
     public record StaffActionInput(
             @NotBlank(message = "Action is required.")
@@ -166,8 +178,76 @@ public final class FrontDeskRequestDtos {
             String routingInstructions,
 
             @Size(max = 2000)
-            String replyText
+            String replyText,
+
+            @Size(max = 100)
+            String maintenanceCategory,
+
+            @Size(max = 120)
+            String maintenanceSubcategory,
+
+            @Size(max = 2000)
+            String maintenanceDescription,
+
+            @Size(max = 20)
+            String maintenancePriority,
+
+            String maintenancePhotoUrl,
+
+            @Size(max = 120)
+            String maintenanceVisitTime,
+
+            @Size(max = 160)
+            String maintenanceRoomAccess,
+
+            @Valid
+            List<CreateGuestOrderRequest.OrderItemInput> diningItems,
+
+            @jakarta.validation.constraints.DecimalMin(value = "0.0", inclusive = true)
+            java.math.BigDecimal diningTaxAmount,
+
+            @Size(max = 2000)
+            String diningNotes,
+
+            @Size(max = 80)
+            String diningRequestedServiceAt
     ) {
+        public StaffActionInput(
+                String action,
+                String note,
+                String routedTo,
+                Long assigneeId,
+                String assigneeName,
+                String slaWindow,
+                String routingInstructions,
+                String replyText,
+                String maintenanceCategory,
+                String maintenanceSubcategory,
+                String maintenanceDescription,
+                String maintenancePriority,
+                String maintenancePhotoUrl,
+                String maintenanceVisitTime,
+                String maintenanceRoomAccess) {
+            this(action, note, routedTo, assigneeId, assigneeName, slaWindow, routingInstructions, replyText,
+                    maintenanceCategory, maintenanceSubcategory, maintenanceDescription, maintenancePriority,
+                    maintenancePhotoUrl, maintenanceVisitTime, maintenanceRoomAccess,
+                    null, null, null, null);
+        }
+
+        public StaffActionInput(
+                String action,
+                String note,
+                String routedTo,
+                Long assigneeId,
+                String assigneeName,
+                String slaWindow,
+                String routingInstructions,
+                String replyText) {
+            this(action, note, routedTo, assigneeId, assigneeName, slaWindow, routingInstructions, replyText,
+                    null, null, null, null, null, null, null,
+                    null, null, null, null);
+        }
+
         public StaffActionInput(
                 String action,
                 String note,
@@ -176,7 +256,9 @@ public final class FrontDeskRequestDtos {
                 String slaWindow,
                 String routingInstructions,
                 String replyText) {
-            this(action, note, routedTo, null, assigneeName, slaWindow, routingInstructions, replyText);
+            this(action, note, routedTo, null, assigneeName, slaWindow, routingInstructions, replyText,
+                    null, null, null, null, null, null, null,
+                    null, null, null, null);
         }
     }
 }

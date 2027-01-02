@@ -29,7 +29,15 @@ interface DispatcherCompletedTasksTabProps {
 export function DispatcherCompletedTasksTab({
   tasks,
   activeDept,
+  onOpenDetails,
 }: DispatcherCompletedTasksTabProps) {
+  const openTaskDetails = (task: WorkItem) => {
+    if (onOpenDetails) {
+      onOpenDetails(task);
+      return;
+    }
+    setSelectedTaskForDialog(task);
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'review_and_rating'>('all');
   const [ratingSubFilter, setRatingSubFilter] = useState<'all' | '5' | '4' | '3'>('all');
@@ -131,321 +139,220 @@ export function DispatcherCompletedTasksTab({
   const hasActiveFilters = searchQuery !== '' || filterMode !== 'all' || ratingSubFilter !== 'all' || selectedFloor !== 'all';
 
   return (
-    <div className="space-y-6">
-      {/* Top Banner & Audit Summary */}
-      <div className="rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-              <h2 className="text-xl font-bold font-display text-white">
-                Completed Tasks & Audit Log
-              </h2>
-              {activeDept && (
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
-                  {activeDept}
-                </span>
+    <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+      {/* Sticky Minimal Front-Desk Style Toolbar: All Floors (left) | Small Search, All Completed, Reviews (right) */}
+      <div className="shrink-0 rounded-2xl border border-white/10 bg-ink-900/90 p-2 backdrop-blur-md shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+          {/* Mobile row 1 / Desktop left+search: All Floors (+ Search side-by-side on mobile) */}
+          <div className="flex items-center gap-1.5 min-w-0 lg:flex-1 lg:justify-between">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <select
+                value={selectedFloor}
+                onChange={(e) => setSelectedFloor(e.target.value)}
+                aria-label="All Floors"
+                className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2.5 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">All Floors</option>
+                {[1, 2, 3, 4, 5].map((fl) => (
+                  <option key={fl} value={String(fl)}>
+                    Floor {fl}
+                  </option>
+                ))}
+              </select>
+
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="hidden lg:inline-flex h-8 items-center justify-center gap-1 px-2.5 rounded-xl border border-white/10 text-xs font-semibold text-rose-300 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+                >
+                  <X className="h-3 w-3" />
+                  <span>Reset</span>
+                </button>
               )}
             </div>
-            <p className="text-xs text-mist-300 mt-1">
-              Audit log of fulfilled room orders and turnarounds. Front of the card displays operational details; click View Details to inspect guest review and ratings along with complete task specifications.
-            </p>
-          </div>
 
-          {/* View Mode Toggle */}
-          <div className="flex items-center rounded-2xl border border-white/10 bg-ink-950/60 p-1 self-start md:self-auto">
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                viewMode === 'cards' ? 'bg-amber-400 text-ink-950 font-bold shadow' : 'text-mist-400 hover:text-white'
-              }`}
-              title="Cards View"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Cards</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
-                viewMode === 'table' ? 'bg-amber-400 text-ink-950 font-bold shadow' : 'text-mist-400 hover:text-white'
-              }`}
-              title="Table View"
-            >
-              <TableIcon className="h-3.5 w-3.5" />
-              <span>Table</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 4 Metric Highlights */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-white/[0.06]">
-          <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.06] space-y-1">
-            <p className="text-[10px] uppercase font-bold text-mist-400 flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Completed Tasks</span>
-            </p>
-            <p className="text-xl font-bold font-mono text-white mt-1">{stats.total}</p>
-            <p className="text-[11px] text-emerald-400 font-medium">100% Resolved in department</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-amber-500/[0.05] border border-amber-500/20 space-y-1">
-            <p className="text-[10px] uppercase font-bold text-amber-300 flex items-center gap-1.5">
-              <Star className="h-3.5 w-3.5 text-amber-400 fill-amber-400" />
-              <span>Average Guest Rating</span>
-            </p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-xl font-bold font-mono text-amber-300">{stats.avgRating}</span>
-              <span className="text-xs text-amber-400/80">/ 5.0</span>
-            </div>
-            <p className="text-[11px] text-amber-200/90 font-medium">{stats.fiveStars} perfect 5-star ratings</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.06] space-y-1">
-            <p className="text-[10px] uppercase font-bold text-mist-400 flex items-center gap-1.5">
-              <MessageSquare className="h-3.5 w-3.5 text-sky-400" />
-              <span>Guest Review Rate</span>
-            </p>
-            <p className="text-xl font-bold font-mono text-white mt-1">{stats.reviewRate}%</p>
-            <p className="text-[11px] text-sky-300 font-medium">{stats.reviewedCount} of {stats.total} guests reviewed</p>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/[0.06] space-y-1">
-            <p className="text-[10px] uppercase font-bold text-mist-400 flex items-center gap-1.5">
-              <Award className="h-3.5 w-3.5 text-purple-400" />
-              <span>Top Attendant CSAT</span>
-            </p>
-            <p className="text-base font-bold text-white mt-1 truncate">
-              {completedTasks[0]?.assignee || 'Field Team'}
-            </p>
-            <p className="text-[11px] text-purple-300 font-medium">High satisfaction rate</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter and Navbar Bar */}
-      <div className="rounded-3xl border border-white/10 bg-ink-900/80 p-4 backdrop-blur-md shadow-lg space-y-3">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center gap-3">
-          {/* Search Input */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-mist-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by ticket ref, room, attendant, or task title..."
-              className="w-full rounded-2xl border border-white/10 bg-ink-950/60 pl-10 pr-4 py-2 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400 transition"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Quick Filter Navbar: All Completed vs Review and Rating */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
-            <button
-              type="button"
-              onClick={() => {
-                setFilterMode('all');
-                setRatingSubFilter('all');
-              }}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                filterMode === 'all' && ratingSubFilter === 'all'
-                  ? 'bg-amber-400 text-ink-950 font-bold shadow'
-                  : 'bg-white/[0.04] text-mist-300 hover:text-white hover:bg-white/[0.08]'
-              }`}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>All Completed ({completedTasks.length})</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFilterMode('review_and_rating')}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                filterMode === 'review_and_rating'
-                  ? 'bg-amber-400 text-ink-950 font-bold shadow'
-                  : 'bg-white/[0.04] text-mist-300 hover:text-white hover:bg-white/[0.08]'
-              }`}
-            >
-              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              <span>Review and Rating ({stats.reviewedCount})</span>
-            </button>
-
-            {/* When Review & Rating is selected, allow refining by Rating */}
-            {filterMode === 'review_and_rating' && (
-              <div className="flex items-center gap-1.5 pl-2 border-l border-white/10 shrink-0">
-                <span className="text-[11px] font-semibold text-mist-400">Rating:</span>
-                <select
-                  value={ratingSubFilter}
-                  onChange={(e) => setRatingSubFilter(e.target.value as 'all' | '5' | '4' | '3')}
-                  className="rounded-xl border border-white/10 bg-ink-950/80 px-2.5 py-1 text-xs text-white focus:border-amber-400 focus:outline-none cursor-pointer"
+            <div className="relative flex-1 min-w-0 lg:flex-none lg:w-56">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-mist-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search room, task, staff..."
+                className="h-8 w-full rounded-xl border border-white/10 bg-ink-950/60 pl-8 pr-7 text-xs text-white placeholder-mist-500 focus:border-amber-400 focus:outline-none transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-mist-400 hover:text-white cursor-pointer"
                 >
-                  <option value="all">All ({stats.reviewedCount})</option>
-                  <option value="5">5 Stars ({stats.fiveStars})</option>
-                  <option value="4">4 Stars ({stats.fourStars})</option>
-                </select>
-              </div>
-            )}
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
 
-        {/* Floor Filter Row */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.06] text-xs">
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <span className="text-[11px] font-bold text-mist-400 uppercase tracking-wider shrink-0">
-              Floor:
-            </span>
-            <div className="flex items-center gap-1">
+          {/* Mobile row 2 / Desktop right: All Completed + Reviews (+ Rating, Reset on mobile & Desktop View Toggle) */}
+          <div className="flex items-center gap-1.5 shrink-0 flex-wrap sm:flex-nowrap">
+            <div className="flex flex-1 sm:flex-none items-center gap-1 p-0.5 rounded-xl bg-ink-950/60 border border-white/10 shrink-0">
               <button
                 type="button"
-                onClick={() => setSelectedFloor('all')}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                  selectedFloor === 'all'
-                    ? 'bg-white/20 text-white font-bold'
-                    : 'text-mist-400 hover:text-white'
+                onClick={() => {
+                  setFilterMode('all');
+                  setRatingSubFilter('all');
+                }}
+                className={`flex-1 sm:flex-none px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  filterMode === 'all' && ratingSubFilter === 'all'
+                    ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                    : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
                 }`}
               >
-                All
+                All Completed ({completedTasks.length})
               </button>
-              {[1, 2, 3, 4, 5].map((fl) => (
-                <button
-                  key={fl}
-                  type="button"
-                  onClick={() => setSelectedFloor(String(fl))}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
-                    selectedFloor === String(fl)
-                      ? 'bg-amber-400 text-ink-950 font-bold'
-                      : 'text-mist-400 hover:text-white'
-                  }`}
-                >
-                  Floor {fl}
-                </button>
-              ))}
+              <button
+                type="button"
+                onClick={() => setFilterMode('review_and_rating')}
+                className={`flex-1 sm:flex-none flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  filterMode === 'review_and_rating'
+                    ? 'bg-amber-400 text-[#0f172a] shadow-sm'
+                    : 'text-mist-300 hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                <Star className="h-3 w-3 shrink-0" />
+                <span>Reviews ({stats.reviewedCount})</span>
+              </button>
+            </div>
+
+            {filterMode === 'review_and_rating' && (
+              <select
+                value={ratingSubFilter}
+                onChange={(e) => setRatingSubFilter(e.target.value as 'all' | '5' | '4' | '3')}
+                aria-label="Filter by rating"
+                className="h-8 rounded-xl border border-white/10 bg-ink-950/80 px-2 text-xs text-mist-200 focus:border-amber-400 focus:outline-none cursor-pointer shrink-0"
+              >
+                <option value="all">All Stars</option>
+                <option value="5">5 Stars</option>
+                <option value="4">4 Stars</option>
+              </select>
+            )}
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="lg:hidden h-8 inline-flex items-center justify-center gap-1 px-2 rounded-xl border border-white/10 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/10 transition cursor-pointer shrink-0"
+              >
+                <X className="h-3 w-3" />
+                <span>Reset</span>
+              </button>
+            )}
+
+            {/* Desktop-only View Toggle */}
+            <div className="hidden lg:flex items-center h-8 rounded-xl border border-white/10 bg-ink-950/60 p-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setViewMode('cards')}
+                className={`h-7 w-7 inline-flex items-center justify-center rounded-lg transition cursor-pointer ${
+                  viewMode === 'cards' ? 'bg-amber-400 text-[#0f172a]' : 'text-mist-400 hover:text-white'
+                }`}
+                title="Cards View"
+                aria-label="Cards View"
+                aria-pressed={viewMode === 'cards'}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                className={`h-7 w-7 inline-flex items-center justify-center rounded-lg transition cursor-pointer ${
+                  viewMode === 'table' ? 'bg-amber-400 text-[#0f172a]' : 'text-mist-400 hover:text-white'
+                }`}
+                title="Table View"
+                aria-label="Table View"
+                aria-pressed={viewMode === 'table'}
+              >
+                <TableIcon className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
-
-          {hasActiveFilters && (
-            <button
-              type="button"
-              onClick={resetFilters}
-              className="text-[11px] text-amber-300 hover:text-amber-200 underline shrink-0 cursor-pointer"
-            >
-              Reset Filters
-            </button>
-          )}
         </div>
       </div>
 
-      {/* Cards View */}
-      {viewMode === 'cards' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      {/* Scrollable Cards View (always on mobile < lg, or when Cards selected on desktop) */}
+      <div className={viewMode === 'table' ? 'lg:hidden flex-1 min-h-0 overflow-y-auto pr-0.5' : 'flex-1 min-h-0 overflow-y-auto pr-0.5'}>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 pb-2">
           {filteredCompletedTasks.map((task) => {
             return (
               <div
                 key={task.id}
-                className="group rounded-3xl border border-white/10 bg-ink-900/90 p-5 backdrop-blur-xl shadow-xl flex flex-col justify-between gap-4 transition-all duration-200 min-w-0 overflow-hidden hover:border-white/20"
+                onClick={() => openTaskDetails(task)}
+                className="group rounded-2xl border border-white/10 bg-ink-900/90 p-4 backdrop-blur-xl shadow-sm flex flex-col justify-between gap-3 transition hover:border-white/25 cursor-pointer min-w-0"
               >
-                {/* Front of the Card: Essential Operational Details Only */}
-                <div className="space-y-3 min-w-0">
-                  <div className="flex items-start justify-between gap-2 min-w-0">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-mono text-xs font-bold text-amber-300 shrink-0">
-                          {task.ref || task.id}
-                        </span>
-                        {task.room && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white/[0.06] text-mist-200 border border-white/10 shrink-0 flex items-center gap-1">
-                            <MapPin className="h-3 w-3 text-amber-300" />
-                            Room {task.room}
-                          </span>
-                        )}
-                        {task.priority && (
-                          <span
-                            className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md shrink-0 ${
-                              task.priority === 'urgent' || task.priority === 'critical'
-                                ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                : task.priority === 'vip'
-                                ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                : 'bg-white/[0.06] text-mist-300 border border-white/10'
-                            }`}
-                          >
-                            {task.priority}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Task Title */}
-                      <h3
-                        className="text-sm font-bold text-white mt-2 line-clamp-2 leading-snug group-hover:text-amber-300 transition-colors"
-                        title={task.title}
-                      >
-                        {task.title}
-                      </h3>
-                    </div>
-
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 shrink-0">
-                        <CheckCircle2 className="h-3 w-3 shrink-0" />
-                        <span>Completed</span>
+                <div className="space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                      <span className="text-xs font-bold text-white truncate">
+                        {task.room ? `Room ${task.room}` : 'Property'}
                       </span>
-                      {task.chip && (
-                        <span className="text-[10px] font-mono text-mist-400 shrink-0 truncate max-w-[120px]">
-                          {task.chip}
+                      {task.priority && (
+                        <span
+                          className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md shrink-0 ${
+                            task.priority === 'urgent' || task.priority === 'critical'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25'
+                              : task.priority === 'vip'
+                              ? 'bg-purple-500/15 text-purple-400 border border-purple-500/25'
+                              : 'bg-white/[0.06] text-mist-300 border border-white/10'
+                          }`}
+                        >
+                          {task.priority}
                         </span>
                       )}
                     </div>
-                  </div>
 
-                  {/* Attendant & Execution Strip (Front of the card) */}
-                  <div className="p-2.5 rounded-2xl bg-white/[0.02] border border-white/[0.04] flex items-center justify-between gap-2 text-xs min-w-0">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                      <div className="h-7 w-7 rounded-lg bg-amber-400 text-ink-950 font-bold text-xs flex items-center justify-center shrink-0">
-                        {(task.assignee || 'Attendant')[0]}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-white truncate text-xs">
-                          {task.assignee || 'Assigned Staff'}
-                        </p>
-                        <p className="text-[10px] text-mist-400 truncate">
-                          {task.assigneeId ? `${task.assigneeId} · ` : ''}
-                          Resolved {task.assignedAt ? `from ${task.assignedAt}` : 'Today'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-                        {task.slaDue ? `SLA: ${task.slaDue}` : 'On-Time'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Department Tag */}
-                  <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                    <span className="text-[11px] font-semibold text-mist-400 flex items-center gap-1.5">
-                      <Building2 className="h-3.5 w-3.5 text-mist-500" />
-                      <span>{task.department || activeDept || 'Department'}</span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 flex items-center gap-1 shrink-0">
+                      <CheckCircle2 className="h-3 w-3 shrink-0" />
+                      <span>Completed</span>
                     </span>
                   </div>
+
+                  <h3
+                    className="text-sm font-semibold text-white line-clamp-2 leading-snug group-hover:text-amber-300 transition-colors"
+                    title={task.title}
+                  >
+                    {task.title}
+                  </h3>
                 </div>
 
-                {/* Footer Action: Details shown only upon clicking View Details button */}
-                <div className="pt-2.5 border-t border-white/[0.06] mt-auto flex items-center justify-end">
+                {/* Minimal Footer: Attendant (+ Rating if present) | View Details */}
+                <div className="pt-2.5 border-t border-white/[0.08] flex items-center justify-between gap-2 mt-auto">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="h-6 w-6 rounded-md bg-amber-400/20 text-amber-300 border border-amber-400/30 font-bold text-[10px] flex items-center justify-center shrink-0">
+                      {(task.assignee || 'S')[0]}
+                    </div>
+                    <span className="text-xs font-medium text-mist-200 truncate">
+                      {task.assignee || 'Staff'}
+                    </span>
+                    {task.feedback?.rating && (
+                      <span className="inline-flex items-center gap-0.5 text-[11px] font-mono font-bold text-amber-400 shrink-0">
+                        <Star className="h-3 w-3 fill-amber-400" />
+                        {task.feedback.rating}
+                      </span>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setSelectedTaskForDialog(task)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-white/10 bg-white/[0.04] text-mist-200 hover:text-ink-950 hover:bg-amber-400 hover:font-bold transition-all shrink-0 cursor-pointer shadow-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openTaskDetails(task);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-white/10 bg-white/[0.04] text-mist-200 hover:text-ink-950 hover:bg-amber-400 transition shrink-0 cursor-pointer"
                   >
-                    <Eye className="h-3.5 w-3.5 text-amber-300 group-hover:text-ink-950" />
-                    <span>View Details</span>
+                    <Eye className="h-3 w-3" />
+                    <span>Details</span>
                   </button>
                 </div>
               </div>
@@ -453,101 +360,111 @@ export function DispatcherCompletedTasksTab({
           })}
 
           {filteredCompletedTasks.length === 0 && (
-            <div className="col-span-full py-16 px-4 rounded-3xl border border-dashed border-white/10 bg-white/[0.01] text-center space-y-3">
-              <div className="h-12 w-12 rounded-2xl bg-white/[0.04] border border-white/10 text-mist-400 mx-auto grid place-items-center">
-                <CheckCircle2 className="h-6 w-6 text-emerald-400" />
-              </div>
-              <h3 className="text-sm font-bold text-white">No completed tasks match your criteria</h3>
-              <p className="text-xs text-mist-400 max-w-sm mx-auto">
-                No completed work orders found for the active rating or floor filter. Try resetting filters to see all completed tasks.
-              </p>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="px-4 py-2 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition cursor-pointer"
-              >
-                Reset Filters
-              </button>
+            <div className="col-span-full py-12 px-4 rounded-2xl border border-dashed border-white/10 bg-white/[0.01] text-center space-y-2">
+              <CheckCircle2 className="h-7 w-7 text-emerald-400 mx-auto" />
+              <h3 className="text-sm font-bold text-white">No completed tasks found</h3>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-400 text-ink-950 font-bold text-xs hover:bg-amber-300 transition cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              )}
             </div>
           )}
         </div>
-      )}
+      </div>
 
-      {/* Table View */}
+      {/* Desktop Table View (lg+) */}
       {viewMode === 'table' && (
-        <div className="rounded-3xl border border-white/10 bg-ink-900/80 backdrop-blur-md overflow-hidden shadow-xl">
-          <div className="overflow-x-auto">
+        <div className="hidden lg:flex flex-1 min-h-0 flex-col rounded-2xl border border-white/10 bg-ink-900/90 backdrop-blur-md overflow-hidden shadow-sm">
+          <div className="flex-1 min-h-0 overflow-auto">
             <table className="w-full text-left text-xs text-mist-300">
-              <thead className="border-b border-white/10 bg-ink-950/70 text-[11px] uppercase tracking-wider text-mist-400">
+              <thead className="sticky top-0 z-10 border-b border-white/[0.08] bg-ink-900/95 backdrop-blur-md text-[10px] font-bold uppercase tracking-wider text-mist-400">
                 <tr>
-                  <th className="py-3.5 pl-6 pr-3 font-semibold">Ref & Room</th>
-                  <th className="py-3.5 px-3 font-semibold">Task Title</th>
-                  <th className="py-3.5 px-3 font-semibold">Attendant</th>
-                  <th className="py-3.5 px-3 font-semibold">Completed Time</th>
-                  <th className="py-3.5 px-3 font-semibold">Status</th>
-                  <th className="py-3.5 pl-3 pr-6 text-right font-semibold">Action</th>
+                  <th className="py-3 pl-5 pr-3">Room</th>
+                  <th className="py-3 px-3">Task</th>
+                  <th className="py-3 px-3">Priority</th>
+                  <th className="py-3 px-3">Attendant</th>
+                  <th className="py-3 px-3">Rating</th>
+                  <th className="py-3 pl-3 pr-5 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
-                {filteredCompletedTasks.map((task) => {
-                  return (
-                    <tr
-                      key={task.id}
-                      className="hover:bg-white/[0.02] transition"
-                    >
-                      <td className="py-3.5 pl-6 pr-3">
-                        <div className="font-mono font-bold text-amber-300 text-xs">
-                          {task.ref || task.id}
-                        </div>
-                        <div className="text-[11px] text-mist-400 flex items-center gap-1 mt-0.5">
-                          {task.room ? `Room ${task.room}` : 'General'}
-                        </div>
-                      </td>
+                {filteredCompletedTasks.map((task) => (
+                  <tr
+                    key={task.id}
+                    onClick={() => openTaskDetails(task)}
+                    className="hover:bg-white/[0.04] transition cursor-pointer"
+                  >
+                    <td className="py-3.5 pl-5 pr-3 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1 font-semibold text-white">
+                        <MapPin className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                        {task.room ? `Room ${task.room}` : 'Property'}
+                      </span>
+                    </td>
 
-                      <td className="py-3.5 px-3 max-w-xs">
-                        <div className="font-semibold text-white truncate" title={task.title}>
-                          {task.title}
-                        </div>
-                      </td>
+                    <td className="py-3.5 px-3 max-w-xs">
+                      <span className="font-semibold text-white truncate block" title={task.title}>
+                        {task.title}
+                      </span>
+                    </td>
 
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <div className="font-semibold text-white">{task.assignee || 'Field Team'}</div>
-                        <div className="text-[10px] text-mist-400">{task.assigneeId || 'Verified'}</div>
-                      </td>
-
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5 text-emerald-400 font-medium">
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          <span>{task.chip || 'Resolved'}</span>
-                        </div>
-                        <div className="text-[10px] font-mono text-mist-400 mt-0.5">
-                          {task.assignedAt ? `Started ${task.assignedAt}` : 'Today'}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <span className="text-[11px] text-mist-400">
-                          Completed
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 pl-3 pr-6 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedTaskForDialog(task)}
-                          className="px-3 py-1.5 rounded-xl border border-white/10 bg-white/[0.04] text-xs font-semibold text-mist-200 hover:bg-amber-400 hover:text-ink-950 transition cursor-pointer"
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      {task.priority ? (
+                        <span
+                          className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${
+                            task.priority === 'urgent' || task.priority === 'critical'
+                              ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25'
+                              : task.priority === 'vip'
+                              ? 'bg-purple-500/15 text-purple-400 border border-purple-500/25'
+                              : 'bg-white/[0.06] text-mist-300 border border-white/10'
+                          }`}
                         >
-                          View Details
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                          {task.priority}
+                        </span>
+                      ) : (
+                        <span className="text-mist-500">—</span>
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 whitespace-nowrap font-medium text-white">
+                      {task.assignee || 'Staff'}
+                    </td>
+
+                    <td className="py-3.5 px-3 whitespace-nowrap">
+                      {task.feedback?.rating ? (
+                        <span className="inline-flex items-center gap-1 font-mono font-bold text-amber-400">
+                          <Star className="h-3.5 w-3.5 fill-amber-400" />
+                          {task.feedback.rating}.0
+                        </span>
+                      ) : (
+                        <span className="text-mist-500">—</span>
+                      )}
+                    </td>
+
+                    <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openTaskDetails(task);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10 bg-white/[0.04] text-[11px] font-semibold text-mist-200 hover:bg-amber-400 hover:text-ink-950 transition cursor-pointer"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>Details</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))}
 
                 {filteredCompletedTasks.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-xs text-mist-400">
-                      No completed tasks found matching current filters.
+                    <td colSpan={6} className="py-10 text-center text-xs text-mist-400">
+                      No completed tasks found.
                     </td>
                   </tr>
                 )}

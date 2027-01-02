@@ -96,6 +96,35 @@ export function readCookie(name: string): string | null {
 
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+let activeHealthPing: Promise<boolean> | null = null;
+
+/**
+ * Lightweight non-blocking backend wake-up ping (especially helpful for Render cold starts
+ * on Tauri desktop launch). Deduplicates concurrent calls and aborts after timeoutMs.
+ */
+export function pingBackendHealth(timeoutMs = 10_000): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (activeHealthPing) return activeHealthPing;
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  activeHealthPing = fetch(`${getApiBaseUrl()}/health`, {
+    method: 'GET',
+    credentials: 'include',
+    cache: 'no-store',
+    signal: controller?.signal,
+  })
+    .then((res) => res.ok)
+    .catch(() => false)
+    .finally(() => {
+      if (timer !== null) window.clearTimeout(timer);
+      activeHealthPing = null;
+    });
+
+  return activeHealthPing;
+}
+
 export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const url = path.startsWith('http://') || path.startsWith('https://')
     ? path

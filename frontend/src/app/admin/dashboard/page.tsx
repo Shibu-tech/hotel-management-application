@@ -41,6 +41,7 @@ import {
   AdminGlobalKillSwitchPanel,
   HotelServiceAssignmentModal,
 } from '@/components/admin/AdminServiceControlSection';
+import { NotificationSoundSettingsPanel } from '@/components/admin/NotificationSoundSettingsPanel';
 import { PolicyMakerView } from '@/components/shared/PolicyMakerView';
 
 interface HotelRecord {
@@ -748,6 +749,13 @@ function AdminDashboardContent() {
           mode="admin"
           hotels={hotels.map((h) => ({ id: h.id, name: h.name, slug: h.slug }))}
           isLight={isLight}
+        />
+
+        {/* Hotel-Scoped Admin Notification Sound Settings */}
+        <NotificationSoundSettingsPanel
+          hotels={hotels.map((h) => ({ id: h.id, name: h.name, slug: h.slug }))}
+          isLight={isLight}
+          onNotify={showToast}
         />
 
         {/* Property QR Scanners Section */}

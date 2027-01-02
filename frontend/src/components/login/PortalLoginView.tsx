@@ -35,6 +35,7 @@ import { LanguageSelector } from '@/components/shared/LanguageSelector';
 import {
   ApiError,
   getApiBaseUrl,
+  pingBackendHealth,
   requestForgotPassword,
   type BackendRole,
 } from '@/lib/authApi';
@@ -83,11 +84,6 @@ interface QuickFillItem {
   hasStoredPass?: boolean;
 }
 
-const DEFAULT_PUBLIC_HOTELS: HotelOption[] = [
-  { id: 1, name: 'The Grand ADP', slug: 'grand-adp' },
-  { id: 2, name: 'The Grand Palace Mumbai', slug: 'palace-mumbai' },
-];
-
 /**
  * Baseline autofill entries for testing/demo Quick Access panel.
  * Stripped when NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false' (for live hotel rollout).
@@ -97,6 +93,16 @@ const DEV_BASELINE_ACCOUNTS: QuickFillItem[] =
   process.env.NEXT_PUBLIC_DEV_QUICK_ACCESS === 'false'
     ? []
     : [
+      {
+        id: 'dev-admin',
+        name: 'Admin Portal',
+        role: 'ADMIN',
+        email: 'admin@thegrandadp.com',
+        pass: 'admin123',
+        hotelSlug: null,
+        icon: ShieldAlert,
+        accent: 'from-purple-500 to-indigo-600',
+      },
       {
         id: 'dev-grand-adp-gm',
         name: 'General Manager',
@@ -264,12 +270,14 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   } = useAuth();
   const passwordInputRef = useRef<HTMLInputElement>(null);
 
-  // Top Hotel Selector State (always shown in header; reflects dynamically added hotels)
-  const [availableHotels, setAvailableHotels] = useState<HotelOption[]>(DEFAULT_PUBLIC_HOTELS);
+  // Top Hotel Selector State (strictly populated from live database — no hardcoded fallback hotels)
+  const [availableHotels, setAvailableHotels] = useState<HotelOption[]>([]);
   const [selectedHotelSlug, setSelectedHotelSlug] = useState<string>(
-    lockedHotel?.slug || 'grand-adp',
+    lockedHotel?.slug || '',
   );
   const [serverStaffPresets, setServerStaffPresets] = useState<ServerStaffPreset[]>([]);
+  const [loadingHotels, setLoadingHotels] = useState<boolean>(true);
+  const [hotelsStatus, setHotelsStatus] = useState<'connecting' | 'loading' | 'ready' | 'offline'>('connecting');
 
   // Form State
   const [email, setEmail] = useState('');
@@ -308,42 +316,62 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
   }, [isLight, state.theme]);
 
   const fetchPublicHotels = useCallback(async () => {
-    const retryDelaysMs = [3000, 5000, 8000, 10000];
+    setLoadingHotels(true);
+    setHotelsStatus('connecting');
+    // Fire lightweight health ping immediately to wake up Render on cold boot.
+    void pingBackendHealth(10_000);
+
+    const retryDelaysMs = [2000, 3500, 5500, 8000];
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(() => controller.abort(), 12_000) : null;
       try {
+        if (attempt > 0) {
+          setHotelsStatus('loading');
+        }
         const res = await fetch(`${getApiBaseUrl()}/hotels/public-list`, {
           headers: { Accept: 'application/json' },
           cache: 'no-store',
+          signal: controller?.signal,
         });
         if (res.ok) {
           const data: HotelOption[] = await res.json();
           if (Array.isArray(data) && data.length > 0) {
             setAvailableHotels(data);
-            if (!lockedHotel && !data.some((h) => h.slug === selectedHotelSlug)) {
-              setSelectedHotelSlug(data[0].slug);
-            }
-            return;
+            setSelectedHotelSlug((prev) => {
+              if (lockedHotel?.slug) return lockedHotel.slug;
+              if (prev && data.some((h) => h.slug === prev)) return prev;
+              return data[0].slug;
+            });
+          } else {
+            setAvailableHotels([]);
           }
+          setHotelsStatus('ready');
+          setLoadingHotels(false);
           return true;
         }
         if (res.status === 429) {
-          return;
+          setHotelsStatus('offline');
+          setLoadingHotels(false);
+          return false;
         }
       } catch {
         // Keep retrying if backend is waking up from cold start
+      } finally {
+        if (timer !== null) window.clearTimeout(timer);
       }
       if (attempt < retryDelaysMs.length) {
         await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
       }
     }
+    setHotelsStatus('offline');
+    setLoadingHotels(false);
     return false;
-  }, [lockedHotel, selectedHotelSlug]);
+  }, [lockedHotel?.slug]);
 
   useEffect(() => {
     void fetchPublicHotels();
-    // Run once on page open
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fetchPublicHotels]);
 
   // Fetch active staff presets (GM, Front Desk, Supervisor, Fulfiller) for the currently selected hotel
   const [loadingStaffPresets, setLoadingStaffPresets] = useState(false);
@@ -353,14 +381,17 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     if (!devQuickAccessEnabled || !selectedHotelSlug) return;
     setLoadingStaffPresets(true);
     setStaffPresetsError(false);
-    const retryDelaysMs = [3000, 5000, 8000, 10000];
+    const retryDelaysMs = [2000, 3500, 5500, 8000];
     for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? window.setTimeout(() => controller.abort(), 12_000) : null;
       try {
         const res = await fetch(
           `${getApiBaseUrl()}/hotels/${encodeURIComponent(selectedHotelSlug)}/public-staff`,
           {
             headers: { Accept: 'application/json' },
             cache: 'no-store',
+            signal: controller?.signal,
           },
         );
         if (res.ok) {
@@ -378,6 +409,8 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
         }
       } catch {
         // Retry if backend is waking up from cold start
+      } finally {
+        if (timer !== null) window.clearTimeout(timer);
       }
       if (attempt < retryDelaysMs.length) {
         await new Promise((r) => setTimeout(r, retryDelaysMs[attempt]));
@@ -385,7 +418,7 @@ export function PortalLoginView({ lockedHotel }: PortalLoginViewProps = {}) {
     }
     setStaffPresetsError(true);
     setLoadingStaffPresets(false);
-}, [devQuickAccessEnabled, selectedHotelSlug]);
+  }, [devQuickAccessEnabled, selectedHotelSlug]);
 
 useEffect(() => {
   setServerStaffPresets([]);
@@ -616,8 +649,39 @@ useEffect(() => {
   router.replace(target);
 }, [authLoading, isSubmitting, authenticatedUser, router]);
 
+// When landing on /login directly after logout, ensure Browser Back goes cleanly
+// to the main public website home page (/) instead of bouncing off stale portal entries.
+useEffect(() => {
+  if (typeof window === 'undefined' || authLoading || authenticatedUser) return;
+  let justLoggedOut = false;
+  try {
+    if (window.sessionStorage.getItem('hr_just_logged_out') === '1') {
+      window.sessionStorage.removeItem('hr_just_logged_out');
+      justLoggedOut = true;
+    }
+  } catch {
+    justLoggedOut = false;
+  }
+
+  if (justLoggedOut) {
+    const loginUrl = window.location.pathname + window.location.search;
+    window.history.replaceState({ ...(window.history.state || {}), hrBackToHome: true }, '', loginUrl);
+    window.history.pushState({ hrPostLogoutLogin: true }, '', loginUrl);
+  }
+
+  const handleBackAfterLogout = (event: PopStateEvent) => {
+    if (event.state?.hrBackToHome === true) {
+      window.location.replace('/');
+    }
+  };
+  window.addEventListener('popstate', handleBackAfterLogout);
+  return () => window.removeEventListener('popstate', handleBackAfterLogout);
+}, [authLoading, authenticatedUser]);
+
 const activeHotelName =
   availableHotels.find((h) => h.slug === selectedHotelSlug)?.name || selectedHotelSlug;
+const showQuickAccessPanel =
+  devQuickAccessEnabled && availableHotels.length > 0 && Boolean(selectedHotelSlug);
 
 if (!authLoading && authenticatedUser && !isSubmitting) {
   return (
@@ -694,11 +758,11 @@ return (
     <main className="relative z-10 flex-1 min-w-0 max-w-[1140px] w-full mx-auto px-3 sm:px-8 py-5 sm:py-12 flex flex-col justify-center">
       {/* Title & Minimal Top Hotel Selector Toggle */}
       <div
-        className={
-          devQuickAccessEnabled
-            ? 'mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4'
-            : 'mb-6 text-center'
-        }
+        className={`mb-6 transition-all duration-300 ease-out ${
+          showQuickAccessPanel
+            ? 'flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4'
+            : 'text-center'
+        }`}
       >
         <div>
           <h1
@@ -709,9 +773,9 @@ return (
           </h1>
         </div>
 
-        {/* Minimal Hotel Property Toggle Bar (Only shown when Quick Access is enabled) */}
-        {devQuickAccessEnabled && (
-          <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto">
+        {/* Minimal Hotel Property Toggle Bar (Only shown once live hotels finish loading) */}
+        {showQuickAccessPanel && (
+          <div className="flex flex-col sm:items-end gap-1.5 w-full sm:w-auto portal-hotel-bar-enter">
             <div className="flex items-center gap-1.5 text-[10px] font-semibold tracking-wider uppercase text-amber-500">
               <Building2 className="w-3.5 h-3.5" />
               <span>Hotel</span>
@@ -748,16 +812,16 @@ return (
         )}
       </div>
 
-      {/* Grid Layout */}
+      {/* Grid Layout: Centered Login card until live Quick Access hotels load, then smooth two-column reveal */}
       <div
-        className={
-          devQuickAccessEnabled
+        className={`transition-all duration-300 ease-out ${
+          showQuickAccessPanel
             ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-7 items-start'
             : 'max-w-md w-full mx-auto'
-        }
+        }`}
       >
         {/* LEFT: Clean Login Form Card */}
-        <section className={devQuickAccessEnabled ? 'lg:col-span-5 w-full' : 'w-full'}>
+        <section className={showQuickAccessPanel ? 'lg:col-span-5 w-full' : 'w-full'}>
           <div
             className={`rounded-2xl p-4 sm:p-7 backdrop-blur-xl transition-all portal-card-left ${isLight
               ? 'bg-[#ffffff]/95 border border-slate-200/80 shadow-xl shadow-slate-900/10'
@@ -902,12 +966,45 @@ return (
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
+
+            {/* Non-blocking connection / property loading status indicator */}
+            {devQuickAccessEnabled && !showQuickAccessPanel && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={`mt-4 pt-3.5 border-t flex items-center justify-center gap-2 text-[11px] ${
+                  isLight ? 'border-slate-200/70 text-slate-500' : 'border-white/10 text-slate-400'
+                }`}
+              >
+                {loadingHotels ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-500" />
+                    <span>
+                      {hotelsStatus === 'connecting'
+                        ? 'Connecting to server...'
+                        : 'Loading properties...'}
+                    </span>
+                  </>
+                ) : hotelsStatus === 'offline' ? (
+                  <>
+                    <span>Could not load properties yet.</span>
+                    <button
+                      type="button"
+                      onClick={() => void fetchPublicHotels()}
+                      className="font-semibold text-amber-500 hover:text-amber-400 underline underline-offset-2 cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            )}
           </div>
         </section>
 
-        {/* RIGHT: Minimal Quick Role Fill Panel (Dev Stage Only — Autofill Inputs Only, Never Bypasses Auth) */}
-        {devQuickAccessEnabled && (
-          <section className="lg:col-span-7 w-full" data-testid="dev-quick-access-panel">
+        {/* RIGHT: Minimal Quick Role Fill Panel (Only revealed once live hotels load — Autofill Inputs Only, Never Bypasses Auth) */}
+        {showQuickAccessPanel && (
+          <section className="lg:col-span-7 w-full portal-quick-access-enter" data-testid="dev-quick-access-panel">
             <div
               className={`rounded-2xl p-6 backdrop-blur-xl border transition-all portal-card-right ${isLight
                 ? 'bg-[#ffffff]/90 border-slate-200/80 shadow-sm'

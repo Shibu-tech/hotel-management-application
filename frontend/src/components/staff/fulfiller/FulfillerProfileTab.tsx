@@ -6,11 +6,14 @@ import {
   AlertTriangle,
   Clock,
   HeartPulse,
+  LogOut,
+  Settings,
   UserCheck,
 } from 'lucide-react';
 import { useDemo } from '@/lib/store';
+import { PortalSettingsModal } from '@/components/shared/PortalSettingsModal';
 import { FULFILLER_PROFILES, type FulfillerProfile } from './fulfillerProfiles';
-import { cn } from '@/lib/utils';
+import { cn, formatGenderLabel } from '@/lib/utils';
 import { useFulfillerI18n } from './fulfillerI18n';
 
 const EMERGENCY_REASONS = [
@@ -36,9 +39,10 @@ function FulfillerModalPortal({ children }: { children: React.ReactNode }) {
 
 interface FulfillerProfileTabProps {
   profile?: FulfillerProfile;
+  onSignOut?: () => void;
 }
 
-export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
+export function FulfillerProfileTab({ profile, onSignOut }: FulfillerProfileTabProps) {
   const { tr, trPhrase } = useFulfillerI18n();
   const activeProfile = profile || FULFILLER_PROFILES.housekeeping;
   const {
@@ -49,6 +53,7 @@ export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
   const [emergencyModalOpen, setEmergencyModalOpen] = useState(false);
   const [emergencyReason, setEmergencyReason] = useState(EMERGENCY_REASONS[0]);
   const [emergencyNotes, setEmergencyNotes] = useState('');
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
 
   const isLight = state.theme === 'light';
   const shiftRequest = state.shiftChangeRequest;
@@ -98,7 +103,7 @@ export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
         </div>
 
         {/* Real Account Details */}
-        {(activeProfile.departmentName || activeProfile.employeeId || activeProfile.supervisorName) && (
+        {(activeProfile.departmentName || activeProfile.employeeId || activeProfile.supervisorName || formatGenderLabel(activeProfile.gender)) && (
           <div
             className={cn(
               'mt-3.5 grid grid-cols-1 gap-2 border-t pt-3 text-xs sm:grid-cols-2',
@@ -133,6 +138,22 @@ export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
                 {activeProfile.supervisorCode && (
                   <p className={cn('text-[10px]', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>{activeProfile.supervisorCode}</p>
                 )}
+              </div>
+            )}
+
+            {formatGenderLabel(activeProfile.gender) && (
+              <div
+                className={cn(
+                  'rounded-xl border p-2.5 transition-colors',
+                  isLight ? 'border-[#e7e2d7] bg-[#fbfaf7]' : 'border-white/5 bg-white/[0.02]',
+                )}
+              >
+                <span className={cn('text-[10px] flex items-center gap-1', isLight ? 'text-[#8c8472]' : 'text-mist-400')}>
+                  Gender
+                </span>
+                <p className={cn('mt-1 font-semibold', isLight ? 'text-[#353229]' : 'text-white')}>
+                  {formatGenderLabel(activeProfile.gender)}
+                </p>
               </div>
             )}
           </div>
@@ -196,6 +217,53 @@ export function FulfillerProfileTab({ profile }: FulfillerProfileTabProps) {
           </button>
         )}
       </div>
+
+      {/* Mobile Settings Button (Light/Dark Mode + Full Language Selector) */}
+      <button
+        type="button"
+        onClick={() => setSettingsModalOpen(true)}
+        className={cn(
+          'lg:hidden w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+          isLight
+            ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+            : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+        )}
+      >
+        <Settings className="h-4 w-4 shrink-0" />
+        <span>Settings</span>
+      </button>
+
+      <PortalSettingsModal
+        isOpen={settingsModalOpen}
+        onClose={() => setSettingsModalOpen(false)}
+      />
+
+      {/* Log Out / Sign Out */}
+      {onSignOut && (
+        <div
+          className={cn(
+            'mt-auto rounded-3xl border p-4 transition-colors',
+            isLight
+              ? 'border-rose-200 bg-rose-50/70'
+              : 'border-rose-500/25 bg-rose-500/[0.06]',
+          )}
+        >
+          <button
+            type="button"
+            onClick={onSignOut}
+            data-testid="fulfiller-profile-logout-btn"
+            className={cn(
+              'w-full flex items-center justify-center gap-2 rounded-2xl border py-3 px-4 text-sm font-bold transition-all cursor-pointer shadow-xs',
+              isLight
+                ? 'border-rose-300 bg-rose-600 text-white hover:bg-rose-700'
+                : 'border-rose-400/40 bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 hover:text-white',
+            )}
+          >
+            <LogOut className="h-4 w-4 shrink-0" />
+            <span>{tr('signOut')}</span>
+          </button>
+        </div>
+      )}
 
       {/* Emergency Shift Relief Modal */}
       {emergencyModalOpen && (

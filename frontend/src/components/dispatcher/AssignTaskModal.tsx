@@ -11,8 +11,10 @@ interface AssignTaskModalProps {
   onClose: () => void;
   onAssigned?: (staffName: string) => void;
   onAssignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
+  onReassignDbTask?: (taskId: string, staff: StaffAccount, note?: string) => Promise<boolean>;
   department?: DispatcherDepartment | string;
   staffList?: StaffAccount[];
+  tasks?: WorkItem[];
   lockDepartment?: boolean;
 }
 
@@ -21,14 +23,19 @@ export function AssignTaskModal({
   onClose,
   onAssigned,
   onAssignDbTask,
+  onReassignDbTask,
   department,
   staffList,
+  tasks = [],
   lockDepartment = true,
 }: AssignTaskModalProps) {
   const { state, assignDispatcherTask, reassignDispatcherTask } = useDemo();
   const isLight = state.theme === 'light';
   const [selectedStaffId, setSelectedStaffId] = useState<string>('');
   const [assigning, setAssigning] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  const isReassignMode = Boolean(task.reassignRequested || task.assigneeId || task.assignee);
 
   const rawDept =
     department ||
@@ -59,9 +66,27 @@ export function AssignTaskModal({
   const staffAccounts = staffList ?? state.staffAccounts ?? [];
   const filteredStaff = staffAccounts.filter((s) => {
     if (s.roleId !== 'task_fulfiller' && s.roleId !== 'department_dispatcher') return false;
+    if ((s.availability || 'on_duty').toLowerCase() === 'off_duty') return false;
+    if (task.reassignRequested) {
+      const sameEmpId = task.assigneeId && s.employeeId.toLowerCase() === task.assigneeId.toLowerCase();
+      const sameName = task.assignee && s.name.toLowerCase() === task.assignee.toLowerCase();
+      if (sameEmpId || sameName) return false;
+    }
     if (lockDepartment && rawDept) return matchDept(rawDept, s.department);
     return true;
   });
+
+  const getActiveTaskCount = (staff: StaffAccount) => {
+    const empId = staff.employeeId.toLowerCase();
+    const empName = staff.name.toLowerCase();
+    return tasks.filter((t) => {
+      const st = (t.status || '').toLowerCase();
+      if (st === 'completed' || st === 'delivered' || st === 'resolved' || st === 'cancelled') return false;
+      const aId = (t.assigneeId || '').toLowerCase();
+      const aName = (t.assignee || '').toLowerCase();
+      return (aId && aId === empId) || (aName && aName === empName);
+    }).length;
+  };
 
   const selectedStaff = filteredStaff.find(
     (s) => s.id === selectedStaffId || s.employeeId === selectedStaffId,
@@ -70,8 +95,20 @@ export function AssignTaskModal({
   const handleAssign = async () => {
     if (!selectedStaff || assigning) return;
     setAssigning(true);
+    setSubmitError('');
     try {
-      if (onAssignDbTask) {
+      if (task.reassignRequested && onReassignDbTask) {
+        const handled = await onReassignDbTask(
+          task.id,
+          selectedStaff,
+          `Reassigned to ${selectedStaff.name}`,
+        );
+        if (handled) {
+          onAssigned?.(selectedStaff.name);
+          onClose();
+          return;
+        }
+      } else if (onAssignDbTask) {
         const handled = await onAssignDbTask(
           task.id,
           selectedStaff,
@@ -96,6 +133,8 @@ export function AssignTaskModal({
 
       onAssigned?.(selectedStaff.name);
       onClose();
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to reassign task.');
     } finally {
       setAssigning(false);
     }
@@ -134,7 +173,7 @@ export function AssignTaskModal({
         >
           <div className="min-w-0">
             <h2 id="assign-modal-title" className="text-lg font-black tracking-tight">
-              {task.assigneeId || task.assignee ? 'Reassign Task' : 'Assign Task'}
+              {isReassignMode ? 'Reassign Task' : 'Assign Task'}
             </h2>
             {task.room && (
               <p className={cn('text-xs font-semibold mt-0.5', muted)}>Room {task.room}</p>
@@ -156,50 +195,71 @@ export function AssignTaskModal({
           </button>
         </div>
 
-        {/* Minimal Issue & Guest Details */}
-        <div className={cn('rounded-2xl border p-3.5 space-y-2 shrink-0 text-xs', box)}>
+        {/* Task Details (+ Assigned To & Reassign Reason when reassign requested) */}
+        <div className={cn('rounded-2xl border p-3.5 space-y-2.5 shrink-0 text-xs', box)}>
           <div>
             <span className={cn('text-[10px] font-bold uppercase tracking-wider block', muted)}>
-              Issue
+              Task Details
             </span>
             <p className="text-sm font-bold mt-0.5">{task.title}</p>
-          </div>
-          {task.description && (
-            <div className={cn('pt-2 border-t', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
-              <span className={cn('text-[10px] font-bold uppercase tracking-wider block', muted)}>
-                Guest Details
-              </span>
-              <p className="text-xs whitespace-pre-wrap break-words leading-relaxed mt-0.5">
+            {task.description && (
+              <p className={cn('text-xs whitespace-pre-wrap break-words leading-relaxed mt-1', muted)}>
                 {task.description}
               </p>
-            </div>
+            )}
+          </div>
+
+          {task.reassignRequested && (
+            <>
+              <div className={cn('pt-2 border-t flex items-center justify-between gap-2', isLight ? 'border-[#e2e8f0]' : 'border-white/10')}>
+                <span className={cn('text-[10px] font-bold uppercase tracking-wider', muted)}>
+                  Assigned To
+                </span>
+                <span className="font-bold text-xs">{task.assignee || 'Assigned Staff'}</span>
+              </div>
+
+              <div className={cn('p-2.5 rounded-xl border', isLight ? 'bg-amber-50 border-amber-200 text-amber-950' : 'bg-amber-400/10 border-amber-400/30 text-amber-100')}>
+                <span className={cn('text-[10px] font-bold uppercase tracking-wider block', isLight ? 'text-amber-700' : 'text-amber-300')}>
+                  Reassign Reason
+                </span>
+                <p className="text-xs font-medium mt-0.5">
+                  {task.reassignReason || 'Reassignment requested by fulfiller.'}
+                </p>
+              </div>
+            </>
           )}
         </div>
 
-        {/* Scrollable Task Fulfillers List */}
+        {/* Scrollable Available Task Fulfillers List with 1/5 Capacity */}
         <div className="space-y-2 min-h-0 flex-1 flex flex-col">
-          <span className={cn('text-[10px] font-bold uppercase tracking-wider shrink-0', muted)}>
-            Select Task Fulfiller
-          </span>
+          <div className="flex items-center justify-between shrink-0">
+            <span className={cn('text-[10px] font-bold uppercase tracking-wider', muted)}>
+              Available Task Fulfillers
+            </span>
+            <span className={cn('text-[10px] font-mono font-semibold', muted)}>
+              Capacity
+            </span>
+          </div>
           <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
             {filteredStaff.length === 0 ? (
               <div className={cn('rounded-2xl border border-dashed p-6 text-center text-xs', box, muted)}>
-                No task fulfillers available in this department.
+                No available task fulfillers in this department.
               </div>
             ) : (
               filteredStaff.map((staff) => {
                 const isSelected =
                   selectedStaffId === staff.employeeId || selectedStaffId === staff.id;
                 const isOffDuty = staff.availability && staff.availability !== 'on_duty';
+                const activeCount = getActiveTaskCount(staff);
+                const maxWorkload = staff.maxWorkload || 5;
 
                 return (
                   <button
                     key={staff.id}
                     type="button"
-                    disabled={Boolean(isOffDuty)}
                     onClick={() => setSelectedStaffId(staff.employeeId)}
                     className={cn(
-                      'w-full flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
+                      'w-full flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition cursor-pointer',
                       isSelected
                         ? isLight
                           ? 'border-amber-500 bg-amber-50 text-[#0f172a] ring-1 ring-amber-400'
@@ -227,19 +287,26 @@ export function AssignTaskModal({
                           .slice(0, 2)
                           .toUpperCase()}
                       </div>
-                      <span className="font-semibold text-sm truncate">{staff.name}</span>
+                      <div className="min-w-0">
+                        <span className="font-semibold text-sm truncate block">{staff.name}</span>
+                        <span className={cn('text-[10px] font-semibold uppercase', isOffDuty ? 'text-amber-500' : 'text-emerald-500')}>
+                          {staff.availability ? staff.availability.replace('_', ' ') : 'On Duty'}
+                        </span>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
                       <span
                         className={cn(
-                          'text-[10px] font-bold px-2 py-0.5 rounded-full uppercase',
-                          isOffDuty
-                            ? 'bg-rose-500/15 text-rose-500'
-                            : 'bg-emerald-500/15 text-emerald-500',
+                          'text-xs font-mono font-bold px-2 py-0.5 rounded-lg border',
+                          activeCount >= maxWorkload
+                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-500'
+                            : isLight
+                              ? 'bg-[#f1f5f9] border-[#e2e8f0] text-[#0f172a]'
+                              : 'bg-white/[0.06] border-white/10 text-[#f8fafc]',
                         )}
                       >
-                        {staff.availability ? staff.availability.replace('_', ' ') : 'On Duty'}
+                        {activeCount}/{maxWorkload}
                       </span>
                       {isSelected && <Check className="h-4 w-4 text-amber-500 shrink-0" />}
                     </div>
@@ -248,6 +315,11 @@ export function AssignTaskModal({
               })
             )}
           </div>
+          {submitError && (
+            <p role="alert" className="text-xs font-semibold text-rose-500 shrink-0">
+              {submitError}
+            </p>
+          )}
         </div>
 
         {/* Footer */}
@@ -277,7 +349,7 @@ export function AssignTaskModal({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0f172a] text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
           >
             <UserCheck className="h-4 w-4" />
-            <span>{task.assigneeId || task.assignee ? 'Reassign' : 'Assign'}</span>
+            <span>{isReassignMode ? 'Reassign' : 'Assign'}</span>
           </button>
         </div>
       </div>

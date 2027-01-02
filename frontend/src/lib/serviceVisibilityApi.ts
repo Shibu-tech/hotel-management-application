@@ -10,7 +10,8 @@ export type ServiceKey =
   | 'REMINDER'
   | 'DND'
   | 'LOST_AND_FOUND'
-  | 'AI_ASSISTANT';
+  | 'AI_ASSISTANT'
+  | 'SLA_MONITOR';
 
 export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'EVENT_CELEBRATION',
@@ -23,6 +24,7 @@ export const MASTER_SERVICE_KEYS: ServiceKey[] = [
   'DND',
   'LOST_AND_FOUND',
   'AI_ASSISTANT',
+  'SLA_MONITOR',
 ];
 
 export interface RoleDependencyDto {

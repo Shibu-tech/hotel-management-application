@@ -86,6 +86,7 @@ import { getComputedRoomsAndFloors } from '@/lib/inventoryRooms';
 import { fetchHotelRoomTypes, type RoomTypeDto } from '@/lib/hotelRoomTypesApi';
 import { cn } from '@/lib/utils';
 import { summarizeStayFolio } from '@/lib/stayReport';
+import { getOverdueCheckoutConflict, loadHotelCutoffTime, subscribeHotelCutoffTime } from '@/lib/hotelCutoff';
 import { StayReportButton } from './StayReportButton';
 import type { RoomRecord, StayRecord } from '@/types/demo';
 
@@ -419,7 +420,15 @@ function StayRow({
   const { state, fdAction, currentHotelSlug, notify } = useDemo();
   const [cleanerAssigned, setCleanerAssigned] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
+  const [cutoffTime, setCutoffTime] = useState<string>(() => loadHotelCutoffTime(currentHotelSlug));
+
+  useEffect(() => {
+    setCutoffTime(loadHotelCutoffTime(currentHotelSlug));
+    return subscribeHotelCutoffTime(currentHotelSlug, setCutoffTime);
+  }, [currentHotelSlug]);
+
   const room = (state.frontDesk?.rooms ?? []).find((r) => r.no === stay.room);
+  const overdueConflict = getOverdueCheckoutConflict(state.frontDesk?.stays ?? [], stay, cutoffTime);
   const arriving = stay.status === 'expected';
   const blocker = arriving ? checkInBlocker(state, stay) : null;
   const hint = checkInHint(stay, room, blocker);
@@ -470,7 +479,12 @@ function StayRow({
 
   return (
     <li
-      className="work-row cursor-pointer transition hover:border-white/20"
+      className={cn(
+        'work-row cursor-pointer transition',
+        overdueConflict
+          ? '!border-2 !border-rose-500 !bg-rose-50/80 dark:!bg-rose-500/15 ring-1 ring-rose-500/40'
+          : 'hover:border-white/20',
+      )}
       data-priority={stay.vip ? 'vip' : 'normal'}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('button, a')) return;
@@ -479,6 +493,12 @@ function StayRow({
     >
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
+          {overdueConflict && (
+            <div className="mb-1.5 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#ffffff]">
+              <CircleAlert className="h-3 w-3 shrink-0" />
+              <span>Overdue Check-Out / Conflict · Next: {overdueConflict.guest}</span>
+            </div>
+          )}
           <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
             <button
               type="button"
@@ -1757,6 +1777,8 @@ export function CheckoutDialog({
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentSaving, setPaymentSaving] = useState(false);
   const [dbPayments, setDbPayments] = useState<FolioPaymentDto[]>([]);
+  const [extraDesc, setExtraDesc] = useState('');
+  const [extraAmountInput, setExtraAmountInput] = useState('');
 
   const customRoomBalance = parseFloat(
     String((state.customRooms ?? []).find((cr) => cr.no === stay.room)?.folioBalance || '').replace(/[^0-9.]/g, ''),
@@ -1808,9 +1830,25 @@ export function CheckoutDialog({
     serviceCharges,
   );
 
-  const { lines, totalCharges, paidAmount, unpaidLines, paidLines } = summarizeStayFolio(rawLines, dbPayments, stay.paid ?? 0);
+  const { lines, totalCharges: baseTotalCharges, paidAmount, unpaidLines } = summarizeStayFolio(rawLines, dbPayments, stay.paid ?? 0);
+  const parsedExtraAmount = Number(extraAmountInput);
+  const validExtraAmount =
+    Number.isFinite(parsedExtraAmount) && parsedExtraAmount > 0
+      ? Math.round(parsedExtraAmount * 100) / 100
+      : 0;
+  const extraLine = validExtraAmount > 0
+    ? {
+        id: `extra-${stay.id}-manual`,
+        label: extraDesc.trim() || 'Additional Payment / Extra Charge',
+        amount: validExtraAmount,
+        date: new Date().toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' }),
+        paid: false,
+      }
+    : null;
+  const totalCharges = Math.round((baseTotalCharges + validExtraAmount) * 100) / 100;
   const selectedLines = unpaidLines.filter((l) => selectedFolioIds[l.id]);
-  const selectedAmount = Math.round(selectedLines.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
+  const linesToCollect = extraLine ? [...selectedLines, extraLine] : selectedLines;
+  const selectedAmount = Math.round(linesToCollect.reduce((sum, l) => sum + l.amount, 0) * 100) / 100;
   const outstanding = Math.max(0, Math.round((totalCharges - paidAmount) * 100) / 100);
   const projectedPaid = Math.min(totalCharges, Math.round((paidAmount + selectedAmount) * 100) / 100);
   const projectedBalance = Math.max(0, Math.round((totalCharges - projectedPaid) * 100) / 100);
@@ -1837,7 +1875,7 @@ export function CheckoutDialog({
   };
 
   const openPaymentStep = () => {
-    if (selectedLines.length === 0) return;
+    if (linesToCollect.length === 0) return;
     setPaymentError(null);
     setPaymentMethod('Cash');
     setCashAmountInput(selectedAmount.toFixed(2));
@@ -1863,7 +1901,7 @@ export function CheckoutDialog({
   };
 
   const handleConfirmFolioPayment = async () => {
-    if (selectedLines.length === 0 || paymentSaving) return;
+    if (linesToCollect.length === 0 || paymentSaving) return;
     setPaymentError(null);
 
     const trimmedTxn = upiTxnId.trim();
@@ -1897,7 +1935,7 @@ export function CheckoutDialog({
       upiAmt = Math.round(parsedUpi * 100) / 100;
     }
 
-    const ids = selectedLines.map((l) => l.id);
+    const ids = linesToCollect.map((l) => l.id);
     const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const nextBalanceLabel = projectedBalance > 0 ? inr(projectedBalance) : '₹0.00 (Settled)';
 
@@ -1906,7 +1944,7 @@ export function CheckoutDialog({
       if (currentHotelSlug) {
         const savedRows = await recordFolioPayment(currentHotelSlug, stay.room, {
           stayRef: stay.bookingRef,
-          items: selectedLines.map((l) => ({ label: l.label, amount: l.amount })),
+          items: linesToCollect.map((l) => ({ label: l.label, amount: l.amount })),
           paymentMethod,
           cashAmount: cashAmt,
           upiAmount: upiAmt,
@@ -1925,10 +1963,11 @@ export function CheckoutDialog({
           Number.isFinite(customRoomBalance) ? customRoomBalance : undefined,
           serviceCharges,
         );
+        const withExtra = extraLine ? [...currentLines, extraLine] : currentLines;
         const { result } = confirmFolioLinesPayment(
           s,
           stay.room,
-          currentLines,
+          withExtra,
           ids,
           nowLabel,
           {
@@ -1942,6 +1981,8 @@ export function CheckoutDialog({
       });
 
       setSelectedFolioIds({});
+      setExtraDesc('');
+      setExtraAmountInput('');
       setPaymentStepOpen(false);
       setUpiTxnId('');
       setPaymentError(null);
@@ -1964,29 +2005,47 @@ export function CheckoutDialog({
       onClose={onClose}
       footer={
         paymentStepOpen ? (
-          <>
+          <div className="flex w-full flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2">
             <Button variant="subtle" onClick={() => setPaymentStepOpen(false)} disabled={busy || paymentSaving}>
               Back
             </Button>
-            <Button variant="accent" iconLeft={CircleCheck} onClick={handleConfirmFolioPayment} disabled={busy || paymentSaving}>
+            <Button
+              variant="accent"
+              iconLeft={CircleCheck}
+              onClick={handleConfirmFolioPayment}
+              disabled={busy || paymentSaving}
+              className="w-full justify-center py-3 text-sm font-bold whitespace-nowrap"
+            >
               {paymentSaving ? 'Saving...' : 'Confirm & Settle Payment'}
             </Button>
-          </>
+          </div>
         ) : (
-          <>
-            <Button variant="subtle" onClick={onClose} disabled={busy}>
-              Close
-            </Button>
-            {!isCheckedOut && selectedLines.length > 0 ? (
-              <Button variant="accent" iconLeft={CircleCheck} onClick={openPaymentStep} disabled={busy}>
+          <div className="flex w-full flex-col gap-2">
+            {!isCheckedOut && linesToCollect.length > 0 ? (
+              <Button
+                variant="accent"
+                iconLeft={CircleCheck}
+                onClick={openPaymentStep}
+                disabled={busy}
+                className="w-full justify-center py-3 text-sm font-bold whitespace-nowrap"
+              >
                 Confirm Payment ({inr(selectedAmount)})
               </Button>
             ) : !isCheckedOut ? (
-              <Button variant="accent" iconLeft={LogOut} disabled={hasOutstanding || busy} onClick={onCheckout}>
+              <Button
+                variant="accent"
+                iconLeft={LogOut}
+                disabled={hasOutstanding || busy}
+                onClick={onCheckout}
+                className="w-full justify-center py-3 text-sm font-bold whitespace-nowrap"
+              >
                 {busy ? 'Checking out...' : 'Confirm Check Out'}
               </Button>
             ) : null}
-          </>
+            <Button variant="subtle" onClick={onClose} disabled={busy} className="w-full justify-center">
+              Close
+            </Button>
+          </div>
         )
       }
     >
@@ -2001,7 +2060,7 @@ export function CheckoutDialog({
                 Total to Collect
               </p>
               <p className={cn('text-xs mt-0.5', isLight ? 'text-slate-600' : 'text-mist-300')}>
-                {selectedLines.length} selected bill item{selectedLines.length === 1 ? '' : 's'} · {stay.guest}
+                {linesToCollect.length} selected bill item{linesToCollect.length === 1 ? '' : 's'} · {stay.guest}
               </p>
             </div>
             <p className={cn('text-xl font-black tabular-nums', isLight ? 'text-emerald-800' : 'text-emerald-300')}>
@@ -2138,10 +2197,10 @@ export function CheckoutDialog({
             </div>
           </dl>
 
-          {/* Unpaid Itemized Bills (check one-by-one or all at once) */}
+          {/* Single Unified Folio Bills List (Unpaid & Paid together with checkboxes) */}
           <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.02]">
             <div className="flex items-center justify-between border-b border-white/10 bg-white/[0.02] px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-mist-400">
-              <span>Unpaid Bills (Check to Collect)</span>
+              <span>Folio Bills &amp; Charges</span>
               {unpaidLines.length > 0 ? (
                 <button
                   type="button"
@@ -2157,39 +2216,61 @@ export function CheckoutDialog({
 
             {lines.length === 0 ? (
               <div className="px-3 py-4 text-center text-xs text-mist-400">No charges on this folio.</div>
-            ) : unpaidLines.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs font-semibold text-emerald-400">
-                All folio bills are paid and settled.
-              </div>
             ) : (
               <ul className="divide-y divide-white/[0.08] text-sm">
-                {unpaidLines.map((l) => {
-                  const isChecked = Boolean(selectedFolioIds[l.id]);
+                {lines.map((l) => {
+                  const isPaid = Boolean(l.paid);
+                  const isChecked = isPaid || Boolean(selectedFolioIds[l.id]);
                   return (
                     <li key={l.id}>
                       <label
                         className={cn(
-                          'flex cursor-pointer items-center justify-between gap-3 px-3 py-2.5 transition',
-                          isChecked ? 'bg-emerald-500/[0.08]' : 'hover:bg-white/[0.03]',
+                          'flex items-center justify-between gap-3 px-3 py-2.5 transition',
+                          isPaid
+                            ? 'bg-emerald-500/[0.04] opacity-80 cursor-default'
+                            : isChecked
+                              ? 'bg-emerald-500/[0.08] cursor-pointer'
+                              : 'hover:bg-white/[0.03] cursor-pointer',
                         )}
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           <input
                             type="checkbox"
                             checked={isChecked}
-                            onChange={() => toggleLine(l.id)}
-                            className="h-4 w-4 cursor-pointer rounded border-white/25 bg-white/5 accent-emerald-500"
+                            disabled={isPaid}
+                            onChange={() => {
+                              if (!isPaid) toggleLine(l.id);
+                            }}
+                            className="h-4 w-4 shrink-0 rounded border-white/25 bg-white/5 accent-emerald-500 disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
                           />
-                          <span className="min-w-0 text-mist-200">
-                            {l.label}
-                            {l.disputed && (
-                              <span className="ml-2 align-middle">
-                                <Badge tone="warning">Disputed</Badge>
-                              </span>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-mist-200">
+                              <span className="min-w-0">{l.label}</span>
+                              {isPaid && <Badge tone="success">Paid</Badge>}
+                              {!isPaid && l.disputed && <Badge tone="warning">Disputed</Badge>}
+                              {isPaid && l.paymentMethod && <Badge tone="info">{l.paymentMethod}</Badge>}
+                            </div>
+                            {isPaid && (
+                              <div className="text-[11px] text-mist-400 mt-0.5">
+                                {l.paidAt ? `Confirmed at ${l.paidAt}` : 'Paid'}
+                                {l.paymentMethod === 'Cash + UPI' && l.cashAmount !== undefined && l.upiAmount !== undefined && (
+                                  <span> · Cash {inr(l.cashAmount)} + UPI {inr(l.upiAmount)}</span>
+                                )}
+                                {l.upiTransactionId && (
+                                  <span className="font-mono"> · TXN: {l.upiTransactionId}</span>
+                                )}
+                              </div>
                             )}
-                          </span>
+                          </div>
                         </div>
-                        <span className="shrink-0 font-medium tabular-nums text-white">{inr(l.amount)}</span>
+                        <span
+                          className={cn(
+                            'shrink-0 font-medium tabular-nums',
+                            isPaid ? 'text-emerald-400 font-semibold' : 'text-white',
+                          )}
+                        >
+                          {inr(l.amount)}
+                        </span>
                       </label>
                     </li>
                   );
@@ -2198,49 +2279,42 @@ export function CheckoutDialog({
             )}
           </div>
 
-          {/* Paid Section & Confirm Payment */}
-          {(paidLines.length > 0 || selectedLines.length > 0) && (
-            <div className="overflow-hidden rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04]">
-              <div className="flex items-center justify-between border-b border-emerald-500/20 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-                <span>Paid Section</span>
-                <span>
-                  {inr(projectedPaid)} / {inr(totalCharges)}
+          {/* Optional Additional Payment / Extra Charge Row */}
+          {!isCheckedOut && (
+            <div className={cn(
+              'rounded-xl border p-3 space-y-2',
+              isLight ? 'border-slate-200 bg-slate-50/80' : 'border-white/10 bg-white/[0.03]',
+            )}>
+              <div className="flex items-center justify-between gap-2">
+                <span className={cn('text-[10px] font-bold uppercase tracking-wider', isLight ? 'text-slate-600' : 'text-mist-400')}>
+                  Additional Payment / Extra Charge (Optional)
                 </span>
+                {validExtraAmount > 0 && (
+                  <span className="text-[11px] font-bold text-amber-500 tabular-nums">
+                    + {inr(validExtraAmount)}
+                  </span>
+                )}
               </div>
-              <ul className="divide-y divide-emerald-500/15 text-xs">
-                {selectedLines.map((l) => (
-                  <li key={`sel-${l.id}`} className="flex items-center justify-between gap-3 bg-amber-500/[0.06] px-3 py-2">
-                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-white">
-                      <span className="truncate">{l.label}</span>
-                      <Badge tone="warning">Selected</Badge>
-                    </span>
-                    <span className="shrink-0 font-bold tabular-nums text-amber-300">+{inr(l.amount)}</span>
-                  </li>
-                ))}
-                {paidLines.map((l) => (
-                  <li key={`paid-${l.id}`} className="flex items-center justify-between gap-3 px-3 py-2">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 font-semibold text-mist-200">
-                        <span className="truncate">{l.label}</span>
-                        <Badge tone="success">Paid</Badge>
-                        {l.paymentMethod && (
-                          <Badge tone="info">{l.paymentMethod}</Badge>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-mist-400">
-                        {l.paidAt ? `Confirmed at ${l.paidAt}` : 'Paid'}
-                        {l.paymentMethod === 'Cash + UPI' && l.cashAmount !== undefined && l.upiAmount !== undefined && (
-                          <span> · Cash {inr(l.cashAmount)} + UPI {inr(l.upiAmount)}</span>
-                        )}
-                        {l.upiTransactionId && (
-                          <span className="font-mono"> · TXN: {l.upiTransactionId}</span>
-                        )}
-                      </div>
-                    </div>
-                    <span className="shrink-0 font-bold tabular-nums text-emerald-300">{inr(l.amount)}</span>
-                  </li>
-                ))}
-              </ul>
+              <div className="grid grid-cols-1 sm:grid-cols-[1fr_8.5rem] gap-2">
+                <input
+                  type="text"
+                  value={extraDesc}
+                  onChange={(e) => setExtraDesc(e.target.value)}
+                  placeholder="Description / Reason (optional)"
+                  aria-label="Additional payment description"
+                  className="field w-full text-xs"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={extraAmountInput}
+                  onChange={(e) => setExtraAmountInput(e.target.value)}
+                  placeholder="Amount (₹)"
+                  aria-label="Additional payment amount"
+                  className="field w-full text-xs tabular-nums"
+                />
+              </div>
             </div>
           )}
 

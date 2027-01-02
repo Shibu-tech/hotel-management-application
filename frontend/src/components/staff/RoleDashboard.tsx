@@ -92,13 +92,13 @@ function RoleDashboardInner({ roleId, hotelSlug }: { roleId: RoleId; hotelSlug?:
     roleId === 'department_supervisor'
   ) {
     return (
-      <div style={accentVars(role)} className="min-h-screen">
+      <div style={accentVars(role)} className="h-[100dvh] w-full overflow-hidden flex flex-col">
         <TopBar
           active={roleId}
           hideGestureButton
           onToggleSidebar={() => setSupervisorSidebarOpen((open) => !open)}
         />
-        <main className="w-full max-w-[1720px] mx-auto px-2 sm:px-4 lg:px-6 pt-4 pb-20">
+        <main className="flex-1 min-h-0 w-full max-w-[1720px] mx-auto px-2 sm:px-4 lg:px-6 pt-2.5 sm:pt-3 pb-2 flex flex-col overflow-hidden">
           <DispatcherSupervisorConsole
             mobileSidebarOpen={supervisorSidebarOpen}
             onCloseMobileSidebar={() => setSupervisorSidebarOpen(false)}

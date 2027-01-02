@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   PackageSearch,
   EyeOff,
@@ -20,8 +21,16 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Panel } from '@/components/ui/Panel';
 import { FieldLabel, Modal } from '@/components/frontdesk/Modal';
+import { MaterialTimePickerModal } from '@/components/frontdesk/MaterialTimePickerModal';
+import { PastDatePicker, formatPastDateLabel, toLocalDateIso } from '@/components/shared/PastDatePicker';
 import { LostFoundManager } from '@/components/staff/LostFoundManager';
 import { createHotelGuestLostReport } from '@/lib/lostFoundApi';
+import {
+  DEFAULT_LOST_FOUND_LOCATIONS,
+  loadLostFoundLocations,
+  saveLostFoundLocations,
+  subscribeLostFoundLocations,
+} from '@/lib/lostFoundLocations';
 import { useDemo } from '@/lib/store';
 import { lostFoundSeed } from '@/lib/mockData';
 import type {
@@ -45,18 +54,7 @@ const REPORT_ITEM_CATEGORIES = [
   'Other Items',
 ];
 
-const REPORT_PRESET_LOCATIONS = [
-  'Hotel Lobby / Reception',
-  'Grand Restaurant & Terrace',
-  'Lapis Lounge & Bar',
-  'Infinity Pool & Cabanas',
-  'Fitness Center & Spa',
-  'Guest Floor Corridors / Elevators',
-  'In-room / Suite',
-  'Valet / Parking Deck',
-  'Conference & Banquet Halls',
-  'Outside / Hotel Perimeter',
-];
+const REPORT_PRESET_LOCATIONS = DEFAULT_LOST_FOUND_LOCATIONS;
 
 const INITIAL_CLAIMS: LostFoundClaim[] = [
   {
@@ -113,6 +111,7 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
     deleteGuestLostReport,
   } = useDemo();
   const isDemoHotel = !currentHotelSlug || currentHotelSlug === 'grand-adp';
+  const isLight = state.theme === 'light';
   const [activeTab, setActiveTab] = useState<'claims' | 'reports' | 'all_items'>('claims');
   const [claimView, setClaimView] = useState<'action' | 'done' | 'all'>('action');
   const [reportView, setReportView] = useState<'active' | 'history'>('active');
@@ -129,6 +128,11 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
   const [statusPickerReportId, setStatusPickerReportId] = useState<string | null>(null);
   const [pendingDeleteReport, setPendingDeleteReport] = useState<GuestLostItemRecord | null>(null);
   const [deletingReport, setDeletingReport] = useState(false);
+  const [pendingStatusAction, setPendingStatusAction] = useState<{
+    report: GuestLostItemRecord;
+    nextStatus: 'Item Found' | 'Not Found';
+  } | null>(null);
+  const [statusActionNote, setStatusActionNote] = useState('');
 
   useEffect(() => {
     setLocalClaims(isDemoHotel ? INITIAL_CLAIMS : []);
@@ -551,12 +555,19 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
                             {sideButtonLabel}
                           </span>
                         ) : isPickingStatus ? (
-                          <div className="inline-flex items-center gap-1.5">
+                          <div className="inline-flex items-center gap-2">
+                            <span
+                              className="inline-flex items-center gap-1.5 text-xs font-extrabold text-amber-400 tracking-wide"
+                              data-testid="lost-report-searching-label"
+                            >
+                              <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" />
+                              Searching...
+                            </span>
                             <button
                               type="button"
                               onClick={() => {
-                                updateGuestLostReportStatus(rep.id, 'Item Found', draftNote || undefined);
-                                setStatusPickerReportId(null);
+                                setStatusActionNote(draftNote);
+                                setPendingStatusAction({ report: rep, nextStatus: 'Item Found' });
                               }}
                               className="px-3 py-1 rounded-full text-[11px] font-bold shadow-xs cursor-pointer transition hover:opacity-90"
                               style={{ backgroundColor: '#059669', color: '#ffffff' }}
@@ -566,8 +577,8 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
                             <button
                               type="button"
                               onClick={() => {
-                                updateGuestLostReportStatus(rep.id, 'Not Found', draftNote || undefined);
-                                setStatusPickerReportId(null);
+                                setStatusActionNote(draftNote);
+                                setPendingStatusAction({ report: rep, nextStatus: 'Not Found' });
                               }}
                               className="px-3 py-1 rounded-full text-[11px] font-bold shadow-xs cursor-pointer transition hover:opacity-90"
                               style={{ backgroundColor: '#e11d48', color: '#ffffff' }}
@@ -787,6 +798,8 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
       {/* Report Lost Item Modal (walk-up guest intake on behalf of booked / in-house guest) */}
       {isReportLostModalOpen && (
         <FrontDeskReportLostItemModal
+          hotelSlug={currentHotelSlug}
+          isLight={isLight}
           stays={(state.frontDesk?.stays ?? []).filter((s) => s.status !== 'checked_out')}
           onClose={() => setIsReportLostModalOpen(false)}
           onSubmit={async (payload) => {
@@ -813,6 +826,139 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
             setReportView('active');
           }}
         />
+      )}
+
+      {/* Centered Confirmation Modal for Marking Report Found / Not Found (portaled for full-viewport blur) */}
+      {pendingStatusAction && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 w-screen h-screen z-[130] flex items-center justify-center p-4 animate-fade-in"
+          style={{
+            background: 'rgba(8, 14, 28, 0.72)',
+            backdropFilter: 'blur(4px)',
+            WebkitBackdropFilter: 'blur(4px)',
+          }}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-lost-status-title"
+          onClick={() => setPendingStatusAction(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl border p-5 text-xs shadow-2xl"
+            style={{
+              backgroundColor: isLight ? '#ffffff' : '#0b1222',
+              borderColor: isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.14)',
+              color: isLight ? '#0f172a' : '#f8fafc',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h3
+                id="confirm-lost-status-title"
+                className="text-sm font-bold"
+                style={{ color: isLight ? '#0f172a' : '#ffffff' }}
+              >
+                {pendingStatusAction.nextStatus === 'Item Found'
+                  ? 'Confirm Item Found?'
+                  : 'Confirm Item Not Found?'}
+              </h3>
+              <p
+                className="leading-relaxed"
+                style={{ color: isLight ? '#475569' : '#cbd5e1' }}
+              >
+                Are you sure you want to mark{' '}
+                <strong style={{ color: isLight ? '#0f172a' : '#ffffff' }}>
+                  {pendingStatusAction.report.itemName}
+                </strong>{' '}
+                (Room {pendingStatusAction.report.room}) as{' '}
+                <strong
+                  style={{
+                    color:
+                      pendingStatusAction.nextStatus === 'Item Found'
+                        ? isLight ? '#047857' : '#34d399'
+                        : isLight ? '#be123c' : '#fb7185',
+                  }}
+                >
+                  {pendingStatusAction.nextStatus === 'Item Found' ? 'Found' : 'Not Found'}
+                </strong>
+                ?
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="lost-status-optional-message"
+                className="block text-[11px] font-semibold"
+                style={{ color: isLight ? '#334155' : '#cbd5e1' }}
+              >
+                Message for Guest <span className="font-normal opacity-75">(optional)</span>
+              </label>
+              <textarea
+                id="lost-status-optional-message"
+                rows={3}
+                value={statusActionNote}
+                onChange={(e) => setStatusActionNote(e.target.value)}
+                placeholder={
+                  pendingStatusAction.nextStatus === 'Item Found'
+                    ? 'e.g. Your item is secured at Front Desk. Please bring your room key to collect it.'
+                    : 'e.g. We checked the area and inventory, but the item has not turned up yet.'
+                }
+                style={{
+                  backgroundColor: isLight ? '#f8fafc' : '#0f172a',
+                  borderColor: isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.16)',
+                  color: isLight ? '#0f172a' : '#f8fafc',
+                }}
+                className="w-full resize-none rounded-xl border px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-amber-400/50"
+              />
+            </div>
+
+            <div
+              className="flex items-center justify-end gap-2 pt-2 border-t"
+              style={{ borderColor: isLight ? '#e2e8f0' : 'rgba(255, 255, 255, 0.1)' }}
+            >
+              <button
+                type="button"
+                onClick={() => setPendingStatusAction(null)}
+                style={{
+                  backgroundColor: isLight ? '#f1f5f9' : 'rgba(255, 255, 255, 0.06)',
+                  borderColor: isLight ? '#cbd5e1' : 'rgba(255, 255, 255, 0.14)',
+                  color: isLight ? '#334155' : '#e2e8f0',
+                }}
+                className="px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition cursor-pointer hover:opacity-90"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const trimmed = statusActionNote.trim();
+                  updateGuestLostReportStatus(
+                    pendingStatusAction.report.id,
+                    pendingStatusAction.nextStatus,
+                    trimmed || undefined,
+                  );
+                  if (trimmed) {
+                    setReportNoteDrafts((prev) => ({
+                      ...prev,
+                      [pendingStatusAction.report.id]: trimmed,
+                    }));
+                  }
+                  setStatusPickerReportId(null);
+                  setPendingStatusAction(null);
+                  setStatusActionNote('');
+                }}
+                style={{
+                  backgroundColor:
+                    pendingStatusAction.nextStatus === 'Item Found' ? '#059669' : '#e11d48',
+                  color: '#ffffff',
+                }}
+                className="px-4 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer shadow-sm hover:opacity-90"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
       )}
 
       {/* Centered Confirmation Modal for Permanent Missing Report Deletion */}
@@ -881,10 +1027,14 @@ export function FrontDeskLostFoundPanel({ onOpenRequests }: { onOpenRequests?: (
 }
 
 function FrontDeskReportLostItemModal({
+  hotelSlug,
+  isLight = false,
   stays,
   onClose,
   onSubmit,
 }: {
+  hotelSlug?: string | null;
+  isLight?: boolean;
   stays: Array<{
     id: string;
     room: string;
@@ -918,9 +1068,59 @@ function FrontDeskReportLostItemModal({
   const [guestPhone, setGuestPhone] = useState(sortedStays[0]?.guestPhone ?? '');
   const [itemName, setItemName] = useState('');
   const [category, setCategory] = useState(REPORT_ITEM_CATEGORIES[0]);
-  const [dateLost, setDateLost] = useState('Today');
-  const [timeLost, setTimeLost] = useState('Afternoon (12:00 - 16:00)');
-  const [lastLocation, setLastLocation] = useState(REPORT_PRESET_LOCATIONS[0]);
+  const now = new Date();
+  const todayIso = toLocalDateIso(now);
+  const currentTime24 = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const [dateLostIso, setDateLostIso] = useState(todayIso);
+  const [timeLost24, setTimeLost24] = useState(currentTime24);
+  const [timePickerOpen, setTimePickerOpen] = useState(false);
+  const [locations, setLocations] = useState<string[]>(() => loadLostFoundLocations(hotelSlug));
+  const [lastLocation, setLastLocation] = useState<string>(() => loadLostFoundLocations(hotelSlug)[0] ?? REPORT_PRESET_LOCATIONS[0]);
+  const [manageLocationsOpen, setManageLocationsOpen] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
+  const [locationError, setLocationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocations(loadLostFoundLocations(hotelSlug));
+    return subscribeLostFoundLocations(hotelSlug, (next) => {
+      setLocations(next);
+      setLastLocation((prev) => (next.includes(prev) ? prev : next[0] ?? ''));
+    });
+  }, [hotelSlug]);
+
+  const handleAddLocation = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newLocationName.trim();
+    if (!trimmed) {
+      setLocationError('Enter a location name.');
+      return;
+    }
+    if (locations.some((loc) => loc.toLowerCase() === trimmed.toLowerCase())) {
+      setLocationError('This location already exists.');
+      return;
+    }
+    setLocationError(null);
+    const updated = saveLostFoundLocations(hotelSlug, [...locations, trimmed]);
+    setLocations(updated);
+    setLastLocation(trimmed);
+    setNewLocationName('');
+  };
+
+  const handleDeleteLocation = (target: string) => {
+    if (locations.length <= 1) {
+      setLocationError('Keep at least one location option.');
+      return;
+    }
+    setLocationError(null);
+    const updated = saveLostFoundLocations(
+      hotelSlug,
+      locations.filter((loc) => loc !== target),
+    );
+    setLocations(updated);
+    if (lastLocation === target) {
+      setLastLocation(updated[0] ?? '');
+    }
+  };
   const [description, setDescription] = useState('');
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -989,9 +1189,10 @@ function FrontDeskReportLostItemModal({
     }
     setSaving(true);
     try {
-      const formattedDate = timeLost.trim()
-        ? `${dateLost.trim() || 'Today'} · ${timeLost.trim()}`
-        : dateLost.trim() || 'Today';
+      const dateLabel = formatPastDateLabel(dateLostIso);
+      const formattedDate = timeLost24.trim()
+        ? `${dateLabel} · ${timeLost24.trim()}`
+        : dateLabel;
       await onSubmit({
         roomNumber: roomNumber.trim(),
         guestName: guestName.trim(),
@@ -1001,7 +1202,7 @@ function FrontDeskReportLostItemModal({
         category,
         description: description.trim() || undefined,
         dateLost: formattedDate,
-        timeLost: timeLost.trim() || undefined,
+        timeLost: timeLost24.trim() || undefined,
         lastLocation,
         photoUrl: photoPreview || undefined,
       });
@@ -1117,48 +1318,137 @@ function FrontDeskReportLostItemModal({
           </select>
         </div>
 
-        {/* Date & Approx. Time Lost */}
+        {/* Date & Approx. Time Lost (Past dates & past times only when Today is selected) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <FieldLabel htmlFor="fd-lf-date">Date Lost</FieldLabel>
-            <input
+            <PastDatePicker
               id="fd-lf-date"
-              type="text"
-              value={dateLost}
-              onChange={(e) => setDateLost(e.target.value)}
-              placeholder="e.g. Today or Dec 24"
-              className="field w-full"
+              value={dateLostIso}
+              variant="frontdesk"
+              isLight={isLight}
+              onChange={(nextIso) => {
+                setDateLostIso(nextIso);
+                if (nextIso === toLocalDateIso(new Date())) {
+                  const n = new Date();
+                  const maxNow = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`;
+                  if (timeLost24 > maxNow) {
+                    setTimeLost24(maxNow);
+                  }
+                }
+              }}
             />
           </div>
           <div>
             <FieldLabel htmlFor="fd-lf-time">Approximate Time Lost</FieldLabel>
-            <input
+            <button
               id="fd-lf-time"
-              type="text"
-              value={timeLost}
-              onChange={(e) => setTimeLost(e.target.value)}
-              placeholder="e.g. 14:00 - 16:00"
-              className="field w-full"
-            />
+              type="button"
+              onClick={() => setTimePickerOpen(true)}
+              className="field w-full flex items-center justify-between gap-2 text-left text-xs cursor-pointer hover:border-amber-400/50 transition-colors"
+            >
+              <span className="flex items-center gap-2 font-mono font-medium">
+                <Clock className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                <span>{timeLost24}</span>
+              </span>
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8ab4f8] shrink-0">
+                Change
+              </span>
+            </button>
           </div>
         </div>
 
+        <MaterialTimePickerModal
+          isOpen={timePickerOpen}
+          initialTime={timeLost24}
+          title="Select Approximate Time Lost"
+          isLight={isLight}
+          hideGuestTimeBadge
+          maxTime={
+            dateLostIso === toLocalDateIso(new Date())
+              ? `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+              : undefined
+          }
+          onClose={() => setTimePickerOpen(false)}
+          onConfirm={(selected) => setTimeLost24(selected)}
+        />
+
         {/* Last Known Location */}
         <div>
-          <FieldLabel htmlFor="fd-lf-location">Last Known Location</FieldLabel>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <FieldLabel htmlFor="fd-lf-location">Last Known Location</FieldLabel>
+            <button
+              type="button"
+              onClick={() => {
+                setLocationError(null);
+                setManageLocationsOpen(true);
+              }}
+              className="text-[11px] font-bold text-amber-400 hover:text-amber-300 underline underline-offset-2 cursor-pointer transition"
+            >
+              Edit
+            </button>
+          </div>
           <select
             id="fd-lf-location"
             value={lastLocation}
             onChange={(e) => setLastLocation(e.target.value)}
             className="field w-full"
           >
-            {REPORT_PRESET_LOCATIONS.map((loc) => (
+            {locations.map((loc) => (
               <option key={loc} value={loc}>
                 {loc}
               </option>
             ))}
           </select>
         </div>
+
+        {manageLocationsOpen && (
+          <Modal
+            title="Manage Last Known Locations"
+            description="Changes persist and immediately update both Front Desk and Guest Portal."
+            onClose={() => setManageLocationsOpen(false)}
+          >
+            <div className="space-y-4 text-xs">
+              <form onSubmit={handleAddLocation} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newLocationName}
+                  onChange={(e) => setNewLocationName(e.target.value)}
+                  placeholder="Add location (e.g. Spa Reception)"
+                  className="field flex-1 text-xs"
+                />
+                <Button type="submit" size="sm" variant="accent" iconLeft={Plus}>
+                  Add
+                </Button>
+              </form>
+
+              {locationError && (
+                <p role="alert" className="text-[11px] font-semibold text-rose-400">
+                  {locationError}
+                </p>
+              )}
+
+              <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+                {locations.map((loc) => (
+                  <div
+                    key={loc}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+                  >
+                    <span className="truncate font-medium text-white">{loc}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteLocation(loc)}
+                      aria-label={`Delete location ${loc}`}
+                      className="p-1 rounded-lg text-mist-400 hover:text-rose-400 hover:bg-white/5 cursor-pointer transition shrink-0"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Modal>
+        )}
 
         {/* Detailed Description (Optional) */}
         <div>

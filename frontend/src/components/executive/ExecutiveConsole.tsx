@@ -7,7 +7,6 @@ import { RoomServiceCatalogTab } from './RoomServiceCatalogTab';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  BarChart3,
   Bell,
   BookOpen,
   Building2,
@@ -17,7 +16,6 @@ import {
   FileSpreadsheet,
   Flower2,
   Gauge,
-  History,
   Lock,
   LogOut,
   Menu,
@@ -30,24 +28,23 @@ import {
   X,
   Layers,
   Wrench,
-  QrCode,
+  Settings,
   Sliders,
 } from 'lucide-react';
 import { useAuth } from '@/lib/authContext';
-import { shouldRunRealtimeWhileHidden } from '@/lib/desktopNotifications';
+import { shouldRunRealtimeWhileHidden, subscribeDesktopNotificationClicks } from '@/lib/desktopNotifications';
 import { HotelLogo, isCustomImageLogo } from '@/components/shared/HotelLogo';
+import { PortalSettingsModal } from '@/components/shared/PortalSettingsModal';
+import { HotelQrCodeModal } from '@/components/executive/HotelQrCodeModal';
 import { fetchMyPolicies, type RolePolicyDto } from '@/lib/rolePoliciesApi';
 import { PinchZoomPolicyContainer, PolicyHtmlRenderer } from '@/components/shared/RolePolicyViewer';
 import { ExecutiveOverviewTab } from '@/components/executive/ExecutiveOverviewTab';
-import { ExecutivePerformanceTab } from '@/components/executive/ExecutivePerformanceTab';
 import { fetchTaskEscalations } from '@/lib/taskEscalationsApi';
 import { ExecutiveIncidentsTab } from '@/components/executive/ExecutiveIncidentsTab';
 import { ExecutiveReportsTab } from '@/components/executive/ExecutiveReportsTab';
 import { ExecutiveProfileTab } from '@/components/executive/ExecutiveProfileTab';
-import { ExecutiveAuditTab } from '@/components/executive/ExecutiveAuditTab';
 import { GeneralManagerVipTab } from '@/components/executive/GeneralManagerVipTab';
 import { GeneralManagerRoomsTab } from '@/components/executive/GeneralManagerRoomsTab';
-import { GeneralManagerQrTab } from '@/components/executive/GeneralManagerQrTab';
 import { StaffRosterTab } from '@/components/executive/StaffRosterTab';
 import { AdminDiningTab } from '@/components/executive/AdminDiningTab';
 import { AdminSpaTab } from '@/components/executive/AdminSpaTab';
@@ -63,7 +60,7 @@ import {
 import { useServiceVisibility } from '@/lib/useServiceVisibility';
 import { useDemo } from '@/lib/store';
 import { isStoreNotificationFresh } from '@/lib/notificationExpiry';
-import { cn } from '@/lib/utils';
+import { cn, formatGenderLabel } from '@/lib/utils';
 import type { WorkItem, InAppNotification } from '@/types/demo';
 
 export type ExecutiveTabId =
@@ -79,9 +76,7 @@ export type ExecutiveTabId =
   | 'spa-pricing'
   | 'sla-monitor'
   | 'front-desk-ops'
-  | 'performance'
   | 'reports'
-  | 'audit'
   | 'settings'
   // Legacy aliases for deep navigation
   | 'complaints'
@@ -154,6 +149,8 @@ export function ExecutiveConsole({
   const [mobileDrawerOpen, setMobileDrawerOpen] = useGmPopup('mobileDrawerOpen', false);
   const [sidebarProfileModalOpen, setSidebarProfileModalOpen] = useState(false);
   const [sidebarPolicyViewerOpen, setSidebarPolicyViewerOpen] = useState(false);
+  const [sidebarSettingsOpen, setSidebarSettingsOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [sidebarLogoutModalOpen, setSidebarLogoutModalOpen] = useState(false);
   const [sidebarPolicies, setSidebarPolicies] = useState<RolePolicyDto[]>([]);
 
@@ -177,6 +174,23 @@ export function ExecutiveConsole({
       active = false;
     };
   }, [sidebarProfileModalOpen, user]);
+
+  // Navigate directly to Escalations when clicking a GM escalation toast or bell notification
+  useEffect(() => {
+    const openEscalations = () => {
+      setActiveTab(isServiceEnabled('FRONT_DESK_REQUEST') ? 'front-desk-ops' : 'overview');
+    };
+    window.addEventListener('gm-open-escalations', openEscalations);
+    const unsubClick = subscribeDesktopNotificationClicks((action) => {
+      if (action.kind === 'escalation' || action.tab === 'front-desk-ops' || action.tab === 'escalations') {
+        openEscalations();
+      }
+    });
+    return () => {
+      window.removeEventListener('gm-open-escalations', openEscalations);
+      unsubClick();
+    };
+  }, [isServiceEnabled, setActiveTab]);
 
   // Live backend GM escalations count
   const [gmEscalationsCount, setGmEscalationsCount] = useState(0);
@@ -309,12 +323,6 @@ export function ExecutiveConsole({
       icon: Gauge,
     },
     {
-      id: 'my-hotel-qr',
-      label: 'My Hotel QR Code',
-      shortLabel: 'Hotel QR',
-      icon: QrCode,
-    },
-    {
       id: 'rooms',
       label: 'Hotel-Wide Room Matrix',
       shortLabel: 'Room Matrix',
@@ -370,12 +378,16 @@ export function ExecutiveConsole({
       shortLabel: 'Spa Pricing',
       icon: Flower2,
     },
-    {
-      id: 'sla-monitor',
-      label: 'SLA Monitor',
-      shortLabel: 'SLA Monitor',
-      icon: Gauge,
-    },
+    ...(isServiceEnabled('SLA_MONITOR')
+      ? [
+          {
+            id: 'sla-monitor' as ExecutiveTabId,
+            label: 'SLA Monitor',
+            shortLabel: 'SLA Monitor',
+            icon: Gauge,
+          },
+        ]
+      : []),
     ...(isServiceEnabled('FRONT_DESK_REQUEST')
       ? [
           {
@@ -389,22 +401,10 @@ export function ExecutiveConsole({
         ]
       : []),
     {
-      id: 'performance',
-      label: 'Department & Staff Performance',
-      shortLabel: 'Performance',
-      icon: BarChart3,
-    },
-    {
       id: 'reports',
       label: 'Reports & Analytics',
       shortLabel: 'Reports',
       icon: FileSpreadsheet,
-    },
-    {
-      id: 'audit',
-      label: 'Audit Trail / Activity Logs',
-      shortLabel: 'Audit Trail',
-      icon: History,
     },
   ];
 
@@ -414,6 +414,8 @@ export function ExecutiveConsole({
       setActiveTab('overview');
     } else if (activeTab === 'front-desk-ops' && !isServiceEnabled('FRONT_DESK_REQUEST')) {
       setActiveTab('overview');
+    } else if (activeTab === 'sla-monitor' && !isServiceEnabled('SLA_MONITOR')) {
+      setActiveTab('overview');
     }
   }, [activeTab, isServiceEnabled]);
 
@@ -421,6 +423,11 @@ export function ExecutiveConsole({
     tabId: string,
     _filter?: Record<string, string>,
   ) => {
+    if (tabId === 'my-hotel-qr') {
+      setQrModalOpen(true);
+      return;
+    }
+
     if (tabId === 'services' || tabId === 'services-control') {
       setActiveTab('services-control');
       return;
@@ -757,6 +764,12 @@ export function ExecutiveConsole({
                   <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{user.departmentName}</span>
                 </div>
               )}
+              {formatGenderLabel(user?.gender) && (
+                <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
+                  <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Gender</span>
+                  <span className={cn('font-semibold', state.theme === 'light' ? 'text-slate-900' : 'text-[#ffffff]')}>{formatGenderLabel(user?.gender)}</span>
+                </div>
+              )}
               {user?.email && (
                 <div className={cn('flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border', state.theme === 'light' ? 'bg-slate-50 border-slate-200' : 'bg-white/[0.04] border-white/10')}>
                   <span className={state.theme === 'light' ? 'text-slate-500' : 'text-slate-400'}>Work Email</span>
@@ -765,9 +778,9 @@ export function ExecutiveConsole({
               )}
             </div>
 
-            {/* Minimal Policy Button (opens centered Policy modal) */}
-            {sidebarPolicies.length > 0 && (
-              <div className={cn('pt-3 border-t', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+            {/* Minimal Policy & Settings Buttons (Policies if assigned, Settings always for Mobile Profile) */}
+            <div className={cn('pt-3 border-t space-y-2', state.theme === 'light' ? 'border-slate-200' : 'border-white/10')}>
+              {sidebarPolicies.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setSidebarPolicyViewerOpen(true)}
@@ -781,11 +794,39 @@ export function ExecutiveConsole({
                   <BookOpen className="h-4 w-4 shrink-0" />
                   <span>Policy</span>
                 </button>
-              </div>
-            )}
+              )}
+
+              <button
+                type="button"
+                onClick={() => setSidebarSettingsOpen(true)}
+                className={cn(
+                  'w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition cursor-pointer',
+                  state.theme === 'light'
+                    ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                    : 'border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20',
+                )}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      {/* Mobile Profile Settings Modal (Light/Dark + Language + Cutoff Time + GM My Hotel QR Code) */}
+      <PortalSettingsModal
+        isOpen={sidebarSettingsOpen}
+        onClose={() => setSidebarSettingsOpen(false)}
+        showCutoffTimeSetting
+        onOpenQrCode={() => setQrModalOpen(true)}
+      />
+
+      {/* Full-Screen Blurred Centered My Hotel QR Code Modal */}
+      <HotelQrCodeModal
+        isOpen={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+      />
 
       {/* Centered Policy Viewer Modal (opened from Profile modal "Policy" button) */}
       {sidebarPolicyViewerOpen && (
@@ -937,7 +978,7 @@ export function ExecutiveConsole({
         <main
           className={cn(
             'min-w-0 w-full flex-1 min-h-0 h-full overflow-x-clip',
-            activeTab === 'my-hotel-qr' || activeTab === 'rooms' || activeTab === 'vip' || activeTab === 'staff-rbac' || activeTab === 'services-control'
+            activeTab === 'rooms' || activeTab === 'vip' || activeTab === 'staff-rbac' || activeTab === 'services-control'
               ? 'flex flex-col overflow-hidden'
               : 'overflow-y-auto pb-6 lg:pb-2 lg:pr-1',
           )}
@@ -948,9 +989,6 @@ export function ExecutiveConsole({
               onNavigateTab={handleNavigateTab}
             />
           )}
-
-          {/* MY HOTEL QR CODE */}
-          {activeTab === 'my-hotel-qr' && <GeneralManagerQrTab />}
 
           {/* 2. HOTEL-WIDE ROOM MATRIX */}
           {activeTab === 'rooms' && <GeneralManagerRoomsTab />}
@@ -981,7 +1019,7 @@ export function ExecutiveConsole({
           {activeTab === 'spa-pricing' && <AdminSpaTab />}
 
           {/* LIVE SLA MONITOR (Backend-calculated Response & Fulfilment SLAs) */}
-          {activeTab === 'sla-monitor' && (
+          {activeTab === 'sla-monitor' && isServiceEnabled('SLA_MONITOR') && (
             <SlaMonitorView
               hotelSlug={slug}
               mode="gm"
@@ -995,16 +1033,10 @@ export function ExecutiveConsole({
             <ExecutiveIncidentsTab />
           )}
 
-          {/* 6. DEPARTMENT & STAFF PERFORMANCE */}
-          {activeTab === 'performance' && <ExecutivePerformanceTab />}
-
-          {/* 7. REPORTS & ANALYTICS */}
+          {/* 6. REPORTS & ANALYTICS */}
           {activeTab === 'reports' && <ExecutiveReportsTab />}
 
-          {/* 8. AUDIT TRAIL / ACTIVITY LOGS */}
-          {activeTab === 'audit' && <ExecutiveAuditTab />}
-
-          {/* 9. SETTINGS & ADMINISTRATION */}
+          {/* 7. SETTINGS & ADMINISTRATION */}
           {activeTab === 'settings' && (
             <ExecutiveProfileTab
               initialSubTab="profile"

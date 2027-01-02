@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hide-desktop-toast"
+description = "Enables the hide_desktop_toast command without any pre-configured scope."
+commands.allow = ["hide_desktop_toast"]
+
+[[permission]]
+identifier = "deny-hide-desktop-toast"
+description = "Denies the hide_desktop_toast command without any pre-configured scope."
+commands.deny = ["hide_desktop_toast"]

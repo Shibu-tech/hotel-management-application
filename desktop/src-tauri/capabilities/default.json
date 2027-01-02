@@ -3,21 +3,23 @@
   "identifier": "default",
   "description": "Minimum permissions for the HelloReception main desktop window. Restricted to the exact trusted Vercel origin for login and staff/admin dashboards only (Guest Portal excluded; no filesystem, shell, HTTP, or unnecessary plugin access).",
   "windows": [
-    "main"
+    "main",
+    "toast"
   ],
   "local": true,
   "remote": {
     "urls": [
-      "https://hotel-management-application-seven.vercel.app/login",
-      "https://hotel-management-application-seven.vercel.app/admin/*",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/gm",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/general-manager",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/executive",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/supervisor",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/dispatcher",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/dispatcher-supervisor",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/front-desk",
-      "https://hotel-management-application-seven.vercel.app/hotel/*/fulfiller"
+      "https://hotel-management-application-seven.vercel.app/login*",
+      "https://hotel-management-application-seven.vercel.app/desktop-toast*",
+      "https://hotel-management-application-seven.vercel.app/admin*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/gm*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/general-manager*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/executive*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/supervisor*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/dispatcher*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/dispatcher-supervisor*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/front-desk*",
+      "https://hotel-management-application-seven.vercel.app/hotel/*/fulfiller*"
     ]
   },
   "permissions": [
@@ -27,6 +29,15 @@
     "notification:allow-request-permission",
     "notification:allow-notify",
     "allow-send-windows-toast",
+    "allow-take-pending-notification-action",
+    "allow-get-windows-notification-status",
+    "allow-get-desktop-notifications-muted",
+    "allow-show-desktop-toast",
+    "allow-hide-desktop-toast",
+    "allow-click-desktop-toast",
+    "allow-take-pending-toast-data",
+    "allow-mark-desktop-toast-ready",
+    "allow-is-main-window-attention-needed",
     "autostart:allow-is-enabled",
     "autostart:allow-enable",
     "autostart:allow-disable",
