@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useEffect, useRef } from 'react';
+import { Suspense, useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight,
@@ -213,7 +213,38 @@ function FulfillerAppContent() {
     notify,
     markNotificationRead,
   } = useDemo();
-  const [activeTab, setActiveTab] = useState<FulfillerTab>('tasks');
+  const [activeTab, setActiveTabState] = useState<FulfillerTab>('tasks');
+
+  const setActiveTab = useCallback((nextTab: FulfillerTab) => {
+    setActiveTabState((prev) => {
+      if (prev === nextTab) return prev;
+      if (typeof window !== 'undefined') {
+        window.history.pushState({ fulfillerTab: nextTab }, '');
+      }
+      return nextTab;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    (window as unknown as { __FULFILLER_ACTIVE_TAB__?: string }).__FULFILLER_ACTIVE_TAB__ = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!window.history.state?.fulfillerTab) {
+      window.history.replaceState({ fulfillerTab: 'tasks' }, '');
+    }
+    const onPopState = (event: PopStateEvent) => {
+      const tabFromHistory = event.state?.fulfillerTab as FulfillerTab | undefined;
+      setActiveTabState(tabFromHistory || 'tasks');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      delete (window as unknown as { __FULFILLER_ACTIVE_TAB__?: string }).__FULFILLER_ACTIVE_TAB__;
+    };
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notifDropdownOpen, setNotifDropdownOpen] = useState(false);
   const [breakModalOpen, setBreakModalOpen] = useState(false);
